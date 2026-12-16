@@ -1,64 +1,331 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+    <img src="docs/images/banner-light.svg" width="100%" alt="Quantum Check. Find the old locks in your code before a quantum computer can pick them. Free, open source, runs on your computer.">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/cybrsoldier/quantum-check/actions/workflows/test.yml"><img src="https://github.com/cybrsoldier/quantum-check/actions/workflows/test.yml/badge.svg?branch=main" alt="Automatic tests"></a>
+</p>
+
+<p align="center">
+  <a href="#what-it-is-in-one-minute">What it is</a> ·
+  <a href="#a-short-story">A short story</a> ·
+  <a href="#try-it">Try it</a> ·
+  <a href="#read-your-report">Read your report</a> ·
+  <a href="#ways-to-use-it">Ways to use it</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#questions-people-ask">Questions</a>
+</p>
+
 # Quantum Check
 
-Quantum Check shows where your code and your website use cryptography that a large quantum computer could break one day. It is free, it is open source, and it runs on your own machine.
+**Quantum Check shows where your code and your website use cryptography that a large quantum computer could break one day.** It is a small free tool. You run it on your own computer, it makes a list, and your code never leaves your machine.
 
-Post quantum cryptography replaces the methods most software uses today, such as RSA and elliptic curves. The first step is to know where you use them. That is what this tool is for.
+## What it is, in one minute
+
+Cryptography is the set of locks that protects almost everything online: logins, payments, saved files, the connection to your bank.
+
+Many of those locks use methods called **RSA** and **elliptic curves**. They are strong today. But a large quantum computer could open them. Nobody has built one that big yet, and nobody knows when it will happen. New locks are ready, and they are called **post quantum cryptography**.
+
+To change a lock, you first have to know where it is. That is the hard part, because old code, settings files and libraries are full of locks nobody remembers.
+
+| In a building | In your software |
+| --- | --- |
+| Walk through and list every lock | Quantum Check reads your folder and makes a list |
+| Mark the old ones | It marks what is `at_risk` |
+| Ask about the ones you are not sure of | It marks what is `unknown`, and a person decides |
+| Knock on the front door to see which lock it uses | It connects to your website twice and tells you |
+
+## Why look now?
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/why-now-dark.svg">
+  <img src="docs/images/why-now-light.svg" width="100%" alt="Comic in three parts. Today: sealed letters travel along a line, and a masked thief copies them into a sack, saying they can't read them yet but will keep them. One day, nobody knows when: the thief finds a huge master key labelled quantum computer and says at last. The same day: the old letters lie open, a health file, a contract and a design, and the thief says they are still worth reading.">
+</picture>
+
+Someone can copy your locked data today and wait for the key. If that data must stay private for many years, such as health records or contracts, the risk starts on the day it is copied. People call this **harvest now, decrypt later**.
+
+Changing locks also takes time. A list is a good first step, and you can have one today.
+
+## A short story
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/cast-dark.svg">
+    <img src="docs/images/cast-light.svg" width="92%" alt="The people in the story. Asha writes the code. Ravi owns the bookshop. Nora is a big customer. The collector copies now and reads later. Quantum Check, a green shield with a magnifying glass, looks at every lock.">
+  </picture>
+</p>
+
+Pebble Books is a small online bookshop. Nora buys books for many schools and wants to know if the shop is ready.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/story-dark.svg">
+  <img src="docs/images/story-light.svg" width="100%" alt="Comic in four parts. Monday, 9:00, the question: Nora asks by email, are you ready for post quantum? Asha and Ravi ask where they even use RSA. 9:10, one command: Asha runs quantum-check on the shop's code, and the shield says, I only read your files, I never run them. 9:11, a list, not a guess: at risk 2, unknown 5, and 4 of 4 files checked. The shield says, start with these two, then ask about the rest. Later that week, an honest answer: Ravi shows Nora what they use, what they fix first and what they still do not know. Nora says, clear, thank you both.">
+</picture>
+
+The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself.
 
 ## Try it
 
-Download the file for your system from [Releases](https://github.com/cybrsoldier/quantum-check/releases), or build it with Go 1.27.5 or newer:
+**1. Get the tool.** Download the file for your system from [Releases](https://github.com/cybrsoldier/quantum-check/releases). It runs on Windows, Mac and Linux. If you have Go 1.27.5 or newer, you can build it instead:
 
 ```sh
 go install github.com/cybrsoldier/quantum-check/cmd/quantum-check@latest
 ```
 
-Check a folder of code. This works without a network connection:
+**2. Check a folder of code.** This works without the internet:
 
 ```sh
 quantum-check code ./my-project
 ```
 
-Check your own website. Use this only for a site you own or may check:
+**3. Check your own website.** Use this only for a site you own or may check:
 
 ```sh
 quantum-check web --authorized example.com
 ```
 
-Put the options before the folder or site. `quantum-check code --help` lists them all, and [Settings](docs/settings.md) explains each one.
+That is all. There is no account, no key and nothing to set up. Put any options before the folder or the site.
 
-## What you get
+<details>
+<summary><b>Want to try it on the bookshop first?</b></summary>
 
-A short report in three parts:
+```sh
+git clone https://github.com/cybrsoldier/quantum-check
+cd quantum-check
+go run ./cmd/quantum-check code --show-paths ./examples/pebble-books
+```
 
-| Part | Meaning |
+</details>
+
+## Read your report
+
+This is what the tool says about Pebble Books. The long notes at the end of each line and of the report are cut here, so it is easier to read.
+
+```text
+Quantum Check 0.1.0 · code
+Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
+
+ready
+
+at_risk
+  server/nginx.conf:4 · legacy TLS
+  web/login.js:4 · RSA
+
+unknown
+  api/receipts.py:4 · asymmetric key
+  server/nginx.conf:4 · TLS
+  server/nginx.conf:4 · TLS
+  tools/checksum.go:7 · SHA-256
+  web/login.js:7 · MD5
+```
+
+Each line gives the file, the line number and what was found. So `web/login.js:4 · RSA` means: open `login.js`, go to line 4, and you will find RSA.
+
+| Word | What it means | What to do |
+| --- | --- | --- |
+| 🟢 `ready` | A website connection used a method made to resist quantum computers | Nothing today. Check again after changes |
+| 🔴 `at_risk` | A method a large quantum computer could break, or an old setting that is weak already | Put it on your list to change |
+| ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
+
+**Please read `unknown` too.** In Python, Java, Go and TypeScript, and in certificates and key files, even RSA is listed there. Today only JavaScript code, server settings and website checks can say `at_risk`. The `ready` result comes only from website checks, so an empty `ready` part in a code report is normal.
+
+<details>
+<summary><b>What would Asha do with this list?</b></summary>
+
+| Finding | What it means for the shop | A sensible next step |
+| --- | --- | --- |
+| `legacy TLS` in `nginx.conf` | The server may still accept TLS 1.1, an old way to connect | Remove it from the settings and test |
+| `RSA` in `login.js` | The login uses a classic key | Write down what the key protects and plan its change |
+| `asymmetric key` in `receipts.py` | Python code makes an RSA or elliptic curve key | Look at the line and decide |
+| `MD5` in `login.js` | An old method, but here it only names a picture | Make a note. It is not urgent |
+| `SHA-256` in `checksum.go` | A common method used to name backup files | Make a note |
+| `TLS` in `nginx.conf`, twice | The settings allow TLS 1.2 and TLS 1.3 | Check the live site with `quantum-check web` |
+
+</details>
+
+## Ways to use it
+
+| You want to | Do this |
 | --- | --- |
-| `ready` | The connection used a method made to resist quantum computers |
-| `at_risk` | A method a large quantum computer could break, or an outdated setting |
-| `unknown` | Something worth a look, where the tool alone does not tell whether it is a risk |
+| **Answer a customer** who asks if you are ready | Check your code and your site, then say what you use, what you will change first and what you do not know yet |
+| **Understand an old project** you took over | Run it with `--show-paths` to see the file and line of each finding |
+| **Plan your work** for the next year | Start with `at_risk`, then sort the `unknown` list with your team |
+| **Look at your website** before and after a server change | Run `quantum-check web` both times and compare |
+| **Keep a record** for security or audit people | Save an inventory file with `--cbom` |
+| **Notice new problems early** | Run it each time your code changes, as shown below |
 
-**Look at `unknown` too.** Only JavaScript code, server settings and website checks can give `at_risk` today. In Python, Java, Go and TypeScript, and in certificates and key files, even RSA is listed under `unknown`, for a person to check.
+<details>
+<summary><b>Save an inventory file</b></summary>
 
-Every report also says what was checked and what was left out. Add `--format json` for your own tools, or `--cbom inventory.cdx.json` to save an inventory in the CycloneDX 1.7 format. The inventory needs a new file name each time, so it never replaces an older one.
+```sh
+quantum-check code --cbom inventory.cdx.json ./my-project
+```
 
-The text report ends with a short note about official lists of questions for vendors. It says how many of them a scan can help with, and how many need our paid product, Cyber Soldier Quantum, or your own answers.
+This makes a CBOM, which is short for cryptography bill of materials. It is a list of the cryptography that was found, in the open CycloneDX 1.7 format, so other tools can read it. Use a new file name each time. The tool never writes over an older file.
+
+</details>
+
+<details>
+<summary><b>Use the result in your own scripts</b></summary>
+
+`--format json` gives the same result for a computer to read. This counts the `at_risk` findings with [jq](https://jqlang.org):
+
+```sh
+quantum-check code --format json ./my-project | jq '[.observations[] | select(.result == "at_risk")] | length'
+```
+
+For the bookshop it prints `2`.
+
+</details>
+
+<details>
+<summary><b>Run it on every change with GitHub Actions</b></summary>
+
+This stops a change when something is `at_risk`, and lets `unknown` findings through:
+
+```yaml
+name: Quantum Check
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+      - run: go install github.com/cybrsoldier/quantum-check/cmd/quantum-check@latest
+      - run: |
+          quantum-check code --format json . > "$RUNNER_TEMP/report.json" || true
+          jq -e '[.observations[] | select(.result == "at_risk")] | length == 0' "$RUNNER_TEMP/report.json"
+```
+
+If your project already has `at_risk` findings, remove `-e` first. Then it only tells you and does not stop anyone.
+
+</details>
+
+## How it works
+
+### Checking code
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+  <img src="docs/images/how-it-works-light.svg" width="100%" alt="Five steps inside a box labelled, your computer, your code stays here. 1 Open your folder, with no internet needed. 2 Choose the files it knows, secrets are skipped. 3 Read each file, never run it. 4 Sort into ready, at risk or unknown. 5 Report as plain text, JSON or an inventory.">
+</picture>
+
+1. **Open.** You name a folder. The tool looks only inside it and does not follow links out of it.
+2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env`.
+3. **Read.** It reads each file as text. It never runs your code, installs anything or opens a private key.
+4. **Sort.** It puts each finding under `ready`, `at_risk` or `unknown`. When it is not sure, it says `unknown`.
+5. **Report.** It tells you what it found, what it checked and what it left out.
+
+### Checking a website
+
+The tool knocks on the front door of your site two times.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/two-knocks-dark.svg">
+  <img src="docs/images/two-knocks-light.svg" width="100%" alt="Comic in two parts. First knock: the shield asks a door marked port 443, can you use the new lock, with post quantum methods? Yes means ready. Second knock: would you still take a visitor with only the old lock? Yes means at risk. This is common, because it lets older visitors in.">
+</picture>
+
+A well prepared site often answers yes to both. So you can see `ready` and `at_risk` in the same report, and that is normal. The second answer tells you that older visitors can still come in the old way.
+
+It also shows the TLS version and the certificate. It does not open your pages, log in or try passwords.
+
+### The parts inside
+
+For people who like to see how it is built:
+
+```mermaid
+flowchart TB
+    you["You<br/>one command"]
+
+    subgraph pc["Your computer"]
+        cli["Command<br/>cmd/quantum-check"]
+        code["Code check<br/>code"]
+        js["JavaScript reader<br/>separate process with a time limit"]
+        web["Website check<br/>web"]
+        engine["One shared result<br/>engine"]
+        report["Text and JSON report<br/>report"]
+        cbom["Inventory file<br/>cbom"]
+    end
+
+    files["Your folder"]
+    site["Your website<br/>port 443"]
+
+    you --> cli
+    cli --> code
+    cli --> web
+    files -->|"read only"| code
+    code <--> js
+    web <-->|"two connections"| site
+    code --> engine
+    web --> engine
+    engine --> report
+    engine --> cbom
+
+    classDef part fill:#e7f5ef,stroke:#386d60,color:#183d30
+    classDef outside fill:#fff4dd,stroke:#9e712f,color:#523917
+    class cli,code,js,web,engine,report,cbom part
+    class you,files,site outside
+```
+
+| Part | Its job |
+| --- | --- |
+| [`cmd/quantum-check`](cmd/quantum-check) | Reads your command and options |
+| [`code`](code) | Finds cryptography in code, dependency files, certificates and server settings |
+| [`web`](web) | Makes the two website connections |
+| [`engine`](engine) | Keeps every finding in one shape, with its place and its reason |
+| [`report`](report) | Writes the text and JSON reports |
+| [`cbom`](cbom) | Writes the inventory and checks it against the CycloneDX rules |
+| [`examples`](examples) | The made up bookshop |
 
 ## What it looks at
 
-**Code.** JavaScript, TypeScript, Python, Java and Go, common dependency files, certificates and public keys, and web and SSH server settings. It reads files and never runs them. It skips folders called `node_modules` and `.git`, links, and anything whose name suggests a secret, such as `.env` or a folder called `secrets`.
+| Area | What it reads |
+| --- | --- |
+| **Code** | JavaScript, TypeScript, Python, Java and Go |
+| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle` and `go.mod` |
+| **Certificates and keys** | Certificates and public keys. For a private key it only notes that the file is there |
+| **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config` |
+| **Websites** | Key exchange, TLS version and certificate, on port 443 |
 
-**Websites.** It opens two TLS connections to port 443 and reports the key exchange, the TLS version and the certificate. The second connection offers only the older methods, on purpose, to see whether the site still accepts them. Many sites do, for older visitors, so expect an `at_risk` line for it even on a well prepared site. It sends no web requests and no passwords.
+It looks for names such as RSA, elliptic curves, Ed25519, X25519, SHA-1, SHA-256, MD5, DES, RC4, AES and old TLS versions.
 
 ## What it cannot tell you
 
-- It finds known patterns. It can miss things, and it can point at code that is never used.
-- A `ready` website result is about that one connection. It does not cover the rest of the site, or the servers behind it.
-- It is not a certificate, an audit or a promise that you are safe from quantum computers.
+We would rather say this clearly than have you find out later.
 
-## Your data
+- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
+- **It can point at code nobody uses.** It sees the code, not what runs.
+- **It does not yet look for the new methods in code.** If you already use ML-KEM or ML-DSA in your code, the report will not show it as `ready`.
+- **A `ready` website is about that one connection.** It says nothing about the servers behind it.
+- **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 
-Code checks stay on your machine. Nothing is sent to us and there is no tracking. File names are hidden in reports unless you add `--show-paths`. Keep saved reports private, because they describe your systems.
+## Your code and your data
 
-## Exit codes
+- A code check stays on your computer. Nothing is sent to us, and there is no tracking.
+- A website check connects to the site you name and looks up its address. It contacts nobody else.
+- File names are hidden in reports unless you add `--show-paths`.
+- Keep saved reports private. They describe your systems.
+
+## Settings and exit codes
+
+You do not need any settings to start. If your project is very large, you can give the tool more time and room:
+
+```sh
+quantum-check code --timeout 2m --max-entries 200000 --max-total-bytes 1073741824 ./my-project
+```
+
+If the tool reaches a limit, it says what it could not check. [Settings](docs/settings.md) explains every option and its default.
+
+<details>
+<summary><b>Exit codes, for scripts</b></summary>
 
 | Code | Meaning |
 | --- | --- |
@@ -72,9 +339,12 @@ Code checks stay on your machine. Nothing is sent to us and there is no tracking
 
 Code 2 comes before code 1. A project with both `unknown` and `at_risk` results gives 2, so read the report, or its JSON form, and do not rely on code 1 alone.
 
-## Check your download
+</details>
 
-Each release has a `SHA256SUMS` file, a list of its parts, and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
+<details>
+<summary><b>Check that your download is really ours</b></summary>
+
+Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
 gh attestation verify quantum-check_0.1.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
@@ -82,8 +352,60 @@ gh attestation verify quantum-check_0.1.0_linux_amd64.tar.gz --repo cybrsoldier/
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Building it with Go avoids that.
 
-## Help and contributing
+</details>
 
-[Report a problem or suggest something](https://github.com/cybrsoldier/quantum-check/issues) · [Report a security problem privately](SECURITY.md) · [Contribute](CONTRIBUTING.md)
+## Questions people ask
 
-Quantum Check comes from the makers of [Cyber Soldier Quantum](https://cybrsoldier.com/quantum/). It is under the [Apache 2.0 license](LICENSE). [Third party notices](THIRD_PARTY_NOTICES.md)
+<details>
+<summary><b>Do I need to know cryptography?</b></summary>
+
+No. You can run it and read the list. For the `unknown` findings, it helps to ask the person who wrote the code.
+
+</details>
+
+<details>
+<summary><b>It found RSA. Am I in danger today?</b></summary>
+
+RSA with a good key size is still widely used, and no known quantum computer can break it today. See it as something to plan, not a reason to panic. Start with data that must stay private for many years. An old setting such as TLS 1.1 is different: it is weak already, so fix it soon.
+
+</details>
+
+<details>
+<summary><b>Does it fix my code?</b></summary>
+
+No. It only looks and never changes your files. You decide what to change.
+
+</details>
+
+<details>
+<summary><b>May I check any website?</b></summary>
+
+Please check only sites you own or have permission to check. That is why the command asks for `--authorized`.
+
+</details>
+
+<details>
+<summary><b>The report ends with "Official questions". What is that?</b></summary>
+
+Some public bodies publish questions to ask a vendor about post quantum cryptography. The note says how many of them a scan can help with, and how many need your own answers or our paid product, Cyber Soldier Quantum. A scan is never the whole answer.
+
+</details>
+
+<details>
+<summary><b>Is it really free?</b></summary>
+
+Yes. It is open source under the Apache 2.0 license, and you may use it at work. The same company makes [Cyber Soldier Quantum](https://cybrsoldier.com/quantum/), a paid product for larger organizations that want help planning the changes and proving them. You do not need it to use this tool.
+
+</details>
+
+## Help and contribute
+
+Found something wrong, or missing? That is very useful to us.
+
+- [Report a problem or share an idea](https://github.com/cybrsoldier/quantum-check/issues)
+- [Report a security problem privately](SECURITY.md)
+- [Change the code](CONTRIBUTING.md). Please use made up keys and names in tests, never real ones
+
+If Quantum Check helped you, a star helps other people find it.
+
+<sub>Made by the people behind [Cyber Soldier](https://cybrsoldier.com) · [Apache 2.0 license](LICENSE) · [Third party notices](THIRD_PARTY_NOTICES.md)</sub>
