@@ -90,6 +90,14 @@ That is all. There is no account, no key and nothing to set up. Put any options 
 <details>
 <summary><b>Want to try it on the bookshop first?</b></summary>
 
+The download has it inside. Open its folder and run this. On Windows, start with `.\quantum-check.exe`.
+
+```sh
+./quantum-check code --show-paths ./examples/pebble-books
+```
+
+If you have Go, this does the same:
+
 ```sh
 git clone https://github.com/cybrsoldier/quantum-check
 cd quantum-check
