@@ -1,5 +1,8 @@
 name: Release
 # A version tag makes a draft release. A person looks at it and publishes it.
+# Make the repository public before the first tag: the list of parts and the
+# signed build record need that. Tag the newest commit on main, because the
+# list of parts describes main.
 on:
   push:
     tags: ["v*"]
@@ -12,7 +15,6 @@ jobs:
       id-token: write
       attestations: write
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,10 +27,15 @@ jobs:
       - run: go test ./...
       - run: scripts/release.sh "${TAG#v}"
       - name: List of parts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > dist/parts.spdx.json
           cd dist && sha256sum parts.spdx.json >> SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
-      - run: gh release create "$TAG" dist/* --draft --verify-tag --title "Quantum Check ${TAG#v}" --generate-notes
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" dist/* --draft --verify-tag --title "Quantum Check ${TAG#v}" --generate-notes

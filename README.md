@@ -34,15 +34,19 @@ A short report in three parts:
 | --- | --- |
 | `ready` | The connection used a method made to resist quantum computers |
 | `at_risk` | A method a large quantum computer could break, or an outdated setting |
-| `unknown` | Something worth a look, where the code alone does not tell how it is used |
+| `unknown` | Something worth a look, where the tool alone does not tell whether it is a risk |
 
-Every report also says what was checked and what was left out. Add `--format json` for your own tools, or `--cbom inventory.cdx.json` to save an inventory in the CycloneDX 1.7 format.
+**Look at `unknown` too.** Only JavaScript code, server settings and website checks can give `at_risk` today. In Python, Java, Go and TypeScript, and in certificates and key files, even RSA is listed under `unknown`, for a person to check.
+
+Every report also says what was checked and what was left out. Add `--format json` for your own tools, or `--cbom inventory.cdx.json` to save an inventory in the CycloneDX 1.7 format. The inventory needs a new file name each time, so it never replaces an older one.
+
+The text report ends with a short note about official lists of questions for vendors. It says how many of them a scan can help with, and how many need our paid product, Cyber Soldier Quantum, or your own answers.
 
 ## What it looks at
 
-**Code.** JavaScript, TypeScript, Python, Java and Go, common dependency files, certificates and public keys, and web and SSH server settings. It reads files and never runs them.
+**Code.** JavaScript, TypeScript, Python, Java and Go, common dependency files, certificates and public keys, and web and SSH server settings. It reads files and never runs them. It skips folders called `node_modules` and `.git`, links, and anything whose name suggests a secret, such as `.env` or a folder called `secrets`.
 
-**Websites.** It opens two TLS connections to port 443 and reports the key exchange, the TLS version and the certificate. It sends no web requests and no passwords.
+**Websites.** It opens two TLS connections to port 443 and reports the key exchange, the TLS version and the certificate. The second connection offers only the older methods, on purpose, to see whether the site still accepts them. Many sites do, for older visitors, so expect an `at_risk` line for it even on a well prepared site. It sends no web requests and no passwords.
 
 ## What it cannot tell you
 
@@ -60,13 +64,13 @@ Code checks stay on your machine. Nothing is sent to us and there is no tracking
 | --- | --- |
 | 0 | Finished |
 | 1 | Finished with an `at_risk` result, when you use `--fail-on-risk` |
-| 2 | Finished, but part of it could not be checked |
+| 2 | Finished, but a result is `unknown` or part of it could not be checked |
 | 3 | A wrong option or input |
 | 4 | It could not run or save the report |
 | 5 | You did not confirm permission, or the site is not public |
 | 130 | Stopped by pressing Ctrl C twice |
 
-If part of a check could not be done, the exit code is 2 even when there are `at_risk` results. They are still in the report.
+Code 2 comes before code 1. A project with both `unknown` and `at_risk` results gives 2, so read the report, or its JSON form, and do not rely on code 1 alone.
 
 ## Check your download
 
