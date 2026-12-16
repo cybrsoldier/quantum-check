@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/cybrsoldier/quantum-check/cbom"
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+func TestServerSettingsDirectiveInterpretation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		body      string
+		atRisk    string
+		uncertain string
+	}{
+		{"explicit SSL", "ssl_protocols SSLv2 SSLv3 TLSv1.3;", "legacy TLS,legacy TLS", "TLS"},
+		{"Apache older builds", "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1", "", "legacy TLS,TLS,TLS"},
+		{"Apache implicit SSLv3", "SSLProtocol all -TLSv1 -TLSv1.1", "legacy TLS", "legacy TLS,TLS,TLS"},
+		{"Apache explicit SSLv2", "SSLProtocol all -SSLv2 +SSLv2 -SSLv3 -TLSv1 -TLSv1.1", "legacy TLS", "TLS,TLS"},
+		{"Apache exclusions", "SSLProtocol all -SSLv2 -SSLv3 -TLSv1.0 -TLSv1.1", "", "TLS,TLS"},
+		{"Apache ordered changes", "SSLProtocol all -all +TLSv1.1 +TLSv1.3", "legacy TLS", "TLS"},
+		{"Apache re-add", "SSLProtocol all -TLSv1 -SSLv2 -SSLv3 -TLSv1.1 +TLSv1", "legacy TLS", "TLS,TLS"},
+		{"OpenSSL MinProtocol", "MinProtocol=TLSv1.0", "legacy TLS", ""},
+		{"compound cipher names", "SSLCipherSuite RC4-SHA:DES-CBC3-SHA:EXP-RC4-MD5:DES-CBC-SHA", "RC4,DES,3DES,MD5,legacy TLS", ""},
+		{"cipher exact components", "ssl_ciphers TLS_DH_anon_WITH_RC4_128_MD5:TLS_RSA_WITH_NULL_SHA", "RC4,MD5,legacy TLS,legacy TLS", ""},
+		{"null and export selectors", "ssl_ciphers 'aNULL:eNULL:EXPORT';", "legacy TLS,legacy TLS,legacy TLS", ""},
+		{"substring negatives", "ssl_ciphers /xRC4/RC40:NOTDES:DESIGN-CBC-SHA:ANULLABLE:MD5SUM:EXPORTER;", "", ""},
+		{"cipher permanent removal", "ssl_ciphers 'RC4-SHA:!RC4:RC4-MD5';", "", ""},
+		{"cipher exact removal", "ssl_ciphers 'RC4-MD5:RC4-SHA:!RC4-MD5';", "RC4", ""},
+		{"cipher temporary removal", "ssl_ciphers 'DES:-DES:DES-CBC-SHA';", "DES", ""},
+		{"cipher reorder does not add", "ssl_ciphers 'DEFAULT:+RC4:+aNULL:+EXPORT';", "", ""},
+		{"anonymous cipher subset", "ssl_ciphers 'aNULL:!ADH';", "legacy TLS", ""},
+		{"unknown directives", "message = SSLProtocol SSLv3\nvalue = HostKeyAlgorithms ssh-rsa\n", "", ""},
+		{"inline nginx blocks", "server { ssl_protocols SSLv3; ssl_ciphers RC4-SHA; }", "legacy TLS,RC4", ""},
+		{"quoted nginx text", `set $message "x; ssl_ciphers RC4-SHA"; # ssl_protocols SSLv3;`, "", ""},
+		{"ssh addition", "KexAlgorithms +curve25519-sha256,diffie-hellman-group14-sha1", "SHA-1", ""},
+		{"ssh removal", "KexAlgorithms -curve25519-sha256,diffie-hellman-group14-sha1", "", ""},
+		{"ssh preference", "HostKeyAlgorithms ^ssh-rsa,rsa-sha2-512", "SHA-1", ""},
+		{"ssh certificate", "HostKeyAlgorithms = +ssh-rsa-cert-v01@openssh.com", "SHA-1", ""},
+		{"ssh modern names", "HostKeyAlgorithms rsa-sha2-512,ssh-ed25519", "", ""},
+		{"ssh cipher addition", "Ciphers +aes128-ctr,3des-cbc", "3DES", ""},
+		{"ssh mac removal", "MACs -hmac-sha2-256,hmac-md5", "", ""},
+		{"ssh mac addition", "MACs +hmac-sha1", "HMAC-SHA-1", ""},
+		{"ssh mac preference", "MACs ^hmac-sha1-etm@openssh.com,hmac-md5", "MD5,HMAC-SHA-1", ""},
+		{"ssh mac removal includes SHA1", "MACs -hmac-sha2-256,hmac-sha1", "", ""},
+		{"ssh invalid second operator", "MACs ^+hmac-sha1", "", ""},
+		{"initial semicolon comment", "; HostKeyAlgorithms ssh-rsa", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			items, overflow, _ := scanServerSettings([]byte("# fixture\n"+tc.body+"\n"), 50)
+			var atRisk, uncertain []string
+			for _, item := range items {
+				if item.Line != 2 || item.Source != "server_settings" || item.Kind != "CONFIGURED" ||
+					(!strings.Contains(item.Reason, "runtime use remain unobserved") && item.Reason != apacheImplicitSSLv2Reason) {
+					t.Fatalf("wrong configured evidence: %+v", item)
+				}
+				if item.Algorithm == "HMAC-SHA-1" && item.Purpose != "mac" {
+					t.Fatalf("HMAC was not classified as a MAC: %+v", item)
+				}
+				switch item.Result {
+				case engine.AtRisk:
+					atRisk = append(atRisk, item.Algorithm)
+				case engine.Unknown:
+					uncertain = append(uncertain, item.Algorithm)
+				default:
+					t.Fatalf("unexpected result %q", item.Result)
+				}
+			}
+			if overflow || strings.Join(atRisk, ",") != tc.atRisk || strings.Join(uncertain, ",") != tc.uncertain {
+				t.Fatalf("at risk %v and unknown %v, want %q and %q", atRisk, uncertain, tc.atRisk, tc.uncertain)
+			}
+		})
+	}
+}
+
+func TestApacheImplicitSSLv2ExplainsVersionEvenWhenSSLv3IsAtRisk(t *testing.T) {
+	items, _, _ := scanServerSettings([]byte("SSLProtocol all -TLSv1 -TLSv1.1"), 20)
+	if len(items) != 4 || items[0].Algorithm != "legacy TLS" || items[0].Result != engine.Unknown ||
+		items[0].Reason != "depends on the Apache version (2.4 removed SSLv2)" ||
+		items[1].Algorithm != "legacy TLS" || items[1].Result != engine.AtRisk || !strings.Contains(items[1].Reason, "SSLv3") {
+		t.Fatalf("Apache implicit SSLv2 and SSLv3 were not distinguished: %+v", items)
+	}
+}
+
+func TestServerSettingsSelectionAndFixtureRedaction(t *testing.T) {
+	root := t.TempDir()
+	fixtures := map[string]string{
+		"conf.d/tls.conf":                   "# comment\nssl_protocols SSLv3;\n",
+		"sub/sites-enabled/site.conf":       "SSLProtocol -all +TLSv1.1\n",
+		"sub/sites-available/default.conf":  "SSLCipherSuite DES-CBC3-SHA\n",
+		"mods-enabled/config.conf":          "# known path with unrelated content\n",
+		"sshd_config.d/legacy.conf":         "HostKeyAlgorithms ^ssh-rsa\n",
+		"arbitrary/custom-settings.conf":    "ssl_ciphers RC4-SHA; # synthetic-sensitive-value\n",
+		"ssl.conf":                          "SSLProtocol -all +SSLv2\n",
+		"arbitrary/no-known-directive.conf": "unrelated synthetic-sensitive-value TLSv1 # SSLProtocol SSLv2\n",
+		"arbitrary/unselected.txt":          "SSLProtocol SSLv3\n",
+		"sites-enabled/default":             "server {\n  ssl_protocols TLSv1.3;\n}\n",
+		"deep/sites-available/site":         "HostKeyAlgorithms +ssh-rsa\n",
+		"sites-available/unrelated":         "message = SSLProtocol SSLv3\n",
+		"sites-enabled/notes.txt":           "SSLProtocol SSLv3\n",
+		"mods-enabled/no-extension":         "SSLProtocol SSLv3\n",
+		"arbitrary/no-extension":            "SSLProtocol SSLv3\n",
+	}
+	for name, content := range fixtures {
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := engine.NewRun("code", "fixture", "server-settings")
+	if err := Scan(context.Background(), root, Defaults(), run); err != nil {
+		t.Fatal(err)
+	}
+	if run.Coverage.Selected != 9 || run.Coverage.Checked != 9 || run.Coverage.Excluded != 6 || len(run.Observations) != 8 {
+		t.Fatalf("unexpected file selection: %+v, items %+v", run.Coverage, run.Observations)
+	}
+	data, err := cbom.Build(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "synthetic-sensitive-value") || strings.Contains(string(data), "custom-settings.conf") {
+		t.Fatal("configuration output retained source data")
+	}
+}
+
+func TestSettingsReaderKeepsOnlyUnprotectedPrefix(t *testing.T) {
+	const before = "ssl_protocols TLSv1.3;\r\n"
+	const payload = "SYNTHETIC-CANARY\r\nssl_protocols SSLv3;\r\n"
+	for _, marker := range []string{
+		"[Interface]\r\n\tPrivateKey=", "PrivateKey ", "[Peer]\r\nPresharedKey\t", "# PrivateKey=",
+		"<key>\r\n", "<tls-auth>\n", "<tls-crypt>\n", "<tls-crypt-v2>\n", "<secret>\n", "<pkcs12>\n", "<auth-user-pass>\n",
+		"-----BEGIN ENCRYPTED PRIVATE KEY-----\n", "-----BEGIN OpenVPN Static key V1-----\n",
+	} {
+		t.Run(strings.TrimSpace(marker), func(t *testing.T) {
+			input := strings.NewReader(before + marker + payload)
+			content, protected, err := readSettingsPrefix(context.Background(), input)
+			if err != nil || !protected || !strings.HasPrefix(string(content), before) ||
+				strings.Contains(string(content), "SYNTHETIC-CANARY") || strings.Contains(string(content), "SSLv3") {
+				t.Fatal("settings reader retained data at or after the protected marker")
+			}
+		})
+	}
+	const unrelated = "PrivateKeyLocation=/fixture\nset $note '<key>';\nssl_protocols TLSv1.3;\n"
+	content, protected, err := readSettingsPrefix(context.Background(), strings.NewReader(unrelated))
+	if err != nil || protected || string(content) != unrelated {
+		t.Fatal("ordinary names or quoted text caused an early stop")
+	}
+	withBOM := strings.NewReader("\ufeffPrivateKey=" + payload)
+	if content, protected, err := readSettingsPrefix(context.Background(), withBOM); err != nil || !protected || len(content) != 0 {
+		t.Fatal("byte-order mark hid a protected directive")
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	input := strings.NewReader(before + payload)
+	if _, _, err := readSettingsPrefix(canceled, input); err != context.Canceled || input.Len() != len(before+payload) {
+		t.Fatal("canceled settings read consumed input")
+	}
+}
+
+func TestProtectedSettingsKeepOnlyPriorEvidenceAndReportGap(t *testing.T) {
+	for _, fixture := range []struct {
+		name, before string
+		want         int
+	}{
+		{"inline.conf", "ssl_protocols TLSv1.3;\n", 1},
+		{"sites-available/redacted", "", 0},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			root := t.TempDir()
+			name := filepath.Join(root, fixture.name)
+			if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+				t.Fatal(err)
+			}
+			body := fixture.before + "<tls-crypt>\nSYNTHETIC-CANARY\n</tls-crypt>\nssl_protocols SSLv3;\n"
+			if err := os.WriteFile(name, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			run := engine.NewRun("code", "fixture", "protected-settings")
+			if err := Scan(context.Background(), root, Defaults(), run); err != nil {
+				t.Fatal(err)
+			}
+			var redacted bool
+			for _, gap := range run.Coverage.Skipped {
+				if gap.Reason == protectedSettingsGap {
+					redacted = true
+				}
+			}
+			if !redacted || run.Coverage.Selected != 1 || run.Coverage.Checked != 0 || len(run.Observations) != fixture.want ||
+				(fixture.want != 0 && (run.Observations[0].Algorithm != "TLS" || run.Observations[0].Line != 1)) {
+				t.Fatalf("protected input did not leave bounded coverage: %+v %+v", run.Coverage, run.Observations)
+			}
+			data, err := cbom.Build(run)
+			if err != nil || strings.Contains(string(data), "SYNTHETIC-CANARY") || strings.Contains(string(data), "tls-crypt") {
+				t.Fatal("protected value or marker escaped the scanner")
+			}
+		})
+	}
+}
+
+func TestExtraConfigurationCandidateUsesReadAndFindingBudgets(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "any.conf"), []byte("ssl_protocols SSLv3 TLSv1.1 TLSv1.3;\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opts := Defaults()
+	opts.MaxFileBytes = 8
+	run := engine.NewRun("code", "fixture", "bounded-settings")
+	if err := Scan(context.Background(), root, opts, run); err != nil {
+		t.Fatal(err)
+	}
+	if run.Coverage.Checked != 0 || len(run.Observations) != 0 || !strings.Contains(run.Coverage.Skipped[0].Reason, "budget") {
+		t.Fatalf("configuration candidate bypassed input limit: %+v", run.Coverage)
+	}
+	opts = Defaults()
+	opts.MaxFindings = 1
+	run = engine.NewRun("code", "fixture", "bounded-settings")
+	if err := Scan(context.Background(), root, opts, run); err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, item := range run.Observations {
+		found = append(found, item.Algorithm)
+	}
+	if !reflect.DeepEqual(found, []string{"legacy TLS"}) || run.Coverage.Checked != 0 || len(run.Coverage.Skipped) == 0 {
+		t.Fatalf("configuration result limit not enforced: %+v %+v", run.Coverage, found)
+	}
+}

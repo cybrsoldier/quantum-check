@@ -1,0 +1,245 @@
+{
+  "catalogue": "2026-12-14",
+  "notice": "support says what can give evidence for each official question: scan, platform or input (only the organization can answer); scan_modes says which Quantum Check scans can. Evidence is not an answer; a person reviews each one.",
+  "lists": [
+    {
+      "code": "asd-2026",
+      "short": "ASD",
+      "title": "Post-quantum questions to ask your vendors",
+      "publisher": "Australian Signals Directorate's Australian Cyber Security Centre, with CISA and NSA",
+      "published": "July 2026, joint version November 2026",
+      "link": "https://www.cyber.gov.au/business-government/secure-design/quantum/post-quantum-questions-to-ask-your-vendors",
+      "questions": [
+        {
+          "code": "q01",
+          "group": "Locate and inventory",
+          "support": "scan",
+          "scan_modes": [
+            "code"
+          ]
+        },
+        {
+          "code": "q02",
+          "group": "Locate and inventory",
+          "support": "scan",
+          "scan_modes": [
+            "code"
+          ]
+        },
+        {
+          "code": "q03",
+          "group": "Locate and inventory",
+          "support": "scan",
+          "scan_modes": [
+            "code"
+          ]
+        },
+        {
+          "code": "q04",
+          "group": "Locate and inventory",
+          "support": "input"
+        },
+        {
+          "code": "q05",
+          "group": "Locate and inventory",
+          "support": "input"
+        },
+        {
+          "code": "q06",
+          "group": "Locate and inventory",
+          "support": "input"
+        },
+        {
+          "code": "q07",
+          "group": "Locate and inventory",
+          "support": "input"
+        },
+        {
+          "code": "q08",
+          "group": "Assess risk",
+          "support": "scan",
+          "scan_modes": [
+            "code",
+            "web"
+          ]
+        },
+        {
+          "code": "q09",
+          "group": "Assess risk",
+          "support": "platform"
+        },
+        {
+          "code": "q10",
+          "group": "Assess risk",
+          "support": "platform"
+        },
+        {
+          "code": "q11",
+          "group": "Assess risk",
+          "support": "scan",
+          "scan_modes": [
+            "code",
+            "web"
+          ]
+        },
+        {
+          "code": "q12",
+          "group": "Assess risk",
+          "support": "input"
+        },
+        {
+          "code": "q13",
+          "group": "Assess risk",
+          "support": "scan",
+          "scan_modes": [
+            "code",
+            "web"
+          ]
+        },
+        {
+          "code": "q14",
+          "group": "Triage and prioritise",
+          "support": "input"
+        },
+        {
+          "code": "q15",
+          "group": "Triage and prioritise",
+          "support": "input"
+        },
+        {
+          "code": "q16",
+          "group": "Triage and prioritise",
+          "support": "platform"
+        },
+        {
+          "code": "q17",
+          "group": "Triage and prioritise",
+          "support": "input"
+        },
+        {
+          "code": "q18",
+          "group": "Implement",
+          "support": "input"
+        },
+        {
+          "code": "q19",
+          "group": "Implement",
+          "support": "input"
+        },
+        {
+          "code": "q20",
+          "group": "Implement",
+          "support": "input"
+        },
+        {
+          "code": "q21",
+          "group": "Implement",
+          "support": "input"
+        },
+        {
+          "code": "q22",
+          "group": "Implement",
+          "support": "input"
+        },
+        {
+          "code": "q23",
+          "group": "Implement",
+          "support": "input"
+        },
+        {
+          "code": "q24",
+          "group": "Communicate",
+          "support": "input"
+        },
+        {
+          "code": "q25",
+          "group": "Communicate",
+          "support": "input"
+        },
+        {
+          "code": "q26",
+          "group": "Communicate",
+          "support": "input"
+        },
+        {
+          "code": "q27",
+          "group": "Communicate",
+          "support": "input"
+        },
+        {
+          "code": "q28",
+          "group": "Communicate",
+          "support": "platform"
+        },
+        {
+          "code": "q29",
+          "group": "Communicate",
+          "support": "input"
+        }
+      ]
+    },
+    {
+      "code": "auscert-1-0",
+      "short": "AUSCERT",
+      "title": "Vendor Post-Quantum Cryptography Assessment Questionnaire v1.0",
+      "publisher": "AUSCERT",
+      "published": "August 2026",
+      "link": "https://auscert.org.au/wp-content/uploads/2026/08/Vendor-Post-Quantum-Cryptography-PQC-Assessment-Questionnaire-v1.0.pdf",
+      "questions": [
+        {
+          "code": "q01",
+          "group": "Governance and visibility",
+          "support": "input"
+        },
+        {
+          "code": "q02",
+          "group": "Governance and visibility",
+          "support": "scan",
+          "scan_modes": [
+            "code"
+          ]
+        },
+        {
+          "code": "q03",
+          "group": "Governance and visibility",
+          "support": "input"
+        },
+        {
+          "code": "q04",
+          "group": "Technical readiness",
+          "support": "platform"
+        },
+        {
+          "code": "q05",
+          "group": "Technical readiness",
+          "support": "platform"
+        },
+        {
+          "code": "q06",
+          "group": "Technical readiness",
+          "support": "input"
+        },
+        {
+          "code": "q07",
+          "group": "Technical readiness",
+          "support": "input"
+        },
+        {
+          "code": "q08",
+          "group": "Supply chain and legacy",
+          "support": "input"
+        },
+        {
+          "code": "q09",
+          "group": "Supply chain and legacy",
+          "support": "input"
+        },
+        {
+          "code": "q10",
+          "group": "Supply chain and legacy",
+          "support": "input"
+        }
+      ]
+    }
+  ]
+}

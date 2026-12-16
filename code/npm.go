@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"encoding/json"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+type declarations struct {
+	Dependencies         map[string]string `json:"dependencies"`
+	DevDependencies      map[string]string `json:"devDependencies"`
+	OptionalDependencies map[string]string `json:"optionalDependencies"`
+	PeerDependencies     map[string]string `json:"peerDependencies"`
+}
+
+type packageEntry struct {
+	declarations
+	Version string `json:"version"`
+	Link    bool   `json:"link"`
+	Name    string `json:"name"`
+}
+
+type npmLock struct {
+	Version  int                     `json:"lockfileVersion"`
+	Packages map[string]packageEntry `json:"packages"`
+}
+
+var cryptoPackages = []string{
+	"@noble/ciphers", "@noble/curves", "@noble/hashes", "@noble/post-quantum",
+	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "elliptic", "hash.js",
+	"jose", "jsrsasign", "jsonwebtoken", "md5", "node-forge", "sha1", "tweetnacl",
+}
+
+var semver = regexp.MustCompile(`^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:-(?:alpha|beta|rc|next|canary|dev|preview)(?:[.-][0-9]{1,8}){0,3})?$`)
+
+func (d declarations) includes(name string) bool {
+	for _, collection := range []map[string]string{d.Dependencies, d.DevDependencies, d.OptionalDependencies, d.PeerDependencies} {
+		if _, found := collection[name]; found {
+			return true
+		}
+	}
+	return false
+}
+
+func scanManifest(content []byte, limit int) ([]engine.Observation, bool, string) {
+	var manifest *declarations
+	if err := json.Unmarshal(content, &manifest); err != nil || manifest == nil {
+		return nil, false, "npm manifest JSON is invalid"
+	}
+	groups := []struct {
+		name     string
+		versions map[string]string
+	}{
+		{"production", manifest.Dependencies},
+		{"development", manifest.DevDependencies},
+		{"optional", manifest.OptionalDependencies},
+		{"peer", manifest.PeerDependencies},
+	}
+	var result []engine.Observation
+	for _, name := range cryptoPackages {
+		for _, group := range groups {
+			spec, found := group.versions[name]
+			if !found {
+				continue
+			}
+			if len(result) == limit {
+				return result, true, ""
+			}
+			result = append(result, packageObservation("npm_manifest", name, spec, "declared_"+group.name, "runtime use and installed version are outside declaration evidence"))
+		}
+	}
+	return result, false, ""
+}
+
+func scanLock(content []byte, limit int) ([]engine.Observation, bool, string) {
+	var lock npmLock
+	if err := json.Unmarshal(content, &lock); err != nil {
+		return nil, false, "npm lockfile JSON is invalid"
+	}
+	if lock.Version != 2 && lock.Version != 3 {
+		return nil, false, "only npm lockfile versions 2 and 3 are covered"
+	}
+	project, found := lock.Packages[""]
+	if !found {
+		return nil, false, "npm lockfile has no root package entry"
+	}
+
+	var result []engine.Observation
+	keys := make([]string, 0, len(lock.Packages))
+	for key := range lock.Packages {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		name := strings.TrimPrefix(key, "node_modules/")
+		if before, after, found := strings.Cut(name, "/node_modules/"); found && before != "" {
+			name = after
+			if at := strings.LastIndex(name, "/node_modules/"); at >= 0 {
+				name = name[at+len("/node_modules/"):]
+			}
+		} else if name == key {
+			continue
+		}
+		if !slices.Contains(cryptoPackages, name) {
+			continue
+		}
+		if len(result) == limit {
+			return result, true, ""
+		}
+		relation := "lockfile_nonroot"
+		if key == "node_modules/"+name && project.includes(name) {
+			relation = "lockfile_direct"
+		}
+		entry := lock.Packages[key]
+		version := entry.Version
+		if entry.Name != "" && entry.Name != name {
+			relation = "lockfile_alias"
+			version = ""
+		}
+		if entry.Link || !semver.MatchString(version) {
+			version = ""
+		}
+		result = append(result, packageObservation("npm_lockfile", name, version, relation, "lockfile resolution only; runtime loading and usage are unobserved"))
+	}
+	return result, false, ""
+}
+
+func packageObservation(source, name, version, relation, reason string) engine.Observation {
+	if !engine.ValidDeclaredVersion(version) {
+		version = ""
+	}
+	return engine.Observation{
+		Source: source, Kind: "CONFIGURED", Confidence: "CONFIRMED", Purpose: "dependency_inventory",
+		Package: name, Version: version, Relation: relation, Result: engine.Unknown, Reason: reason,
+	}
+}

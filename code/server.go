@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"context"
+	"path"
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+func namedServerSettings(name string) bool {
+	switch strings.ToLower(path.Base(name)) {
+	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf":
+		return true
+	}
+	if !strings.EqualFold(path.Ext(name), ".conf") {
+		return false
+	}
+	for directory := range strings.SplitSeq(path.Dir(name), "/") {
+		switch directory {
+		case "conf.d", "sites-enabled", "sites-available", "mods-enabled", "sshd_config.d":
+			return true
+		}
+	}
+	return false
+}
+
+const apacheImplicitSSLv2Reason = "depends on the Apache version (2.4 removed SSLv2)"
+
+func scanServerSettings(raw []byte, limit int) ([]engine.Observation, bool, bool) {
+	return scanServerSettingsContext(context.Background(), raw, limit)
+}
+
+func scanServerSettingsContext(ctx context.Context, raw []byte, limit int) ([]engine.Observation, bool, bool) {
+	work := parseWork{ctx: ctx}
+	var items []engine.Observation
+	var recognized bool
+	lineNumber := 0
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if ctx.Err() != nil {
+			break
+		}
+		lineNumber++
+		if lineNumber == 1 {
+			line = strings.TrimPrefix(line, settingsBOM)
+		}
+		for directive := range settingsDirectives(&work, line) {
+			finding, known := serverDirective(&work, directive)
+			recognized = recognized || known
+			for _, f := range finding {
+				if len(items) >= limit {
+					return items, true, recognized
+				}
+				purpose := f.purpose
+				if purpose == "" {
+					purpose = "protocol_configuration"
+				}
+				reason := f.reason
+				if reason != apacheImplicitSSLv2Reason {
+					reason += "; build support, effective policy and runtime use remain unobserved"
+				}
+				items = append(items, engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Confidence: "CONFIRMED",
+					Purpose: purpose, Algorithm: f.algorithm, Result: f.result, Line: lineNumber,
+					Reason: reason})
+			}
+		}
+	}
+	return items, false, recognized
+}
+
+// NGINX can put more than one directive on a line. Split only at unquoted
+// delimiters; quoted values and comments cannot introduce a directive.
+func settingsDirectives(work *parseWork, line string) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		if strings.HasPrefix(strings.TrimSpace(line), ";") {
+			return
+		}
+		var quote rune
+		var escaped bool
+		start := 0
+		for i, r := range line {
+			if !work.more() {
+				return
+			}
+			switch {
+			case escaped:
+				escaped = false
+			case r == '\\':
+				escaped = true
+			case quote != 0:
+				if r == quote {
+					quote = 0
+				}
+			case r == '"' || r == '\'':
+				quote = r
+			case r == '#':
+				yield(line[start:i])
+				return
+			case r == ';' || r == '{' || r == '}':
+				if !yield(line[start:i]) {
+					return
+				}
+				start = i + 1
+			}
+		}
+		if quote == 0 {
+			yield(line[start:])
+		}
+	}
+}
+
+type serverFinding struct {
+	algorithm string
+	result    string
+	reason    string
+	purpose   string
+}
+
+func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) {
+	directive = strings.TrimSpace(directive)
+	end := strings.IndexAny(directive, " \t\r=")
+	if end < 0 {
+		return nil, false
+	}
+	key := strings.ToLower(directive[:end])
+	value := strings.TrimLeft(directive[end:], " \t\r=")
+	switch key {
+	case "sslprotocol":
+		return protocolFindings(work, value, true), true
+	case "ssl_protocols", "minprotocol", "maxprotocol":
+		return protocolFindings(work, value, false), true
+	case "ssl_ciphers", "sslciphersuite", "cipherstring", "ciphersuites":
+		return cipherFindings(openSSLRisks(work, value)), true
+	case "kexalgorithms", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "pubkeyacceptedkeytypes", "hostbasedacceptedalgorithms", "casignaturealgorithms":
+		return sshFindings(work, value, "keys"), true
+	case "ciphers", "macs":
+		return sshFindings(work, value, key), true
+	default:
+		return nil, false
+	}
+}
+
+func settingValues(work *parseWork, value string) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		start := 0
+		for i := range len(value) {
+			if !work.more() {
+				return
+			}
+			switch value[i] {
+			case ' ', '\t', '\r', ',', ':', '"', '\'':
+				if i > start && !yield(value[start:i]) {
+					return
+				}
+				start = i + 1
+			}
+		}
+		if len(value) > start {
+			yield(value[start:])
+		}
+	}
+}
+
+type protocols uint8
+
+const (
+	ssl2 protocols = 1 << iota
+	ssl3
+	tls10
+	tls11
+	tls12
+	tls13
+	allApacheProtocols = ssl2 | ssl3 | tls10 | tls11 | tls12 | tls13
+)
+
+func protocolOption(option string, apache bool) protocols {
+	switch strings.ToLower(option) {
+	case "sslv2", "sslv2.0":
+		return ssl2
+	case "sslv3", "sslv3.0":
+		return ssl3
+	case "tlsv1", "tlsv1.0":
+		return tls10
+	case "tlsv1.1":
+		return tls11
+	case "tlsv1.2":
+		return tls12
+	case "tlsv1.3":
+		return tls13
+	case "all":
+		if apache {
+			// Older Apache builds include SSLv2. The directive alone does not
+			// establish which server and library versions are actually in use.
+			return allApacheProtocols
+		}
+	}
+	return 0
+}
+
+func protocolFindings(work *parseWork, value string, apache bool) []serverFinding {
+	var wanted, byAll protocols
+	for item := range settingValues(work, value) {
+		name, remove := strings.CutPrefix(item, "-")
+		if !remove {
+			name, _ = strings.CutPrefix(item, "+")
+		}
+		option := protocolOption(name, apache)
+		switch {
+		case remove:
+			wanted &^= option
+			byAll &^= option
+		case option == allApacheProtocols:
+			byAll |= option &^ wanted
+			wanted |= option
+		default:
+			wanted |= option
+			byAll &^= option
+		}
+	}
+	var found []serverFinding
+	for _, option := range [...]struct {
+		bit  protocols
+		name string
+	}{
+		{ssl2, "SSLv2"}, {ssl3, "SSLv3"}, {tls10, "TLS 1.0"},
+		{tls11, "TLS 1.1"}, {tls12, "TLS 1.2"}, {tls13, "TLS 1.3"},
+	} {
+		if wanted&option.bit == 0 {
+			continue
+		}
+		algorithm, result := "TLS", engine.Unknown
+		if option.bit < tls12 {
+			algorithm, result = "legacy TLS", engine.AtRisk
+		}
+		reason := option.name + " selected by the configured directive"
+		if byAll&option.bit != 0 {
+			reason = "Apache all can select " + option.name
+			if option.bit == ssl2 {
+				result, reason = engine.Unknown, apacheImplicitSSLv2Reason
+			}
+		}
+		found = append(found, serverFinding{algorithm: algorithm, result: result, reason: reason})
+	}
+	return found
+}
+
+type cipherRisks uint8
+
+const (
+	riskRC4 cipherRisks = 1 << iota
+	riskDES
+	risk3DES
+	riskMD5
+	riskNullEncryption
+	riskNullAuth
+	riskExport
+)
+
+var cipherKinds = [...]struct {
+	bit       cipherRisks
+	algorithm string
+	reason    string
+}{
+	{riskRC4, "RC4", "RC4 cipher option configured"},
+	{riskDES, "DES", "single DES cipher option configured"},
+	{risk3DES, "3DES", "triple DES cipher option configured"},
+	{riskMD5, "MD5", "MD5 option configured"},
+	{riskNullEncryption, "legacy TLS", "null encryption cipher option configured"},
+	{riskNullAuth, "legacy TLS", "unauthenticated cipher option configured"},
+	{riskExport, "legacy TLS", "export-grade cipher option configured"},
+}
+
+func cipherFindings(risks cipherRisks) []serverFinding {
+	var found []serverFinding
+	for _, kind := range cipherKinds {
+		if risks&kind.bit != 0 {
+			found = append(found, serverFinding{algorithm: kind.algorithm, result: engine.AtRisk, reason: kind.reason})
+		}
+	}
+	return found
+}
+
+func cipherComponent(component string) cipherRisks {
+	switch component {
+	case "RC4", "ARCFOUR", "ARCFOUR128", "ARCFOUR256":
+		return riskRC4
+	case "DES":
+		return riskDES
+	case "3DES", "CBC3", "DES3":
+		return risk3DES
+	case "MD5":
+		return riskMD5
+	case "NULL", "ENULL":
+		return riskNullEncryption
+	case "ANULL", "ANON", "ADH", "AECDH":
+		return riskNullAuth
+	case "EXPORT", "EXPORT40", "EXPORT56", "EXP":
+		return riskExport
+	default:
+		return 0
+	}
+}
+
+func cipherNameRisks(name string) cipherRisks {
+	var risks cipherRisks
+	for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' || r == '+' }) {
+		risks |= cipherComponent(part)
+	}
+	if risks&risk3DES != 0 {
+		risks &^= riskDES
+	}
+	return risks
+}
+
+func cipherSelectorGroup(name string) cipherRisks {
+	switch name {
+	case "RC4", "DES", "3DES", "MD5", "NULL", "ENULL", "ANULL", "EXPORT", "EXP":
+		return cipherComponent(name)
+	}
+	return 0
+}
+
+type cipherSelection struct {
+	risks cipherRisks
+	index int
+}
+
+// Track explicit weak additions, their removals and known single-selector
+// groups. OpenSSL defaults, availability and intersection expansion are
+// outside this textual check.
+func openSSLRisks(work *parseWork, value string) cipherRisks {
+	selected := make(map[string]cipherSelection)
+	permanent := make(map[string]bool)
+	var permanentlyRemoved cipherRisks
+	var groupRemoved [len(cipherKinds)]int
+	index := 0
+	for token := range settingValues(work, value) {
+		index++
+		token = strings.ToUpper(token)
+		name := strings.TrimPrefix(strings.TrimPrefix(token, "!"), "-")
+		switch token[0] {
+		case '+', '@':
+			// OpenSSL's leading plus only reorders already selected ciphers.
+		case '!', '-':
+			delete(selected, name)
+			group := cipherSelectorGroup(name)
+			for j, kind := range cipherKinds {
+				if group == kind.bit {
+					groupRemoved[j] = index
+				}
+			}
+			if token[0] == '!' {
+				permanent[name] = true
+				permanentlyRemoved |= group
+			}
+		default:
+			risks := cipherNameRisks(name)
+			if risks != 0 && !permanent[name] && risks&permanentlyRemoved == 0 {
+				selected[name] = cipherSelection{risks: risks, index: index}
+			}
+		}
+	}
+	var risks cipherRisks
+	for _, item := range selected {
+		if !work.more() {
+			break
+		}
+		removed := false
+		for j, kind := range cipherKinds {
+			removed = removed || item.risks&kind.bit != 0 && groupRemoved[j] > item.index
+		}
+		if !removed {
+			risks |= item.risks
+		}
+	}
+	return risks
+}
+
+func sshFindings(work *parseWork, value, kind string) []serverFinding {
+	// OpenSSH applies the leading operator to the entire comma-separated
+	// list. A removal list does not configure any of its named entries.
+	value = strings.TrimLeft(value, " \t\r\"'")
+	if strings.HasPrefix(value, "-") {
+		return nil
+	}
+	if strings.HasPrefix(value, "+") || strings.HasPrefix(value, "^") {
+		value = value[1:]
+	}
+	var risks cipherRisks
+	var sha1, hmacSHA1 bool
+	for name := range settingValues(work, value) {
+		if strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "^") {
+			continue
+		}
+		switch kind {
+		case "ciphers":
+			risks |= cipherNameRisks(strings.ToUpper(name))
+		case "macs":
+			switch strings.ToLower(name) {
+			case "hmac-sha1", "hmac-sha1-96", "hmac-sha1-etm@openssh.com", "hmac-sha1-96-etm@openssh.com":
+				hmacSHA1 = true
+			default:
+				risks |= cipherNameRisks(strings.ToUpper(name)) & riskMD5
+			}
+		default:
+			switch strings.ToLower(name) {
+			case "ssh-rsa", "ssh-rsa-cert-v01@openssh.com", "diffie-hellman-group1-sha1",
+				"diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1":
+				sha1 = true
+			}
+		}
+	}
+	if sha1 {
+		return []serverFinding{{algorithm: "SHA-1", result: engine.AtRisk, reason: "SHA-1 based SSH option configured"}}
+	}
+	found := cipherFindings(risks)
+	if kind == "macs" {
+		for i := range found {
+			found[i].purpose = "mac"
+		}
+	}
+	if hmacSHA1 {
+		found = append(found, serverFinding{algorithm: "HMAC-SHA-1", result: engine.AtRisk,
+			reason: "legacy HMAC-SHA-1 option configured", purpose: "mac"})
+	}
+	return found
+}
