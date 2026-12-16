@@ -19,8 +19,6 @@
   <a href="#questions-people-ask">Questions</a>
 </p>
 
-# Quantum Check
-
 **Quantum Check shows where your code and your website use cryptography that a large quantum computer could break one day.** It is a small free tool. You run it on your own computer, it makes a list, and your code never leaves your machine.
 
 ## What it is, in one minute
@@ -220,7 +218,7 @@ If your project already has `at_risk` findings, remove `-e` first. Then it only 
 
 1. **Open.** You name a folder. The tool looks only inside it and does not follow links out of it.
 2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env`.
-3. **Read.** It reads each file as text. It never runs your code, installs anything or opens a private key.
+3. **Read.** It reads each file as text. It never runs your code or installs anything. For a private key, it only notes that the file is there.
 4. **Sort.** It puts each finding under `ready`, `at_risk` or `unknown`. When it is not sure, it says `unknown`.
 5. **Report.** It tells you what it found, what it checked and what it left out.
 
@@ -239,13 +237,14 @@ It also shows the TLS version and the certificate. It does not open your pages, 
 
 ### The parts inside
 
-For people who like to see how it is built:
+For people who like to see how it is built. Everything inside the large box is on your computer.
 
 ```mermaid
 flowchart TB
     you["You<br/>one command"]
 
-    subgraph pc["Your computer"]
+    subgraph pc[" "]
+        files["Your folder"]
         cli["Command<br/>cmd/quantum-check"]
         code["Code check<br/>code"]
         js["JavaScript reader<br/>separate process with a time limit"]
@@ -255,13 +254,12 @@ flowchart TB
         cbom["Inventory file<br/>cbom"]
     end
 
-    files["Your folder"]
     site["Your website<br/>port 443"]
 
     you --> cli
+    files -->|"read only"| code
     cli --> code
     cli --> web
-    files -->|"read only"| code
     code <--> js
     web <-->|"two connections"| site
     code --> engine
@@ -271,8 +269,10 @@ flowchart TB
 
     classDef part fill:#e7f5ef,stroke:#386d60,color:#183d30
     classDef outside fill:#fff4dd,stroke:#9e712f,color:#523917
+    classDef folder fill:#eaf1ff,stroke:#4969a8,color:#142848
     class cli,code,js,web,engine,report,cbom part
-    class you,files,site outside
+    class you,site outside
+    class files folder
 ```
 
 | Part | Its job |
