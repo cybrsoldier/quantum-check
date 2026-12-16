@@ -80,7 +80,7 @@ func officialQuestionCounts(mode string) (QuestionCounts, error) {
 	return counts, nil
 }
 
-// questionLine is the free report's count (D46). It promises evidence only,
+// questionLine is the report's count of official questions. It promises evidence only,
 // never an answer, and never says compliant.
 func questionLine(mode string, partial bool) string {
 	counts, err := officialQuestionCounts(mode)
