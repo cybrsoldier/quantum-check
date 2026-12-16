@@ -1,0 +1,26 @@
+#!/bin/sh
+# Builds the downloads for one version into dist/: scripts/release.sh 0.1.0
+set -eu
+version=$1
+grep -q "^var version = \"$version\"$" cmd/quantum-check/main.go || {
+  echo "Set version to \"$version\" in cmd/quantum-check/main.go first." >&2
+  exit 1
+}
+mkdir dist
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+  os=${target%/*} arch=${target#*/}
+  name=quantum-check_${version}_${os}_${arch}
+  program=quantum-check
+  if [ "$os" = windows ]; then program=quantum-check.exe; fi
+  mkdir "dist/$name"
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "dist/$name/$program" ./cmd/quantum-check
+  cp -R README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md licenses "dist/$name/"
+  if [ "$os" = windows ]; then
+    (cd dist && zip -qr "$name.zip" "$name")
+  else
+    tar -czf "dist/$name.tar.gz" -C dist "$name"
+  fi
+  rm -r "dist/$name"
+done
+cd dist
+sha256sum ./*.tar.gz ./*.zip | sed 's|\./||' > SHA256SUMS

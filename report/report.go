@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package report
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+func Write(w io.Writer, run *engine.Run, format string) error {
+	if format == "json" {
+		encoder := json.NewEncoder(w)
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(run)
+	}
+
+	var output bytes.Buffer
+	fmt.Fprintf(&output, "Quantum Check %s · %s\n", run.Build, run.Mode)
+	fmt.Fprintf(&output, "Scope: %s · %s\n", run.Target, run.StartedAt.Format("2006-01-02 15:04:05 UTC"))
+	if run.SourceRevision != "" {
+		fmt.Fprintf(&output, "Revision: %s\n", run.SourceRevision)
+	}
+	fmt.Fprintf(&output, "Coverage: %d checked / %d selected · %d entries visited · %d excluded\n",
+		run.Coverage.Checked, run.Coverage.Selected, run.Coverage.Visited, run.Coverage.Excluded)
+
+	for _, entry := range run.TLS {
+		fmt.Fprintf(&output, "\nTLS profile: %s\n", entry.Profile)
+		fmt.Fprintf(&output, "  Key establishment: %s · %s · %s\n", entry.Result, entry.Group, entry.Reason)
+		fmt.Fprintf(&output, "  Peer authentication: %s", entry.PeerStatus)
+		if entry.PublicKey != "" {
+			fmt.Fprintf(&output, " · %s · %d bits · certificate signature %s", entry.PublicKey, entry.PublicKeyBits, entry.Signature)
+		}
+		fmt.Fprintln(&output)
+		if entry.Version != "" {
+			fmt.Fprintf(&output, "  Connection: %s · %s · %s\n", entry.Version, entry.Cipher, entry.AddressFamily)
+		}
+	}
+
+	if run.Mode == "code" {
+		for _, verdict := range []string{engine.Ready, engine.AtRisk, engine.Unknown} {
+			fmt.Fprintf(&output, "\n%s\n", verdict)
+			for _, observation := range run.Observations {
+				if observation.Result == verdict {
+					line := ""
+					if observation.Line > 0 {
+						line = fmt.Sprintf(":%d", observation.Line)
+					}
+					fmt.Fprintf(&output, "  %s%s · %s %s %s %s · %s\n", observation.Locator, line,
+						observation.Algorithm, observation.Package, observation.Version, observation.Purpose, observation.Reason)
+					if observation.Fingerprint != "" {
+						fmt.Fprintf(&output, "    SHA-256 %s · %d bits\n", observation.Fingerprint, observation.Bits)
+					}
+					if observation.NotBefore != "" {
+						fmt.Fprintf(&output, "    Valid from %s to %s\n", observation.NotBefore, observation.NotAfter)
+					}
+				}
+			}
+		}
+	}
+	for _, gap := range run.Coverage.Skipped {
+		fmt.Fprintf(&output, "  unknown · %s · %s\n", gap.Locator, gap.Reason)
+	}
+	for _, limitation := range run.Limitations {
+		fmt.Fprintf(&output, "  Scope note: %s\n", limitation)
+	}
+	output.WriteString(questionLine(run.Mode, run.Coverage.Checked < run.Coverage.Selected || len(run.Coverage.Skipped) > 0))
+	_, err := output.WriteTo(w)
+	return err
+}

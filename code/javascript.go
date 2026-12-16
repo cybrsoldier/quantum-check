@@ -1,0 +1,464 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"bytes"
+	"context"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+	"github.com/tdewolff/parse/v2"
+	"github.com/tdewolff/parse/v2/js"
+)
+
+const namespace = "*"
+
+const (
+	jsEncodingGap      = "source encoding is unsupported"
+	jsSyntaxGap        = "JavaScript syntax could not be fully parsed"
+	jsDeadlineGap      = "scan deadline reached during JavaScript parsing"
+	jsArgumentMissing  = "algorithm argument is unavailable"
+	jsArgumentComputed = "algorithm is computed or outside literal rule coverage"
+	jsKeyGeneration    = "classical key generation in supported source syntax"
+	jsECDH             = "classical ECDH in supported source syntax"
+	jsRSASignature     = "classical RSA signature in supported source syntax"
+	jsHashUncertain    = "static hashing call does not establish security or checksum purpose"
+	jsLegacyHash       = "legacy hash in a security-related operation"
+)
+
+type jsRules struct {
+	ctx             context.Context
+	tokens          []*byte
+	directLocations map[string]int
+	source          []byte
+	imports         map[string]string
+	requires        map[*js.Var]string
+	findings        []engine.Observation
+	limit           int
+	overflow        bool
+	collect         bool
+}
+
+func scanJavaScript(source []byte, limit int) ([]engine.Observation, bool, string) {
+	return scanJavaScriptContext(context.Background(), source, limit)
+}
+
+// The CLI runs this work in a supervised process. The underlying AST parser
+// accepts no context. These checks also let in-process callers interrupt our
+// own source walking and location recovery.
+func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]engine.Observation, bool, string) {
+	if ctx.Err() != nil {
+		return nil, false, jsDeadlineGap
+	}
+	if !utf8.Valid(source) {
+		return nil, false, jsEncodingGap
+	}
+	input := parse.NewInputBytes(source)
+	defer input.Restore()
+	tree, err := js.Parse(input, js.Options{})
+	if ctx.Err() != nil {
+		return nil, false, jsDeadlineGap
+	}
+	if err != nil {
+		items, overflow, _ := lexicalSource(ctx, "javascript")(source, limit)
+		if ctx.Err() != nil {
+			return nil, false, jsDeadlineGap
+		}
+		return items, overflow, jsSyntaxGap
+	}
+	rules := jsRules{
+		ctx:    ctx,
+		source: input.Bytes(), imports: make(map[string]string), requires: make(map[*js.Var]string),
+		limit: limit, collect: true,
+	}
+	js.Walk(&rules, tree)
+	rules.collect = false
+	js.Walk(&rules, tree)
+	rules.setLocations()
+	if ctx.Err() != nil {
+		return nil, false, jsDeadlineGap
+	}
+	return rules.findings, rules.overflow, ""
+}
+
+func (r *jsRules) Enter(node js.INode) js.IVisitor {
+	if r.overflow || r.ctx.Err() != nil {
+		return nil
+	}
+	if r.collect {
+		switch n := node.(type) {
+		case *js.ImportStmt:
+			r.addImports(n)
+		case *js.VarDecl:
+			r.addRequires(n)
+		}
+		return r
+	}
+	if call, ok := node.(*js.CallExpr); ok {
+		r.inspect(call)
+	}
+	return r
+}
+
+func (*jsRules) Exit(js.INode) {}
+
+func rootVar(variable *js.Var) *js.Var {
+	for variable.Link != nil {
+		variable = variable.Link
+	}
+	return variable
+}
+
+func quoted(data []byte) string {
+	if len(data) < 2 || (data[0] != '\'' && data[0] != '"') || data[len(data)-1] != data[0] {
+		return ""
+	}
+	if bytes.ContainsRune(data, '\\') {
+		return ""
+	}
+	return string(data[1 : len(data)-1])
+}
+
+func isNodeCrypto(module string) bool {
+	return module == "node:crypto" || module == "crypto"
+}
+
+func (r *jsRules) addImports(stmt *js.ImportStmt) {
+	if !isNodeCrypto(quoted(stmt.Module)) {
+		return
+	}
+	if len(stmt.Default) > 0 {
+		r.imports[string(stmt.Default)] = namespace
+	}
+	for _, alias := range stmt.List {
+		if len(alias.Binding) == 0 {
+			continue
+		}
+		name := string(alias.Name)
+		if name == "" {
+			name = string(alias.Binding)
+		} else if alias.Name[0] == '\'' || alias.Name[0] == '"' {
+			name = quoted(alias.Name)
+		}
+		r.imports[string(alias.Binding)] = name
+	}
+}
+
+func (r *jsRules) addRequires(decl *js.VarDecl) {
+	if decl.TokenType != js.ConstToken {
+		return
+	}
+	for _, entry := range decl.List {
+		if !directRequire(entry.Default) {
+			continue
+		}
+		switch b := entry.Binding.(type) {
+		case *js.Var:
+			r.requires[rootVar(b)] = namespace
+		case *js.BindingObject:
+			for _, property := range b.List {
+				if variable, ok := property.Value.Binding.(*js.Var); ok && property.Value.Default == nil {
+					name := string(variable.Name())
+					if property.Key != nil {
+						name = literalName(&property.Key.Literal)
+					}
+					r.requires[rootVar(variable)] = name
+				}
+			}
+		}
+	}
+}
+
+func directRequire(expr js.IExpr) bool {
+	call, ok := expr.(*js.CallExpr)
+	if !ok || len(call.Args.List) != 1 || call.Args.List[0].Rest {
+		return false
+	}
+	name, ok := call.X.(*js.Var)
+	if !ok || rootVar(name).Decl != js.NoDecl || string(name.Name()) != "require" {
+		return false
+	}
+	literal, ok := call.Args.List[0].Value.(*js.LiteralExpr)
+	return ok && literal.TokenType == js.StringToken && isNodeCrypto(quoted(literal.Data))
+}
+
+func literalName(lit *js.LiteralExpr) string {
+	if lit.TokenType == js.StringToken {
+		return quoted(lit.Data)
+	}
+	return string(lit.Data)
+}
+
+func (r *jsRules) binding(expr js.IExpr) string {
+	variable, ok := expr.(*js.Var)
+	if !ok {
+		return ""
+	}
+	root := rootVar(variable)
+	if method := r.requires[root]; method != "" {
+		return method
+	}
+	if root.Decl == js.NoDecl {
+		return r.imports[string(root.Name())]
+	}
+	return ""
+}
+
+func methodName(expr js.IExpr) string {
+	switch value := expr.(type) {
+	case *js.Var:
+		return string(value.Name())
+	case *js.LiteralExpr:
+		return literalName(value)
+	case js.LiteralExpr:
+		return literalName(&value)
+	}
+	return ""
+}
+
+func (r *jsRules) inspect(call *js.CallExpr) {
+	method := r.binding(call.X)
+	var site []byte
+	if dot, ok := call.X.(*js.DotExpr); ok && r.binding(dot.X) == namespace {
+		method = methodName(dot.Y)
+		switch name := dot.Y.(type) {
+		case js.LiteralExpr:
+			site = name.Data
+		case *js.LiteralExpr:
+			site = name.Data
+		}
+	}
+	switch method {
+	case "createHash", "createHmac", "createSign", "createVerify", "generateKeyPair", "generateKeyPairSync", "createECDH":
+	default:
+		return
+	}
+
+	if len(call.Args.List) == 0 || call.Args.List[0].Rest {
+		r.add("", "", "unknown", engine.Unknown, jsArgumentMissing, r.callLocation(call, site), 0)
+		return
+	}
+	literal, ok := call.Args.List[0].Value.(*js.LiteralExpr)
+	site = r.callLocation(call, site)
+	if len(site) == 0 && ok {
+		site = literal.Data
+	}
+	if !ok || literal.TokenType != js.StringToken || quoted(literal.Data) == "" {
+		r.add("", "", "unknown", engine.Unknown, jsArgumentComputed, r.callLocation(call, site), 0)
+		return
+	}
+	name := strings.ToLower(quoted(literal.Data))
+	switch method {
+	case "createHash", "createHmac", "createSign", "createVerify":
+		r.hashRule(method, name, site)
+	case "generateKeyPair", "generateKeyPairSync":
+		switch name {
+		case "rsa", "rsa-pss", "ec", "ed25519", "ed448", "x25519", "x448":
+			algorithm := "ECC"
+			if name == "rsa" || name == "rsa-pss" {
+				algorithm = "RSA"
+			}
+			parameter, bits := keyOptions(call, algorithm, name)
+			if parameter == "" && name != "rsa" && name != "ec" {
+				parameter = name
+			}
+			r.add(algorithm, parameter, "key_generation", engine.AtRisk, jsKeyGeneration, site, bits)
+		}
+	case "createECDH":
+		parameter, bits := namedCurve(name)
+		r.add("ECC", parameter, "key_establishment", engine.AtRisk, jsECDH, site, bits)
+	}
+}
+
+func (r *jsRules) hashRule(method, name string, token []byte) {
+	purpose := "unknown"
+	if method == "createHmac" {
+		purpose = "mac"
+	} else if method == "createSign" || method == "createVerify" {
+		purpose = "signature"
+		if strings.HasPrefix(name, "rsa-") {
+			r.add("RSA", "", purpose, engine.AtRisk, jsRSASignature, token, 0)
+		}
+	}
+	var algorithm string
+	switch strings.TrimPrefix(name, "rsa-") {
+	case "sha1", "sha-1":
+		algorithm = "SHA-1"
+	case "md5":
+		algorithm = "MD5"
+	default:
+		return
+	}
+	if purpose == "unknown" {
+		r.add(algorithm, "", purpose, engine.Unknown, jsHashUncertain, token, 0)
+		return
+	}
+	r.add(algorithm, "", purpose, engine.AtRisk, jsLegacyHash, token, 0)
+}
+
+func keyOptions(call *js.CallExpr, algorithm, variant string) (parameter string, bits int) {
+	if len(call.Args.List) < 2 || call.Args.List[1].Rest {
+		return "", 0
+	}
+	object, ok := call.Args.List[1].Value.(*js.ObjectExpr)
+	if !ok {
+		return "", 0
+	}
+	option := "modulusLength"
+	if algorithm == "ECC" {
+		if variant != "ec" {
+			return "", 0
+		}
+		option = "namedCurve"
+	}
+	found := false
+	for _, property := range object.List {
+		if property.Spread || property.Name == nil || property.Name.Computed != nil || bytes.IndexByte(property.Name.Literal.Data, 92) >= 0 {
+			return "", 0
+		}
+		if literalName(&property.Name.Literal) != option {
+			continue
+		}
+		if found {
+			return "", 0
+		}
+		found = true
+		value, ok := property.Value.(*js.LiteralExpr)
+		if !ok {
+			return "", 0
+		}
+		if algorithm == "RSA" {
+			if size, err := strconv.Atoi(string(value.Data)); value.TokenType == js.IntegerToken && err == nil && size > 0 {
+				bits = size
+			}
+		} else {
+			parameter, bits = namedCurve(strings.ToLower(quoted(value.Data)))
+		}
+	}
+	return parameter, bits
+}
+
+func namedCurve(name string) (string, int) {
+	switch name {
+	case "p-256", "prime256v1", "secp256r1":
+		return "P-256", 256
+	case "p-384", "secp384r1":
+		return "P-384", 384
+	case "p-521", "secp521r1":
+		return "P-521", 521
+	case "secp256k1":
+		return "secp256k1", 256
+	}
+	return "", 0
+}
+
+func (r *jsRules) add(algorithm, parameter, purpose, result, reason string, token []byte, bits int) {
+	if len(r.findings) == r.limit {
+		r.overflow = true
+		return
+	}
+	var anchor *byte
+	if len(token) != 0 {
+		anchor = &token[0]
+	}
+	r.tokens = append(r.tokens, anchor)
+	r.findings = append(r.findings, engine.Observation{
+		Source: "javascript", Kind: "INFERRED", Confidence: "INFERRED", Purpose: purpose,
+		Algorithm: algorithm, Parameter: parameter, Bits: bits, Result: result, Reason: reason,
+	})
+}
+
+// Direct alias calls with computed arguments have no positional argument
+// token. Recover a location only when the alias has one unambiguous call-shaped
+// occurrence. Valid literal argument and property anchors take priority.
+func (r *jsRules) callLocation(call *js.CallExpr, site []byte) []byte {
+	if len(site) != 0 {
+		return site
+	}
+	name, ok := call.X.(*js.Var)
+	if !ok {
+		return nil
+	}
+	if r.directLocations == nil {
+		r.directLocations = map[string]int{}
+		for name := range r.imports {
+			r.directLocations[name] = -1
+		}
+		for binding := range r.requires {
+			r.directLocations[string(binding.Name())] = -1
+		}
+		mask, code := sourceMask(r.ctx, r.source, "javascript")
+		last := byte(0)
+		work := parseWork{ctx: r.ctx}
+		for i := 0; i < len(mask) && work.more(); {
+			start := i
+			if !sourceWord(mask[i]) {
+				if code[i] && !strings.ContainsRune(" \t\r\n", rune(mask[i])) {
+					last = mask[i]
+				}
+				i++
+				continue
+			}
+			for i < len(mask) && sourceWord(mask[i]) && work.more() {
+				i++
+			}
+			if work.stopped {
+				return nil
+			}
+			if !code[start] {
+				continue
+			}
+			name := string(mask[start:i])
+			prior, tracked := r.directLocations[name]
+			if tracked && last != '.' {
+				remaining := bytes.TrimLeftFunc(mask[i:], unicode.IsSpace)
+				if bytes.HasPrefix(remaining, []byte("?.")) {
+					remaining = bytes.TrimLeftFunc(remaining[2:], unicode.IsSpace)
+				}
+				if len(remaining) != 0 && remaining[0] == '(' {
+					if prior == -1 {
+						r.directLocations[name] = start
+					} else {
+						r.directLocations[name] = -2
+					}
+				}
+			}
+			last = mask[i-1]
+		}
+	}
+	if at, found := r.directLocations[string(name.Name())]; found && at >= 0 {
+		return r.source[at : at+1]
+	}
+	return nil
+}
+
+// Parser tokens are slices of parse.Input.Bytes. Match token addresses
+// within that same buffer so identical text in comments or other calls
+// cannot change a location. Record nothing for synthesized parser nodes.
+func (r *jsRules) setLocations() {
+	lines := make(map[*byte]int, len(r.tokens))
+	for _, token := range r.tokens {
+		if token != nil {
+			lines[token] = 0
+		}
+	}
+	line := 1
+	for i, c := range r.source {
+		if i%4096 == 0 && r.ctx.Err() != nil {
+			return
+		}
+		if _, tracked := lines[&r.source[i]]; tracked {
+			lines[&r.source[i]] = line
+		}
+		if c == '\n' || c == '\r' && (i+1 >= len(r.source) || r.source[i+1] != '\n') {
+			line++
+		}
+	}
+	for i, token := range r.tokens {
+		r.findings[i].Line = lines[token]
+	}
+}

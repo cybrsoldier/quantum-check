@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"bytes"
+	"context"
+	"regexp"
+	"strings"
+)
+
+// Ordinary source strings cannot mask later physical lines. Keep their bytes
+// available as rule arguments while marking their interiors as non-call sites.
+func sourceMask(ctx context.Context, content []byte, language string) ([]byte, []bool) {
+	if ctx.Err() != nil {
+		return nil, nil
+	}
+	work := parseWork{ctx: ctx}
+	measured := sourceWork(ctx)
+	if measured != nil {
+		// Each byte is copied to the mask and has a zeroed call-site flag.
+		measured.buffers += 2 * uint(len(content))
+		defer func() { measured.lexer += work.steps }()
+	}
+	masked := bytes.Clone(content)
+	starts := make([]bool, len(content))
+	script := language == "typescript" || language == "javascript"
+	closes := map[string]bool{}
+	if script {
+		for tail := content; len(tail) != 0 && work.more(); {
+			match := jsxClose.FindSubmatchIndex(tail)
+			measured.search(len(tail), match)
+			if match == nil {
+				break
+			}
+			name := ""
+			if match[2] >= 0 {
+				name = string(tail[match[2]:match[3]])
+			}
+			closes[name] = true
+			tail = tail[match[1]:]
+		}
+	}
+	var jsxWork int
+	expression := true
+	for i := 0; i < len(content) && work.more(); {
+		start := i
+		ch := content[i]
+		tail := content[i:]
+		switch {
+		case language != "python" && bytes.HasPrefix(tail, []byte("/*")):
+			i = blockCommentEnd(&work, content, i+2)
+		case language == "python" && ch == '#' || language != "python" && bytes.HasPrefix(tail, []byte("//")):
+			i = sourceLineEnd(&work, content, i)
+		case script && ch == '/' && expression:
+			if measured != nil {
+				measured.regexpLiterals++
+			}
+			i = regexpEnd(&work, content, i)
+			expression = false
+		case script && ch == '<' && expression && jsxWork < 2*len(content):
+			if end, ok := jsxEnd(&work, content, i, closes, &jsxWork); ok {
+				if measured != nil {
+					measured.jsxElements++
+				}
+				i = end
+				expression = false
+			} else {
+				starts[i] = true
+				i++
+				continue
+			}
+		case ch == '\'' || ch == '"' || ch == '`':
+			if measured != nil && language == "java" && ch == '"' {
+				measured.javaStrings++
+			}
+			width := 1
+			if ch != '`' && len(tail) >= 3 && tail[1] == ch && tail[2] == ch &&
+				(language == "python" || language == "java" && ch == '"' && javaTextBlock(&work, tail[3:])) {
+				width = 3
+				if measured != nil && language == "java" {
+					measured.javaTextBlocks++
+				}
+			}
+			i = literalEnd(&work, content, i, width, ch == '`' || width == 3)
+			expression = false
+			continue
+		case sourceWord(ch):
+			for i < len(content) && sourceWord(content[i]) && work.more() {
+				starts[i] = true
+				i++
+			}
+			if i == start {
+				return nil, nil
+			}
+			switch string(content[start:i]) {
+			case "return", "throw", "case", "yield", "await", "void", "typeof", "delete", "in", "of", "instanceof":
+				expression = true
+			default:
+				expression = false
+			}
+			continue
+		default:
+			starts[i] = true
+			if !strings.ContainsRune(" \t\r\n", rune(ch)) {
+				expression = strings.ContainsRune("=([{,:;!~?&|+-*%^<>/", rune(ch))
+			}
+			i++
+			continue
+		}
+		for j := start; j < i && work.more(); j++ {
+			if masked[j] != '\r' && masked[j] != '\n' {
+				masked[j] = ' '
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, nil
+	}
+	return masked, starts
+}
+
+func sourceWord(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c >= 0x80
+}
+
+// Poll by work rather than input position, since escaping can skip bytes.
+type parseWork struct {
+	ctx     context.Context
+	steps   uint
+	stopped bool
+}
+
+func (w *parseWork) more() bool {
+	if w.stopped {
+		return false
+	}
+	w.steps++
+	if w.steps%1024 == 0 {
+		w.stopped = w.ctx.Err() != nil
+	}
+	return !w.stopped
+}
+
+func blockCommentEnd(work *parseWork, content []byte, start int) int {
+	for i := start; i+1 < len(content) && work.more(); i++ {
+		if content[i] == '*' && content[i+1] == '/' {
+			return i + 2
+		}
+	}
+	return len(content)
+}
+
+func sourceLineEnd(work *parseWork, s []byte, start int) int {
+	i := start
+	for i < len(s) && s[i] != '\n' && s[i] != '\r' && work.more() {
+		i++
+	}
+	return i
+}
+
+func javaTextBlock(work *parseWork, tail []byte) bool {
+	for _, ch := range tail {
+		if !work.more() {
+			return false
+		}
+		switch ch {
+		case '\n', '\r':
+			return true
+		case ' ', '\t', '\f':
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func literalEnd(work *parseWork, s []byte, start, width int, multiline bool) int {
+	quote := s[start]
+	for i := start + width; i < len(s) && work.more(); {
+		if !multiline && (s[i] == '\r' || s[i] == '\n') {
+			return i
+		}
+		if s[i] == '\\' && i+1 < len(s) && (multiline || s[i+1] != '\n' && s[i+1] != '\r') {
+			i += 2
+			continue
+		}
+		if s[i] == quote && (width == 1 || i+2 < len(s) && s[i+1] == quote && s[i+2] == quote) {
+			return i + width
+		}
+		i++
+	}
+	return len(s)
+}
+
+func regexpEnd(work *parseWork, s []byte, start int) int {
+	inClass := false
+	i := start + 1
+	for ; i < len(s) && work.more(); i++ {
+		switch s[i] {
+		case '\r', '\n':
+			return i
+		case '\\':
+			if i+1 < len(s) && s[i+1] != '\r' && s[i+1] != '\n' {
+				i++
+			}
+		case '[':
+			inClass = true
+		case ']':
+			inClass = false
+		case '/':
+			if !inClass {
+				i++
+				for i < len(s) && s[i] >= 'a' && s[i] <= 'z' && work.more() {
+					i++
+				}
+				return i
+			}
+		}
+	}
+	return i
+}
+
+var jsxClose = regexp.MustCompile(`</([A-Za-z][A-Za-z0-9:._-]*)?[ \t\r\n]*>`)
+
+func jsxTagName(poll *parseWork, s []byte, pos int) (string, int) {
+	i := pos
+	for i < len(s) && poll.more() && (sourceWord(s[i]) || strings.ContainsRune(":.-", rune(s[i]))) {
+		i++
+	}
+	return string(s[pos:i]), i
+}
+
+func jsxOpen(poll *parseWork, s []byte, pos int, work *int) (name string, end int, selfClosed bool) {
+	name, i := jsxTagName(poll, s, pos+1)
+	*work += i - pos
+	if i == len(s) || (i == pos+1 && s[i] != '>') || (name != "" && (s[pos+1] < 'A' || s[pos+1] > 'z')) {
+		return "", 0, false
+	}
+	for i < len(s) && *work < 2*len(s) && poll.more() {
+		*work++
+		switch s[i] {
+		case '>':
+			return name, i + 1, i > pos && s[i-1] == '/'
+		case '"', '\'':
+			next := literalEnd(poll, s, i, 1, true)
+			*work += next - i
+			i = next
+			continue
+		case '{':
+			next := jsxBrace(poll, s, i, work)
+			if next == 0 {
+				return "", 0, false
+			}
+			i = next
+			continue
+		case '<':
+			return "", 0, false
+		}
+		i++
+	}
+	return "", 0, false
+}
+
+func jsxBrace(poll *parseWork, s []byte, pos int, work *int) int {
+	depth := 0
+	for i := pos; i < len(s) && *work < 2*len(s) && poll.more(); {
+		*work++
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		case '"', '\'', '`':
+			next := literalEnd(poll, s, i, 1, s[i] == '`')
+			*work += next - i
+			i = next
+			continue
+		}
+		i++
+	}
+	return 0
+}
+
+// Recognize tag-shaped subtrees, leaving an ambiguous type assertion alone.
+// Text, attributes and nested expressions are opaque to conservative cues.
+func jsxEnd(poll *parseWork, s []byte, pos int, closing map[string]bool, work *int) (int, bool) {
+	name, i, selfClosed := jsxOpen(poll, s, pos, work)
+	if i == 0 {
+		return 0, false
+	}
+	if selfClosed {
+		return i, true
+	}
+	if !closing[name] {
+		return 0, false
+	}
+	stack := []string{name}
+	for i < len(s) && *work < 2*len(s) && poll.more() {
+		*work++
+		switch s[i] {
+		case '{':
+			next := jsxBrace(poll, s, i, work)
+			if next == 0 {
+				return 0, false
+			}
+			i = next
+			continue
+		case '<':
+			if i+1 < len(s) && s[i+1] == '/' {
+				tag, next := jsxTagName(poll, s, i+2)
+				*work += next - i
+				for next < len(s) && poll.more() && strings.ContainsRune(" \t\r\n", rune(s[next])) {
+					next++
+					*work++
+				}
+				if next == len(s) || s[next] != '>' || tag != stack[len(stack)-1] {
+					return 0, false
+				}
+				stack = stack[:len(stack)-1]
+				i = next + 1
+				if len(stack) == 0 {
+					return i, true
+				}
+				continue
+			}
+			tag, next, self := jsxOpen(poll, s, i, work)
+			if next != 0 {
+				if !self {
+					stack = append(stack, tag)
+				}
+				i = next
+				continue
+			}
+		}
+		i++
+	}
+	return 0, false
+}

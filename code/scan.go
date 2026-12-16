@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+type Options struct {
+	MaxEntries        int
+	MaxFileBytes      int64
+	MaxTotalBytes     int64
+	MaxSiteProbeBytes int64
+	MaxDepth          int
+	MaxFindings       int
+	ShowPaths         bool
+
+	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
+}
+
+func Defaults() Options {
+	return Options{MaxEntries: 20000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20, MaxSiteProbeBytes: defaultSiteProbeBytes,
+		MaxDepth: 40, MaxFindings: 10000}
+}
+
+func (o Options) Valid() bool {
+	return o.MaxEntries > 0 && o.MaxFileBytes > 0 && o.MaxTotalBytes > 0 && o.MaxSiteProbeBytes >= 0 && o.MaxDepth > 0 && o.MaxFindings > 0
+}
+
+type scanner struct {
+	ctx       context.Context
+	root      *os.Root
+	run       *engine.Run
+	options   Options
+	work      *sourceScanWork
+	readBytes int64
+	siteRoot  bool
+	stopped   bool
+}
+
+const fileByteBudgetGap = "file exceeds available byte budget"
+
+func Scan(ctx context.Context, folder string, options Options, run *engine.Run) error {
+	if options.MaxSiteProbeBytes < 0 {
+		return errors.New("invalid site settings probe byte budget")
+	}
+	if options.MaxSiteProbeBytes == 0 {
+		options.MaxSiteProbeBytes = defaultSiteProbeBytes
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return errors.New("could not open the selected source root")
+	}
+	defer root.Close()
+
+	run.Budgets["entries"] = int64(options.MaxEntries)
+	run.Budgets["file_bytes"] = options.MaxFileBytes
+	run.Budgets["total_bytes"] = options.MaxTotalBytes
+	run.Budgets["site_probe_bytes"] = options.MaxSiteProbeBytes
+	run.Budgets["depth"] = int64(options.MaxDepth)
+	run.Budgets["observations"] = int64(options.MaxFindings)
+	run.Limitations = append(run.Limitations,
+		"Selected source patterns in JavaScript, TypeScript, Python, Java and Go, and supported text manifests only.",
+		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
+		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
+		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
+		"Binary site files and site files with no supported directive in the initial probe are outside settings coverage.",
+		"Dependency evidence describes declarations or lockfile entries. Runtime loading is unobserved.",
+		"Code reachability, computed algorithms and cryptographic behavior at runtime remain unobserved.")
+
+	folderPath, _ := filepath.Abs(folder)
+	siteRoot := isSiteSettingsDirectory(filepath.Base(folderPath))
+	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx)}
+	s.directory(".", 0)
+	if s.work != nil {
+		s.work.fileBytes += uint(s.readBytes)
+	}
+	if run.Coverage.Checked == 0 {
+		run.Skip("source tree", "no supported source, manifest, settings or public metadata inputs were checked")
+	}
+	return nil
+}
+
+func (s *scanner) locator(name string) string {
+	return engine.Locator(name, s.options.ShowPaths)
+}
+
+func (s *scanner) stop(reason string) {
+	if !s.stopped {
+		s.run.Skip("source tree", engine.InterruptionReason(s.ctx, reason))
+	}
+	s.stopped = true
+}
+
+func (s *scanner) directory(relative string, depth int) {
+	if s.work != nil {
+		s.work.traversal++
+	}
+	if s.ctx.Err() != nil {
+		s.stop("scan deadline reached")
+		return
+	}
+	if depth > s.options.MaxDepth {
+		s.run.Skip(s.locator(relative), "directory depth budget exceeded")
+		return
+	}
+	dir, err := openInput(s.root, relative)
+	if err != nil {
+		s.run.Skip(s.locator(relative), "directory could not be opened within the source root")
+		return
+	}
+	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil || !info.IsDir() {
+		s.run.Skip(s.locator(relative), "directory changed during collection")
+		return
+	}
+
+	remaining := s.options.MaxEntries - s.run.Coverage.Visited
+	entries := make([]os.DirEntry, 0)
+	for len(entries) <= remaining {
+		if s.ctx.Err() != nil {
+			s.stop("scan deadline reached")
+			return
+		}
+		limit := min(127, remaining-len(entries)) + 1
+		batch, err := dir.ReadDir(limit)
+		if s.work != nil {
+			s.work.traversal += 1 + uint(len(batch))
+		}
+		entries = append(entries, batch...)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			s.run.Skip(s.locator(relative), "directory listing was incomplete")
+			break
+		}
+	}
+	if len(entries) > remaining {
+		s.run.Skip(s.locator(relative), "entry budget is too small to enumerate this directory deterministically")
+		return
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if s.work != nil {
+			s.work.traversal++
+		}
+		return entries[i].Name() < entries[j].Name()
+	})
+	s.run.Coverage.Visited += len(entries)
+	for _, entry := range entries {
+		if s.work != nil {
+			s.work.traversal++
+		}
+		if s.ctx.Err() != nil {
+			s.stop("scan deadline reached")
+		}
+		if s.stopped {
+			return
+		}
+		name := path.Join(relative, entry.Name())
+		switch {
+		case entry.Type()&fs.ModeSymlink != 0:
+			s.run.Skip(s.locator(name), "symbolic link skipped")
+		case engine.SensitiveName(name) && (entry.IsDir() || !isMetadataInput(name)):
+			s.run.Coverage.Excluded++
+			s.run.Skip(s.locator(name), "sensitive input name excluded")
+		case entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "node_modules"):
+			s.run.Coverage.Excluded++
+		case entry.IsDir():
+			s.directory(name, depth+1)
+		default:
+			s.file(name, entry)
+		}
+	}
+}
+
+func isMetadataInput(name string) bool {
+	base := strings.ToLower(path.Base(name))
+	return materialKind(name) != "" && !engine.SensitiveName(path.Dir(name)) &&
+		!strings.Contains(base, ".env") && !strings.Contains(base, "credential") && !strings.Contains(base, "secret")
+}
+
+func (s *scanner) contextParser(parse func(context.Context, []byte, int) ([]engine.Observation, bool, string)) func([]byte, int) ([]engine.Observation, bool, string) {
+	return func(content []byte, limit int) ([]engine.Observation, bool, string) {
+		return parse(s.ctx, content, limit)
+	}
+}
+
+func (s *scanner) file(name string, entry os.DirEntry) {
+	siteDirectory := s.siteRoot || inSiteSettingsDirectory(name)
+	if siteDirectory && excludedSiteSettingsInput(name) {
+		s.run.Coverage.Excluded++
+		return
+	}
+	if kind := materialKind(name); kind != "" && isMetadataInput(name) {
+		s.metadata(name, entry, kind)
+		return
+	}
+	var scan func([]byte, int) ([]engine.Observation, bool, string)
+	namedSettings := namedServerSettings(name)
+	extension := path.Ext(name)
+	settings := namedSettings || strings.EqualFold(extension, ".conf") ||
+		siteDirectory && (extension == "" || domainSiteSettingsName(entry.Name()))
+	switch {
+	case entry.Name() == "package.json":
+		scan = scanManifest
+	case entry.Name() == "package-lock.json":
+		scan = scanLock
+	case entry.Name() == "requirements.txt":
+		scan = s.contextParser(scanPythonRequirementsContext)
+	case entry.Name() == "pyproject.toml":
+		scan = s.contextParser(scanPyprojectContext)
+	case entry.Name() == "poetry.lock" || entry.Name() == "uv.lock" || entry.Name() == "pdm.lock":
+		scan = s.contextParser(scanPythonLockContext)
+	case entry.Name() == "Pipfile.lock":
+		scan = s.contextParser(scanPipfileLockContext)
+	case entry.Name() == "pom.xml":
+		scan = s.contextParser(scanMavenContext)
+	case entry.Name() == "build.gradle" || entry.Name() == "build.gradle.kts":
+		scan = s.contextParser(scanGradleContext)
+	case entry.Name() == "gradle.lockfile":
+		scan = s.contextParser(scanGradleLockContext)
+	case entry.Name() == "go.mod":
+		scan = scanGoManifestContext(s.ctx, "go_mod")
+	case entry.Name() == "go.sum":
+		scan = scanGoManifestContext(s.ctx, "go_sum")
+	case entry.Name() == "pnpm-lock.yaml" || entry.Name() == "npm-shrinkwrap.json" || entry.Name() == "bun.lockb":
+		s.run.Skip(s.locator(name), "dependency lockfile format is outside npm package-lock scope")
+		return
+	case settings:
+	default:
+		switch strings.ToLower(path.Ext(name)) {
+		case ".js", ".mjs", ".cjs":
+			scan = func(content []byte, limit int) ([]engine.Observation, bool, string) {
+				if s.options.JavaScriptParser != nil {
+					return s.options.JavaScriptParser(s.ctx, content, limit)
+				}
+				return scanJavaScriptContext(s.ctx, content, limit)
+			}
+		case ".jsx":
+			scan = lexicalSource(s.ctx, "javascript")
+		case ".ts", ".tsx", ".mts", ".cts":
+			scan = lexicalSource(s.ctx, "typescript")
+		case ".py":
+			scan = lexicalSource(s.ctx, "python")
+		case ".java":
+			scan = lexicalSource(s.ctx, "java")
+		case ".go":
+			scan = s.contextParser(scanGoSource)
+		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock", ".svelte", ".vue":
+			s.run.Skip(s.locator(name), "source or archive type is outside the selected parser scope")
+		default:
+			s.run.Coverage.Excluded++
+		}
+	}
+	settings = settings && scan == nil
+	if scan == nil && !settings {
+		return
+	}
+	s.run.Coverage.Selected++
+	locator := s.locator(name)
+	if !entry.Type().IsRegular() {
+		s.run.Skip(locator, "selected input is not a regular file")
+		return
+	}
+	remaining := s.options.MaxTotalBytes - s.readBytes
+	if remaining == 0 {
+		s.stop("total read budget reached")
+		return
+	}
+	limit := min(s.options.MaxFileBytes, remaining)
+	content, reason := s.readFile(name, limit, settings, siteDirectory)
+	if s.ctx.Err() != nil {
+		s.stop("scan deadline reached")
+		return
+	}
+	if reason == nonTextSiteSettingsScope || reason == unrecognizedSiteSettingsScope {
+		s.run.Coverage.Selected--
+		s.run.Coverage.Excluded++
+		return
+	}
+	if reason != "" && reason != protectedSettingsGap {
+		s.run.Skip(locator, reason)
+		return
+	}
+
+	var observations []engine.Observation
+	var overflow bool
+	findingsLeft := s.options.MaxFindings - len(s.run.Observations)
+	if settings {
+		var recognized bool
+		observations, overflow, recognized = scanServerSettingsContext(s.ctx, content, findingsLeft)
+		if s.ctx.Err() != nil && reason == "" {
+			reason = sourceDeadlineGap
+		}
+		if (siteDirectory || !namedSettings) && !recognized && reason == "" {
+			s.run.Coverage.Selected--
+			s.run.Coverage.Excluded++
+			return
+		}
+	} else {
+		observations, overflow, reason = scan(content, findingsLeft)
+	}
+	if s.ctx.Err() != nil && reason == "" {
+		reason = sourceDeadlineGap
+	}
+	switch {
+	case reason != "":
+		s.run.Skip(locator, engine.InterruptionReason(s.ctx, reason))
+	case overflow:
+		s.run.Skip(locator, "observation budget reached")
+	default:
+		s.run.Coverage.Checked++
+	}
+	for _, observation := range observations {
+		if s.work != nil {
+			s.work.findings++
+		}
+		observation.Locator = locator
+		s.run.Add(observation)
+	}
+	if overflow {
+		s.stop("observation budget reached")
+	}
+	if s.ctx.Err() != nil {
+		s.stop("scan deadline reached during parsing")
+	}
+}
+
+func (s *scanner) readFile(name string, limit int64, settings, siteDirectory bool) ([]byte, string) {
+	file, err := openInput(s.root, name)
+	if err != nil {
+		return nil, "file could not be opened within the source root"
+	}
+	defer file.Close()
+	before, err := file.Stat()
+	if err != nil || !before.Mode().IsRegular() {
+		return nil, "selected input is not a regular file"
+	}
+	probeSiteSettings := settings && siteDirectory
+	if before.Size() > limit && !probeSiteSettings {
+		return nil, fileByteBudgetGap
+	}
+	reader := &io.LimitedReader{R: file, N: limit}
+	var content []byte
+	var protected bool
+	var skip string
+	switch {
+	case probeSiteSettings:
+		content, protected, skip, err = readSiteSettings(s.ctx, reader, before.Size(), s.options.MaxSiteProbeBytes)
+	case settings:
+		content, protected, err = readSettingsPrefix(s.ctx, reader)
+	default:
+		content, err = io.ReadAll(reader)
+	}
+	s.readBytes += limit - reader.N
+	after, statErr := file.Stat()
+	if err != nil || statErr != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) ||
+		(!protected && skip == "" && int64(len(content)) != before.Size()) {
+		return nil, "file changed or could not be read completely"
+	}
+	if skip != "" {
+		return nil, skip
+	}
+	if protected {
+		return content, protectedSettingsGap
+	}
+	return content, ""
+}
+
+func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
+	s.run.Coverage.Selected++
+	locator := s.locator(name)
+	if !entry.Type().IsRegular() {
+		s.run.Skip(locator, "selected metadata input is not a regular file")
+		return
+	}
+	budget := min(s.options.MaxFileBytes, s.options.MaxTotalBytes-s.readBytes)
+	if budget <= 0 {
+		s.stop("total read budget reached")
+		return
+	}
+	if len(s.run.Observations) >= s.options.MaxFindings {
+		s.stop("observation budget reached")
+		return
+	}
+	file, err := openInput(s.root, name)
+	if err != nil {
+		s.run.Skip(locator, "metadata file could not be opened within the source root")
+		return
+	}
+	defer file.Close()
+	before, err := file.Stat()
+	if err != nil || !before.Mode().IsRegular() || before.Size() > budget {
+		s.run.Skip(locator, "metadata file is unavailable or exceeds the read budget")
+		return
+	}
+	reader := &io.LimitedReader{R: file, N: before.Size()}
+	item, reason := scanMaterial(reader, kind, before.Size())
+	s.readBytes += before.Size() - reader.N
+	after, err := file.Stat()
+	if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		s.run.Skip(locator, "metadata file changed during collection")
+		return
+	}
+	if reason != "" {
+		s.run.Skip(locator, reason)
+		return
+	}
+	if (kind == "pem" || kind == "certificate") && item.Reason != "private key present; only the format marker was inspected" && reader.N != 0 {
+		s.run.Skip(locator, "only the first public block was inspected")
+	}
+	s.run.Coverage.Checked++
+	item.Locator = locator
+	s.run.Add(item)
+}
