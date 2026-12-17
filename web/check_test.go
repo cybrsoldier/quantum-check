@@ -52,6 +52,7 @@ func TestTargetsAndBlockedAddresses(t *testing.T) {
 func TestTLSProfiles(t *testing.T) {
 	const host = "www.example.com"
 	cert, roots := fixtureCertificate(t, host)
+	old, oldRoots := fixtureCertificateUntil(t, host, time.Now().Add(-time.Second))
 	tests := []struct {
 		name    string
 		groups  []tls.CurveID
@@ -65,9 +66,14 @@ func TestTLSProfiles(t *testing.T) {
 		{"hybrid-only server", []tls.CurveID{tls.X25519MLKEM768}, roots, host, engine.Ready, engine.Unknown},
 		{"wrong trust root", []tls.CurveID{tls.X25519MLKEM768, tls.X25519}, x509.NewCertPool(), host, engine.Unknown, engine.Unknown},
 		{"wrong hostname", []tls.CurveID{tls.X25519MLKEM768, tls.X25519}, roots, "other.example.com", engine.Unknown, engine.Unknown},
+		{"expired certificate", []tls.CurveID{tls.X25519MLKEM768, tls.X25519}, oldRoots, host, engine.Unknown, engine.Unknown},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			cert, expired := cert, tc.roots == oldRoots
+			if expired {
+				cert = old
+			}
 			address := netip.MustParseAddr("93.184.216.34")
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -113,6 +119,14 @@ func TestTLSProfiles(t *testing.T) {
 			if run.TLS[0].Result != tc.hybrid || run.TLS[1].Result != tc.compare {
 				t.Fatalf("observations=%+v expected %s / %s", run.TLS, tc.hybrid, tc.compare)
 			}
+			run.MarkExpiry(30)
+			for _, entry := range run.TLS {
+				verified := entry.PeerStatus == "verified"
+				if want := map[bool]string{expired: engine.Expired, verified: engine.EndsSoon}[true]; entry.Expiry != want ||
+					(entry.Reason == "the certificate has expired") != expired {
+					t.Fatalf("wrong certificate dates: %+v", entry)
+				}
+			}
 			if tc.hybrid == engine.Ready && (run.TLS[0].Group != "X25519MLKEM768" || run.TLS[0].PublicKey != "ECDSA" ||
 				run.TLS[0].PeerStatus != "verified" || len(run.TLS[0].Fingerprint) != 64) {
 				t.Fatalf("expected separate hybrid and certificate observations: %+v", run.TLS[0])
@@ -123,12 +137,17 @@ func TestTLSProfiles(t *testing.T) {
 
 func fixtureCertificate(t *testing.T, host string) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
+	return fixtureCertificateUntil(t, host, time.Now().Add(time.Hour))
+}
+
+func fixtureCertificateUntil(t *testing.T, host string, end time.Time) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), DNSNames: []string{host}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
+		SerialNumber: big.NewInt(1), DNSNames: []string{host}, NotBefore: time.Now().Add(-time.Minute), NotAfter: end,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, KeyUsage: x509.KeyUsageDigitalSignature,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)

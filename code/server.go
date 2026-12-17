@@ -5,6 +5,7 @@ package code
 import (
 	"context"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -58,7 +59,7 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int) ([]en
 					purpose = "protocol_configuration"
 				}
 				reason := f.reason
-				if reason != apacheImplicitSSLv2Reason {
+				if reason != apacheImplicitSSLv2Reason && reason != engine.HybridSettingReason {
 					reason += "; build support, effective policy and runtime use remain unobserved"
 				}
 				items = append(items, engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Confidence: "CONFIRMED",
@@ -137,6 +138,10 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 		return sshFindings(work, value, "keys"), true
 	case "ciphers", "macs":
 		return sshFindings(work, value, key), true
+	case "ssl_ecdh_curve", "groups", "curves", "sslopensslconfcmd":
+		// Only a post quantum group is a finding. Other groups say nothing new.
+		found := groupFindings(work, value)
+		return found, len(found) != 0
 	default:
 		return nil, false
 	}
@@ -378,6 +383,32 @@ func openSSLRisks(work *parseWork, value string) cipherRisks {
 	return risks
 }
 
+// groupFindings reads the key exchange groups of NGINX, Apache and OpenSSL.
+func groupFindings(work *parseWork, value string) []serverFinding {
+	var names []string
+	for name := range settingValues(work, value) {
+		for part := range strings.SplitSeq(name, "/") { // OpenSSL 3.5 separates groups of one kind with a slash.
+			for _, known := range []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"} {
+				if strings.EqualFold(strings.Trim(part, "*?"), known) {
+					names = append(names, known)
+				}
+			}
+		}
+	}
+	return hybrids(names)
+}
+
+// hybrids gives one finding for each new method, however often it is named.
+func hybrids(names []string) []serverFinding {
+	var found []serverFinding
+	for i, name := range names {
+		if !slices.Contains(names[:i], name) {
+			found = append(found, serverFinding{algorithm: name, result: engine.Unknown, reason: engine.HybridSettingReason, purpose: "key_establishment"})
+		}
+	}
+	return found
+}
+
 func sshFindings(work *parseWork, value, kind string) []serverFinding {
 	// OpenSSH applies the leading operator to the entire comma-separated
 	// list. A removal list does not configure any of its named entries.
@@ -390,6 +421,7 @@ func sshFindings(work *parseWork, value, kind string) []serverFinding {
 	}
 	var risks cipherRisks
 	var sha1, hmacSHA1 bool
+	var newMethods []string
 	for name := range settingValues(work, value) {
 		if strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "^") {
 			continue
@@ -409,11 +441,19 @@ func sshFindings(work *parseWork, value, kind string) []serverFinding {
 			case "ssh-rsa", "ssh-rsa-cert-v01@openssh.com", "diffie-hellman-group1-sha1",
 				"diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1":
 				sha1 = true
+			case "mlkem768x25519-sha256", "mlkem768nistp256-sha256", "mlkem1024nistp384-sha384":
+				newMethods = append(newMethods, "ML-KEM")
+			case "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com":
+				newMethods = append(newMethods, "NTRU Prime")
 			}
 		}
 	}
-	if sha1 {
-		return []serverFinding{{algorithm: "SHA-1", result: engine.AtRisk, reason: "SHA-1 based SSH option configured"}}
+	if kind == "keys" {
+		found := hybrids(newMethods)
+		if sha1 {
+			found = append(found, serverFinding{algorithm: "SHA-1", result: engine.AtRisk, reason: "SHA-1 based SSH option configured"})
+		}
+		return found
 	}
 	found := cipherFindings(risks)
 	if kind == "macs" {

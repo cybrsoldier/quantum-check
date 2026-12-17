@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -24,7 +25,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var version = "0.3.0"
+var version = "0.4.0"
 var revisionPattern = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
@@ -32,11 +33,13 @@ const (
 	defaultTimeout               = 15 * time.Second
 	defaultJavaScriptFileTimeout = 5 * time.Second
 	defaultInterruptCleanup      = 50 * time.Millisecond
+	defaultExpiryDays            = 30
 )
 
 type outputConfig struct {
 	format      string
 	cbomPath    string
+	sarifPath   string
 	failOnRisk  bool
 	revision    string
 	scopeDigest string
@@ -164,6 +167,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	timeout := defaultTimeout
 	jsTimeout := defaultJavaScriptFileTimeout
 	cleanup := defaultInterruptCleanup
+	expiryDays := defaultExpiryDays
+	registerBudget(flags, stderr, "expiry-days", &expiryDays, false, parseIntBudget, "note a certificate that ends within this many days")
 	registerBudget(flags, stderr, "timeout", &timeout, false, time.ParseDuration, "overall check duration budget")
 	registerBudget(flags, stderr, "interrupt-cleanup-timeout", &cleanup, false, time.ParseDuration, "maximum duration to try removing an unfinished CBOM on the second interrupt")
 	authorized := false
@@ -177,6 +182,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		registerBudget(flags, stderr, "max-depth", &options.MaxDepth, false, parseIntBudget, "source tree depth budget")
 		registerBudget(flags, stderr, "max-findings", &options.MaxFindings, false, parseIntBudget, "observations budget")
 		flags.BoolVar(&options.ShowPaths, "show-paths", false, "include conventional relative paths in local output")
+		flags.StringVar(&output.sarifPath, "sarif", "", "save the at-risk findings to a new SARIF file for GitHub code scanning; turns on --show-paths")
 	} else {
 		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or have authorization for this TLS check")
 	}
@@ -205,6 +211,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	}
 
 	argument := flags.Arg(0)
+	options.ShowPaths = options.ShowPaths || output.sarifPath != ""
 	target := "local source tree"
 	if mode == "web" {
 		host, err := web.ParseTarget(argument)
@@ -255,6 +262,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		}
 	}
 
+	snapshot.MarkExpiry(expiryDays)
 	snapshot.EndedAt = time.Now().UTC()
 	if status == 0 && output.cbomPath != "" {
 		data, err := cbom.Build(snapshot)
@@ -265,6 +273,15 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return commandError(stderr, 4, "could not publish CBOM; choose a new file in a writable directory")
 		}
 	}
+	if status == 0 && output.sarifPath != "" {
+		data, err := report.SARIF(snapshot, folderFromHere(argument))
+		if err == nil {
+			err = active.publisher.Save(output.sarifPath, bytes.NewReader(data))
+		}
+		if err != nil {
+			return commandError(stderr, 4, "could not publish the SARIF file; choose a new file in a writable directory")
+		}
+	}
 	if err := report.Write(stdout, snapshot, output.format); err != nil && status == 0 {
 		return commandError(stderr, 4, "report write failed")
 	}
@@ -272,6 +289,22 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return status
 	}
 	return snapshot.Status(output.failOnRisk)
+}
+
+// folderFromHere gives the checked folder as seen from the working directory,
+// which is the repository when the check runs in a pipeline.
+func folderFromHere(folder string) string {
+	here, err := filepath.Abs(".")
+	if err != nil {
+		return ""
+	}
+	if folder, err = filepath.Abs(folder); err != nil {
+		return ""
+	}
+	if folder, err = filepath.Rel(here, folder); err != nil || !filepath.IsLocal(folder) {
+		return ""
+	}
+	return filepath.ToSlash(folder)
 }
 
 func registerBudget[T ~int | ~int64](flags *flag.FlagSet, stderr io.Writer, name string, target *T, zeroSelectsDefault bool, parse func(string) (T, error), usage string) {

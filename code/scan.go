@@ -425,4 +425,12 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 	s.run.Coverage.Checked++
 	item.Locator = locator
 	s.run.Add(item)
+	if signature, weak := weakSignature(item); weak {
+		if len(s.run.Observations) >= s.options.MaxFindings {
+			s.stop("observation budget reached")
+			return
+		}
+		signature.Locator = locator
+		s.run.Add(signature)
+	}
 }
