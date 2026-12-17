@@ -41,10 +41,27 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	}
 
 	if run.Mode == "code" {
-		for _, verdict := range []string{engine.Ready, engine.AtRisk, engine.Unknown} {
+		// A new method is unknown in the JSON report too, since code cannot show
+		// that it is in use. Here it gets its own part, so it is not taken for a
+		// risk. What could not be read follows the last part, which is unknown.
+		const newMethod = "new_method"
+		part := func(observation engine.Observation) string {
+			if observation.Reason == engine.NewMethodReason {
+				return newMethod
+			}
+			return observation.Result
+		}
+		verdicts := []string{engine.Ready, engine.AtRisk, engine.Unknown}
+		for _, observation := range run.Observations {
+			if part(observation) == newMethod {
+				verdicts = []string{engine.Ready, engine.AtRisk, newMethod, engine.Unknown}
+				break
+			}
+		}
+		for _, verdict := range verdicts {
 			fmt.Fprintf(&output, "\n%s\n", verdict)
 			for _, observation := range run.Observations {
-				if observation.Result == verdict {
+				if part(observation) == verdict {
 					// "at_risk" beside "unknown" reads as a contradiction.
 					purpose := observation.Purpose
 					if verdict == engine.AtRisk && purpose == engine.Unknown {
@@ -68,6 +85,15 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	}
 	for _, gap := range run.Coverage.Skipped {
 		fmt.Fprintf(&output, "  unknown · %s · %s\n", gap.Locator, gap.Reason)
+	}
+	if run.Mode == "code" {
+		if list := nextSteps(run); len(list) != 0 {
+			fmt.Fprintf(&output, "\nnext steps\n")
+			for i, step := range list {
+				fmt.Fprintf(&output, "  %d. %s\n", i+1, step)
+			}
+			fmt.Fprintln(&output)
+		}
 	}
 	for _, limitation := range run.Limitations {
 		fmt.Fprintf(&output, "  Scope note: %s\n", limitation)

@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package report
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+func TestNextSteps(t *testing.T) {
+	risk := func(algorithm, parameter, purpose string) engine.Observation {
+		return engine.Observation{Algorithm: algorithm, Parameter: parameter, Purpose: purpose, Result: engine.AtRisk}
+	}
+	for _, tc := range []struct {
+		item engine.Observation
+		want string
+	}{
+		{risk("DH", "", "key_establishment"), "agreement"},
+		{risk("X25519", "", "key_generation"), "agreement"},
+		{risk("ECC", "x25519", "key_generation"), "agreement"},
+		{risk("ECC", "P-256", "key_establishment"), "agreement"},
+		{risk("RSA", "", "key_generation"), "key"},
+		{risk("RSA", "", "unknown"), "key"}, // Encryption, or either of the two.
+		{risk("ECC", "P-256", "key_generation"), "key"},
+		{risk("RSA", "", "signature"), "signature"},
+		{risk("RSA", "rsa-pss", "key_generation"), "signature"},
+		{risk("ECC", "ed448", "key_generation"), "signature"},
+		{risk("Ed25519", "", "key_generation"), "signature"},
+		{risk("DSA", "", "key_generation"), "signature"},
+		{risk("SHA-1", "", "signature"), "old"},
+		{risk("legacy TLS", "", "protocol_configuration"), "old"},
+		{engine.Observation{Algorithm: "SHA-256", Purpose: "unknown", Result: engine.Unknown}, "unknown"},
+		{engine.Observation{Algorithm: "ML-KEM", Result: engine.Unknown, Reason: engine.NewMethodReason}, ""},
+		{engine.Observation{Algorithm: "Kyber", Result: engine.Unknown, Reason: engine.DraftReason}, ""},
+		{engine.Observation{Algorithm: "X25519", Result: engine.Unknown, Reason: engine.HybridReason}, ""},
+		{engine.Observation{Package: "jose", Purpose: "dependency_inventory", Result: engine.Unknown}, ""},
+	} {
+		if got := stepFor(tc.item); got != tc.want {
+			t.Errorf("%+v: got %q, want %q", tc.item, got, tc.want)
+		}
+		if tc.want != "" && !slices.ContainsFunc(steps, func(s struct{ kind, text string }) bool { return s.kind == tc.want }) {
+			t.Errorf("%q has no words", tc.want)
+		}
+	}
+	run := engine.NewRun("code", "synthetic", "test")
+	for range 3 {
+		run.Add(risk("RSA", "", "key_generation"))
+		run.Add(risk("MD5", "", "mac"))
+	}
+	run.Limitations = []string{"a note"}
+	write := func() string {
+		var text strings.Builder
+		if err := Write(&text, run, "text"); err != nil {
+			t.Fatal(err)
+		}
+		return text.String()
+	}
+	// Each step once, the most urgent first, and apart from the notes.
+	if want := "\nnext steps\n  1. " + steps[0].text + "\n  2. " + steps[2].text + "\n\n  Scope note: a note\n"; !strings.Contains(write(), want) {
+		t.Fatal(write())
+	}
+	run.Observations = nil
+	if strings.Contains(write(), "next steps") {
+		t.Fatal("steps without a finding")
+	}
+	run.Add(risk("RSA", "", "signature"))
+	run.Mode = "web"
+	if strings.Contains(write(), "next steps") {
+		t.Fatal("steps for a website check")
+	}
+}
