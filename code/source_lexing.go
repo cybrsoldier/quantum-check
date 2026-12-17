@@ -74,13 +74,9 @@ func sourceMask(ctx context.Context, content []byte, language string) ([]byte, [
 			if measured != nil && language == "java" && ch == '"' {
 				measured.javaStrings++
 			}
-			width := 1
-			if ch != '`' && len(tail) >= 3 && tail[1] == ch && tail[2] == ch &&
-				(language == "python" || language == "java" && ch == '"' && javaTextBlock(&work, tail[3:])) {
-				width = 3
-				if measured != nil && language == "java" {
-					measured.javaTextBlocks++
-				}
+			width := literalWidth(&work, content, i, language)
+			if measured != nil && language == "java" && width == 3 {
+				measured.javaTextBlocks++
 			}
 			i = literalEnd(&work, content, i, width, ch == '`' || width == 3)
 			expression = false
@@ -140,6 +136,16 @@ func (w *parseWork) more() bool {
 		w.stopped = w.ctx.Err() != nil
 	}
 	return !w.stopped
+}
+
+// literalWidth is the number of quotes around a string.
+func literalWidth(work *parseWork, content []byte, start int, language string) int {
+	ch, tail := content[start], content[start:]
+	if ch != '`' && len(tail) >= 3 && tail[1] == ch && tail[2] == ch &&
+		(language == "python" || language == "java" && ch == '"' && javaTextBlock(work, tail[3:])) {
+		return 3
+	}
+	return 1
 }
 
 func blockCommentEnd(work *parseWork, content []byte, start int) int {

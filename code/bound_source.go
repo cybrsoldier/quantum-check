@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"bytes"
+	"context"
+	"sort"
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+// A call is at risk only when this file imports the library it belongs to,
+// gives the name no other meaning, and the call itself says which classical
+// method it uses. Everything less certain is unknown, and a person looks.
+
+const (
+	classicalSignature  = "classical signature in supported source syntax"
+	classicalAgreement  = "classical key agreement in supported source syntax"
+	classicalEncryption = "classical public key encryption in supported source syntax"
+	classicalRSA        = "classical RSA signature or encryption in supported source syntax"
+	classicalWithNew    = "classical key agreement in a file that also uses ML-KEM; confirm if both are used together"
+	twoMeanings         = "the file gives this name more than one meaning; confirm which one is used here"
+)
+
+// sourceRule is what a call shows.
+type sourceRule struct {
+	algorithm, parameter, purpose, result, reason string
+	bits                                          int
+}
+
+func atRisk(algorithm, parameter, purpose, reason string) sourceRule {
+	return sourceRule{algorithm: algorithm, parameter: parameter, purpose: purpose, result: engine.AtRisk, reason: reason}
+}
+
+func (r sourceRule) observation(language string, line int) engine.Observation {
+	return engine.Observation{
+		Source: language + "_source", Kind: "INFERRED", Confidence: "INFERRED", Purpose: r.purpose,
+		Algorithm: r.algorithm, Parameter: r.parameter, Bits: r.bits, Line: line, Result: r.result, Reason: r.reason,
+	}
+}
+
+type sourceCall struct {
+	start, arguments int
+	name             string
+	after            byte // A { or a : after the brackets of a script, as in a declaration.
+}
+
+// notBound starts the name of a call on a value, such as keys().rsa.generate().
+const notBound = "?."
+
+type boundSource struct {
+	sourceCursor
+	names     map[string][]string // What an imported name stands for, in a library we know.
+	wildcards []string            // Libraries we know that are imported as a whole.
+	hidden    map[string]bool     // Names above that the file also uses for something else.
+	constants map[string]javaConstant
+	wanted    map[string]bool // Last words of the calls to look at.
+	calls     []sourceCall
+	started   bool // There was something before this import.
+	again     bool // So what came before has to be read once more.
+	read      uint
+}
+
+// More libraries than this under one name are too many to tell.
+const sameName = 4
+
+// bind keeps an imported name when it belongs to a library we know. Any other
+// import gives the name another meaning.
+func (s *boundSource) bind(name, path string) {
+	if !s.library(path) {
+		s.hide(name)
+		s.started = true
+		return
+	}
+	for _, known := range s.names[name] {
+		if known == path {
+			return
+		}
+	}
+	if len(s.names[name]) == sameName {
+		s.hide(name)
+		return
+	}
+	s.names[name] = append(s.names[name], path)
+	s.again = s.again || s.started
+}
+
+func (s *boundSource) bindAll(module string) {
+	if !s.library(module) {
+		return
+	}
+	for _, known := range s.wildcards {
+		if known == module {
+			return
+		}
+	}
+	s.wildcards = append(s.wildcards, module)
+	s.again = s.again || s.started
+}
+
+func (s *boundSource) library(path string) bool {
+	switch s.language {
+	case "python":
+		return pythonModules[path]
+	case "java":
+		return javaClasses[path] || path == "java.security" || path == "javax.crypto"
+	default:
+		method, named := strings.CutPrefix(path, "crypto.")
+		return path == "crypto" || named && s.wanted[method]
+	}
+}
+
+func (s *boundSource) hide(name string) {
+	if s.imported(name) {
+		s.hidden[name] = true
+	}
+}
+
+// imported says if a name can come from a library we know.
+func (s *boundSource) imported(name string) bool {
+	return len(s.names[name]) != 0 || len(s.wildcards) != 0 && s.wanted[name]
+}
+
+// meanings follows the names that a file declares.
+type meanings interface {
+	see(s *boundSource, token sourceToken, at place)
+}
+
+type place struct {
+	word, last string // This word and the word right before it.
+	previous   byte
+	alone      bool // Nothing is called on the word, and it is no part of a longer name.
+	bare       bool // It is alone and an imported name.
+	arrow      bool // It comes after -> or =>.
+	depth      int
+}
+
+// collect reads the source once. It keeps the imports, the names that get
+// another meaning and the calls to judge.
+func (s *boundSource) collect() {
+	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
+	var file meanings = &javaNames{}
+	switch s.language {
+	case "python":
+		file = &pythonNames{first: true}
+	case "typescript":
+		file = &scriptNames{}
+	}
+	before, previous := sourceToken{}, sourceToken{kind: lineToken}
+	last := ""
+	for {
+		token := s.next()
+		at := place{previous: previous.kind, last: last, depth: s.depth}
+		if token.kind != wordToken {
+			file.see(s, token, at)
+			if token.kind == 0 {
+				return
+			}
+			before, previous, last = previous, token, ""
+			continue
+		}
+		at.word = s.word(token)
+		attribute := previous.kind == '.' && before.kind != '.'
+		if !attribute && s.statement(at.word, last, previous) {
+			before, previous, last = sourceToken{}, sourceToken{kind: ';'}, ""
+			continue
+		}
+		s.started = true
+		name, end, owner := s.dotted(token)
+		called := s.peek().kind == '('
+		at.alone = !attribute && !called && name == at.word
+		at.bare = at.alone && s.imported(name)
+		at.arrow = previous.kind == '>' && previous.start > 0 && strings.IndexByte("-=", s.text[previous.start-1]) >= 0
+		if attribute {
+			at.word = ""
+		}
+		if called && s.judged(name, at.word, end, attribute, last) {
+			if attribute {
+				name = notBound + name
+			}
+			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name})
+		}
+		file.see(s, token, at)
+		before, previous, last = previous, token, end
+		if at.word == "const" && at.last == "as" {
+			last = "" // A type: {} as const.
+		}
+	}
+}
+
+// judged says if a call can be one to look at.
+func (s *boundSource) judged(name, first, end string, attribute bool, last string) bool {
+	if name == end {
+		return !attribute && last != "def" && last != "function" && last != "class" && s.imported(name)
+	}
+	if !s.wanted[end] {
+		return false
+	}
+	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || first == "java" || first == "javax") ||
+		cueOwners[s.language][plainOwner(name)]
+}
+
+// statement reads an import or a constant, and says if it did.
+func (s *boundSource) statement(word, last string, previous sourceToken) bool {
+	starts := strings.IndexByte(";:{}", previous.kind) >= 0 || previous.kind == lineToken
+	switch s.language {
+	case "python":
+		return starts && s.pythonImport(word)
+	case "java":
+		if starts && word == "import" {
+			return s.javaImport()
+		}
+		s.javaConstant(word, last)
+		return false
+	default:
+		return word == "import" && s.scriptImport() || word == "const" && last != "as" && s.scriptConstant()
+	}
+}
+
+// resolve gives every library name that a call can stand for.
+func (s *boundSource) resolve(name string) []string {
+	first, rest, long := strings.Cut(name, ".")
+	if strings.HasPrefix(name, notBound) {
+		return nil
+	}
+	var list []string
+	if bound := s.names[first]; len(bound) != 0 {
+		for _, path := range bound {
+			if long {
+				path += "." + rest
+			}
+			list = append(list, path)
+		}
+		return list
+	}
+	for _, module := range s.wildcards {
+		list = append(list, module+"."+name)
+	}
+	if s.language == "java" && long {
+		list = append(list, name)
+	}
+	return list
+}
+
+func (s *boundSource) known(path string) bool {
+	switch s.language {
+	case "python":
+		_, known := pythonCalls[path]
+		return known
+	case "java":
+		owner, found := strings.CutSuffix(path, ".getInstance")
+		return found && javaClasses[owner]
+	default:
+		method, found := strings.CutPrefix(path, "crypto.")
+		return found && s.wanted[method]
+	}
+}
+
+// judge gives what the call shows. It is unknown when the name can also stand
+// for something else.
+func (s *boundSource) judge(call sourceCall) []sourceRule {
+	first, _, _ := strings.Cut(call.name, ".")
+	doubt := s.hidden[first]
+	var arguments []sourceArgument
+	var result []sourceRule
+	for _, path := range s.resolve(call.name) {
+		if !s.known(path) {
+			doubt = doubt || len(s.names[first]) != 0
+			continue
+		}
+		if arguments == nil {
+			arguments = s.callArguments(call.arguments, s.language == "python")
+			if declaration(call, arguments) {
+				return nil
+			}
+		}
+		var rules []sourceRule
+		switch s.language {
+		case "python":
+			rules = pythonRules(path, arguments)
+		case "java":
+			rules = s.javaRules(path, arguments)
+		default:
+			rules = s.scriptRules(path, call, arguments)
+		}
+		switch {
+		case len(result) == 0:
+			result = rules
+		case len(rules) != 0 && result[0].algorithm != rules[0].algorithm:
+			result, doubt = append(result, rules...), true
+		}
+	}
+	if doubt {
+		for i := range result {
+			result[i].result, result[i].reason = engine.Unknown, twoMeanings
+		}
+	}
+	return result
+}
+
+// declaration says if the file defines a function of this name here, instead
+// of calling it: hash(data: string): string or hash(data) { ... }.
+func declaration(call sourceCall, arguments []sourceArgument) bool {
+	return call.after != 0 && (len(arguments) == 0 || !arguments[0].quoted) || len(arguments) != 0 && arguments[0].typed
+}
+
+// cueOwners are the names that a match by text alone looks for.
+var cueOwners = map[string]map[string]bool{
+	"python":     wordSet("hashlib rsa ec"),
+	"java":       wordSet("MessageDigest KeyPairGenerator Signature Cipher Mac SSLContext"),
+	"typescript": wordSet("crypto nodeCrypto"),
+}
+
+// plainOwner is the word before the last one. It starts after a sign or a
+// letter outside a to z, as in $crypto.
+func plainOwner(name string) string {
+	end := strings.LastIndexByte(name, '.')
+	if end < 0 {
+		return ""
+	}
+	start := end
+	for start > 0 && name[start-1] != '.' && name[start-1] != '$' && name[start-1] < 0x80 {
+		start--
+	}
+	return name[start:end]
+}
+
+// cue keeps the matches by text, without knowing what a name stands for.
+func (s *boundSource) cue(call sourceCall) string {
+	owner := plainOwner(call.name)
+	if !cueOwners[s.language][owner] {
+		return ""
+	}
+	method := call.name[1+strings.LastIndexByte(call.name, '.'):]
+	literal := func() string {
+		c := s.lookahead(call.arguments)
+		text, _ := c.literal(c.next())
+		s.read += uint(argumentBytes - c.left)
+		return algorithmName(text)
+	}
+	switch {
+	case owner == "hashlib" && method != "new":
+		return algorithmName(method)
+	case owner == "rsa" || owner == "ec":
+		if method == "generate_private_key" {
+			return "asymmetric key"
+		}
+		return ""
+	case s.language == "typescript" && method != "createHash" && method != "generateKeyPair" && method != "generateKeyPairSync":
+		return ""
+	}
+	return literal()
+}
+
+var wantedCalls = map[string]map[string]bool{
+	"python": wordSet("md5 sha1 sha256 sha512 new generate_private_key"),
+	"java":   wordSet("getInstance"),
+	"typescript": wordSet("createHash createHmac createSign createVerify createECDH " +
+		"generateKeyPair generateKeyPairSync"),
+}
+
+func wordSet(words string) map[string]bool {
+	set := map[string]bool{}
+	for _, word := range strings.Fields(words) {
+		set[word] = true
+	}
+	return set
+}
+
+// lexicalSource finds cues only. boundedSource also judges calls to imported
+// libraries.
+func lexicalSource(ctx context.Context, language string) func([]byte, int) ([]engine.Observation, bool, string) {
+	return tokenSource(ctx, language, false)
+}
+
+func boundedSource(ctx context.Context, language string) func([]byte, int) ([]engine.Observation, bool, string) {
+	return tokenSource(ctx, language, true)
+}
+
+func tokenSource(ctx context.Context, language string, bound bool) func([]byte, int) ([]engine.Observation, bool, string) {
+	return func(content []byte, limit int) ([]engine.Observation, bool, string) {
+		measured := sourceWork(ctx)
+		masked, starts := sourceMask(ctx, content, language)
+		if ctx.Err() != nil {
+			return nil, false, sourceDeadlineGap
+		}
+		syntax := language
+		if syntax == "javascript" {
+			syntax = "typescript"
+		}
+		first := 0
+		if bytes.HasPrefix(masked, []byte("\xef\xbb\xbf")) {
+			first = 3 // A mark that some editors put before the first word.
+		}
+		source := boundSource{
+			sourceCursor: sourceCursor{text: masked, code: starts, language: syntax, optional: bound && syntax == "typescript",
+				pos: first, work: &parseWork{ctx: ctx}, long: map[int]int{}},
+			names: map[string][]string{}, constants: map[string]javaConstant{}, wanted: wantedCalls[syntax],
+		}
+		source.collect()
+		source.read += uint(len(masked))
+		if source.again {
+			source.pos, source.depth, source.peeked = first, 0, false
+			source.collect()
+			source.read += uint(len(masked))
+		}
+		breaks := sourceLineBreaks(ctx, content)
+		var found []engine.Observation
+		add := func(item engine.Observation) bool {
+			if len(found) == limit {
+				return false
+			}
+			found = append(found, item)
+			return true
+		}
+		for _, call := range source.calls {
+			if ctx.Err() != nil {
+				break
+			}
+			line := 1 + sort.SearchInts(breaks, call.start)
+			var rules []sourceRule
+			if bound {
+				rules = source.judge(call)
+			}
+			for _, rule := range rules {
+				if !add(rule.observation(language, line)) {
+					return found, true, ""
+				}
+			}
+			if len(rules) != 0 {
+				continue
+			}
+			if algorithm := source.cue(call); algorithm != "" && !add(sourceCue(language, algorithm, line)) {
+				return found, true, ""
+			}
+		}
+		if measured != nil {
+			measured.searches += source.read
+		}
+		if ctx.Err() != nil {
+			return found, false, sourceDeadlineGap
+		}
+		return found, false, ""
+	}
+}
