@@ -41,8 +41,8 @@ func TestExampleShopMatchesREADME(t *testing.T) {
 		got[item.Result] = append(got[item.Result], fmt.Sprintf("%s:%d %s", item.Locator, item.Line, item.Algorithm))
 	}
 	want := map[string][]string{
-		engine.AtRisk: {"server/nginx.conf:4 legacy TLS", "web/login.js:4 RSA"},
-		engine.Unknown: {"api/receipts.py:4 asymmetric key", "server/nginx.conf:4 TLS", "server/nginx.conf:4 TLS",
+		engine.AtRisk: {"api/receipts.py:4 RSA", "server/nginx.conf:4 legacy TLS", "web/login.js:4 RSA"},
+		engine.Unknown: {"server/nginx.conf:4 TLS", "server/nginx.conf:4 TLS",
 			"tools/checksum.go:7 SHA-256", "web/login.js:7 MD5"},
 	}
 	for verdict, lines := range want {

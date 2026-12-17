@@ -45,12 +45,17 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			fmt.Fprintf(&output, "\n%s\n", verdict)
 			for _, observation := range run.Observations {
 				if observation.Result == verdict {
+					// "at_risk" beside "unknown" reads as a contradiction.
+					purpose := observation.Purpose
+					if verdict == engine.AtRisk && purpose == engine.Unknown {
+						purpose = ""
+					}
 					line := ""
 					if observation.Line > 0 {
 						line = fmt.Sprintf(":%d", observation.Line)
 					}
 					fmt.Fprintf(&output, "  %s%s · %s %s %s %s · %s\n", observation.Locator, line,
-						observation.Algorithm, observation.Package, observation.Version, observation.Purpose, observation.Reason)
+						observation.Algorithm, observation.Package, observation.Version, purpose, observation.Reason)
 					if observation.Fingerprint != "" {
 						fmt.Fprintf(&output, "    SHA-256 %s · %d bits\n", observation.Fingerprint, observation.Bits)
 					}

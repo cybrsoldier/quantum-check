@@ -1,3 +1,5 @@
 # Offline language checks
 
 Use the standard Go syntax parser for Go. TypeScript, Python and Java use a small lexical matcher that excludes comments and strings from call sites. It returns unknown for static cues. This keeps the program pure Go, preserves existing JavaScript behavior, and avoids executing language tools or dependency installers. Replace lexical rules individually when a maintained parser can be qualified. Keep parser gaps visible in the report.
+
+Since 0.2.0 these languages also read the imports of the same file. A call is at risk only when the file imports a known library under that name, the file gives the name no other meaning, and the call itself names a classical method. A call to a known library is unknown when the name has a second meaning or the method is computed. The older matches by text stay as cues. Scopes are not followed: a second meaning anywhere in the file counts for the whole file. The reader passes over the source at most twice and looks ahead a limited amount, so its time and memory grow in step with the size of the file. A `.js` file that the JavaScript parser cannot read gets cues only, as before.

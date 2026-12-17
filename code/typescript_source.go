@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+type scriptImportName struct{ local, name string }
+
+// bindModule keeps what names from a module stand for. An empty name is the
+// module itself.
+func (s *boundSource) bindModule(module string, names []scriptImportName) {
+	path := "module:" + module
+	if isNodeCrypto(module) {
+		path = "crypto"
+	}
+	for _, one := range names {
+		if one.name == "" || one.name == "default" {
+			s.bind(one.local, path)
+		} else {
+			s.bind(one.local, path+"."+one.name)
+		}
+	}
+}
+
+// importNames reads { a, b as c } or { a, b: c } after its opening bracket.
+func (c *sourceCursor) importNames(list []scriptImportName, types bool) ([]scriptImportName, bool) {
+	for !c.accept('}') {
+		token := c.next()
+		name, plain := c.literal(token)
+		if token.kind == wordToken {
+			name, plain = c.word(token), true
+		}
+		if !plain {
+			return list, false
+		}
+		onlyType := types
+		if look := *c; name == "type" && look.peek().kind == wordToken && !look.acceptWord("as") {
+			onlyType = true
+			name = c.word(c.next())
+		}
+		local := name
+		if c.acceptWord("as") || c.accept(':') {
+			if c.peek().kind != wordToken {
+				return list, false
+			}
+			local = c.word(c.next())
+		}
+		if !onlyType {
+			list = append(list, scriptImportName{local, name})
+		}
+		if !c.accept(',') && c.peek().kind != '}' {
+			return list, false
+		}
+	}
+	return list, true
+}
+
+func (s *boundSource) scriptImport() bool {
+	look := s.sourceCursor
+	var names []scriptImportName
+	types := false
+	if after := look; after.acceptWord("type") && !after.acceptWord("from") && after.peek().kind != ',' && after.peek().kind != '=' {
+		look, types = after, true
+	}
+	if token := look.peek(); token.kind == wordToken {
+		look.next()
+		names = append(names, scriptImportName{local: look.word(token)})
+		if look.accept('=') {
+			module, plain := look.required()
+			if plain {
+				s.bindModule(module, names)
+				s.sourceCursor = look
+			}
+			return plain
+		}
+		look.accept(',')
+	}
+	switch look.peek().kind {
+	case '*':
+		look.next()
+		if look.acceptWord("as") && look.peek().kind == wordToken {
+			names = append(names, scriptImportName{local: look.word(look.next())})
+		}
+	case '{':
+		look.next()
+		var whole bool
+		if names, whole = look.importNames(names, types); !whole {
+			return false
+		}
+	}
+	if !look.acceptWord("from") {
+		return false
+	}
+	module, plain := look.literal(look.next())
+	if !plain {
+		return false
+	}
+	if !types {
+		s.bindModule(module, names)
+	}
+	s.sourceCursor = look
+	return true
+}
+
+// required reads require('module').
+func (c *sourceCursor) required() (string, bool) {
+	if !c.acceptWord("require") || !c.accept('(') {
+		return "", false
+	}
+	module, plain := c.literal(c.next())
+	return module, plain && c.accept(')')
+}
+
+// scriptConstant reads const a = require('b'), const { a, b: c } = require('d')
+// and const { a } = crypto, when crypto is the imported module.
+func (s *boundSource) scriptConstant() bool {
+	look := s.sourceCursor
+	var names []scriptImportName
+	switch token := look.next(); token.kind {
+	case wordToken:
+		names = append(names, scriptImportName{local: look.word(token)})
+	case '{':
+		var whole bool
+		if names, whole = look.importNames(nil, false); !whole {
+			return false
+		}
+	default:
+		return false
+	}
+	if !look.accept('=') {
+		return false
+	}
+	module, plain := "", false
+	if token := look.peek(); token.kind == wordToken && look.word(token) != "require" {
+		look.next()
+		bound := s.names[look.word(token)]
+		next := look.peek().kind
+		module, plain = "crypto", len(bound) == 1 && bound[0] == "crypto" && !s.hidden[look.word(token)] &&
+			(next == wordToken || strings.IndexByte("\x00;,)}", next) >= 0)
+	} else {
+		module, plain = look.required()
+	}
+	if next := look.peek().kind; !plain || strings.IndexByte(".(?[", next) >= 0 {
+		return false
+	}
+	s.bindModule(module, names)
+	s.sourceCursor = look
+	return true
+}
+
+// scriptNames follows what the file gives a value or a parameter. An imported
+// name in brackets is a parameter when a body, an arrow or a type follows
+// them, and a variable when = follows or const comes before.
+type scriptNames struct {
+	open  []scriptBracket // The first one is the file itself.
+	names []string        // Imported names in the open brackets.
+	more  int             // Brackets beyond the limit, which are only counted.
+}
+
+type scriptBracket struct {
+	kind     byte
+	names    int  // How many names were there before.
+	call     int  // The call it belongs to, plus one.
+	control  bool // It belongs to an if, a while and so on.
+	declare  bool // It comes right after const, let or var.
+	variable bool // This statement started with const, let or var.
+	value    bool // After an = sign, up to the next comma.
+	typed    bool // After a colon, up to the next comma or = sign.
+	choices  int  // a ? b : c, before the colon.
+}
+
+const scriptBrackets = 1 << 16
+
+var scriptModifiers = wordSet("private public protected readonly static declare override accessor")
+
+func (f *scriptNames) see(s *boundSource, token sourceToken, at place) {
+	if len(f.open) == 0 {
+		f.open = append(f.open, scriptBracket{})
+	}
+	here := &f.open[len(f.open)-1]
+	switch token.kind {
+	case '(', '[', '{':
+		if len(f.open) == scriptBrackets {
+			f.more++
+			return
+		}
+		bracket := scriptBracket{kind: token.kind, names: len(f.names)}
+		switch at.last {
+		case "if", "while", "switch", "with":
+			bracket.control = true
+		case "const", "let", "var":
+			bracket.declare = true
+		}
+		if n := len(s.calls); n != 0 && s.calls[n-1].arguments == token.end {
+			bracket.call = n
+		}
+		f.open = append(f.open, bracket)
+	case ')', ']', '}':
+		if f.more != 0 {
+			f.more--
+		} else if len(f.open) > 1 {
+			f.close(s, token)
+		}
+	case ',':
+		here.value, here.typed = false, false
+	case ';':
+		here.value, here.typed, here.variable, here.choices = false, false, false, 0
+	case '=':
+		if s.assigns(token) {
+			here.value, here.typed = true, false
+		}
+	case '?':
+		// Not a?: b, a ?? b or a?.b.
+		if at.previous != '?' && !s.follows(token, ':') && !s.follows(token, '?') && !s.follows(token, '.') {
+			here.choices++
+		}
+	case ':':
+		if here.choices > 0 {
+			here.choices--
+		} else if here.kind == '(' {
+			here.typed = true
+		}
+	case wordToken:
+		f.word(s, at, here)
+	}
+}
+
+func (f *scriptNames) close(s *boundSource, token sourceToken) {
+	bracket, next := f.open[len(f.open)-1], s.peek()
+	f.open = f.open[:len(f.open)-1]
+	outside := f.open[len(f.open)-1]
+	arrow := next.kind == '=' && s.follows(next, '>')
+	declares := bracket.declare || s.assigns(next)
+	if token.kind == ')' {
+		typed := next.kind == ':' && outside.choices == 0
+		declares = !bracket.control && (arrow || next.kind == '{' || typed)
+		if bracket.call != 0 && (next.kind == '{' || typed) {
+			s.calls[bracket.call-1].after = next.kind
+		}
+	}
+	if declares {
+		for _, name := range f.names[bracket.names:] {
+			s.hide(name)
+		}
+	}
+	if declares || token.kind == ')' || outside.value || outside.typed {
+		f.names = f.names[:bracket.names]
+	}
+}
+
+func (f *scriptNames) word(s *boundSource, at place, here *scriptBracket) {
+	switch at.word {
+	case "const", "let", "var":
+		here.variable = here.variable || at.last != "as"
+	}
+	switch at.last {
+	case "const", "let", "var", "function", "class", "enum", "namespace":
+		s.hide(at.word)
+		return
+	}
+	if !at.bare || at.last == "typeof" {
+		return
+	}
+	next := s.peek()
+	switch {
+	case next.kind == '=' && !s.follows(next, '='): // crypto = x and crypto => x
+		if here.kind != '{' || !scriptModifiers[at.last] {
+			s.hide(at.word)
+		}
+	case next.kind == ':' && at.previous == ',' && here.variable:
+		s.hide(at.word) // const a = 1, crypto: Type = x
+	case here.value || here.typed || next.kind == ':' && here.kind == '{':
+		// A default value, a type or the key of an object.
+	case len(f.open) > 1:
+		f.names = append(f.names, at.word)
+	}
+}
+
+func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
+	method := strings.TrimPrefix(path, "crypto.")
+	if len(arguments) == 0 {
+		return []sourceRule{{purpose: "unknown", result: engine.Unknown, reason: jsArgumentMissing}}
+	}
+	named := algorithmName(arguments[0].text)
+	if arguments[0].quoted && named != "" && (!arguments[0].plain || method == "createHash") {
+		reason := jsHashUncertain
+		if !arguments[0].plain {
+			reason = jsArgumentComputed
+		}
+		return []sourceRule{{algorithm: named, purpose: "unknown", result: engine.Unknown, reason: reason}}
+	}
+	if !arguments[0].quoted || !arguments[0].plain {
+		return []sourceRule{{purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
+	}
+	name := strings.ToLower(arguments[0].text)
+	switch method {
+	case "createHmac", "createSign", "createVerify":
+		return nodeHashRules(method, name)
+	case "generateKeyPair", "generateKeyPairSync":
+		rule, known := nodeKeyRule(name)
+		if !known {
+			return nil
+		}
+		switch name {
+		case "rsa", "rsa-pss":
+			rule.bits = keySize(s.option(call, "modulusLength", false))
+		case "ec":
+			rule.parameter, rule.bits = namedCurve(strings.ToLower(s.option(call, "namedCurve", true)))
+		}
+		return []sourceRule{rule}
+	case "createECDH":
+		rule := atRisk("ECC", "", "key_establishment", jsECDH)
+		rule.parameter, rule.bits = namedCurve(name)
+		return []sourceRule{rule}
+	}
+	return nil
+}
+
+// option reads a plain value from the object that is the second argument. Two
+// values, or an object that takes in another one, give none.
+func (s *boundSource) option(call sourceCall, name string, quoted bool) string {
+	c := s.lookahead(call.arguments)
+	defer func() { s.read += uint(c.pos - call.arguments) }()
+	c.next()
+	if c.acceptWord("as") {
+		for c.peek().kind != ',' && c.peek().kind != 0 {
+			c.next()
+		}
+	}
+	if !c.accept(',') || !c.accept('{') {
+		return ""
+	}
+	value, nested := "", 0
+	for first := true; ; {
+		token := c.next()
+		switch token.kind {
+		case 0:
+			return ""
+		case '(', '[', '{':
+			nested++
+		case ')', ']', '}':
+			if nested == 0 {
+				return value
+			}
+			nested--
+		case ',':
+			first = nested == 0
+			continue
+		case '.':
+			if first && nested == 0 {
+				return ""
+			}
+		case wordToken, stringToken:
+			key, plain := c.literal(token)
+			if token.kind == wordToken {
+				key, plain = c.word(token), true
+			}
+			if !first || nested != 0 || !plain || key != name || !c.accept(':') {
+				break
+			}
+			if value != "" {
+				return ""
+			}
+			found := c.next()
+			if text, plain := c.literal(found); quoted && plain {
+				value = text
+			} else if !quoted && found.kind == wordToken {
+				value = c.word(found)
+			}
+			if c.peek().kind != ',' && c.peek().kind != '}' || value == "" {
+				return ""
+			}
+		}
+		first = false
+	}
+}
