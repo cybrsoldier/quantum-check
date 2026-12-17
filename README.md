@@ -78,6 +78,8 @@ brew tap cybrsoldier/quantum-check https://github.com/cybrsoldier/quantum-check
 brew install cybrsoldier/quantum-check/quantum-check
 ```
 
+On an Intel Mac this takes about ten minutes, because Homebrew builds Go first. The download below is quicker there.
+
 On Windows with [Scoop](https://scoop.sh):
 
 ```sh
