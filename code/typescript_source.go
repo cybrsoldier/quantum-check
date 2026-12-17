@@ -18,6 +18,10 @@ func (s *boundSource) bindModule(module string, names []scriptImportName) {
 		path = "crypto"
 	}
 	for _, one := range names {
+		if noble := nobleBinding(module, one.name); noble != "" {
+			s.bind(one.local, noble)
+			continue
+		}
 		if one.name == "" || one.name == "default" {
 			s.bind(one.local, path)
 		} else {
@@ -281,7 +285,33 @@ func (f *scriptNames) word(s *boundSource, at place, here *scriptBracket) {
 }
 
 func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
+	if rest, found := strings.CutPrefix(path, nobleModule); found {
+		// kem.ml_kem768.keygen(), where the module is kem.
+		module, call, _ := strings.Cut(strings.Replace(rest, ".js.", ".", 1), ".")
+		name, method, _ := strings.Cut(call, ".")
+		noble := nobleBinding(module, name)
+		if name == "" || noble == "" {
+			return nil
+		}
+		path = noble + "." + method
+	}
+	if noble, found := strings.CutPrefix(path, nobleName); found {
+		name, method, _ := strings.Cut(noble, ".")
+		rule, known := postQuantumMethod(name)
+		if !known || !nobleCalls[method] {
+			return nil
+		}
+		return []sourceRule{rule}
+	}
 	method := strings.TrimPrefix(path, "crypto.")
+	switch method {
+	case "createDiffieHellman", "createDiffieHellmanGroup", "getDiffieHellman":
+		text := ""
+		if len(arguments) != 0 && arguments[0].plain {
+			text = arguments[0].text
+		}
+		return []sourceRule{nodeGroup(method, text)}
+	}
 	if len(arguments) == 0 {
 		return []sourceRule{{purpose: "unknown", result: engine.Unknown, reason: jsArgumentMissing}}
 	}
@@ -306,7 +336,7 @@ func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sour
 			return nil
 		}
 		switch name {
-		case "rsa", "rsa-pss":
+		case "rsa", "rsa-pss", "dsa":
 			rule.bits = keySize(s.option(call, "modulusLength", false))
 		case "ec":
 			rule.parameter, rule.bits = namedCurve(strings.ToLower(s.option(call, "namedCurve", true)))

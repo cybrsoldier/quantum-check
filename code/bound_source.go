@@ -20,7 +20,7 @@ const (
 	classicalAgreement  = "classical key agreement in supported source syntax"
 	classicalEncryption = "classical public key encryption in supported source syntax"
 	classicalRSA        = "classical RSA signature or encryption in supported source syntax"
-	classicalWithNew    = "classical key agreement in a file that also uses ML-KEM; confirm if both are used together"
+	classicalWithNew    = engine.HybridReason
 	twoMeanings         = "the file gives this name more than one meaning; confirm which one is used here"
 )
 
@@ -108,7 +108,7 @@ func (s *boundSource) library(path string) bool {
 		return javaClasses[path] || path == "java.security" || path == "javax.crypto"
 	default:
 		method, named := strings.CutPrefix(path, "crypto.")
-		return path == "crypto" || named && s.wanted[method]
+		return path == "crypto" || named && s.wanted[method] || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
 	}
 }
 
@@ -195,6 +195,9 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	if name == end {
 		return !attribute && last != "def" && last != "function" && last != "class" && s.imported(name)
 	}
+	if bound := s.names[first]; nobleCalls[end] && len(bound) != 0 && strings.HasPrefix(bound[0], "noble") {
+		return true
+	}
 	if !s.wanted[end] {
 		return false
 	}
@@ -254,7 +257,7 @@ func (s *boundSource) known(path string) bool {
 		return found && javaClasses[owner]
 	default:
 		method, found := strings.CutPrefix(path, "crypto.")
-		return found && s.wanted[method]
+		return found && s.wanted[method] || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
 	}
 }
 
@@ -358,6 +361,7 @@ var wantedCalls = map[string]map[string]bool{
 	"python": wordSet("md5 sha1 sha256 sha512 new generate_private_key"),
 	"java":   wordSet("getInstance"),
 	"typescript": wordSet("createHash createHmac createSign createVerify createECDH " +
+		"createDiffieHellman createDiffieHellmanGroup getDiffieHellman " +
 		"generateKeyPair generateKeyPairSync"),
 }
 
@@ -415,6 +419,12 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			found = append(found, item)
 			return true
 		}
+		finish := func(overflow bool, gap string) ([]engine.Observation, bool, string) {
+			if bound && usesNewAgreement(found) {
+				besideNewMethod(found)
+			}
+			return found, overflow, gap
+		}
 		for _, call := range source.calls {
 			if ctx.Err() != nil {
 				break
@@ -426,22 +436,22 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			}
 			for _, rule := range rules {
 				if !add(rule.observation(language, line)) {
-					return found, true, ""
+					return finish(true, "")
 				}
 			}
 			if len(rules) != 0 {
 				continue
 			}
 			if algorithm := source.cue(call); algorithm != "" && !add(sourceCue(language, algorithm, line)) {
-				return found, true, ""
+				return finish(true, "")
 			}
 		}
 		if measured != nil {
 			measured.searches += source.read
 		}
 		if ctx.Err() != nil {
-			return found, false, sourceDeadlineGap
+			return finish(false, sourceDeadlineGap)
 		}
-		return found, false, ""
+		return finish(false, "")
 	}
 }

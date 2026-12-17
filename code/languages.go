@@ -38,8 +38,13 @@ func algorithmName(raw string) string {
 		return "HMAC-SHA-1"
 	case "HMACSHA256":
 		return "HMAC-SHA-256"
+	case "DSA":
+		return "DSA"
+	case "DH", "DIFFIEHELLMAN":
+		return "DH"
 	default:
-		return ""
+		method, _ := postQuantumMethod(raw)
+		return method.algorithm
 	}
 }
 

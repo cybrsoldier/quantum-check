@@ -2,11 +2,18 @@
 
 package code
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
 
 const pythonAsymmetric = "cryptography.hazmat.primitives.asymmetric."
 
-// Calls that name a classical method, by the full name of the call.
+// namedByArgument marks a call whose first argument is the name of a method.
+const namedByArgument = "method named by the first argument"
+
+// Calls that name a method, by the full name of the call.
 var pythonCalls = func() map[string]sourceRule {
 	calls := map[string]sourceRule{
 		pythonAsymmetric + "rsa.generate_private_key":           atRisk("RSA", "", "key_generation", jsKeyGeneration),
@@ -21,12 +28,26 @@ var pythonCalls = func() map[string]sourceRule {
 		pythonAsymmetric + "padding.PSS":                        atRisk("RSA", "", "signature", jsRSASignature),
 		pythonAsymmetric + "padding.OAEP":                       atRisk("RSA", "", "unknown", classicalEncryption),
 		pythonAsymmetric + "padding.PKCS1v15":                   atRisk("RSA", "", "unknown", classicalRSA),
+		pythonAsymmetric + "dh.generate_parameters":             diffieHellman(0),
+		pythonAsymmetric + "dh.DHParameterNumbers":              diffieHellman(0),
+		"oqs.KeyEncapsulation":                                  {reason: namedByArgument},
+		"oqs.Signature":                                         {reason: namedByArgument},
 		"rsa.newkeys":                                           atRisk("RSA", "", "key_generation", jsKeyGeneration),
 		"ecdsa.SigningKey.generate":                             atRisk("ECC", "", "key_generation", jsKeyGeneration),
 		"paramiko.RSAKey.generate":                              atRisk("RSA", "", "key_generation", jsKeyGeneration),
 		"paramiko.ECDSAKey.generate":                            atRisk("ECC", "", "key_generation", jsKeyGeneration),
 	}
+	for module, sizes := range map[string][]string{"mlkem.MLKEM": {"768", "1024"}, "mldsa.MLDSA": {"44", "65", "87"}} {
+		for _, size := range sizes {
+			rule, _ := postQuantumMethod(module[strings.IndexByte(module, '.')+1:] + size)
+			calls[pythonAsymmetric+module+size+"PrivateKey.generate"] = rule
+			calls[pythonAsymmetric+module+size+"PrivateKey.from_seed_bytes"] = rule
+			calls[pythonAsymmetric+module+size+"PublicKey.from_public_bytes"] = rule
+		}
+	}
 	for _, library := range []string{"Crypto.", "Cryptodome."} {
+		// Its Diffie-Hellman works with elliptic curves only.
+		calls[library+"Protocol.DH.key_agreement"] = atRisk("ECC", "", "key_establishment", classicalAgreement)
 		calls[library+"PublicKey.RSA.generate"] = atRisk("RSA", "", "key_generation", jsKeyGeneration)
 		calls[library+"PublicKey.ECC.generate"] = atRisk("ECC", "", "key_generation", jsKeyGeneration)
 		calls[library+"PublicKey.DSA.generate"] = atRisk("DSA", "", "key_generation", jsKeyGeneration)
@@ -58,6 +79,19 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 	rule, known := pythonCalls[path]
 	if !known {
 		return nil
+	}
+	if rule.reason == namedByArgument {
+		if len(arguments) == 0 || !arguments[0].quoted || !arguments[0].plain {
+			return []sourceRule{{purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
+		}
+		if rule, known = postQuantumMethod(arguments[0].text); !known {
+			return nil
+		}
+	}
+	if strings.HasSuffix(path, ".dh.generate_parameters") {
+		if text, plain := argument(arguments, "key_size", 1); plain {
+			rule.bits = keySize(text)
+		}
 	}
 	if rule.purpose != "key_generation" {
 		return []sourceRule{rule}

@@ -82,6 +82,9 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 	if ctx.Err() != nil {
 		return nil, false, jsDeadlineGap
 	}
+	if usesNewAgreement(rules.findings) {
+		besideNewMethod(rules.findings)
+	}
 	return rules.findings, rules.overflow, ""
 }
 
@@ -128,10 +131,9 @@ func isNodeCrypto(module string) bool {
 }
 
 func (r *jsRules) addImports(stmt *js.ImportStmt) {
-	if !isNodeCrypto(quoted(stmt.Module)) {
-		return
-	}
-	if len(stmt.Default) > 0 {
+	module := quoted(stmt.Module)
+	node := isNodeCrypto(module)
+	if len(stmt.Default) > 0 && node {
 		r.imports[string(stmt.Default)] = namespace
 	}
 	for _, alias := range stmt.List {
@@ -144,7 +146,12 @@ func (r *jsRules) addImports(stmt *js.ImportStmt) {
 		} else if alias.Name[0] == '\'' || alias.Name[0] == '"' {
 			name = quoted(alias.Name)
 		}
-		r.imports[string(alias.Binding)] = name
+		if !node {
+			name = nobleBinding(module, name)
+		}
+		if name != "" {
+			r.imports[string(alias.Binding)] = name
+		}
 	}
 }
 
@@ -153,12 +160,17 @@ func (r *jsRules) addRequires(decl *js.VarDecl) {
 		return
 	}
 	for _, entry := range decl.List {
-		if !directRequire(entry.Default) {
+		module := directRequire(entry.Default)
+		if module == "" {
 			continue
 		}
 		switch b := entry.Binding.(type) {
 		case *js.Var:
-			r.requires[rootVar(b)] = namespace
+			if isNodeCrypto(module) {
+				r.requires[rootVar(b)] = namespace
+			} else if noble := nobleBinding(module, namespace); noble != "" {
+				r.requires[rootVar(b)] = noble
+			}
 		case *js.BindingObject:
 			for _, property := range b.List {
 				if variable, ok := property.Value.Binding.(*js.Var); ok && property.Value.Default == nil {
@@ -166,24 +178,33 @@ func (r *jsRules) addRequires(decl *js.VarDecl) {
 					if property.Key != nil {
 						name = literalName(&property.Key.Literal)
 					}
-					r.requires[rootVar(variable)] = name
+					if !isNodeCrypto(module) {
+						name = nobleBinding(module, name)
+					}
+					if name != "" {
+						r.requires[rootVar(variable)] = name
+					}
 				}
 			}
 		}
 	}
 }
 
-func directRequire(expr js.IExpr) bool {
+// directRequire gives the module of require('module'), and nothing otherwise.
+func directRequire(expr js.IExpr) string {
 	call, ok := expr.(*js.CallExpr)
 	if !ok || len(call.Args.List) != 1 || call.Args.List[0].Rest {
-		return false
+		return ""
 	}
 	name, ok := call.X.(*js.Var)
 	if !ok || rootVar(name).Decl != js.NoDecl || string(name.Name()) != "require" {
-		return false
+		return ""
 	}
 	literal, ok := call.Args.List[0].Value.(*js.LiteralExpr)
-	return ok && literal.TokenType == js.StringToken && isNodeCrypto(quoted(literal.Data))
+	if !ok || literal.TokenType != js.StringToken {
+		return ""
+	}
+	return quoted(literal.Data)
 }
 
 func literalName(lit *js.LiteralExpr) string {
@@ -223,7 +244,17 @@ func methodName(expr js.IExpr) string {
 func (r *jsRules) inspect(call *js.CallExpr) {
 	method := r.binding(call.X)
 	var site []byte
-	if dot, ok := call.X.(*js.DotExpr); ok && r.binding(dot.X) == namespace {
+	if dot, ok := call.X.(*js.DotExpr); ok {
+		owner := r.binding(dot.X)
+		if inner, ok := dot.X.(*js.DotExpr); ok {
+			// kem.ml_kem768.keygen()
+			if module, found := strings.CutPrefix(r.binding(inner.X), nobleModule); found {
+				owner = nobleBinding(module, methodName(inner.Y))
+			}
+		}
+		if owner != namespace && !strings.HasPrefix(owner, nobleName) {
+			return
+		}
 		method = methodName(dot.Y)
 		switch name := dot.Y.(type) {
 		case js.LiteralExpr:
@@ -231,9 +262,27 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 		case *js.LiteralExpr:
 			site = name.Data
 		}
+		if owner != namespace {
+			if rule, known := postQuantumMethod(owner[len(nobleName):]); known && nobleCalls[method] {
+				r.add(rule.algorithm, rule.parameter, rule.purpose, rule.result, rule.reason, site, 0)
+			}
+			return
+		}
 	}
 	switch method {
 	case "createHash", "createHmac", "createSign", "createVerify", "generateKeyPair", "generateKeyPairSync", "createECDH":
+	case "createDiffieHellman", "createDiffieHellmanGroup", "getDiffieHellman":
+		rule := diffieHellman(0)
+		if len(call.Args.List) != 0 && !call.Args.List[0].Rest {
+			if literal, ok := call.Args.List[0].Value.(*js.LiteralExpr); ok {
+				rule = nodeGroup(method, string(literal.Data))
+				if site = r.callLocation(call, site); len(site) == 0 {
+					site = literal.Data
+				}
+			}
+		}
+		r.add(rule.algorithm, "", rule.purpose, rule.result, rule.reason, r.callLocation(call, site), rule.bits)
+		return
 	default:
 		return
 	}
@@ -257,7 +306,10 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 		r.hashRule(method, name, site)
 	case "generateKeyPair", "generateKeyPairSync":
 		if rule, known := nodeKeyRule(name); known {
-			parameter, bits := keyOptions(call, rule.algorithm, name)
+			parameter, bits := "", 0
+			if name == "rsa" || name == "rsa-pss" || name == "dsa" || name == "ec" {
+				parameter, bits = keyOptions(call, rule.algorithm, name)
+			}
 			if parameter == "" {
 				parameter = rule.parameter
 			}
@@ -275,6 +327,15 @@ func (r *jsRules) hashRule(method, name string, token []byte) {
 	}
 }
 
+// nodeGroup is the size of a Diffie-Hellman group: its number of bits, or its
+// name in getDiffieHellman('modp14').
+func nodeGroup(method, argument string) sourceRule {
+	if method == "createDiffieHellman" {
+		return diffieHellman(keySize(argument))
+	}
+	return diffieHellman(modpGroups[strings.Trim(argument, "'\"")])
+}
+
 // nodeKeyRule is what a kind of key pair in Node.js shows.
 func nodeKeyRule(name string) (sourceRule, bool) {
 	switch name {
@@ -286,8 +347,12 @@ func nodeKeyRule(name string) (sourceRule, bool) {
 		return atRisk("RSA", name, "key_generation", jsKeyGeneration), true
 	case "ed25519", "ed448", "x25519", "x448":
 		return atRisk("ECC", name, "key_generation", jsKeyGeneration), true
+	case "dsa":
+		return atRisk("DSA", "", "key_generation", jsKeyGeneration), true
+	case "dh":
+		return diffieHellman(0), true
 	}
-	return sourceRule{}, false
+	return postQuantumMethod(name)
 }
 
 // nodeHashRules is what a hash name in a hashing, MAC or signing call shows.
@@ -348,7 +413,7 @@ func keyOptions(call *js.CallExpr, algorithm, variant string) (parameter string,
 		if !ok {
 			return "", 0
 		}
-		if algorithm == "RSA" {
+		if algorithm != "ECC" {
 			if size, err := strconv.Atoi(string(value.Data)); value.TokenType == js.IntegerToken && err == nil && size > 0 {
 				bits = size
 			}

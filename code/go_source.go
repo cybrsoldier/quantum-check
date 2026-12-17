@@ -20,6 +20,17 @@ var goCrypto = map[string]string{
 	"crypto/tls": "TLS",
 }
 
+// Settings in crypto/tls that name a key exchange with ML-KEM.
+var goGroups = map[string]sourceRule{
+	"X25519MLKEM768":     newMethod("X25519MLKEM768", "", "key_establishment"),
+	"SecP256r1MLKEM768":  newMethod("SecP256r1MLKEM768", "", "key_establishment"),
+	"SecP384r1MLKEM1024": newMethod("SecP384r1MLKEM1024", "", "key_establishment"),
+	"MLKEM1024":          newMethod("ML-KEM", "1024", "key_establishment"),
+	"MLDSA44":            newMethod("ML-DSA", "44", "signature"),
+	"MLDSA65":            newMethod("ML-DSA", "65", "signature"),
+	"MLDSA87":            newMethod("ML-DSA", "87", "signature"),
+}
+
 // Calls that name a classical method. They may be in a package that is not
 // reported as a whole.
 var goCalls = func() map[string]sourceRule {
@@ -51,6 +62,32 @@ var goCalls = func() map[string]sourceRule {
 	add("crypto/ed25519", "Sign Verify VerifyWithOptions", atRisk("Ed25519", "", "signature", classicalSignature))
 	add("crypto/dsa", "GenerateKey", atRisk("DSA", "", "key_generation", jsKeyGeneration))
 	add("crypto/dsa", "Sign Verify", atRisk("DSA", "", "signature", classicalSignature))
+	named := func(path, names, method string) {
+		rule, _ := postQuantumMethod(method)
+		add(path, names, rule)
+	}
+	for _, size := range []string{"512", "768", "1024"} {
+		named("crypto/mlkem", "GenerateKey"+size+" NewDecapsulationKey"+size+" NewEncapsulationKey"+size, "ML-KEM-"+size)
+		named("crypto/hpke", "MLKEM"+size+" MLKEM"+size+"X25519 MLKEM"+size+"P256 MLKEM"+size+"P384", "ML-KEM-"+size)
+		named("github.com/cloudflare/circl/kem/mlkem/mlkem"+size, "GenerateKeyPair NewKeyFromSeed Scheme", "ML-KEM-"+size)
+		named("github.com/cloudflare/circl/kem/kyber/kyber"+size, "GenerateKeyPair NewKeyFromSeed Scheme", "Kyber-"+size)
+	}
+	for _, size := range []string{"44", "65", "87"} {
+		named("crypto/mldsa", "MLDSA"+size, "ML-DSA-"+size)
+		named("github.com/cloudflare/circl/sign/mldsa/mldsa"+size, "GenerateKey NewKeyFromSeed Scheme SignTo Verify", "ML-DSA-"+size)
+	}
+	for _, size := range []string{"2", "3", "5"} {
+		named("github.com/cloudflare/circl/sign/dilithium/mode"+size, "GenerateKey NewKeyFromSeed Scheme SignTo Verify", "Dilithium-"+size)
+	}
+	named("crypto/mldsa", "Verify GenerateKey NewPrivateKey NewPublicKey", "ML-DSA")
+	named("github.com/cloudflare/circl/kem/xwing", "GenerateKeyPair GenerateKeyPairPacked Scheme", "ML-KEM-768")
+	named("github.com/cloudflare/circl/kem/hybrid", "X25519MLKEM768", "ML-KEM-768")
+	named("github.com/cloudflare/circl/kem/hybrid", "Kyber512X25519", "Kyber-512")
+	named("github.com/cloudflare/circl/kem/hybrid", "Kyber768X25519 Kyber768X448 P256Kyber768Draft00", "Kyber-768")
+	named("github.com/cloudflare/circl/kem/hybrid", "Kyber1024X448", "Kyber-1024")
+	add("github.com/cloudflare/circl/kem/schemes", "ByName", sourceRule{reason: namedByArgument})
+	add("github.com/cloudflare/circl/sign/schemes", "ByName", sourceRule{reason: namedByArgument})
+	named("github.com/cloudflare/circl/sign/slhdsa", "GenerateKey SignDeterministic SignRandomized Verify", "SLH-DSA")
 	return calls
 }()
 
@@ -85,8 +122,8 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return nil, false, sourceDeadlineGap
 		}
 		path, err := strconv.Unquote(item.Path.Value)
+		hybrid = hybrid || err == nil && (strings.Contains(path, "mlkem") || goDraft(path))
 		if err != nil || !goCallPackages[path] {
-			hybrid = hybrid || strings.Contains(path, "mlkem")
 			continue
 		}
 		name := path[strings.LastIndexByte(path, '/')+1:]
@@ -105,6 +142,21 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		if overflow || ctx.Err() != nil {
 			return false
 		}
+		if name, ok := node.(*ast.SelectorExpr); ok {
+			rule, known := goGroups[name.Sel.Name]
+			pkg, plain := name.X.(*ast.Ident)
+			if known && plain && imports[pkg.Name] == "crypto/tls" {
+				if hidden[pkg.Name] {
+					rule.reason = twoMeanings
+				}
+				if len(found) == limit {
+					overflow = true
+					return false
+				}
+				found = append(found, rule.observation("go", fset.PositionFor(name.Pos(), false).Line))
+			}
+			return true
+		}
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
 			return true
@@ -122,11 +174,17 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		var item engine.Observation
 		switch {
 		case known:
+			if rule.reason == namedByArgument {
+				if rule, known = goNamed(call); !known {
+					return true
+				}
+			} else if path == "crypto/mldsa" && rule.parameter == "" && goSized(call) {
+				return true // mldsa.GenerateKey(mldsa.MLDSA65()) is one finding, with its size.
+			}
 			if hidden[pkg.Name] {
 				rule.result, rule.reason = engine.Unknown, twoMeanings
-			} else if hybrid && rule.purpose == "key_establishment" {
-				rule.result, rule.reason = engine.Unknown, classicalWithNew
 			}
+			hybrid = hybrid || rule.algorithm == "ML-KEM" && rule.reason == newMethodNamed
 			item = goKeySize(rule, call, imports).observation("go", line)
 		case goCrypto[path] != "":
 			item = sourceCue("go", goCrypto[path], line)
@@ -143,7 +201,45 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 	if ctx.Err() != nil {
 		return found, false, sourceDeadlineGap
 	}
+	if hybrid {
+		besideNewMethod(found)
+	}
 	return found, overflow, gap
+}
+
+// goDraft says if a package holds the early draft of ML-KEM. Other libraries
+// with this name, such as go.dedis.ch/kyber, work with elliptic curves.
+func goDraft(path string) bool {
+	return strings.HasPrefix(path, "github.com/cloudflare/circl/kem/kyber") || path == "github.com/cloudflare/circl/kem/hybrid"
+}
+
+// goNamed is the method that the first argument names.
+func goNamed(call *ast.CallExpr) (sourceRule, bool) {
+	if len(call.Args) == 0 {
+		return sourceRule{}, false
+	}
+	text, plain := call.Args[0].(*ast.BasicLit)
+	if !plain || text.Kind != token.STRING {
+		return sourceRule{purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}, true
+	}
+	name, _ := strconv.Unquote(text.Value)
+	if rule, known := goGroups[name]; known {
+		return rule, true
+	}
+	return postQuantumMethod(name)
+}
+
+// goSized says if the first argument is a call such as mldsa.MLDSA65().
+func goSized(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	size, ok := call.Args[0].(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	name, ok := size.Fun.(*ast.SelectorExpr)
+	return ok && goCalls["crypto/mldsa."+name.Sel.Name].parameter != ""
 }
 
 // goKeySize adds the size or the curve when the call says it.

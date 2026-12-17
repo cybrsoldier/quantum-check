@@ -8,7 +8,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
-var javaClasses = wordSet("java.security.KeyPairGenerator java.security.Signature javax.crypto.KeyAgreement javax.crypto.Cipher")
+var javaClasses = wordSet("java.security.KeyPairGenerator java.security.Signature javax.crypto.KeyAgreement javax.crypto.KEM javax.crypto.KeyGenerator javax.crypto.Cipher")
 
 func (s *boundSource) javaImport() bool {
 	if s.acceptWord("static") || s.peek().kind != wordToken {
@@ -130,6 +130,10 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 			rules = []sourceRule{atRisk("DSA", "", "signature", classicalSignature)}
 		case strings.HasPrefix(name, "ED"):
 			rules = javaKey(name, "signature", classicalSignature)
+		default:
+			if method, known := postQuantumMethod(name); known {
+				rules = []sourceRule{method}
+			}
 		}
 		for _, part := range strings.Split(digest, "AND") {
 			if old := algorithmName(part); len(rules) != 0 && (old == "MD5" || old == "SHA-1") {
@@ -137,11 +141,25 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 			}
 		}
 	case "javax.crypto.KeyAgreement":
-		if strings.HasPrefix(name, "ECDH") {
+		// X25519withSHA256KDF, ECDHCwithSHA1KDF and DHUwithSHA512CKDF.
+		if base, _, with := strings.Cut(name, "WITH"); with {
+			name = strings.TrimSuffix(base, "U")
+		}
+		if strings.HasPrefix(name, "ECDH") || name == "ECMQV" {
 			name = "ECDH"
 		}
-		if name == "ECDH" || strings.HasPrefix(name, "X") {
+		if name == "ECDH" || name == "DH" || name == "DIFFIEHELLMAN" || strings.HasPrefix(name, "X") {
 			rules = javaKey(name, "key_establishment", classicalAgreement)
+		}
+	case "javax.crypto.KeyGenerator":
+		if method, known := postQuantumMethod(name); known { // Bouncy Castle uses it for a KEM.
+			rules = []sourceRule{method}
+		}
+	case "javax.crypto.KEM":
+		if name == "DHKEM" { // It works with elliptic curves.
+			rules = []sourceRule{atRisk("ECC", "", "key_establishment", classicalAgreement)}
+		} else if method, known := postQuantumMethod(name); known {
+			rules = []sourceRule{method}
 		}
 	case "javax.crypto.Cipher":
 		if plain && name == "RSA" || (plain || arguments[0].quoted) && strings.HasPrefix(name, "RSA/") {
@@ -151,11 +169,12 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 	default:
 		return nil
 	}
-	if !plain && algorithmName(name) != "" {
-		return nil // "RSA" + x keeps its name as a cue.
-	}
 	if !plain {
-		return []sourceRule{{purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
+		if owner == "javax.crypto.KeyGenerator" {
+			return nil // Most of these make a key for AES.
+		}
+		// "RSA" + x keeps its name.
+		return []sourceRule{{algorithm: algorithmName(name), purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
 	}
 	return rules
 }
@@ -167,8 +186,13 @@ func javaKey(name, purpose, reason string) []sourceRule {
 		algorithm = "RSA"
 	case "RSASSA-PSS":
 		algorithm, parameter = "RSA", "rsa-pss"
-	case "EC", "ECDSA", "ECDH", "EDDSA", "XDH":
+	case "EC", "ECDSA", "EDDSA":
 		algorithm = "ECC"
+	case "ECDH", "XDH":
+		// These keys only agree on other keys.
+		algorithm, purpose, reason = "ECC", "key_establishment", classicalAgreement
+	case "DH", "DIFFIEHELLMAN":
+		return []sourceRule{diffieHellman(0)}
 	case "DSA":
 		algorithm = "DSA"
 	case "ED25519":
@@ -178,6 +202,9 @@ func javaKey(name, purpose, reason string) []sourceRule {
 	case "ED448", "X448":
 		algorithm, parameter = "ECC", strings.ToLower(name)
 	default:
+		if method, known := postQuantumMethod(name); known {
+			return []sourceRule{method}
+		}
 		return nil
 	}
 	return []sourceRule{atRisk(algorithm, parameter, purpose, reason)}

@@ -113,7 +113,7 @@ go run ./cmd/quantum-check code --show-paths ./examples/pebble-books
 This is what the tool says about Pebble Books. The long notes at the end of each line and of the report are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.2.0 · code
+Quantum Check 0.3.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 
 ready
@@ -128,14 +128,22 @@ unknown
   server/nginx.conf:4 · TLS
   tools/checksum.go:7 · SHA-256
   web/login.js:7 · MD5
+
+next steps
+  1. Old settings and hashes: they are weak already, so fix them soon.
+  2. RSA and elliptic curve keys: find out what each one protects. Keys that protect data come before keys that only sign.
+  3. Unknown: ask someone who knows this code what each one is for.
 ```
 
 Each line gives the file, the line number and what was found. So `web/login.js:4 · RSA` means: open `login.js`, go to line 4, and you will find RSA.
+
+The **next steps** at the end come in the order we suggest, and only those that fit your findings are there. [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) explains the official plan for moving from the old methods to the new ones.
 
 | Word | What it means | What to do |
 | --- | --- | --- |
 | 🟢 `ready` | A website connection used a method made to resist quantum computers | Nothing today. Check again after changes |
 | 🔴 `at_risk` | A method a large quantum computer could break, or an old setting that is weak already | Put it on your list to change |
+| 🔵 `new_method` | The code names a post quantum method: ML-KEM, ML-DSA or SLH-DSA. You see this part only when there is one | Check on the running system that it is really in use |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 
 **Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. When that is less clear, for example because the file also uses the name for something else, the finding is listed under `unknown`. RSA in certificates and key files is listed there too. The `ready` result comes only from website checks, so an empty `ready` part in a code report is normal.
@@ -230,7 +238,7 @@ If your project already has `at_risk` findings, remove `-e` first. Then it only 
 2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env`.
 3. **Read.** It reads each file as text. It never runs your code or installs anything. For a private key, it only notes that the file is there.
 4. **Sort.** It puts each finding under `ready`, `at_risk` or `unknown`. When it is not sure, it says `unknown`.
-5. **Report.** It tells you what it found, what it checked and what it left out.
+5. **Report.** It tells you what it found, what to do next, what it checked and what it left out.
 
 ### Checking a website
 
@@ -305,7 +313,7 @@ flowchart TB
 | **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config` |
 | **Websites** | Key exchange, TLS version and certificate, on port 443 |
 
-It looks for names such as RSA, elliptic curves, Ed25519, X25519, SHA-1, SHA-256, MD5, DES, RC4, AES and old TLS versions.
+It looks for names such as RSA, Diffie-Hellman, elliptic curves, Ed25519, X25519, SHA-1, SHA-256, MD5, DES, RC4, AES and old TLS versions, and for the new methods ML-KEM, ML-DSA and SLH-DSA with their early drafts Kyber, Dilithium and SPHINCS+.
 
 ## What it cannot tell you
 
@@ -314,7 +322,9 @@ We would rather say this clearly than have you find out later.
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
 - **It can point at code nobody uses.** It sees the code, not what runs.
 - **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
-- **It does not yet look for the new methods in code.** If you already use ML-KEM or ML-DSA in your code, the report will not show it as `ready`. If a Go file uses ML-KEM and an older key exchange such as X25519, the older one is listed as `unknown`, because using both together is a good first step.
+- **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
+- **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
+- **It does not know every new library.** It knows the new methods in Go and Java, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, and the main parts of CIRCL.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 
@@ -342,7 +352,7 @@ If the tool reaches a limit, it says what it could not check. [Settings](docs/se
 | --- | --- |
 | 0 | Finished |
 | 1 | Finished with an `at_risk` result, when you use `--fail-on-risk` |
-| 2 | Finished, but a result is `unknown` or part of it could not be checked |
+| 2 | Finished, but a result is `unknown` or part of it could not be checked. A `new_method` alone does not count |
 | 3 | A wrong option or input |
 | 4 | It could not run or save the report |
 | 5 | You did not confirm permission, or the site is not public |
@@ -358,7 +368,7 @@ Code 2 comes before code 1. A project with both `unknown` and `at_risk` results 
 Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
-gh attestation verify quantum-check_0.2.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
+gh attestation verify quantum-check_0.3.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Building it with Go avoids that.
