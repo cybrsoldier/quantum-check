@@ -13,6 +13,8 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--max-findings` | 10,000 | Observations retained across a scan. It also bounds findings per JavaScript worker response. | Local code checks |
 | `--javascript-file-timeout` | 5 seconds | Time allowed per supervised JavaScript file within the overall scan deadline. Zero selects the default. | Local code checks with JavaScript input |
 | `--show-paths` | Off | Include eligible relative source paths in local reports and CBOM exports. | Local code checks |
+| `--expiry-days` | 30 | A certificate that ends within this many days is noted in the report. The result of the finding does not change. | Local code and website checks |
+| `--sarif` | Off | Save the at-risk findings and the noted certificates to a new SARIF 2.1.0 file. Turns on `--show-paths`, because the format needs file names. | Local code checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
 
 ## Fixed checks and representation limits
@@ -27,6 +29,8 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | Source path locators | `--show-paths` displays conventional relative paths of up to 240 bytes and excludes recognized sensitive names. Other file locators use an opaque hash, which limits source names and raw path text retained in evidence. | Local code checks producing reports or CBOM exports |
 | Declared dependency versions | Up to 70 bytes of bounded numeric versions, approved prerelease markers and version ranges can appear as declaration evidence. This keeps export limited to structured metadata. Registry tags, remote references, paths and build metadata stay out of reports. | Local code checks and consumers of their evidence |
 | CBOM output | CycloneDX 1.7 validation and local schemas keep the evidence interoperable and offline. The destination must be a new file to protect existing evidence. | Local callers exporting a CBOM |
+| SARIF output | Levels are warning or note, and severities are below 7, so GitHub code scanning does not stop a change with its default settings. The destination must be a new file. | Local callers saving a SARIF file and users of the GitHub Action |
+| Small RSA keys | Below 2048 bits, following NIST SP 800-131A. The size of a public key is read from certificates and public key files, and not from source code. | Local code checks on certificate and key inputs |
 
 ## Required input
 

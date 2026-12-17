@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"path"
@@ -244,10 +245,26 @@ func certificateObservation(der []byte, source string) (engine.Observation, stri
 		return engine.Observation{}, "invalid X.509 certificate"
 	}
 	item := publicObservation(source, cert.PublicKey, cert.Raw)
-	item.NotBefore = cert.NotBefore.UTC().Format("2006-01-02T15:04:05Z")
-	item.NotAfter = cert.NotAfter.UTC().Format("2006-01-02T15:04:05Z")
+	item.NotBefore = cert.NotBefore.UTC().Format(engine.CertificateTime)
+	item.NotAfter = cert.NotAfter.UTC().Format(engine.CertificateTime)
 	item.Purpose = "peer_authentication"
+	item.Signature, item.SelfSigned = cert.SignatureAlgorithm.String(), bytes.Equal(cert.RawIssuer, cert.RawSubject)
 	return item, ""
+}
+
+// weakSignature finds a certificate that somebody else signed with MD5 or
+// SHA-1. Nobody relies on the signature of a self-signed one.
+func weakSignature(item engine.Observation) (engine.Observation, bool) {
+	algorithm := ""
+	switch {
+	case strings.Contains(item.Signature, "SHA1"):
+		algorithm = "SHA-1"
+	case strings.Contains(item.Signature, "MD5"):
+		algorithm = "MD5"
+	}
+	return engine.Observation{Source: "certificate_signature", Kind: "OBSERVED", Confidence: "CONFIRMED", Purpose: "signature",
+		Algorithm: algorithm, Result: engine.AtRisk,
+		Reason: "this certificate is signed with " + algorithm + ", which is weak today; replace it if it is in use"}, algorithm != "" && !item.SelfSigned
 }
 
 func publicObservation(source string, key any, encoded []byte) engine.Observation {
@@ -262,6 +279,9 @@ func publicObservation(source string, key any, encoded []byte) engine.Observatio
 		item.Algorithm, item.Bits = "ECC", k.Params().BitSize
 	case ed25519.PublicKey:
 		item.Algorithm, item.Bits = "Ed25519", len(k)*8
+	}
+	if engine.SmallKey(item) {
+		item.Result, item.Reason = engine.AtRisk, fmt.Sprintf("an RSA key of %d bits is weak today; replace it if it is in use", item.Bits)
 	}
 	return item
 }

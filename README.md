@@ -115,7 +115,7 @@ go run ./cmd/quantum-check code --show-paths ./examples/pebble-books
 This is what the tool says about Pebble Books. The long notes at the end of each line and of the report are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.3.0 · code
+Quantum Check 0.4.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 
 ready
@@ -145,10 +145,10 @@ The **next steps** at the end come in the order we suggest, and only those that 
 | --- | --- | --- |
 | 🟢 `ready` | A website connection used a method made to resist quantum computers | Nothing today. Check again after changes |
 | 🔴 `at_risk` | A method a large quantum computer could break, or an old setting that is weak already | Put it on your list to change |
-| 🔵 `new_method` | The code names a post quantum method: ML-KEM, ML-DSA or SLH-DSA. You see this part only when there is one | Check on the running system that it is really in use |
+| 🔵 `new_method` | Your code or your server settings name a post quantum method, such as ML-KEM, ML-DSA or SLH-DSA. You see this part only when there is one | Check on the running system that it is really in use |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 
-**Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. When that is less clear, for example because the file also uses the name for something else, the finding is listed under `unknown`. RSA in certificates and key files is listed there too. The `ready` result comes only from website checks, so an empty `ready` part in a code report is normal.
+**Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. When that is less clear, for example because the file also uses the name for something else, the finding is listed under `unknown`. RSA in certificates and key files is listed there too, unless the key is below 2048 bits. That is weak today, so it is `at_risk`. The `ready` result comes only from website checks, so an empty `ready` part in a code report is normal.
 
 <details>
 <summary><b>What would Asha do with this list?</b></summary>
@@ -173,6 +173,7 @@ The **next steps** at the end come in the order we suggest, and only those that 
 | **Plan your work** for the next year | Start with `at_risk`, then sort the `unknown` list with your team |
 | **Look at your website** before and after a server change | Run `quantum-check web` both times and compare |
 | **Keep a record** for security or audit people | Save an inventory file with `--cbom` |
+| **See findings beside your code** | Save a SARIF file, or turn on code scanning in the GitHub Action |
 | **Notice new problems early** | Run it each time your code changes, as shown below |
 
 <details>
@@ -200,13 +201,24 @@ For the bookshop it prints `3`.
 </details>
 
 <details>
+<summary><b>Save a SARIF file for other tools</b></summary>
+
+```sh
+quantum-check code --sarif quantum-check.sarif ./my-project
+```
+
+SARIF is a format that GitHub and many code editors show beside the code. The file has every `at_risk` finding, and certificates that have expired or end soon. The `unknown` findings stay in the other reports, because they need a question and not a change. A SARIF file needs file names, so this option turns on `--show-paths`. Names that suggest a secret stay hidden.
+
+</details>
+
+<details>
 <summary><b>Run it on every change with GitHub Actions</b></summary>
 
-This stops a change when something is `at_risk`, and lets `unknown` findings through:
+Put this in `.github/workflows/quantum-check.yml`:
 
 ```yaml
 name: Quantum Check
-on: [pull_request]
+on: [push, pull_request]
 permissions:
   contents: read
 jobs:
@@ -214,16 +226,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version: "1.27.5"
-      - run: go install github.com/cybrsoldier/quantum-check/cmd/quantum-check@latest
-      - run: |
-          quantum-check code --format json . > "$RUNNER_TEMP/report.json" || true
-          jq -e '[.observations[] | select(.result == "at_risk")] | length == 0' "$RUNNER_TEMP/report.json"
+      - uses: cybrsoldier/quantum-check@v0.4.0
 ```
 
-If your project already has `at_risk` findings, remove `-e` first. Then it only tells you and does not stop anyone.
+The report is on the page of the run. It only tells you and does not stop anyone. You can change that under `with:`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `path` | `.` | The folder to check |
+| `code-scanning` | `false` | `true` shows the findings beside the code in GitHub code scanning. Add `security-events: write` to the permissions. Private repositories need GitHub Code Security |
+| `fail-on-risk` | `false` | `true` stops a change when something is `at_risk`, or when the check could not run |
+| `options` | `--timeout 5m` | More [settings](docs/settings.md) for the check |
+
+The action downloads the tool from our releases and checks that it is really ours. Your code stays on the GitHub runner, and only the findings go to code scanning when you turn it on.
 
 </details>
 
@@ -270,7 +285,7 @@ flowchart TB
         js["JavaScript reader<br/>separate process with a time limit"]
         web["Website check<br/>web"]
         engine["One shared result<br/>engine"]
-        report["Text and JSON report<br/>report"]
+        report["Text, JSON and SARIF report<br/>report"]
         cbom["Inventory file<br/>cbom"]
     end
 
@@ -301,7 +316,7 @@ flowchart TB
 | [`code`](code) | Finds cryptography in code, dependency files, certificates and server settings |
 | [`web`](web) | Makes the two website connections |
 | [`engine`](engine) | Keeps every finding in one shape, with its place and its reason |
-| [`report`](report) | Writes the text and JSON reports |
+| [`report`](report) | Writes the text, JSON and SARIF reports |
 | [`cbom`](cbom) | Writes the inventory and checks it against the CycloneDX rules |
 | [`examples`](examples) | The made up bookshop |
 
@@ -310,10 +325,10 @@ flowchart TB
 | Area | What it reads |
 | --- | --- |
 | **Code** | JavaScript, TypeScript, Python, Java and Go |
-| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle` and `go.mod` |
-| **Certificates and keys** | Certificates and public keys. For a private key it only notes that the file is there |
-| **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config` |
-| **Websites** | Key exchange, TLS version and certificate, on port 443 |
+| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle` and `go.mod`. It says which libraries offer post quantum methods |
+| **Certificates and keys** | Certificates and public keys: small RSA keys, SHA-1 signatures and dates that have passed or end within 30 days. For a private key it only notes that the file is there |
+| **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |
+| **Websites** | Key exchange, TLS version and certificate with its last day, on port 443 |
 
 It looks for names such as RSA, Diffie-Hellman, elliptic curves, Ed25519, X25519, SHA-1, SHA-256, MD5, DES, RC4, AES and old TLS versions, and for the new methods ML-KEM, ML-DSA and SLH-DSA with their early drafts Kyber, Dilithium and SPHINCS+.
 
@@ -327,6 +342,7 @@ We would rather say this clearly than have you find out later.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
 - **It does not know every new library.** It knows the new methods in Go and Java, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, and the main parts of CIRCL.
+- **An expired certificate is not `at_risk`.** The report gives the date and a next step. Many projects keep old certificates for tests, so you decide which ones matter.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 
@@ -370,7 +386,7 @@ Code 2 comes before code 1. A project with both `unknown` and `at_risk` results 
 Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
-gh attestation verify quantum-check_0.3.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
+gh attestation verify quantum-check_0.4.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Building it with Go avoids that.
@@ -389,7 +405,7 @@ No. You can run it and read the list. For the `unknown` findings, it helps to as
 <details>
 <summary><b>It found RSA. Am I in danger today?</b></summary>
 
-RSA with a good key size is still widely used, and no known quantum computer can break it today. See it as something to plan, not a reason to panic. Start with data that must stay private for many years. An old setting such as TLS 1.1 is different: it is weak already, so fix it soon.
+RSA with a good key size is still widely used, and no known quantum computer can break it today. See it as something to plan, not a reason to panic. Start with data that must stay private for many years. An old setting such as TLS 1.1, or an RSA key below 2048 bits, is different: it is weak already, so fix it soon.
 
 </details>
 

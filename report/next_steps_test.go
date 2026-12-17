@@ -59,7 +59,7 @@ func TestNextSteps(t *testing.T) {
 		return text.String()
 	}
 	// Each step once, the most urgent first, and apart from the notes.
-	if want := "\nnext steps\n  1. " + steps[0].text + "\n  2. " + steps[2].text + "\n\n  Scope note: a note\n"; !strings.Contains(write(), want) {
+	if want := "\nnext steps\n  1. " + steps[0].text + "\n  2. " + stepText("key") + "\n\n  Scope note: a note\n"; !strings.Contains(write(), want) {
 		t.Fatal(write())
 	}
 	run.Observations = nil

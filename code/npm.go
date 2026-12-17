@@ -32,8 +32,17 @@ type npmLock struct {
 
 var cryptoPackages = []string{
 	"@noble/ciphers", "@noble/curves", "@noble/hashes", "@noble/post-quantum",
-	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "elliptic", "hash.js",
-	"jose", "jsrsasign", "jsonwebtoken", "md5", "node-forge", "sha1", "tweetnacl",
+	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "crystals-kyber-js", "elliptic", "hash.js",
+	"jose", "jsrsasign", "jsonwebtoken", "md5", "mlkem", "node-forge", "sha1", "tweetnacl",
+}
+
+// newMethodPackages offer ML-KEM, ML-DSA or SLH-DSA. Having one in a project
+// does not show that the project uses them.
+var newMethodPackages = map[string]bool{
+	"@noble/post-quantum": true, "mlkem": true, "crystals-kyber-js": true,
+	"cryptography": true, "liboqs-python": true, "pqcrypto": true,
+	"org.bouncycastle:bcprov-jdk18on": true,
+	"github.com/cloudflare/circl":     true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
 }
 
 var semver = regexp.MustCompile(`^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:-(?:alpha|beta|rc|next|canary|dev|preview)(?:[.-][0-9]{1,8}){0,3})?$`)
@@ -133,6 +142,9 @@ func scanLock(content []byte, limit int) ([]engine.Observation, bool, string) {
 func packageObservation(source, name, version, relation, reason string) engine.Observation {
 	if !engine.ValidDeclaredVersion(version) {
 		version = ""
+	}
+	if newMethodPackages[name] {
+		reason = "newer versions of this library offer post quantum methods; " + reason
 	}
 	return engine.Observation{
 		Source: source, Kind: "CONFIGURED", Confidence: "CONFIRMED", Purpose: "dependency_inventory",

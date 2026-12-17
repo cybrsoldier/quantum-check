@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -35,6 +37,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			fmt.Fprintf(&output, " · %s · %d bits · certificate signature %s", entry.PublicKey, entry.PublicKeyBits, entry.Signature)
 		}
 		fmt.Fprintln(&output)
+		if entry.Expiry != "" {
+			fmt.Fprintf(&output, "  Certificate: %s\n", expiryNote(entry.Expiry, entry.NotAfter, run.StartedAt))
+		}
 		if entry.Version != "" {
 			fmt.Fprintf(&output, "  Connection: %s · %s · %s\n", entry.Version, entry.Cipher, entry.AddressFamily)
 		}
@@ -46,7 +51,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		// risk. What could not be read follows the last part, which is unknown.
 		const newMethod = "new_method"
 		part := func(observation engine.Observation) string {
-			if observation.Reason == engine.NewMethodReason {
+			if engine.NamesNewMethod(observation) {
 				return newMethod
 			}
 			return observation.Result
@@ -79,6 +84,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 					if observation.NotBefore != "" {
 						fmt.Fprintf(&output, "    Valid from %s to %s\n", observation.NotBefore, observation.NotAfter)
 					}
+					if observation.Expiry != "" {
+						fmt.Fprintf(&output, "    %s\n", expiryNote(observation.Expiry, observation.NotAfter, run.StartedAt))
+					}
 				}
 			}
 		}
@@ -101,4 +109,20 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	output.WriteString(questionLine(run.Mode, run.Coverage.Checked < run.Coverage.Selected || len(run.Coverage.Skipped) > 0))
 	_, err := output.WriteTo(w)
 	return err
+}
+
+// expiryNote says in words when a certificate ended or ends.
+func expiryNote(expiry, notAfter string, now time.Time) string {
+	date, _, _ := strings.Cut(notAfter, "T")
+	if expiry == engine.Expired {
+		return "Expired on " + date
+	}
+	switch days, _ := engine.DaysLeft(notAfter, now); days {
+	case 0:
+		return "Ends in less than a day, on " + date
+	case 1:
+		return "Ends in 1 day, on " + date
+	default:
+		return fmt.Sprintf("Ends in %d days, on %s", days, date)
+	}
 }
