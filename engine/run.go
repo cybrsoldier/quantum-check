@@ -18,11 +18,31 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.7"
+	RuleVersion = "version-three.8"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
 var ErrStoppedByUser = errors.New("stopped by the user")
+
+// NewMethodReason marks a finding of such a method whose library is certain.
+const NewMethodReason = "post quantum method found by name; check on the running system that it is in use"
+
+// These reasons say what to do by themselves.
+const (
+	DraftReason  = "early draft of a post quantum method found by name; plan to move to the published standard"
+	HybridReason = "possible hybrid: this file also uses ML-KEM or its draft, and both together is a good step; check that they work together"
+)
+
+// NewMethod says if this is a published post quantum standard (FIPS 203, 204
+// and 205), or a TLS key exchange that uses one. Code that names it shows no
+// risk, and no proof that it is in use either.
+func NewMethod(algorithm string) bool {
+	switch algorithm {
+	case "ML-KEM", "ML-DSA", "SLH-DSA", "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024":
+		return true
+	}
+	return false
+}
 
 // InterruptionReason preserves existing deadline wording for all other causes.
 func InterruptionReason(ctx context.Context, fallback string) string {
@@ -129,6 +149,9 @@ func (r *Run) Status(failOnRisk bool) int {
 		return 2
 	}
 	for _, item := range r.Observations {
+		if item.Reason == NewMethodReason {
+			continue // Nothing is wrong, and nobody has to find out what it is.
+		}
 		if item.Result == Unknown && (item.Purpose != "dependency_inventory" || item.Version == "") {
 			return 2
 		}

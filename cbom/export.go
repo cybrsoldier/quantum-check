@@ -107,11 +107,14 @@ func componentFor(observation engine.Observation) (component, bool) {
 	switch observation.Purpose {
 	case "key_establishment":
 		primitive = "key-agree"
+		if observation.Algorithm == "ML-KEM" || observation.Algorithm == "Kyber" {
+			primitive = "kem"
+		}
 	case "mac":
 		primitive = "mac"
 	case "signature":
 		switch observation.Algorithm {
-		case "RSA", "ECC", "Ed25519", "DSA":
+		case "RSA", "ECC", "Ed25519", "DSA", "ML-DSA", "SLH-DSA", "Dilithium", "SPHINCS+":
 			primitive = "signature"
 		default:
 			primitive = "hash"
@@ -150,6 +153,8 @@ func Build(run *engine.Run) ([]byte, error) {
 			detail("selected", strconv.Itoa(run.Coverage.Selected)),
 			detail("checked", strconv.Itoa(run.Coverage.Checked)),
 			detail("coverageGaps", strconv.Itoa(len(run.Coverage.Skipped))),
+			// Tells new code from a tool that has learned to see more.
+			detail("rules", run.Rules),
 		},
 	}
 	if run.Status(false) == 2 {

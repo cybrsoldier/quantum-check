@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -53,5 +54,24 @@ func TestExampleShopMatchesREADME(t *testing.T) {
 	}
 	if len(got) != len(want) || fmt.Sprint(result.Coverage) != "{8 4 4 0}" {
 		t.Errorf("results %v, coverage %+v", got, result.Coverage)
+	}
+}
+
+// The README also shows what the report says to do next.
+func TestExampleShopNextStepsMatchREADME(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, _ := exec.Command(executable, testCLIMarker, "code", "--timeout", "2m", "--javascript-file-timeout", "1m", "../../examples/pebble-books").Output()
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, steps, found := strings.Cut(string(output), "\nnext steps\n")
+	steps, _, _ = strings.Cut(steps, "\n\n")
+	text := strings.ReplaceAll(string(readme), "\r\n", "\n")
+	if !found || !strings.Contains(text, "\nnext steps\n"+steps+"\n```") {
+		t.Fatalf("the README does not show these steps:\n%s", steps)
 	}
 }

@@ -323,10 +323,13 @@ func (f jsWorkerFinding) observation(lexical bool, sourceBytes int) (engine.Obse
 	switch f.Parameter {
 	case "", "P-256", "P-384", "P-521", "secp256k1", "rsa-pss", "ed25519", "ed448", "x25519", "x448":
 	default:
-		return zero, false
+		if rule, known := postQuantumMethod(f.Algorithm + "-" + f.Parameter); !known || rule.algorithm != f.Algorithm || rule.parameter != f.Parameter {
+			return zero, false
+		}
 	}
 	switch f.Reason {
-	case jsArgumentMissing, jsArgumentComputed, jsKeyGeneration, jsECDH, jsRSASignature, jsHashUncertain, jsLegacyHash:
+	case jsArgumentMissing, jsArgumentComputed, jsKeyGeneration, jsECDH, jsRSASignature, jsHashUncertain, jsLegacyHash,
+		classicalAgreement, classicalWithNew, newMethodNamed, draftNamed:
 	default:
 		return zero, false
 	}
