@@ -110,9 +110,10 @@ func componentFor(observation engine.Observation) (component, bool) {
 	case "mac":
 		primitive = "mac"
 	case "signature":
-		if observation.Algorithm == "RSA" {
+		switch observation.Algorithm {
+		case "RSA", "ECC", "Ed25519", "DSA":
 			primitive = "signature"
-		} else {
+		default:
 			primitive = "hash"
 		}
 	case "unknown":

@@ -250,13 +250,13 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 				return scanJavaScriptContext(s.ctx, content, limit)
 			}
 		case ".jsx":
-			scan = lexicalSource(s.ctx, "javascript")
+			scan = boundedSource(s.ctx, "javascript")
 		case ".ts", ".tsx", ".mts", ".cts":
-			scan = lexicalSource(s.ctx, "typescript")
+			scan = boundedSource(s.ctx, "typescript")
 		case ".py":
-			scan = lexicalSource(s.ctx, "python")
+			scan = boundedSource(s.ctx, "python")
 		case ".java":
-			scan = lexicalSource(s.ctx, "java")
+			scan = boundedSource(s.ctx, "java")
 		case ".go":
 			scan = s.contextParser(scanGoSource)
 		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock", ".svelte", ".vue":

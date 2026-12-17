@@ -256,17 +256,12 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 	case "createHash", "createHmac", "createSign", "createVerify":
 		r.hashRule(method, name, site)
 	case "generateKeyPair", "generateKeyPairSync":
-		switch name {
-		case "rsa", "rsa-pss", "ec", "ed25519", "ed448", "x25519", "x448":
-			algorithm := "ECC"
-			if name == "rsa" || name == "rsa-pss" {
-				algorithm = "RSA"
+		if rule, known := nodeKeyRule(name); known {
+			parameter, bits := keyOptions(call, rule.algorithm, name)
+			if parameter == "" {
+				parameter = rule.parameter
 			}
-			parameter, bits := keyOptions(call, algorithm, name)
-			if parameter == "" && name != "rsa" && name != "ec" {
-				parameter = name
-			}
-			r.add(algorithm, parameter, "key_generation", engine.AtRisk, jsKeyGeneration, site, bits)
+			r.add(rule.algorithm, parameter, rule.purpose, rule.result, rule.reason, site, bits)
 		}
 	case "createECDH":
 		parameter, bits := namedCurve(name)
@@ -275,29 +270,51 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 }
 
 func (r *jsRules) hashRule(method, name string, token []byte) {
+	for _, rule := range nodeHashRules(method, name) {
+		r.add(rule.algorithm, "", rule.purpose, rule.result, rule.reason, token, 0)
+	}
+}
+
+// nodeKeyRule is what a kind of key pair in Node.js shows.
+func nodeKeyRule(name string) (sourceRule, bool) {
+	switch name {
+	case "rsa":
+		return atRisk("RSA", "", "key_generation", jsKeyGeneration), true
+	case "ec":
+		return atRisk("ECC", "", "key_generation", jsKeyGeneration), true
+	case "rsa-pss":
+		return atRisk("RSA", name, "key_generation", jsKeyGeneration), true
+	case "ed25519", "ed448", "x25519", "x448":
+		return atRisk("ECC", name, "key_generation", jsKeyGeneration), true
+	}
+	return sourceRule{}, false
+}
+
+// nodeHashRules is what a hash name in a hashing, MAC or signing call shows.
+func nodeHashRules(method, name string) []sourceRule {
 	purpose := "unknown"
+	var rules []sourceRule
 	if method == "createHmac" {
 		purpose = "mac"
 	} else if method == "createSign" || method == "createVerify" {
 		purpose = "signature"
 		if strings.HasPrefix(name, "rsa-") {
-			r.add("RSA", "", purpose, engine.AtRisk, jsRSASignature, token, 0)
+			rules = append(rules, atRisk("RSA", "", purpose, jsRSASignature))
 		}
 	}
-	var algorithm string
+	algorithm := ""
 	switch strings.TrimPrefix(name, "rsa-") {
 	case "sha1", "sha-1":
 		algorithm = "SHA-1"
 	case "md5":
 		algorithm = "MD5"
 	default:
-		return
+		return rules
 	}
 	if purpose == "unknown" {
-		r.add(algorithm, "", purpose, engine.Unknown, jsHashUncertain, token, 0)
-		return
+		return append(rules, sourceRule{algorithm: algorithm, purpose: purpose, result: engine.Unknown, reason: jsHashUncertain})
 	}
-	r.add(algorithm, "", purpose, engine.AtRisk, jsLegacyHash, token, 0)
+	return append(rules, atRisk(algorithm, "", purpose, jsLegacyHash))
 }
 
 func keyOptions(call *js.CallExpr, algorithm, variant string) (parameter string, bits int) {

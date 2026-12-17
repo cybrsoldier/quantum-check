@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import "strings"
+
+const pythonAsymmetric = "cryptography.hazmat.primitives.asymmetric."
+
+// Calls that name a classical method, by the full name of the call.
+var pythonCalls = func() map[string]sourceRule {
+	calls := map[string]sourceRule{
+		pythonAsymmetric + "rsa.generate_private_key":           atRisk("RSA", "", "key_generation", jsKeyGeneration),
+		pythonAsymmetric + "ec.generate_private_key":            atRisk("ECC", "", "key_generation", jsKeyGeneration),
+		pythonAsymmetric + "dsa.generate_private_key":           atRisk("DSA", "", "key_generation", jsKeyGeneration),
+		pythonAsymmetric + "ed25519.Ed25519PrivateKey.generate": atRisk("Ed25519", "", "key_generation", jsKeyGeneration),
+		pythonAsymmetric + "ed448.Ed448PrivateKey.generate":     atRisk("ECC", "ed448", "key_generation", jsKeyGeneration),
+		pythonAsymmetric + "x25519.X25519PrivateKey.generate":   atRisk("X25519", "", "key_generation", jsKeyGeneration),
+		pythonAsymmetric + "x448.X448PrivateKey.generate":       atRisk("ECC", "x448", "key_generation", jsKeyGeneration),
+		pythonAsymmetric + "ec.ECDSA":                           atRisk("ECC", "", "signature", classicalSignature),
+		pythonAsymmetric + "ec.ECDH":                            atRisk("ECC", "", "key_establishment", classicalAgreement),
+		pythonAsymmetric + "padding.PSS":                        atRisk("RSA", "", "signature", jsRSASignature),
+		pythonAsymmetric + "padding.OAEP":                       atRisk("RSA", "", "unknown", classicalEncryption),
+		pythonAsymmetric + "padding.PKCS1v15":                   atRisk("RSA", "", "unknown", classicalRSA),
+		"rsa.newkeys":                                           atRisk("RSA", "", "key_generation", jsKeyGeneration),
+		"ecdsa.SigningKey.generate":                             atRisk("ECC", "", "key_generation", jsKeyGeneration),
+		"paramiko.RSAKey.generate":                              atRisk("RSA", "", "key_generation", jsKeyGeneration),
+		"paramiko.ECDSAKey.generate":                            atRisk("ECC", "", "key_generation", jsKeyGeneration),
+	}
+	for _, library := range []string{"Crypto.", "Cryptodome."} {
+		calls[library+"PublicKey.RSA.generate"] = atRisk("RSA", "", "key_generation", jsKeyGeneration)
+		calls[library+"PublicKey.ECC.generate"] = atRisk("ECC", "", "key_generation", jsKeyGeneration)
+		calls[library+"PublicKey.DSA.generate"] = atRisk("DSA", "", "key_generation", jsKeyGeneration)
+		calls[library+"Signature.pkcs1_15.new"] = atRisk("RSA", "", "signature", jsRSASignature)
+		calls[library+"Signature.pss.new"] = atRisk("RSA", "", "signature", jsRSASignature)
+		calls[library+"Signature.PKCS1_v1_5.new"] = atRisk("RSA", "", "signature", jsRSASignature)
+		calls[library+"Signature.PKCS1_PSS.new"] = atRisk("RSA", "", "signature", jsRSASignature)
+		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption)
+		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption)
+	}
+	for name := range calls {
+		wantedCalls["python"][name[1+strings.LastIndexByte(name, '.'):]] = true
+	}
+	return calls
+}()
+
+// Every module on the way to one of these calls, and the calls themselves.
+var pythonModules = func() map[string]bool {
+	modules := map[string]bool{}
+	for path := range pythonCalls {
+		for ; path != ""; path = path[:max(0, strings.LastIndexByte(path, '.'))] {
+			modules[path] = true
+		}
+	}
+	return modules
+}()
+
+func pythonRules(path string, arguments []sourceArgument) []sourceRule {
+	rule, known := pythonCalls[path]
+	if !known {
+		return nil
+	}
+	if rule.purpose != "key_generation" {
+		return []sourceRule{rule}
+	}
+	// Where the size or the curve is, when the call says it.
+	name, place := "", 0
+	switch {
+	case strings.HasSuffix(path, ".rsa.generate_private_key"):
+		name, place = "key_size", 1
+	case strings.HasSuffix(path, ".dsa.generate_private_key"):
+		name = "key_size"
+	case strings.HasPrefix(path, "rsa."):
+		name = "nbits"
+	case rule.algorithm == "RSA" || rule.algorithm == "DSA":
+		name = "bits"
+	case rule.algorithm == "ECC" && rule.parameter == "":
+		name = "curve"
+	default:
+		return []sourceRule{rule}
+	}
+	if text, plain := argument(arguments, name, place); plain {
+		if name == "curve" {
+			rule.parameter, rule.bits = pythonCurve(text)
+		} else {
+			rule.bits = keySize(text)
+		}
+	}
+	return []sourceRule{rule}
+}
+
+// pythonCurve reads the names that the Python libraries use for a curve.
+func pythonCurve(text string) (string, int) {
+	name := strings.TrimPrefix(strings.ToLower(text), "nist ")
+	switch name {
+	case "nist256p", "p256":
+		name = "p-256"
+	case "nist384p", "p384":
+		name = "p-384"
+	case "nist521p", "p521":
+		name = "p-521"
+	case "ed25519", "ed448":
+		return name, 0
+	}
+	return namedCurve(name)
+}
+
+// pythonNames follows what the file gives a value or a parameter.
+type pythonNames struct {
+	targets    []string // Imported names in this statement.
+	assigned   int      // How many of them stand before an = sign.
+	value      byte     // What follows the last = sign: 0, '=', 'N' for None, or '*'.
+	first      bool     // The next word starts the statement.
+	compound   bool     // It is an if, a with and so on, which ends with a colon.
+	parameters int      // Depth inside the brackets of def, and zero outside.
+	group      int      // The same for "as (a, b)".
+	lambda     int      // Depth of a lambda plus one, before its colon.
+	loop       bool     // Between for and in.
+	typed      bool     // After the colon of "key: Type = value".
+	index      int      // Depth inside the brackets of a[b] or a(b), and zero outside.
+	capture    bool     // In "case pattern:", where a name gets a value.
+}
+
+var pythonCompound = wordSet("if elif else try except finally with for while def class async match case")
+
+func (p *pythonNames) see(s *boundSource, token sourceToken, at place) {
+	ends := at.depth == 0 && (token.kind == 0 || token.kind == lineToken || token.kind == ';' || token.kind == ':' && p.compound && p.lambda == 0)
+	if ends || token.kind == 0 {
+		// rsa = None is the usual way to say that the library is missing.
+		if p.value != 'N' {
+			for _, name := range p.targets[:p.assigned] {
+				s.hide(name)
+			}
+		}
+		*p = pythonNames{targets: p.targets[:0], first: true}
+		return
+	}
+	switch {
+	case p.value == '=' && at.word == "None":
+		p.value = 'N'
+	case p.value != 0:
+		p.value = '*'
+	}
+	switch token.kind {
+	case '=':
+		if at.depth == 0 && s.assigns(token) {
+			p.assigned, p.value, p.typed = len(p.targets), '=', false
+		}
+	case ':':
+		if p.lambda == at.depth+1 {
+			p.lambda = 0
+		} else if at.depth == 0 {
+			p.typed = true
+		}
+	case '(', '[':
+		if p.index == 0 && (at.previous == wordToken || at.previous == ')' || at.previous == ']') {
+			p.index = at.depth
+		}
+	case ')', ']':
+		if at.depth < p.index {
+			p.index = 0
+		}
+		if at.depth < p.parameters {
+			p.parameters = 0
+		}
+		if at.depth < p.group {
+			p.group = 0
+		}
+	case wordToken:
+		p.word(s, at)
+	}
+}
+
+func (p *pythonNames) word(s *boundSource, at place) {
+	if p.first {
+		p.first, p.compound = false, pythonCompound[at.word]
+		next := s.peek().kind
+		p.capture = at.word == "case" && next != '=' && next != '.' && next != ':'
+	}
+	switch at.word {
+	case "def":
+		p.parameters = at.depth + 1
+	case "lambda":
+		p.lambda = at.depth + 1
+	case "for":
+		p.loop = true
+	case "in":
+		p.loop = false
+	case "as":
+		if s.peek().kind == '(' {
+			p.group = at.depth + 1
+		}
+	}
+	next := s.peek()
+	starts := at.previous == '(' || at.previous == ',' || at.previous == '*'
+	switch {
+	case at.last == "def" || at.last == "class":
+		// A method is always reached through its object.
+		if look := s.sourceCursor; at.last == "class" || !look.accept('(') || !look.acceptWord("self") && !look.acceptWord("cls") {
+			s.hide(at.word)
+		}
+	case !at.bare:
+	case p.capture || at.last == "as" || at.last == "lambda" || p.loop || p.group != 0 && at.depth >= p.group,
+		p.parameters != 0 && at.depth == p.parameters && starts,
+		p.lambda != 0 && at.depth == p.lambda-1 && starts,
+		next.kind == ':' && s.follows(next, '='):
+		s.hide(at.word)
+	case !p.typed && p.index == 0:
+		p.targets = append(p.targets, at.word)
+	}
+}
+
+// pythonImport reads "import a.b as c" or "from a.b import c as d, e".
+func (s *boundSource) pythonImport(word string) bool {
+	switch word {
+	case "import":
+		for s.peek().kind == wordToken {
+			first := s.next()
+			path, _, _ := s.dotted(first)
+			if s.acceptWord("as") {
+				if s.peek().kind == wordToken {
+					s.bind(s.word(s.next()), path)
+				}
+			} else {
+				s.bind(s.word(first), s.word(first))
+			}
+			if !s.accept(',') {
+				break
+			}
+		}
+	case "from":
+		module := ""
+		for s.accept('.') {
+			module = "."
+		}
+		if s.peek().kind == wordToken {
+			if token := s.peek(); s.word(token) != "import" {
+				path, _, _ := s.dotted(s.next())
+				module += path
+			}
+		}
+		if !s.acceptWord("import") {
+			return true
+		}
+		if s.accept('*') {
+			s.bindAll(module)
+			return true
+		}
+		s.accept('(')
+		for s.peek().kind == wordToken {
+			name := s.word(s.next())
+			local := name
+			if s.acceptWord("as") && s.peek().kind == wordToken {
+				local = s.word(s.next())
+			}
+			s.bind(local, module+"."+name)
+			if !s.accept(',') {
+				break
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}

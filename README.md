@@ -21,6 +21,8 @@
 
 **Quantum Check shows where your code and your website use cryptography that a large quantum computer could break one day.** It is a small free tool. You run it on your own computer, it makes a list, and your code never leaves your machine.
 
+Made by [Prometheas Technologies](https://prometheastech.com), the company behind [Cyber Soldier](https://cybrsoldier.com).
+
 ## What it is, in one minute
 
 Cryptography is the set of locks that protects almost everything online: logins, payments, saved files, the connection to your bank.
@@ -60,7 +62,7 @@ Pebble Books is a small online bookshop. Nora buys books for many schools and wa
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/story-dark.svg">
-  <img src="docs/images/story-light.svg" width="100%" alt="Comic in four parts. Monday, 9:00, the question: Nora asks by email, are you ready for post quantum? Asha and Ravi ask where they even use RSA. 9:10, one command: Asha runs quantum-check on the shop's code, and the shield says, I only read your files, I never run them. 9:11, a list, not a guess: at risk 2, unknown 5, and 4 of 4 files checked. The shield says, start with these two, then ask about the rest. Later that week, an honest answer: Ravi shows Nora what they use, what they fix first and what they still do not know. Nora says, clear, thank you both.">
+  <img src="docs/images/story-light.svg" width="100%" alt="Comic in four parts. Monday, 9:00, the question: Nora asks by email, are you ready for post quantum? Asha and Ravi ask where they even use RSA. 9:10, one command: Asha runs quantum-check on the shop's code, and the shield says, I only read your files, I never run them. 9:11, a list, not a guess: at risk 3, unknown 4, and 4 of 4 files checked. The shield says, start with these three, then ask about the rest. Later that week, an honest answer: Ravi shows Nora what they use, what they fix first and what they still do not know. Nora says, clear, thank you both.">
 </picture>
 
 The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself.
@@ -111,17 +113,17 @@ go run ./cmd/quantum-check code --show-paths ./examples/pebble-books
 This is what the tool says about Pebble Books. The long notes at the end of each line and of the report are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.1.0 · code
+Quantum Check 0.2.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 
 ready
 
 at_risk
+  api/receipts.py:4 · RSA
   server/nginx.conf:4 · legacy TLS
   web/login.js:4 · RSA
 
 unknown
-  api/receipts.py:4 · asymmetric key
   server/nginx.conf:4 · TLS
   server/nginx.conf:4 · TLS
   tools/checksum.go:7 · SHA-256
@@ -136,7 +138,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | 🔴 `at_risk` | A method a large quantum computer could break, or an old setting that is weak already | Put it on your list to change |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 
-**Please read `unknown` too.** In Python, Java, Go and TypeScript, and in certificates and key files, even RSA is listed there. Today only JavaScript code, server settings and website checks can say `at_risk`. The `ready` result comes only from website checks, so an empty `ready` part in a code report is normal.
+**Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. When that is less clear, for example because the file also uses the name for something else, the finding is listed under `unknown`. RSA in certificates and key files is listed there too. The `ready` result comes only from website checks, so an empty `ready` part in a code report is normal.
 
 <details>
 <summary><b>What would Asha do with this list?</b></summary>
@@ -145,7 +147,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | --- | --- | --- |
 | `legacy TLS` in `nginx.conf` | The server may still accept TLS 1.1, an old way to connect | Remove it from the settings and test |
 | `RSA` in `login.js` | The login uses a classic key | Write down what the key protects and plan its change |
-| `asymmetric key` in `receipts.py` | Python code makes an RSA or elliptic curve key | Look at the line and decide |
+| `RSA` in `receipts.py` | Python code makes an RSA key that signs receipts | Ask how long a receipt must stay valid, then plan its change |
 | `MD5` in `login.js` | An old method, but here it only names a picture | Make a note. It is not urgent |
 | `SHA-256` in `checksum.go` | A common method used to name backup files | Make a note |
 | `TLS` in `nginx.conf`, twice | The settings allow TLS 1.2 and TLS 1.3 | Check the live site with `quantum-check web` |
@@ -183,7 +185,7 @@ This makes a CBOM, which is short for cryptography bill of materials. It is a li
 quantum-check code --format json ./my-project | jq '[.observations[] | select(.result == "at_risk")] | length'
 ```
 
-For the bookshop it prints `2`.
+For the bookshop it prints `3`.
 
 </details>
 
@@ -311,7 +313,8 @@ We would rather say this clearly than have you find out later.
 
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
 - **It can point at code nobody uses.** It sees the code, not what runs.
-- **It does not yet look for the new methods in code.** If you already use ML-KEM or ML-DSA in your code, the report will not show it as `ready`.
+- **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
+- **It does not yet look for the new methods in code.** If you already use ML-KEM or ML-DSA in your code, the report will not show it as `ready`. If a Go file uses ML-KEM and an older key exchange such as X25519, the older one is listed as `unknown`, because using both together is a good first step.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 
@@ -355,7 +358,7 @@ Code 2 comes before code 1. A project with both `unknown` and `at_risk` results 
 Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
-gh attestation verify quantum-check_0.1.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
+gh attestation verify quantum-check_0.2.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Building it with Go avoids that.
@@ -416,4 +419,12 @@ Found something wrong, or missing? That is very useful to us.
 
 If Quantum Check helped you, a star helps other people find it.
 
-<sub>Made by the people behind [Cyber Soldier](https://cybrsoldier.com) · [Apache 2.0 license](LICENSE) · [Third party notices](THIRD_PARTY_NOTICES.md)</sub>
+## Who makes this
+
+| | |
+| --- | --- |
+| **[Prometheas Technologies](https://prometheastech.com)** | The company behind this tool. It helps organizations renew their systems and build digital products |
+| **[Cyber Soldier](https://cybrsoldier.com)** | Its security product. It watches a company's Microsoft 365, shows one clear case when someone breaks in, and locks them out when you say yes |
+| **[Cyber Soldier Quantum](https://cybrsoldier.com/quantum/)** | For larger organizations that want help planning the move to post quantum cryptography and proving it |
+
+<sub>© 2026 [Prometheas Technologies Private Limited](https://prometheastech.com) · [Cyber Soldier](https://cybrsoldier.com) · [Apache 2.0 license](LICENSE) · [Third party notices](THIRD_PARTY_NOTICES.md)</sub>
