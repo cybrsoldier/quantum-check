@@ -87,6 +87,8 @@ quantum-check code ./my-project
 quantum-check web --authorized example.com
 ```
 
+Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/check) on the Cyber Soldier site does this check in your browser. Our server makes the connections there, not your computer.
+
 That is all. There is no account, no key and nothing to set up. Put any options before the folder or the site.
 
 <details>
