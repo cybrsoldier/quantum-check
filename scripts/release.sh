@@ -6,6 +6,10 @@ grep -q "^var version = \"$version\"$" cmd/quantum-check/main.go || {
   echo "Set version to \"$version\" in cmd/quantum-check/main.go first." >&2
   exit 1
 }
+grep -q "^    default: \"$version\"$" action.yml || {
+  echo "Set the version to \"$version\" in action.yml first." >&2
+  exit 1
+}
 mkdir dist
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
   os=${target%/*} arch=${target#*/}
