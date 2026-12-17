@@ -69,7 +69,23 @@ The shop and the people are made up, but the result is real. The shop's code is 
 
 ## Try it
 
-**1. Get the tool.** Download the file for your system from [Releases](https://github.com/cybrsoldier/quantum-check/releases). It runs on Windows, Mac and Linux. If you have Go 1.27.5 or newer, you can build it instead:
+**1. Get the tool.** It runs on Windows, Mac and Linux. Use the way that fits you.
+
+On Mac or Linux with [Homebrew](https://brew.sh):
+
+```sh
+brew tap cybrsoldier/quantum-check https://github.com/cybrsoldier/quantum-check
+brew install cybrsoldier/quantum-check/quantum-check
+```
+
+On Windows with [Scoop](https://scoop.sh):
+
+```sh
+scoop bucket add quantum-check https://github.com/cybrsoldier/quantum-check
+scoop install quantum-check/quantum-check
+```
+
+With neither, download the file for your system from [Releases](https://github.com/cybrsoldier/quantum-check/releases). You can also [use Docker](#ways-to-use-it), or build it with Go 1.27.5 or newer:
 
 ```sh
 go install github.com/cybrsoldier/quantum-check/cmd/quantum-check@latest
@@ -100,7 +116,17 @@ The download has it inside. Open its folder and run this. On Windows, start with
 ./quantum-check code --show-paths ./examples/pebble-books
 ```
 
-If you have Go, this does the same:
+With Homebrew or Docker, one of these does the same:
+
+```sh
+quantum-check code --show-paths "$(brew --prefix)/share/quantum-check/examples/pebble-books"
+```
+
+```sh
+docker run --rm ghcr.io/cybrsoldier/quantum-check code --show-paths /examples/pebble-books
+```
+
+If you have Go, this does too:
 
 ```sh
 git clone https://github.com/cybrsoldier/quantum-check
@@ -208,6 +234,25 @@ quantum-check code --sarif quantum-check.sarif ./my-project
 ```
 
 SARIF is a format that GitHub and many code editors show beside the code. The file has every `at_risk` finding, and certificates that have expired or end soon. The `unknown` findings stay in the other reports, because they need a question and not a change. A SARIF file needs file names, so this option turns on `--show-paths`. Names that suggest a secret stay hidden.
+
+</details>
+
+<details>
+<summary><b>Use it with Docker</b></summary>
+
+This checks the folder you are in. The container can only read it, and it has no network:
+
+```sh
+docker run --rm --network none -v "$PWD:/src:ro" ghcr.io/cybrsoldier/quantum-check code --show-paths .
+```
+
+A website check needs the network and no folder:
+
+```sh
+docker run --rm ghcr.io/cybrsoldier/quantum-check web --authorized example.com
+```
+
+The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.4.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
 
 </details>
 
@@ -389,7 +434,13 @@ Each release has a `SHA256SUMS` file, a list of its parts and a signed record of
 gh attestation verify quantum-check_0.4.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
-The Mac download is not registered with Apple yet, so macOS may warn you the first time. Building it with Go avoids that.
+For the Docker image:
+
+```sh
+gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.4.0 --repo cybrsoldier/quantum-check
+```
+
+The Mac download is not registered with Apple yet, so macOS may warn you the first time. Homebrew builds the tool on your own computer, which avoids that.
 
 </details>
 

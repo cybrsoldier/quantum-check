@@ -1,5 +1,6 @@
 name: Release
 # A version tag makes a draft release. A person looks at it and publishes it.
+# Publishing it starts packages.yml, which updates Docker, Homebrew and Scoop.
 # Make the repository public before the first tag: the list of parts and the
 # signed build record need that. Tag the newest commit on main, because the
 # list of parts describes main.

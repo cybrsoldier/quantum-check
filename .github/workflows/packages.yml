@@ -1,0 +1,160 @@
+name: Packages
+# When a person publishes a release, this makes the Docker image and updates
+# the files for Homebrew and Scoop. Start it by hand to repeat that for a
+# version. A pull request only builds and tests.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A published version, such as 0.4.0
+        required: true
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - Formula/**
+      - bucket/**
+      - scripts/packages.sh
+      - .github/workflows/packages.yml
+permissions: {}
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+      latest: ${{ steps.find.outputs.latest }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIVEN: ${{ inputs.version || github.event.release.tag_name }}
+        run: |
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          version=${GIVEN:-$latest}
+          version=${version#v}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "v$version" = "$latest" ]; then echo "latest=true" >> "$GITHUB_OUTPUT"; fi
+  image:
+    needs: version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/cybrsoldier/quantum-check
+      VERSION: ${{ needs.version.outputs.version }}
+      LATEST: ${{ needs.version.outputs.latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
+      - run: scripts/packages.sh "$VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Test the image
+        run: |
+          docker build --build-arg TARGETARCH=amd64 --tag test .
+          test "$(docker run --rm test version | cut -d ' ' -f 2)" = "$VERSION"
+          docker run --rm --network none --read-only --user 1001:1001 --volume "$PWD/examples/pebble-books:/src:ro" test code --show-paths . > report.txt || test $? = 2
+          grep "4 checked / 4 selected" report.txt
+          grep "web/login.js:4 · RSA" report.txt
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build for both kinds of computer
+        id: build
+        env:
+          PUSH: ${{ github.event_name != 'pull_request' }}
+        run: |
+          tags=(--tag "$IMAGE:$VERSION")
+          if [ "$LATEST" = true ]; then tags+=(--tag "$IMAGE:latest"); fi
+          about=(
+            "org.opencontainers.image.title=Quantum Check"
+            "org.opencontainers.image.description=Find cryptography that a large quantum computer could break"
+            "org.opencontainers.image.source=https://github.com/cybrsoldier/quantum-check"
+            "org.opencontainers.image.licenses=Apache-2.0"
+            "org.opencontainers.image.version=$VERSION"
+          )
+          for line in "${about[@]}"; do tags+=(--label "$line" --annotation "index:$line"); done
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false "${tags[@]}" \
+            --output "type=image,push=$PUSH" --metadata-file build.json .
+          echo "digest=$(jq -r '."containerimage.digest"' build.json)" >> "$GITHUB_OUTPUT"
+      - if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+  files:
+    needs: version
+    if: github.event_name != 'pull_request' && needs.version.outputs.latest == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - run: scripts/packages.sh "$VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Save the new version
+        run: |
+          if git diff --quiet -- Formula bucket; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --signoff --message "Update Homebrew and Scoop to $VERSION" -- Formula bucket
+          git push origin HEAD:main
+  install:
+    needs: [version, files]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.files.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
+      - run: git switch --force-create packages-test
+      - name: Homebrew
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
+          brew tap cybrsoldier/quantum-check "$GITHUB_WORKSPACE"
+          brew install cybrsoldier/quantum-check/quantum-check
+          brew test cybrsoldier/quantum-check/quantum-check
+          test "$(quantum-check version | cut -d ' ' -f 2)" = "$(jq -r .version bucket/quantum-check.json)"
+      - name: Scoop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-RestMethod get.scoop.sh -OutFile install.ps1
+          ./install.ps1 -RunAsAdmin
+          $env:PATH = "$HOME\scoop\shims;$env:PATH"
+          scoop bucket add quantum-check $env:GITHUB_WORKSPACE
+          scoop install quantum-check/quantum-check
+          $want = (Get-Content bucket/quantum-check.json | ConvertFrom-Json).version
+          $have = (quantum-check version).Split(" ")[1]
+          if ($have -ne $want) { throw "installed $have and not $want" }
+          quantum-check code --show-paths examples/pebble-books
+          if ($LASTEXITCODE -ne 2) { throw "the example ended with $LASTEXITCODE" }
+          exit 0
