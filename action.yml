@@ -1,0 +1,51 @@
+name: Quantum Check
+description: List the RSA, elliptic curve and other old cryptography in your code
+author: Prometheas Technologies
+branding:
+  icon: shield
+  color: green
+inputs:
+  path:
+    description: The folder to check, seen from the root of the repository
+    default: "."
+  code-scanning:
+    description: Set to true to show the findings in GitHub code scanning. The job then needs the permission security-events write
+    default: "false"
+  fail-on-risk:
+    description: Set to true to stop the job when something is at risk
+    default: "false"
+  options:
+    description: More options for quantum-check code, separated by spaces
+    default: "--timeout 5m"
+  version:
+    description: The version of Quantum Check to download
+    default: "0.4.0"
+outputs:
+  sarif:
+    description: The SARIF file with the findings. Empty when the check could not run
+    value: ${{ steps.check.outputs.sarif }}
+  at-risk:
+    description: How many findings are at risk
+    value: ${{ steps.check.outputs.at-risk }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CHECK_PATH: ${{ inputs.path }}
+        CHECK_OPTIONS: ${{ inputs.options }}
+        CHECK_VERSION: ${{ inputs.version }}
+    - if: inputs.code-scanning == 'true' && steps.check.outputs.sarif != ''
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        sarif_file: ${{ steps.check.outputs.sarif }}
+        category: quantum-check
+    - if: inputs.fail-on-risk == 'true' && steps.check.outputs.at-risk != '0'
+      shell: bash
+      run: |
+        echo "::error::Quantum Check found something at risk, or could not finish. The report is in the step above."
+        exit 1
