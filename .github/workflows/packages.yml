@@ -128,6 +128,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
+    env: # A pull request tests its own files, and a release the public ones.
+      SOURCE: ${{ github.event_name != 'pull_request' && 'https://github.com/cybrsoldier/quantum-check' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,7 +141,7 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
-          brew tap cybrsoldier/quantum-check "$GITHUB_WORKSPACE"
+          brew tap cybrsoldier/quantum-check "${SOURCE:-$GITHUB_WORKSPACE}"
           brew install cybrsoldier/quantum-check/quantum-check
           brew test cybrsoldier/quantum-check/quantum-check
           test "$(quantum-check version | cut -d ' ' -f 2)" = "$(jq -r .version bucket/quantum-check.json)"
@@ -150,7 +152,9 @@ jobs:
           Invoke-RestMethod get.scoop.sh -OutFile install.ps1
           ./install.ps1 -RunAsAdmin
           $env:PATH = "$HOME\scoop\shims;$env:PATH"
-          scoop bucket add quantum-check $env:GITHUB_WORKSPACE
+          $source = $env:SOURCE
+          if (!$source) { $source = "file:///" + $env:GITHUB_WORKSPACE.Replace("\", "/") }
+          scoop bucket add quantum-check $source
           scoop install quantum-check/quantum-check
           $want = (Get-Content bucket/quantum-check.json | ConvertFrom-Json).version
           $have = (quantum-check version).Split(" ")[1]
