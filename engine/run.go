@@ -18,7 +18,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.8"
+	RuleVersion = "version-three.9"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -29,9 +29,17 @@ const NewMethodReason = "post quantum method found by name; check on the running
 
 // These reasons say what to do by themselves.
 const (
+	HybridSettingReason = "post quantum key exchange configured together with an older method, which is a good step; check on the running system that it is in use"
+
 	DraftReason  = "early draft of a post quantum method found by name; plan to move to the published standard"
 	HybridReason = "possible hybrid: this file also uses ML-KEM or its draft, and both together is a good step; check that they work together"
 )
+
+// NamesNewMethod says if a finding names a new method, so nobody has to find
+// out what it is.
+func NamesNewMethod(item Observation) bool {
+	return item.Reason == NewMethodReason || item.Reason == HybridSettingReason
+}
 
 // NewMethod says if this is a published post quantum standard (FIPS 203, 204
 // and 205), or a TLS key exchange that uses one. Code that names it shows no
@@ -63,6 +71,9 @@ type Observation struct {
 	Fingerprint string    `json:"fingerprint_sha256,omitempty"`
 	NotBefore   string    `json:"not_before,omitempty"`
 	NotAfter    string    `json:"not_after,omitempty"`
+	Expiry      string    `json:"expiry,omitempty"`
+	Signature   string    `json:"certificate_signature,omitempty"`
+	SelfSigned  bool      `json:"self_signed,omitempty"`
 	Bits        int       `json:"key_bits,omitempty"`
 	Package     string    `json:"package,omitempty"`
 	Version     string    `json:"package_version,omitempty"`
@@ -101,6 +112,8 @@ type TLSObservation struct {
 	PublicKeyBits int    `json:"certificate_key_bits,omitempty"`
 	Signature     string `json:"certificate_signature,omitempty"`
 	Fingerprint   string `json:"certificate_sha256,omitempty"`
+	NotAfter      string `json:"certificate_not_after,omitempty"`
+	Expiry        string `json:"certificate_expiry,omitempty"`
 	Result        string `json:"key_establishment_result"`
 	Reason        string `json:"reason"`
 }
@@ -149,8 +162,8 @@ func (r *Run) Status(failOnRisk bool) int {
 		return 2
 	}
 	for _, item := range r.Observations {
-		if item.Reason == NewMethodReason {
-			continue // Nothing is wrong, and nobody has to find out what it is.
+		if NamesNewMethod(item) {
+			continue // Nothing is wrong.
 		}
 		if item.Result == Unknown && (item.Purpose != "dependency_inventory" || item.Version == "") {
 			return 2

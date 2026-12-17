@@ -16,6 +16,7 @@ import (
 var pythonCrypto = map[string]bool{
 	"cryptography": true, "pycryptodome": true, "pycryptodomex": true, "pyopenssl": true,
 	"pynacl": true, "bcrypt": true, "pyjwt": true, "passlib": true,
+	"liboqs-python": true, "pqcrypto": true,
 }
 
 var pythonDependency = regexp.MustCompile(`^([A-Za-z0-9_.-]+)(?:\[[a-zA-Z0-9_.,-]+\])?\s*((?:[=<>!~][0-9A-Za-z.*,=<>!~ -]+)?)$`)
@@ -400,6 +401,7 @@ func scanGradleContext(ctx context.Context, raw []byte, limit int) ([]engine.Obs
 var goPackages = map[string]bool{
 	"golang.org/x/crypto": true, "github.com/cloudflare/circl": true, "github.com/google/tink/go": true,
 	"github.com/tink-crypto/tink-go/v2": true, "filippo.io/age": true, "github.com/golang-jwt/jwt/v5": true,
+	"github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
 }
 
 func scanGoManifest(source string) func([]byte, int) ([]engine.Observation, bool, string) {

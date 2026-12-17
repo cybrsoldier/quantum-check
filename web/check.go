@@ -213,6 +213,11 @@ func observe(ctx context.Context, transport network, host string, address netip.
 		if errors.As(err, &verification) {
 			out.PeerStatus = "rejected"
 			out.Reason = "certificate trust or hostname validation failed"
+			var invalid x509.CertificateInvalidError
+			if errors.As(err, &invalid) && invalid.Reason == x509.Expired && invalid.Cert != nil && time.Now().After(invalid.Cert.NotAfter) {
+				out.Reason = "the certificate has expired"
+				out.NotAfter = invalid.Cert.NotAfter.UTC().Format(engine.CertificateTime)
+			}
 		} else {
 			out.Reason = "TLS handshake did not yield an authenticated observation for this profile"
 		}
@@ -241,6 +246,7 @@ func observe(ctx context.Context, transport network, host string, address netip.
 		leaf := state.PeerCertificates[0]
 		out.PublicKey = leaf.PublicKeyAlgorithm.String()
 		out.Signature = leaf.SignatureAlgorithm.String()
+		out.NotAfter = leaf.NotAfter.UTC().Format(engine.CertificateTime)
 		digest := sha256.Sum256(leaf.Raw)
 		out.Fingerprint = hex.EncodeToString(digest[:])
 		switch public := leaf.PublicKey.(type) {

@@ -7,6 +7,8 @@ import "github.com/cybrsoldier/quantum-check/engine"
 // What to do about a kind of finding. The order is the order to do it in.
 var steps = []struct{ kind, text string }{
 	{"old", "Old settings and hashes: they are weak already, so fix them soon."},
+	{"small", "Small RSA keys: below 2048 bits is weak already, so replace the ones in use soon."},
+	{"expiry", "Certificates that have expired or end soon: renew the ones in use. Old ones kept for tests can stay."},
 	{"agreement", "Key exchange: start here if the data must stay private for many years. It can be recorded today and read later."},
 	{"key", "RSA and elliptic curve keys: find out what each one protects. Keys that protect data come before keys that only sign."},
 	{"signature", "Signatures: plan the move to ML-DSA or SLH-DSA. Begin with what must be trusted for many years, such as signed software."},
@@ -17,13 +19,16 @@ var steps = []struct{ kind, text string }{
 // none, such as a new method or a draft.
 func stepFor(item engine.Observation) string {
 	if item.Result == engine.Unknown {
-		if item.Purpose == "dependency_inventory" || item.Reason == engine.NewMethodReason || item.Reason == engine.DraftReason || item.Reason == engine.HybridReason {
+		if item.Purpose == "dependency_inventory" || engine.NamesNewMethod(item) || item.Reason == engine.DraftReason || item.Reason == engine.HybridReason {
 			return ""
 		}
 		return "unknown"
 	}
 	if item.Result != engine.AtRisk {
 		return ""
+	}
+	if engine.SmallKey(item) {
+		return "small"
 	}
 	switch item.Algorithm {
 	case "X25519", "DH":
@@ -43,11 +48,31 @@ func stepFor(item engine.Observation) string {
 	return "key"
 }
 
+// stepsFor adds the step for the dates of a certificate.
+func stepsFor(item engine.Observation) []string {
+	kinds := []string{stepFor(item)}
+	if item.Expiry != "" {
+		kinds = append(kinds, "expiry")
+	}
+	return kinds
+}
+
+func stepText(kind string) string {
+	for _, step := range steps {
+		if step.kind == kind {
+			return step.text
+		}
+	}
+	return ""
+}
+
 // nextSteps lists each step once, however many findings need it.
 func nextSteps(run *engine.Run) []string {
 	found := map[string]bool{}
 	for _, item := range run.Observations {
-		found[stepFor(item)] = true
+		for _, kind := range stepsFor(item) {
+			found[kind] = true
+		}
 	}
 	var list []string
 	for _, step := range steps {

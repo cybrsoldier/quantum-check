@@ -107,7 +107,7 @@ func componentFor(observation engine.Observation) (component, bool) {
 	switch observation.Purpose {
 	case "key_establishment":
 		primitive = "key-agree"
-		if observation.Algorithm == "ML-KEM" || observation.Algorithm == "Kyber" {
+		if observation.Algorithm == "ML-KEM" || observation.Algorithm == "Kyber" || observation.Algorithm == "NTRU Prime" {
 			primitive = "kem"
 		}
 	case "mac":
