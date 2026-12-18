@@ -143,21 +143,25 @@ go run ./cmd/quantum-check code --show-paths ./examples/pebble-books
 This is what the tool says about Pebble Books. The long notes at the end of each line and of the report are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.6.0 · code
+Quantum Check 0.7.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 
 ready
 
 at_risk
   api/receipts.py:4 · RSA
+    Suggested replacement: ML-KEM-768 (FIPS 203) if it encrypts or exchanges keys, or ML-DSA-65 (FIPS 204) if it signs
   server/nginx.conf:4 · legacy TLS
+    Suggested replacement: TLS 1.3, which post quantum key exchange needs, or TLS 1.2 at least
   web/login.js:4 · RSA
+    Suggested replacement: ML-KEM-768 (FIPS 203) if it encrypts or exchanges keys, or ML-DSA-65 (FIPS 204) if it signs
 
 unknown
   server/nginx.conf:4 · TLS
   server/nginx.conf:4 · TLS
   tools/checksum.go:7 · SHA-256
   web/login.js:7 · MD5
+    Suggested replacement: SHA-256 or stronger, or for passwords a password hash such as Argon2id, scrypt or PBKDF2
 
 next steps
   1. Old settings and hashes: they are weak already, so fix them soon.
@@ -167,6 +171,8 @@ next steps
 
 Each line gives the file, the line number and what was found. So `web/login.js:4 · RSA` means: open `login.js`, go to line 4, and you will find RSA.
 
+Under a finding, the **suggested replacement** names a method to look at for your plan. For keys and signatures it comes from the NIST standards FIPS 203 (ML-KEM) and FIPS 204 (ML-DSA). It is a starting point, not a decision: the right choice depends on your system, your partners and any rules you must follow. For signatures that must last many years, such as on firmware, SLH-DSA (FIPS 205) is worth a look too.
+
 The **next steps** at the end come in the order we suggest, and only those that fit your findings are there. [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) explains the official plan for moving from the old methods to the new ones.
 
 | Word | What it means | What to do |
@@ -175,8 +181,11 @@ The **next steps** at the end come in the order we suggest, and only those that 
 | 🔴 `at_risk` | A method a large quantum computer could break, or an old setting that is weak already | Put it on your list to change |
 | 🔵 `new_method` | Your code or your server settings name a post quantum method, such as ML-KEM, ML-DSA or SLH-DSA. You see this part only when there is one | Check on the running system that it is really in use |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
+| `not counted` | Findings in test code, examples and copied libraries, findings you marked as checked, and Python hashes marked `usedforsecurity=False`. You see this part only when there is one | Nothing, unless one of them is used for real |
 
 **Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. When that is less clear, for example because the file also uses the name for something else, the finding is listed under `unknown`. RSA in certificates and key files is listed there too, unless the key is below 2048 bits. That is weak today, so it is `at_risk`. The `ready` result comes only from website checks, so an empty `ready` part in a code report is normal.
+
+**Some findings do not count.** Findings in folders such as `test`, `tests`, `examples` and `vendor`, and in files such as `keys_test.go` or `login.test.ts`, are listed in their own part, **not counted**. So are findings you [marked as checked](#ways-to-use-it), and Python hashes such as `hashlib.md5(data, usedforsecurity=False)`, because the code itself says they are not for security. They are still in the text and JSON reports, but they do not change the exit code, the next steps or the GitHub Action's result. `--include-tests` and `--include-vendored` count the ones in folders again. A file in such a folder that could not be read is still a gap in what was checked.
 
 <details>
 <summary><b>What would Asha do with this list?</b></summary>
@@ -203,6 +212,8 @@ The **next steps** at the end come in the order we suggest, and only those that 
 | **Keep a record** for security or audit people | Save an inventory file with `--cbom` |
 | **See findings beside your code** | Save a SARIF file, or turn on code scanning in the GitHub Action |
 | **Notice new problems early** | Run it each time your code changes, as shown below |
+| **Stop only on new problems** in a project with known ones | Save a report today and give it as a baseline, as shown below |
+| **Mark a finding you have checked** | Add a comment, or list the path in an ignore file, as shown below |
 
 <details>
 <summary><b>Save an inventory file</b></summary>
@@ -235,7 +246,52 @@ For the bookshop it prints `3`.
 quantum-check code --sarif quantum-check.sarif ./my-project
 ```
 
-SARIF is a format that GitHub and many code editors show beside the code. The file has every `at_risk` finding, and certificates that have expired or end soon. The `unknown` findings stay in the other reports, because they need a question and not a change. A SARIF file needs file names, so this option turns on `--show-paths`. Names that suggest a secret stay hidden.
+SARIF is a format that GitHub and many code editors show beside the code. The file has every `at_risk` finding, and certificates that have expired or end soon. An `at_risk` finding that does not count is in it as suppressed, with the reason. The `unknown` findings stay in the other reports, because they need a question and not a change. A SARIF file needs file names, so this option turns on `--show-paths`. Names that suggest a secret stay hidden.
+
+</details>
+
+<details>
+<summary><b>Stop only on new problems</b></summary>
+
+An older project may have many findings that you already plan to change. Save a report of today's code once:
+
+```sh
+quantum-check code --format json ./my-project > quantum-check-baseline.json
+```
+
+Later checks that get this file as a baseline count only what is new:
+
+```sh
+quantum-check code --baseline quantum-check-baseline.json --fail-on-risk ./my-project
+```
+
+Each finding has a `match_key`, which stays the same when lines move or spaces change. When the line itself changes, the finding counts as new. A library in a dependency file keeps its key when only its version changes. If the baseline has none of the findings of this folder, the report says so, in case it was made from another folder. Findings from the baseline are still in the report, with the words "already in the baseline". If the baseline cannot be read, the tool says so, and every finding counts. Make the file with version 0.7.0 or later.
+
+</details>
+
+<details>
+<summary><b>Mark a finding you have checked</b></summary>
+
+Write this in a comment on the line, or on its own line just above it:
+
+```python
+key = rsa.generate_private_key(65537, 2048)  # quantum-check: ignore: only signs test data
+```
+
+The words after the second colon are your reason, and the report shows them. The mark works in the comments of every language the tool reads and in server settings. A mark inside a string does not count. For a library in a dependency file, such as `package.json` or `requirements.txt`, use the ignore file.
+
+For whole folders or files, make a file named `.quantum-check-ignore` at the top of the folder you check. Each line has one pattern, like a `.gitignore` file:
+
+```text
+# Made by a code generator
+generated/
+*.min.js
+/scripts/old-deploy.sh
+```
+
+A pattern without a slash matches a name anywhere. A pattern that ends with a slash matches folders only. `**` stands for any number of folders. A line that starts with `!` is not supported and is left out, with a note in the report.
+
+A marked finding is never hidden. It is listed under **not counted** with its reason, and the JSON report gives `"ignored": true`.
 
 </details>
 
@@ -254,7 +310,7 @@ A website check needs the network and no folder:
 docker run --rm ghcr.io/cybrsoldier/quantum-check web --authorized example.com
 ```
 
-The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.6.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
+The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.7.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
 
 </details>
 
@@ -273,7 +329,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.6.0
+      - uses: cybrsoldier/quantum-check@v0.7.0
 ```
 
 The report is on the page of the run. It only tells you and does not stop anyone. You can change that under `with:`.
@@ -282,7 +338,8 @@ The report is on the page of the run. It only tells you and does not stop anyone
 | --- | --- | --- |
 | `path` | `.` | The folder to check |
 | `code-scanning` | `false` | `true` shows the findings beside the code in GitHub code scanning. Add `security-events: write` to the permissions. Private repositories need GitHub Code Security |
-| `fail-on-risk` | `false` | `true` stops a change when something is `at_risk`, or when the check could not run |
+| `fail-on-risk` | `false` | `true` stops a change when something that counts is `at_risk`, or when the check could not run |
+| `baseline` | | An earlier JSON report in the repository, such as `quantum-check-baseline.json`. Then only new findings stop a change |
 | `options` | `--timeout 5m` | More [settings](docs/settings.md) for the check |
 
 The action downloads the tool from our releases and checks that it is really ours. Your code stays on the GitHub runner, and only the findings go to code scanning when you turn it on.
@@ -299,7 +356,7 @@ The action downloads the tool from our releases and checks that it is really our
 </picture>
 
 1. **Open.** You name a folder. The tool looks only inside it and does not follow links out of it.
-2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env`.
+2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env`. It reads test code, examples and copied libraries too, and lists what it finds there apart.
 3. **Read.** It reads each file as text. It never runs your code or installs anything. For a private key, it only notes that the file is there.
 4. **Sort.** It puts each finding under `ready`, `at_risk` or `unknown`. When it is not sure, it says `unknown`.
 5. **Report.** It tells you what it found, what to do next, what it checked and what it left out.
@@ -389,6 +446,8 @@ We would rather say this clearly than have you find out later.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
 - **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, the Rust crates of RustCrypto, aws-lc-rs, pqcrypto and liboqs, and the main parts of CIRCL.
+- **A suggested replacement is a starting point.** It follows the published standards, but it does not know your system, your partners or the rules you must follow.
+- **It decides what is test code by names.** A folder named `test` or `examples` that holds real code is not counted. Below `src/main`, and in Java and Kotlin package folders such as `com/example/app`, folder names like these are part of your product, so findings there count. Use `--include-tests` for a project where they still hold real code.
 - **An expired certificate is not `at_risk`.** The report gives the date and a next step. Many projects keep old certificates for tests, so you decide which ones matter.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
@@ -397,7 +456,7 @@ We would rather say this clearly than have you find out later.
 
 - A code check stays on your computer. Nothing is sent to us, and there is no tracking.
 - A website check connects to the site you name and looks up its address. It contacts nobody else.
-- File names are hidden in reports unless you add `--show-paths`.
+- File names are hidden in reports unless you add `--show-paths`. The `match_key` of a finding is a hash, so it does not show the file name or the line either. Someone who could guess a whole line could test the guess against it, which is one more reason to keep reports private.
 - Keep saved reports private. They describe your systems.
 
 ## Settings and exit codes
@@ -423,6 +482,8 @@ If the tool reaches a limit, it says what it could not check. [Settings](docs/se
 | 5 | You did not confirm permission, or the site is not public |
 | 130 | Stopped by pressing Ctrl C twice |
 
+Only findings that count change the code. Findings under **not counted**, and findings that are already in the baseline, do not.
+
 Code 2 comes before code 1. A project with both `unknown` and `at_risk` results gives 2, so read the report, or its JSON form, and do not rely on code 1 alone.
 
 </details>
@@ -433,13 +494,13 @@ Code 2 comes before code 1. A project with both `unknown` and `at_risk` results 
 Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
-gh attestation verify quantum-check_0.6.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
+gh attestation verify quantum-check_0.7.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
 For the Docker image:
 
 ```sh
-gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.6.0 --repo cybrsoldier/quantum-check
+gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.7.0 --repo cybrsoldier/quantum-check
 ```
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Homebrew builds the tool on your own computer, which avoids that.

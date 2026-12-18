@@ -13,6 +13,12 @@ import (
 // Ordinary source strings cannot mask later physical lines. Keep their bytes
 // available as rule arguments while marking their interiors as non-call sites.
 func sourceMask(ctx context.Context, content []byte, language string) ([]byte, []bool) {
+	return sourceMaskComments(ctx, content, language, func(int, int) {})
+}
+
+// sourceMaskComments is sourceMask that also tells where each comment starts
+// and ends.
+func sourceMaskComments(ctx context.Context, content []byte, language string, comment func(start, end int)) ([]byte, []bool) {
 	if ctx.Err() != nil {
 		return nil, nil
 	}
@@ -51,10 +57,14 @@ func sourceMask(ctx context.Context, content []byte, language string) ([]byte, [
 		switch {
 		case language != "python" && bytes.HasPrefix(tail, []byte("/*")):
 			i = blockCommentEnd(&work, content, i+2, language == "rust")
+			comment(start, i)
 		case language == "python" && ch == '#' || language != "python" && bytes.HasPrefix(tail, []byte("//")),
 			language == "csharp" && ch == '#' && lineStart(content, i): // #if, #region and #pragma
 
 			i = sourceLineEnd(&work, content, i)
+			if language != "csharp" || ch != '#' {
+				comment(start, i)
+			}
 		case script && ch == '/' && expression:
 			if measured != nil {
 				measured.regexpLiterals++

@@ -46,6 +46,7 @@ type scanner struct {
 	readBytes int64
 	siteRoot  bool
 	stopped   bool
+	ignore    []ignorePattern
 }
 
 const fileByteBudgetGap = "file exceeds available byte budget"
@@ -81,6 +82,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	folderPath, _ := filepath.Abs(folder)
 	siteRoot := isSiteSettingsDirectory(filepath.Base(folderPath))
 	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx)}
+	s.readIgnoreFile()
 	s.directory(".", 0)
 	if s.work != nil {
 		s.work.fileBytes += uint(s.readBytes)
@@ -89,6 +91,27 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 		run.Skip("source tree", "no supported source, manifest, settings or public metadata inputs were checked")
 	}
 	return nil
+}
+
+// readIgnoreFile reads the ignore file at the top of the folder, if there is
+// one. A problem with it becomes a note, and the check goes on without it.
+func (s *scanner) readIgnoreFile() {
+	file, err := openInput(s.root, IgnoreFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		s.run.Limitations = append(s.run.Limitations, IgnoreFile+" could not be opened, so it was not used.")
+		return
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		s.run.Limitations = append(s.run.Limitations, IgnoreFile+" is not a regular file, so it was not used.")
+		return
+	}
+	patterns, notes := readIgnoreFile(io.LimitReader(file, s.options.MaxFileBytes))
+	s.ignore = patterns
+	s.run.Limitations = append(s.run.Limitations, notes...)
 }
 
 func (s *scanner) locator(name string) string {
@@ -338,11 +361,14 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	default:
 		s.run.Coverage.Checked++
 	}
+	where := s.facts(name)
+	where.read(s.ctx, content, settings, observations)
 	for _, observation := range observations {
 		if s.work != nil {
 			s.work.findings++
 		}
 		observation.Locator = locator
+		where.annotate(&observation)
 		s.run.Add(observation)
 	}
 	if overflow {
@@ -438,6 +464,8 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 	}
 	s.run.Coverage.Checked++
 	item.Locator = locator
+	where := s.facts(name)
+	where.annotate(&item)
 	s.run.Add(item)
 	if signature, weak := weakSignature(item); weak {
 		if len(s.run.Observations) >= s.options.MaxFindings {
@@ -445,6 +473,9 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 			return
 		}
 		signature.Locator = locator
+		signature.Fingerprint = item.Fingerprint
+		where.annotate(&signature)
+		signature.Fingerprint = ""
 		s.run.Add(signature)
 	}
 }

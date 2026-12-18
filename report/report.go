@@ -48,10 +48,14 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	if run.Mode == "code" {
 		// A new method is unknown in the JSON report too, since code cannot show
 		// that it is in use. Here it gets its own part, so it is not taken for a
-		// risk. What could not be read follows the last part, which is unknown.
-		const newMethod = "new_method"
+		// risk. What could not be read follows the unknown part. What does not
+		// count comes last.
+		const newMethod, notCounted = "new_method", "not counted"
 		part := func(observation engine.Observation) string {
-			if engine.NamesNewMethod(observation) {
+			switch {
+			case !run.Counts(observation):
+				return notCounted
+			case engine.NamesNewMethod(observation):
 				return newMethod
 			}
 			return observation.Result
@@ -63,36 +67,28 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 				break
 			}
 		}
-		for _, verdict := range verdicts {
-			fmt.Fprintf(&output, "\n%s\n", verdict)
-			for _, observation := range run.Observations {
-				if part(observation) == verdict {
-					// "at_risk" beside "unknown" reads as a contradiction.
-					purpose := observation.Purpose
-					if verdict == engine.AtRisk && purpose == engine.Unknown {
-						purpose = ""
-					}
-					line := ""
-					if observation.Line > 0 {
-						line = fmt.Sprintf(":%d", observation.Line)
-					}
-					fmt.Fprintf(&output, "  %s%s · %s %s %s %s · %s\n", observation.Locator, line,
-						observation.Algorithm, observation.Package, observation.Version, purpose, observation.Reason)
-					if observation.Fingerprint != "" {
-						fmt.Fprintf(&output, "    SHA-256 %s · %d bits\n", observation.Fingerprint, observation.Bits)
-					}
-					if observation.NotBefore != "" {
-						fmt.Fprintf(&output, "    Valid from %s to %s\n", observation.NotBefore, observation.NotAfter)
-					}
-					if observation.Expiry != "" {
-						fmt.Fprintf(&output, "    %s\n", expiryNote(observation.Expiry, observation.NotAfter, run.StartedAt))
-					}
-				}
+		for _, observation := range run.Observations {
+			if part(observation) == notCounted {
+				verdicts = append(verdicts, notCounted)
+				break
 			}
 		}
-	}
-	for _, gap := range run.Coverage.Skipped {
-		fmt.Fprintf(&output, "  unknown · %s · %s\n", gap.Locator, gap.Reason)
+		for _, verdict := range verdicts {
+			fmt.Fprintf(&output, "\n%s\n", verdict)
+			if verdict == notCounted {
+				fmt.Fprintf(&output, "  These are listed but do not change the exit code. %s\n", countAgain(run))
+			}
+			for _, observation := range run.Observations {
+				if part(observation) == verdict {
+					writeFinding(&output, run, observation)
+				}
+			}
+			if verdict == engine.Unknown {
+				writeGaps(&output, run)
+			}
+		}
+	} else {
+		writeGaps(&output, run)
 	}
 	if run.Mode == "code" {
 		if list := nextSteps(run); len(list) != 0 {
@@ -110,6 +106,81 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	_, err := output.WriteTo(w)
 	return err
 }
+
+func writeGaps(output *bytes.Buffer, run *engine.Run) {
+	for _, gap := range run.Coverage.Skipped {
+		fmt.Fprintf(output, "  unknown · %s · %s\n", gap.Locator, gap.Reason)
+	}
+}
+
+func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Observation) {
+	// "at_risk" or "ready" beside "unknown" reads as a contradiction.
+	purpose := observation.Purpose
+	if (observation.Result == engine.AtRisk || observation.Result == engine.Ready) && purpose == engine.Unknown &&
+		!engine.NamesNewMethod(observation) {
+		purpose = ""
+	}
+	line := ""
+	if observation.Line > 0 {
+		line = fmt.Sprintf(":%d", observation.Line)
+	}
+	note := ""
+	switch {
+	case observation.Ignored:
+		note = " · " + observation.Result + ", ignored: " + observation.IgnoreReason
+	case !run.Counts(observation):
+		note = " · " + observation.Result + ", " + contextNote[observation.Context]
+	case observation.New != nil && !*observation.New:
+		note = " · already in the baseline"
+	}
+	fmt.Fprintf(output, "  %s%s · %s %s %s %s · %s%s\n", observation.Locator, line,
+		observation.Algorithm, observation.Package, observation.Version, purpose, observation.Reason, note)
+	if observation.Fingerprint != "" {
+		fmt.Fprintf(output, "    SHA-256 %s · %d bits\n", observation.Fingerprint, observation.Bits)
+	}
+	if observation.NotBefore != "" {
+		fmt.Fprintf(output, "    Valid from %s to %s\n", observation.NotBefore, observation.NotAfter)
+	}
+	if observation.Expiry != "" {
+		fmt.Fprintf(output, "    %s\n", expiryNote(observation.Expiry, observation.NotAfter, run.StartedAt))
+	}
+	if observation.ReplaceWith != "" {
+		fmt.Fprintf(output, "    Suggested replacement: %s\n", observation.ReplaceWith)
+	}
+}
+
+// contextNote says why a finding in a folder does not count.
+var contextNote = map[string]string{
+	"test":     "in test code",
+	"example":  "in an example folder",
+	"vendored": "in a copied library folder",
+}
+
+// countAgain says how to count what is not counted.
+func countAgain(run *engine.Run) string {
+	var options []string
+	tests, vendored := false, false
+	for _, item := range run.Observations {
+		if run.Counts(item) || item.Ignored {
+			continue
+		}
+		tests = tests || item.Context == "test" || item.Context == "example"
+		vendored = vendored || item.Context == "vendored"
+	}
+	if tests {
+		options = append(options, "--include-tests")
+	}
+	if vendored {
+		options = append(options, "--include-vendored")
+	}
+	if len(options) == 0 {
+		return "Remove the mark or the line in " + ignoreFile + " to count one again."
+	}
+	return strings.Join(options, " and ") + " count the ones in folders again."
+}
+
+// ignoreFile is the name of the ignore file, as the code package reads it.
+const ignoreFile = ".quantum-check-ignore"
 
 // expiryNote says in words when a certificate ended or ends.
 func expiryNote(expiry, notAfter string, now time.Time) string {

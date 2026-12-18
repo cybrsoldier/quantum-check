@@ -359,6 +359,20 @@ func declaration(call sourceCall, arguments []sourceArgument) bool {
 	return call.after != 0 && (len(arguments) == 0 || !arguments[0].quoted) || len(arguments) != 0 && arguments[0].typed
 }
 
+// notForSecurity is the reason for a hash that Python is told is not used
+// for security, such as a checksum: hashlib.md5(data, usedforsecurity=False).
+// The finding is listed but does not count, as if it were marked in a comment.
+const notForSecurity = "marked usedforsecurity=False in the code, so it is not used for security"
+
+// notForSecurity says if a hashlib call says that it is not for security.
+func (s *boundSource) notForSecurity(call sourceCall) bool {
+	if plainOwner(call.name) != "hashlib" {
+		return false
+	}
+	text, plain := argument(s.callArguments(call.arguments, true), "usedforsecurity", -1)
+	return plain && text == "False"
+}
+
 // cueOwners are the names that a match by text alone looks for.
 var cueOwners = map[string]map[string]bool{
 	"python":     wordSet("hashlib rsa ec"),
@@ -507,8 +521,14 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			if len(rules) != 0 {
 				continue
 			}
-			if algorithm := source.cue(call); algorithm != "" && !add(sourceCue(language, algorithm, line)) {
-				return finish(true, "")
+			if algorithm := source.cue(call); algorithm != "" {
+				item := sourceCue(language, algorithm, line)
+				if language == "python" && source.notForSecurity(call) {
+					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
+				}
+				if !add(item) {
+					return finish(true, "")
+				}
 			}
 		}
 		if measured != nil {

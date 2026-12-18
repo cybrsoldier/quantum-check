@@ -53,6 +53,13 @@ jobs:
           name: downloads
           path: dist
           retention-days: 1
+      - name: A baseline of the example
+        run: go run ./cmd/quantum-check code --format json examples/pebble-books > baseline.json || test $? = 2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baseline
+          path: baseline.json
+          retention-days: 1
   action:
     needs: downloads
     strategy:
@@ -88,3 +95,21 @@ jobs:
         run: |
           test "$COUNT" = 3
           grep -q '"uri": "examples/pebble-books/web/login.js"' "$SARIF"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: baseline
+          path: baseline
+      - id: again
+        uses: ./
+        with:
+          path: examples/pebble-books
+          baseline: baseline/baseline.json
+      - name: With the baseline, nothing is new
+        shell: bash
+        env:
+          COUNT: ${{ steps.again.outputs.at-risk }}
+          SARIF: ${{ steps.again.outputs.sarif }}
+        run: |
+          test "$COUNT" = 0
+          grep -q '"baselineState": "unchanged"' "$SARIF"
+          if grep -q '"baselineState": "new"' "$SARIF"; then exit 1; fi
