@@ -300,6 +300,15 @@ func TestBoundSourceStaysQuick(t *testing.T) {
 		"choices":                  {"a.ts", "import crypto from 'crypto';" + fill("a ? (crypto) : ")},
 		"many constants":           {"A.java", numbered("static final String A%d = \"RSA\";", size/34)},
 		"Java imports":             {"A.java", fill("import a.*;") + "class A { Object a = KeyPairGenerator.getInstance(\"RSA\"); }"},
+		"C# usings":                {"A.cs", fill("using a.b;") + "class A { object a = RSA.Create(); }"},
+		"C# aliases":               {"A.cs", numbered("using A%d = B.C;", size/16) + strings.Repeat("A1.Create();", size/12)},
+		"C# usings without end":    {"A.cs", fill("using a.b.c.d ")},
+		"C# calls in calls":        {"A.cs", "using System.Security.Cryptography;" + fill("RSA.Create(")},
+		"C# classes in calls":      {"A.cs", "using System.Security.Cryptography;" + fill("new RSACng(")},
+		"C# verbatim strings":      {"A.cs", fill("@\"a\"\"b\" ")},
+		"C# raw strings":           {"A.cs", "string a = \"\"\"\"" + fill("\"\"\" ")},
+		"C# open raw strings":      {"A.cs", fill("\"\"\"\n")},
+		"C# directives":            {"A.cs", fill("#if A\n") + fill(" #")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			folder := t.TempDir()
@@ -325,12 +334,13 @@ func FuzzBoundSource(f *testing.F) {
 		"from a import (b as c,\n d)\nc.generate(1, x='y', *z)", "import a.b as c; c.d(e.f(), [1, 2], {'a': 1})",
 		"import {a as b, type c} from 'crypto'; b('rsa', {modulusLength: 1, ...x})", "const {a: b} = require('crypto'); b?.c('rsa' as any)",
 		"import java.security.*; final String A = \"RSA\"; KeyPairGenerator.getInstance(A)", "x = '''\nrsa.generate_private_key(", "\\\n\\", "a?.?.b(",
+		"using System.Security.Cryptography;\n#if A\nvar a = @\"x\"\"\"; var b = \"\"\"\n\"\"\"; RSA.Create(2048);", "using K = System.Security.Cryptography.RSA; K.Create(x)",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
 		lines := 1 + strings.Count(source, "\n") + strings.Count(source, "\r")
-		for _, language := range []string{"python", "java", "typescript", "javascript"} {
+		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp"} {
 			items, _, gap := boundedSource(context.Background(), language)([]byte(source), 50)
 			if gap != "" {
 				t.Fatalf("%s: %s", language, gap)

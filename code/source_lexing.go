@@ -50,7 +50,9 @@ func sourceMask(ctx context.Context, content []byte, language string) ([]byte, [
 		switch {
 		case language != "python" && bytes.HasPrefix(tail, []byte("/*")):
 			i = blockCommentEnd(&work, content, i+2)
-		case language == "python" && ch == '#' || language != "python" && bytes.HasPrefix(tail, []byte("//")):
+		case language == "python" && ch == '#' || language != "python" && bytes.HasPrefix(tail, []byte("//")),
+			language == "csharp" && ch == '#' && lineStart(content, i): // #if, #region and #pragma
+
 			i = sourceLineEnd(&work, content, i)
 		case script && ch == '/' && expression:
 			if measured != nil {
@@ -78,7 +80,7 @@ func sourceMask(ctx context.Context, content []byte, language string) ([]byte, [
 			if measured != nil && language == "java" && width == 3 {
 				measured.javaTextBlocks++
 			}
-			i = literalEnd(&work, content, i, width, ch == '`' || width == 3)
+			i = stringEnd(&work, content, i, language)
 			expression = false
 			continue
 		case sourceWord(ch):
@@ -146,6 +148,70 @@ func literalWidth(work *parseWork, content []byte, start int, language string) i
 		return 3
 	}
 	return 1
+}
+
+// stringEnd is where the string that starts here ends.
+func stringEnd(work *parseWork, s []byte, start int, language string) int {
+	if language == "csharp" && s[start] == '"' {
+		return csharpStringEnd(work, s, start)
+	}
+	width := literalWidth(work, s, start, language)
+	return literalEnd(work, s, start, width, s[start] == '`' || width == 3)
+}
+
+// csharpStringEnd reads "text", @"C:\path" with "" for a quote, and
+// """raw""" with as many quotes at its end as at its start. Each may start
+// with $ as well.
+func csharpStringEnd(work *parseWork, s []byte, start int) int {
+	verbatim := false
+	for i := start - 1; i >= 0 && start-i <= 3 && (s[i] == '@' || s[i] == '$'); i-- {
+		verbatim = verbatim || s[i] == '@'
+	}
+	if verbatim {
+		for i := start + 1; i < len(s) && work.more(); i++ {
+			if s[i] != '"' {
+				continue
+			}
+			if i+1 < len(s) && s[i+1] == '"' {
+				i++
+				continue
+			}
+			return i + 1
+		}
+		return len(s)
+	}
+	quotes := 0
+	for start+quotes < len(s) && s[start+quotes] == '"' {
+		quotes++
+	}
+	if quotes < 3 {
+		return literalEnd(work, s, start, 1, false)
+	}
+	run := 0
+	for i := start + quotes; i < len(s) && work.more(); i++ {
+		if s[i] != '"' {
+			run = 0
+			continue
+		}
+		if run++; run == quotes {
+			return i + 1
+		}
+	}
+	return len(s)
+}
+
+// lineStart says if only blanks come before this place on its line.
+func lineStart(s []byte, at int) bool {
+	for i := at - 1; i >= 0; i-- {
+		switch s[i] {
+		case '\n', '\r':
+			return true
+		case ' ', '\t':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func blockCommentEnd(work *parseWork, content []byte, start int) int {

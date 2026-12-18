@@ -41,8 +41,8 @@ var cryptoPackages = []string{
 var newMethodPackages = map[string]bool{
 	"@noble/post-quantum": true, "mlkem": true, "crystals-kyber-js": true,
 	"cryptography": true, "liboqs-python": true, "pqcrypto": true,
-	"org.bouncycastle:bcprov-jdk18on": true,
-	"github.com/cloudflare/circl":     true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
+	"org.bouncycastle:bcprov-jdk18on": true, "bouncycastle.cryptography": true, "microsoft.bcl.cryptography": true,
+	"github.com/cloudflare/circl": true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
 }
 
 var semver = regexp.MustCompile(`^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:-(?:alpha|beta|rc|next|canary|dev|preview)(?:[.-][0-9]{1,8}){0,3})?$`)

@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+const (
+	dotnet       = "System.Security.Cryptography"
+	bouncyCastle = "Org.BouncyCastle"
+)
+
+// A csharpClass is a class of .NET or Bouncy Castle whose calls name a method.
+// An empty member stands for new Class(...). A rule with no algorithm is read
+// from the arguments.
+type csharpClass struct {
+	space, name, members string
+	rule                 sourceRule
+}
+
+var byArgument = sourceRule{reason: namedByArgument}
+
+func csharpHash(algorithm string) sourceRule {
+	return sourceRule{algorithm: algorithm, purpose: "unknown", result: engine.Unknown, reason: jsHashUncertain}
+}
+
+// The import and export calls of the new methods that take no parameter set.
+const csharpFormats = " ImportSubjectPublicKeyInfo ImportPkcs8PrivateKey ImportEncryptedPkcs8PrivateKey ImportFromPem ImportFromEncryptedPem"
+
+var csharpClasses = []csharpClass{
+	// Create() and new RSACng() make a key, unless they are given one.
+	{dotnet, "RSA", "Create", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "RSACng", "", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "RSACryptoServiceProvider", "", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "RSAOpenSsl", "", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "ECDsa", "Create", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "ECDsaCng", "", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "ECDsaOpenSsl", "", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "ECDiffieHellman", "Create", atRisk("ECC", "", "key_establishment", classicalAgreement)},
+	{dotnet, "ECDiffieHellmanCng", "", atRisk("ECC", "", "key_establishment", classicalAgreement)},
+	{dotnet, "ECDiffieHellmanOpenSsl", "", atRisk("ECC", "", "key_establishment", classicalAgreement)},
+	{dotnet, "DSA", "Create", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "DSACng", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "DSACryptoServiceProvider", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "DSAOpenSsl", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "MD5", "Create HashData HashDataAsync", csharpHash("MD5")},
+	{dotnet, "MD5CryptoServiceProvider", "", csharpHash("MD5")},
+	{dotnet, "SHA1", "Create HashData HashDataAsync", csharpHash("SHA-1")},
+	{dotnet, "SHA1CryptoServiceProvider", "", csharpHash("SHA-1")},
+	{dotnet, "SHA1Managed", "", csharpHash("SHA-1")},
+	{dotnet, "SHA1Cng", "", csharpHash("SHA-1")},
+	{dotnet, "HMACMD5", " HashData HashDataAsync", atRisk("MD5", "", "mac", jsLegacyHash)},
+	{dotnet, "HMACSHA1", " HashData HashDataAsync", atRisk("SHA-1", "", "mac", jsLegacyHash)},
+	{dotnet, "IncrementalHash", "CreateHash CreateHMAC", byArgument},
+	{dotnet, "MLKem", "GenerateKey ImportEncapsulationKey ImportDecapsulationKey ImportPrivateSeed" + csharpFormats, byArgument},
+	{dotnet, "MLDsa", "GenerateKey ImportMLDsaPublicKey ImportMLDsaPrivateKey ImportMLDsaPrivateSeed" + csharpFormats, byArgument},
+	{dotnet, "SlhDsa", "GenerateKey ImportSlhDsaPublicKey ImportSlhDsaPrivateKey" + csharpFormats, byArgument},
+	{dotnet, "CompositeMLDsa", "GenerateKey ImportCompositeMLDsaPublicKey ImportCompositeMLDsaPrivateKey" + csharpFormats, byArgument},
+
+	// Bouncy Castle takes the same names as in Java.
+	{bouncyCastle + ".Security", "GeneratorUtilities", "GetKeyPairGenerator", byArgument},
+	{bouncyCastle + ".Security", "SignerUtilities", "GetSigner", byArgument},
+	{bouncyCastle + ".Security", "AgreementUtilities", "GetBasicAgreement", byArgument},
+	{bouncyCastle + ".Security", "CipherUtilities", "GetCipher", byArgument},
+	{bouncyCastle + ".Crypto.Generators", "RsaKeyPairGenerator", "", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{bouncyCastle + ".Crypto.Generators", "ECKeyPairGenerator", "", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
+	{bouncyCastle + ".Crypto.Generators", "DsaKeyPairGenerator", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{bouncyCastle + ".Crypto.Generators", "Ed25519KeyPairGenerator", "", atRisk("Ed25519", "", "key_generation", jsKeyGeneration)},
+	{bouncyCastle + ".Crypto.Generators", "X25519KeyPairGenerator", "", atRisk("X25519", "", "key_generation", jsKeyGeneration)},
+	{bouncyCastle + ".Crypto.Engines", "RsaEngine", "", atRisk("RSA", "", "unknown", classicalRSA)},
+	{bouncyCastle + ".Crypto.Engines", "RsaBlindedEngine", "", atRisk("RSA", "", "unknown", classicalRSA)},
+	{bouncyCastle + ".Crypto.Signers", "RsaDigestSigner", "", atRisk("RSA", "", "signature", jsRSASignature)},
+	{bouncyCastle + ".Crypto.Signers", "PssSigner", "", atRisk("RSA", "", "signature", jsRSASignature)},
+	{bouncyCastle + ".Crypto.Signers", "ECDsaSigner", "", atRisk("ECC", "", "signature", classicalSignature)},
+	{bouncyCastle + ".Crypto.Signers", "DsaSigner", "", atRisk("DSA", "", "signature", classicalSignature)},
+	{bouncyCastle + ".Crypto.Signers", "Ed25519Signer", "", atRisk("Ed25519", "", "signature", classicalSignature)},
+	{bouncyCastle + ".Crypto.Agreement", "ECDHBasicAgreement", "", atRisk("ECC", "", "key_establishment", classicalAgreement)},
+	{bouncyCastle + ".Crypto.Agreement", "X25519Agreement", "", atRisk("X25519", "", "key_establishment", classicalAgreement)},
+	{bouncyCastle + ".Crypto.Agreement", "DHBasicAgreement", "", diffieHellman(0)},
+}
+
+// csharpCalls is every call above by its whole name, such as
+// System.Security.Cryptography.RSA.Create or System.Security.Cryptography.RSACng.
+var csharpCalls, csharpTypes, csharpSpaces = func() (map[string]sourceRule, map[string]bool, map[string]bool) {
+	calls, types, spaces, wanted := map[string]sourceRule{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, class := range csharpClasses {
+		types[class.name], spaces[class.space] = true, true
+		for _, member := range strings.Split(class.members, " ") {
+			if member == "" {
+				calls[class.space+"."+class.name] = class.rule
+				wanted[class.name] = true
+				continue
+			}
+			calls[class.space+"."+class.name+"."+member] = class.rule
+			wanted[member] = true
+		}
+	}
+	wantedCalls["csharp"] = wanted
+	return calls, types, spaces
+}()
+
+// csharpLibrary says if a using directive names a namespace or a class above.
+func csharpLibrary(path string) bool {
+	end := strings.LastIndexByte(path, '.')
+	return csharpSpaces[path] || end > 0 && csharpSpaces[path[:end]] && csharpTypes[path[end+1:]]
+}
+
+// csharpUsing reads a using directive: using System.Security.Cryptography; or
+// using Keys = System.Security.Cryptography.RSA;. A using statement, as in
+// using (var rsa = RSA.Create()) or using var rsa = RSA.Create();, is code.
+func (s *boundSource) csharpUsing() bool {
+	look := s.sourceCursor
+	if look.acceptWord("static") || look.peek().kind != wordToken {
+		return false
+	}
+	name, _, _ := look.dotted(look.next())
+	if look.accept(';') {
+		s.sourceCursor = look
+		s.bindAll(name)
+		return true
+	}
+	if strings.Contains(name, ".") || !look.assigns(look.peek()) {
+		return false
+	}
+	look.next()
+	if look.peek().kind != wordToken {
+		return false
+	}
+	path, _, _ := look.dotted(look.next())
+	if !look.accept(';') {
+		return false
+	}
+	s.sourceCursor = look
+	if !csharpLibrary(path) && csharpTypes[name] {
+		s.hidden[name] = true // using RSA = Acme.Keys.RSA;
+	}
+	s.bind(name, path)
+	return true
+}
+
+// csharpNames follows the classes that a file declares.
+type csharpNames struct{}
+
+func (csharpNames) see(s *boundSource, token sourceToken, at place) {
+	switch at.last {
+	case "class", "struct", "interface", "enum", "record", "delegate":
+		if token.kind == wordToken && csharpTypes[at.word] {
+			s.hidden[at.word] = true
+		}
+	}
+}
+
+// The curves of ECCurve.NamedCurves that have a size in their name.
+var csharpCurves = map[string]sourceRule{
+	"nistP256": {parameter: "P-256", bits: 256},
+	"nistP384": {parameter: "P-384", bits: 384},
+	"nistP521": {parameter: "P-521", bits: 521},
+}
+
+func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sourceRule {
+	rule, known := csharpCalls[path]
+	if !known {
+		return nil
+	}
+	first := sourceArgument{}
+	if len(arguments) != 0 {
+		first = arguments[0]
+	}
+	if rule.reason == namedByArgument {
+		return s.csharpNamed(path, first, arguments)
+	}
+	if !strings.HasPrefix(path, dotnet+".") || len(arguments) == 0 {
+		return []sourceRule{rule}
+	}
+	curve, named := csharpCurves[first.text]
+	named = named && first.plain && first.dotted
+	switch {
+	case named && rule.algorithm == "ECC":
+		rule.parameter, rule.bits = curve.parameter, curve.bits // ECDsa.Create(ECCurve.NamedCurves.nistP256)
+	case rule.purpose != "key_generation":
+	case rule.algorithm != "ECC" && first.plain && !first.quoted && keySize(first.text) != 0:
+		rule.bits = keySize(first.text) // RSA.Create(2048)
+	case rule.algorithm == "RSA":
+		// Given a key, its parameters or a size we cannot read: it may be used and not made.
+		rule.purpose, rule.reason = "unknown", classicalRSA
+	default:
+		rule.purpose, rule.reason = "signature", classicalSignature
+	}
+	return []sourceRule{rule}
+}
+
+// csharpNamed reads the method from the first argument, such as
+// MLKemAlgorithm.MLKem768, HashAlgorithmName.SHA1 or "SHA256withRSA".
+func (s *boundSource) csharpNamed(path string, first sourceArgument, arguments []sourceArgument) []sourceRule {
+	parts := strings.Split(path, ".")
+	class, method := parts[len(parts)-2], parts[len(parts)-1]
+	if strings.HasPrefix(path, bouncyCastle+".") {
+		java := map[string]string{
+			"GetKeyPairGenerator": "java.security.KeyPairGenerator", "GetSigner": "java.security.Signature",
+			"GetBasicAgreement": "javax.crypto.KeyAgreement", "GetCipher": "javax.crypto.Cipher",
+		}[method]
+		return s.javaRules(java+".getInstance", arguments)
+	}
+	named := first.plain && first.dotted
+	if class == "IncrementalHash" {
+		algorithm := map[string]string{"MD5": "MD5", "SHA1": "SHA-1"}[first.text]
+		switch {
+		case !named || algorithm == "":
+			return nil
+		case method == "CreateHMAC":
+			return []sourceRule{atRisk(algorithm, "", "mac", jsLegacyHash)}
+		}
+		return []sourceRule{csharpHash(algorithm)}
+	}
+	general := map[string]string{"MLKem": "ML-KEM", "MLDsa": "ML-DSA", "SlhDsa": "SLH-DSA", "CompositeMLDsa": "ML-DSA"}[class]
+	if named && !strings.Contains(csharpFormats, " "+method) {
+		if rule, known := postQuantumMethod(csharpMethodName(class, first.text)); known {
+			return []sourceRule{rule}
+		}
+	}
+	rule, _ := postQuantumMethod(general)
+	return []sourceRule{rule}
+}
+
+// csharpMethodName gives the usual name of a parameter set: MLKem768 is
+// ML-KEM-768, SlhDsaSha2_128s is SLH-DSA-SHA2-128s, and MLDsa65WithECDsaP256
+// is ML-DSA-65 with a classical key beside it.
+func csharpMethodName(class, name string) string {
+	switch class {
+	case "SlhDsa":
+		rest, found := strings.CutPrefix(name, "SlhDsa")
+		family := "SHA2"
+		if size, sha2 := strings.CutPrefix(rest, "Sha2_"); sha2 {
+			rest = size
+		} else if rest, found = strings.CutPrefix(rest, "Shake"); found {
+			family = "SHAKE"
+		}
+		if !found || len(rest) != 4 {
+			return ""
+		}
+		return "SLH-DSA-" + family + "-" + rest
+	case "CompositeMLDsa":
+		name, _, _ = strings.Cut(name, "With")
+	}
+	return name
+}
