@@ -145,8 +145,7 @@ func (c *sourceCursor) read() sourceToken {
 			if end := c.long[start]; end != 0 {
 				c.pos = end
 			} else {
-				width := literalWidth(c.work, c.text, start, c.language)
-				c.pos = literalEnd(c.work, c.text, start, width, ch == '`' || width == 3)
+				c.pos = stringEnd(c.work, c.text, start, c.language)
 				if c.pos-start > longRun {
 					c.long[start] = c.pos
 				}

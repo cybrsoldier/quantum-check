@@ -106,6 +106,8 @@ func (s *boundSource) library(path string) bool {
 		return pythonModules[path]
 	case "java":
 		return javaClasses[path] || path == "java.security" || path == "javax.crypto"
+	case "csharp":
+		return csharpLibrary(path)
 	default:
 		method, named := strings.CutPrefix(path, "crypto.")
 		return path == "crypto" || named && s.wanted[method] || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
@@ -147,6 +149,8 @@ func (s *boundSource) collect() {
 		file = &pythonNames{first: true}
 	case "typescript":
 		file = &scriptNames{}
+	case "csharp":
+		file = &csharpNames{}
 	}
 	before, previous := sourceToken{}, sourceToken{kind: lineToken}
 	last := ""
@@ -193,7 +197,9 @@ func (s *boundSource) collect() {
 // judged says if a call can be one to look at.
 func (s *boundSource) judged(name, first, end string, attribute bool, last string) bool {
 	if name == end {
-		return !attribute && last != "def" && last != "function" && last != "class" && s.imported(name)
+		// In C# a bare name is a class, as in new RSACng().
+		return !attribute && last != "def" && last != "function" && last != "class" && s.imported(name) &&
+			(s.language != "csharp" || last == "new")
 	}
 	if bound := s.names[first]; nobleCalls[end] && len(bound) != 0 && strings.HasPrefix(bound[0], "noble") {
 		return true
@@ -201,7 +207,8 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	if !s.wanted[end] {
 		return false
 	}
-	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || first == "java" || first == "javax") ||
+	whole := first == "java" || first == "javax" || s.language == "csharp" && (first == "System" || first == "Org")
+	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || whole) ||
 		cueOwners[s.language][plainOwner(name)]
 }
 
@@ -216,6 +223,11 @@ func (s *boundSource) statement(word, last string, previous sourceToken) bool {
 			return s.javaImport()
 		}
 		s.javaConstant(word, last)
+		return false
+	case "csharp":
+		if starts && word == "global" && s.acceptWord("using") || starts && word == "using" {
+			return s.csharpUsing()
+		}
 		return false
 	default:
 		return word == "import" && s.scriptImport() || word == "const" && last != "as" && s.scriptConstant()
@@ -241,7 +253,7 @@ func (s *boundSource) resolve(name string) []string {
 	for _, module := range s.wildcards {
 		list = append(list, module+"."+name)
 	}
-	if s.language == "java" && long {
+	if (s.language == "java" || s.language == "csharp") && long {
 		list = append(list, name)
 	}
 	return list
@@ -255,6 +267,9 @@ func (s *boundSource) known(path string) bool {
 	case "java":
 		owner, found := strings.CutSuffix(path, ".getInstance")
 		return found && javaClasses[owner]
+	case "csharp":
+		_, found := csharpCalls[path]
+		return found
 	default:
 		method, found := strings.CutPrefix(path, "crypto.")
 		return found && s.wanted[method] || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
@@ -285,6 +300,8 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 			rules = pythonRules(path, arguments)
 		case "java":
 			rules = s.javaRules(path, arguments)
+		case "csharp":
+			rules = s.csharpRules(path, arguments)
 		default:
 			rules = s.scriptRules(path, call, arguments)
 		}
@@ -314,7 +331,11 @@ var cueOwners = map[string]map[string]bool{
 	"python":     wordSet("hashlib rsa ec"),
 	"java":       wordSet("MessageDigest KeyPairGenerator Signature Cipher Mac SSLContext"),
 	"typescript": wordSet("crypto nodeCrypto"),
+	"csharp":     wordSet("RSA ECDsa ECDiffieHellman DSA MD5 SHA1"),
 }
+
+// csharpCues are the methods of a class found by its name alone.
+var csharpCues = map[string]string{"RSA": "RSA", "ECDsa": "ECC", "ECDiffieHellman": "ECC", "DSA": "DSA", "MD5": "MD5", "SHA1": "SHA-1"}
 
 // plainOwner is the word before the last one. It starts after a sign or a
 // letter outside a to z, as in $crypto.
@@ -344,6 +365,11 @@ func (s *boundSource) cue(call sourceCall) string {
 		return algorithmName(text)
 	}
 	switch {
+	case s.language == "csharp":
+		if (method == "Create" || method == "HashData") && !s.hidden[owner] { // Not class RSA { } in this file.
+			return csharpCues[owner]
+		}
+		return ""
 	case owner == "hashlib" && method != "new":
 		return algorithmName(method)
 	case owner == "rsa" || owner == "ec":
