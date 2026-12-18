@@ -143,7 +143,7 @@ go run ./cmd/quantum-check code --show-paths ./examples/pebble-books
 This is what the tool says about Pebble Books. The long notes at the end of each line and of the report are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.4.0 · code
+Quantum Check 0.5.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 
 ready
@@ -254,7 +254,7 @@ A website check needs the network and no folder:
 docker run --rm ghcr.io/cybrsoldier/quantum-check web --authorized example.com
 ```
 
-The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.4.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
+The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.5.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
 
 </details>
 
@@ -273,7 +273,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.4.0
+      - uses: cybrsoldier/quantum-check@v0.5.0
 ```
 
 The report is on the page of the run. It only tells you and does not stop anyone. You can change that under `with:`.
@@ -371,8 +371,8 @@ flowchart TB
 
 | Area | What it reads |
 | --- | --- |
-| **Code** | JavaScript, TypeScript, Python, Java and Go |
-| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle` and `go.mod`. It says which libraries offer post quantum methods |
+| **Code** | JavaScript, TypeScript, Python, Java, C# and Go |
+| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle`, `go.mod`, `.csproj` and `packages.lock.json`. It says which libraries offer post quantum methods |
 | **Certificates and keys** | Certificates and public keys: small RSA keys, SHA-1 signatures and dates that have passed or end within 30 days. For a private key it only notes that the file is there |
 | **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |
 | **Websites** | Key exchange, TLS version and certificate with its last day, on port 443 |
@@ -388,7 +388,7 @@ We would rather say this clearly than have you find out later.
 - **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
-- **It does not know every new library.** It knows the new methods in Go and Java, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, and the main parts of CIRCL.
+- **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, and the main parts of CIRCL.
 - **An expired certificate is not `at_risk`.** The report gives the date and a next step. Many projects keep old certificates for tests, so you decide which ones matter.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
@@ -433,13 +433,13 @@ Code 2 comes before code 1. A project with both `unknown` and `at_risk` results 
 Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
-gh attestation verify quantum-check_0.4.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
+gh attestation verify quantum-check_0.5.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
 For the Docker image:
 
 ```sh
-gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.4.0 --repo cybrsoldier/quantum-check
+gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.5.0 --repo cybrsoldier/quantum-check
 ```
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Homebrew builds the tool on your own computer, which avoids that.

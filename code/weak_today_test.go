@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,20 +117,23 @@ func TestLibrariesWithNewMethods(t *testing.T) {
 	manifest, _, _ := scanManifest([]byte(`{"dependencies":{"@noble/post-quantum":"0.5.2","mlkem":"2.5.0","node-forge":"1.3.1"}}`), 10)
 	python, _, _ := scanPythonRequirements([]byte("liboqs-python==0.14.0\nbcrypt==4.0.0\n"), 10)
 	golang, _, _ := scanGoManifest("go_mod")([]byte("module x\nrequire github.com/cloudflare/circl v1.6.1\n"), 10)
+	dotnet, _, _ := scanPackagesConfigContext(context.Background(), []byte(`<packages><package id="BouncyCastle.Cryptography" version="2.5.1" /><package id="NSec.Cryptography" version="24.4.0" /></packages>`), 10)
 	got := map[string]bool{}
-	for _, item := range append(append(manifest, python...), golang...) {
+	for _, item := range slices.Concat(manifest, python, golang, dotnet) {
 		got[item.Package] = strings.Contains(item.Reason, "offer post quantum methods")
 		if item.Result != engine.Unknown || item.Version == "" {
 			t.Errorf("%+v", item)
 		}
 	}
-	for name, want := range map[string]bool{"@noble/post-quantum": true, "mlkem": true, "node-forge": false, "liboqs-python": true, "bcrypt": false, "github.com/cloudflare/circl": true} {
+	for name, want := range map[string]bool{"@noble/post-quantum": true, "mlkem": true, "node-forge": false, "liboqs-python": true, "bcrypt": false, "github.com/cloudflare/circl": true,
+		"bouncycastle.cryptography": true, "nsec.cryptography": false} {
 		if offers, found := got[name]; !found || offers != want {
 			t.Errorf("%s: found %v, offers %v", name, found, offers)
 		}
 	}
 	for name := range newMethodPackages {
-		if !pythonCrypto[name] && !javaPackages[name] && !goPackages[name] && !strings.Contains(strings.Join(cryptoPackages, " "), name) {
+		if _, nuget := nugetPackage(name); !pythonCrypto[name] && !javaPackages[name] && !goPackages[name] && !nuget &&
+			!strings.Contains(strings.Join(cryptoPackages, " "), name) {
 			t.Errorf("%s is never found", name)
 		}
 	}
