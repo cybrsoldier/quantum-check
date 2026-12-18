@@ -309,6 +309,18 @@ func TestBoundSourceStaysQuick(t *testing.T) {
 		"C# raw strings":           {"A.cs", "string a = \"\"\"\"" + fill("\"\"\" ")},
 		"C# open raw strings":      {"A.cs", fill("\"\"\"\n")},
 		"C# directives":            {"A.cs", fill("#if A\n") + fill(" #")},
+		"Rust uses":                {"a.rs", fill("use a::b;") + "fn f() { let a = Rsa::generate(2048); }"},
+		"Rust use trees":           {"a.rs", fill("use a::{b, c::{d as e, self}};")},
+		"Rust open use trees":      {"a.rs", fill("use a::{b, ") + fill("use a::{")},
+		"Rust aliases":             {"a.rs", numbered("use openssl::rsa::Rsa as R%d;", size/32) + strings.Repeat("R1::generate(1);", size/16)},
+		"Rust long paths":          {"a.rs", fill("a::") + "b(" + fill("c::d::")},
+		"Rust open generics":       {"a.rs", "use hmac::Hmac;" + fill("Hmac::<A::<B, ")},
+		"Rust open type aliases":   {"a.rs", fill("type A = Hmac<B<")},
+		"Rust calls in calls":      {"a.rs", "use openssl::rsa::Rsa;" + fill("Rsa::generate(")},
+		"Rust raw strings":         {"a.rs", fill("r#\"a\"# ") + fill("r##\"\"#")},
+		"Rust hashes":              {"a.rs", fill(strings.Repeat("#", 300) + "\"")},
+		"Rust characters":          {"a.rs", fill("'a '\\ '\\u{1 ")},
+		"Rust nested comments":     {"a.rs", fill("/*") + fill("*/")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			folder := t.TempDir()
@@ -335,12 +347,14 @@ func FuzzBoundSource(f *testing.F) {
 		"import {a as b, type c} from 'crypto'; b('rsa', {modulusLength: 1, ...x})", "const {a: b} = require('crypto'); b?.c('rsa' as any)",
 		"import java.security.*; final String A = \"RSA\"; KeyPairGenerator.getInstance(A)", "x = '''\nrsa.generate_private_key(", "\\\n\\", "a?.?.b(",
 		"using System.Security.Cryptography;\n#if A\nvar a = @\"x\"\"\"; var b = \"\"\"\n\"\"\"; RSA.Create(2048);", "using K = System.Security.Cryptography.RSA; K.Create(x)",
+		"use ring::{signature::{self, KeyPair as _}};\n/* /* */ */ let a: &'a str = r#\"\"#; signature::EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)",
+		"type H = Hmac<Sha1>; Hmac::<md5::Md5>::new_from_slice(k); RsaPrivateKey::new(&mut rng, 2048usize); b'\\''",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
 		lines := 1 + strings.Count(source, "\n") + strings.Count(source, "\r")
-		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp"} {
+		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust"} {
 			items, _, gap := boundedSource(context.Background(), language)([]byte(source), 50)
 			if gap != "" {
 				t.Fatalf("%s: %s", language, gap)

@@ -19,7 +19,7 @@ inputs:
     default: "--timeout 5m"
   version:
     description: The version of Quantum Check to download
-    default: "0.5.0"
+    default: "0.6.0"
 outputs:
   sarif:
     description: The SARIF file with the findings. Empty when the check could not run

@@ -70,7 +70,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	run.Budgets["depth"] = int64(options.MaxDepth)
 	run.Budgets["observations"] = int64(options.MaxFindings)
 	run.Limitations = append(run.Limitations,
-		"Selected source patterns in JavaScript, TypeScript, Python, Java, C# and Go, and supported text manifests only.",
+		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust and Go, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
 		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
@@ -238,6 +238,10 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		scan = s.contextParser(scanPackagesConfigContext)
 	case entry.Name() == "packages.lock.json":
 		scan = s.contextParser(scanNuGetLockContext)
+	case entry.Name() == "Cargo.toml":
+		scan = s.contextParser(scanCargoManifestContext)
+	case entry.Name() == "Cargo.lock":
+		scan = s.contextParser(scanCargoLockContext)
 	case entry.Name() == "go.mod":
 		scan = scanGoManifestContext(s.ctx, "go_mod")
 	case entry.Name() == "go.sum":
@@ -265,6 +269,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(s.ctx, "java")
 		case ".cs":
 			scan = boundedSource(s.ctx, "csharp")
+		case ".rs":
+			scan = boundedSource(s.ctx, "rust")
 		case ".go":
 			scan = s.contextParser(scanGoSource)
 		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock", ".svelte", ".vue":

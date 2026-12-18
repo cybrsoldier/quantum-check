@@ -7,6 +7,7 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Ordinary source strings cannot mask later physical lines. Keep their bytes
@@ -49,7 +50,7 @@ func sourceMask(ctx context.Context, content []byte, language string) ([]byte, [
 		tail := content[i:]
 		switch {
 		case language != "python" && bytes.HasPrefix(tail, []byte("/*")):
-			i = blockCommentEnd(&work, content, i+2)
+			i = blockCommentEnd(&work, content, i+2, language == "rust")
 		case language == "python" && ch == '#' || language != "python" && bytes.HasPrefix(tail, []byte("//")),
 			language == "csharp" && ch == '#' && lineStart(content, i): // #if, #region and #pragma
 
@@ -72,6 +73,10 @@ func sourceMask(ctx context.Context, content []byte, language string) ([]byte, [
 				i++
 				continue
 			}
+		case language == "rust" && (ch == '`' || ch == '\'' && !rustCharacter(content, i)):
+			starts[i] = true // A lifetime or a label, as in 'a.
+			i++
+			continue
 		case ch == '\'' || ch == '"' || ch == '`':
 			if measured != nil && language == "java" && ch == '"' {
 				measured.javaStrings++
@@ -152,8 +157,11 @@ func literalWidth(work *parseWork, content []byte, start int, language string) i
 
 // stringEnd is where the string that starts here ends.
 func stringEnd(work *parseWork, s []byte, start int, language string) int {
-	if language == "csharp" && s[start] == '"' {
+	switch {
+	case language == "csharp" && s[start] == '"':
 		return csharpStringEnd(work, s, start)
+	case language == "rust":
+		return rustStringEnd(work, s, start)
 	}
 	width := literalWidth(work, s, start, language)
 	return literalEnd(work, s, start, width, s[start] == '`' || width == 3)
@@ -214,13 +222,88 @@ func lineStart(s []byte, at int) bool {
 	return true
 }
 
-func blockCommentEnd(work *parseWork, content []byte, start int) int {
+// blockCommentEnd finds the end of a comment. In Rust, /* /* */ */ is one
+// comment.
+func blockCommentEnd(work *parseWork, content []byte, start int, nested bool) int {
+	depth := 1
 	for i := start; i+1 < len(content) && work.more(); i++ {
-		if content[i] == '*' && content[i+1] == '/' {
-			return i + 2
+		switch {
+		case content[i] == '*' && content[i+1] == '/':
+			if depth--; depth == 0 {
+				return i + 2
+			}
+			i++
+		case nested && content[i] == '/' && content[i+1] == '*':
+			depth++
+			i++
 		}
 	}
 	return len(content)
+}
+
+// Rust allows up to this many # around a raw string, as in r#"text"#.
+const rustRawHashes = 255
+
+// rustCharacter says if a quote starts a character, as in 'a' or '\n', and not
+// a lifetime such as 'a.
+func rustCharacter(s []byte, start int) bool {
+	if start+1 >= len(s) || s[start+1] == '\r' || s[start+1] == '\n' {
+		return false
+	}
+	if s[start+1] == '\\' {
+		return rustCharacterEnd(s, start) > start+1
+	}
+	_, size := utf8.DecodeRune(s[start+1:])
+	return start+1+size < len(s) && s[start+1+size] == '\''
+}
+
+// rustCharacterEnd is where a character ends, such as 'a', '\n' or '\u{1F512}'.
+func rustCharacterEnd(s []byte, start int) int {
+	if start+1 < len(s) && s[start+1] == '\\' {
+		for i := start + 3; i < len(s) && i <= start+12; i++ {
+			if s[i] == '\'' {
+				return i + 1
+			}
+		}
+		return start + 1
+	}
+	_, size := utf8.DecodeRune(s[start+1:])
+	return min(len(s), start+2+size)
+}
+
+// rustStringEnd reads "text", which may run over lines, and the raw strings
+// r"C:\path" and r#"say "hi""#, which have no escapes. A b or c before them
+// changes nothing here.
+func rustStringEnd(work *parseWork, s []byte, start int) int {
+	if s[start] == '\'' {
+		return rustCharacterEnd(s, start)
+	}
+	if s[start] != '"' {
+		return start + 1
+	}
+	hashes := 0
+	for i := start - 1; i >= 0 && s[i] == '#' && hashes <= rustRawHashes; i-- {
+		hashes++
+	}
+	r := start - 1 - hashes
+	raw := hashes <= rustRawHashes && r >= 0 && s[r] == 'r' &&
+		(r == 0 || !sourceWord(s[r-1]) || (s[r-1] == 'b' || s[r-1] == 'c') && (r == 1 || !sourceWord(s[r-2])))
+	if !raw {
+		return literalEnd(work, s, start, 1, true)
+	}
+	for i := start + 1; i < len(s) && work.more(); i++ {
+		if s[i] != '"' || i+hashes >= len(s) {
+			continue
+		}
+		closed := true
+		for j := i + 1; j <= i+hashes && closed; j++ {
+			closed = s[j] == '#'
+		}
+		if closed {
+			return i + 1 + hashes
+		}
+	}
+	return len(s)
 }
 
 func sourceLineEnd(work *parseWork, s []byte, start int) int {
