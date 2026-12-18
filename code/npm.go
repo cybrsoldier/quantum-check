@@ -42,6 +42,8 @@ var newMethodPackages = map[string]bool{
 	"@noble/post-quantum": true, "mlkem": true, "crystals-kyber-js": true,
 	"cryptography": true, "liboqs-python": true, "pqcrypto": true,
 	"org.bouncycastle:bcprov-jdk18on": true, "bouncycastle.cryptography": true, "microsoft.bcl.cryptography": true,
+	"aws-lc-rs": true, "rustls": true, "ml-kem": true, "ml-dsa": true, "slh-dsa": true, "oqs": true,
+	"pqcrypto-mlkem": true, "pqcrypto-kyber": true, "pqcrypto-mldsa": true, "pqcrypto-dilithium": true, "pqcrypto-sphincsplus": true,
 	"github.com/cloudflare/circl": true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
 }
 

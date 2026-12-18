@@ -162,6 +162,13 @@ func (c *sourceCursor) read() sourceToken {
 		switch ch {
 		case '\r', '\n':
 			return sourceToken{lineToken, start, c.pos}
+		case ':':
+			// A path in Rust: rsa::RsaPrivateKey reads as rsa.RsaPrivateKey.
+			if c.language == "rust" && c.pos < len(c.text) && c.text[c.pos] == ':' && c.code[c.pos] {
+				c.pos++
+				c.left--
+				return sourceToken{'.', start, c.pos}
+			}
 		case '\\':
 			for c.pos < len(c.text) && (c.text[c.pos] == '\r' || c.text[c.pos] == '\n') && c.work.more() {
 				c.pos++
@@ -190,7 +197,7 @@ func (c *sourceCursor) dotted(first sourceToken) (string, string, int) {
 	end := first.start
 	for {
 		look := *c
-		if look.accept('?') && !c.optional || !look.accept('.') || look.peek().kind != wordToken {
+		if look.accept('?') && !c.optional || !look.pathSeparator() || look.peek().kind != wordToken {
 			return name.String(), last, owner
 		}
 		token := look.next()
@@ -199,6 +206,17 @@ func (c *sourceCursor) dotted(first sourceToken) (string, string, int) {
 		name.WriteByte('.')
 		name.WriteString(last)
 	}
+}
+
+// pathSeparator moves past the sign between the parts of a name. In Rust that
+// is ::, and a single dot calls a method on a value.
+func (c *sourceCursor) pathSeparator() bool {
+	token := c.peek()
+	if token.kind != '.' || c.language == "rust" && token.end-token.start != 2 {
+		return false
+	}
+	c.next()
+	return true
 }
 
 // A value passed to a call, when it is plain enough to read.
@@ -230,6 +248,11 @@ func (s *boundSource) callArguments(position int, all bool) []sourceArgument {
 	var list []sourceArgument
 	for c.peek().kind != 0 && c.peek().kind != ')' {
 		var value sourceArgument
+		if c.language == "rust" {
+			for c.accept('&') {
+			}
+			c.acceptWord("mut") // &mut OsRng
+		}
 		token := c.next()
 		if token.kind == wordToken && c.language == "python" {
 			if look := c; look.accept('=') && look.peek().kind != '=' {

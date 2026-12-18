@@ -23,7 +23,7 @@ type csharpClass struct {
 
 var byArgument = sourceRule{reason: namedByArgument}
 
-func csharpHash(algorithm string) sourceRule {
+func hashRule(algorithm string) sourceRule {
 	return sourceRule{algorithm: algorithm, purpose: "unknown", result: engine.Unknown, reason: jsHashUncertain}
 }
 
@@ -46,12 +46,12 @@ var csharpClasses = []csharpClass{
 	{dotnet, "DSACng", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
 	{dotnet, "DSACryptoServiceProvider", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
 	{dotnet, "DSAOpenSsl", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "MD5", "Create HashData HashDataAsync", csharpHash("MD5")},
-	{dotnet, "MD5CryptoServiceProvider", "", csharpHash("MD5")},
-	{dotnet, "SHA1", "Create HashData HashDataAsync", csharpHash("SHA-1")},
-	{dotnet, "SHA1CryptoServiceProvider", "", csharpHash("SHA-1")},
-	{dotnet, "SHA1Managed", "", csharpHash("SHA-1")},
-	{dotnet, "SHA1Cng", "", csharpHash("SHA-1")},
+	{dotnet, "MD5", "Create HashData HashDataAsync", hashRule("MD5")},
+	{dotnet, "MD5CryptoServiceProvider", "", hashRule("MD5")},
+	{dotnet, "SHA1", "Create HashData HashDataAsync", hashRule("SHA-1")},
+	{dotnet, "SHA1CryptoServiceProvider", "", hashRule("SHA-1")},
+	{dotnet, "SHA1Managed", "", hashRule("SHA-1")},
+	{dotnet, "SHA1Cng", "", hashRule("SHA-1")},
 	{dotnet, "HMACMD5", " HashData HashDataAsync", atRisk("MD5", "", "mac", jsLegacyHash)},
 	{dotnet, "HMACSHA1", " HashData HashDataAsync", atRisk("SHA-1", "", "mac", jsLegacyHash)},
 	{dotnet, "IncrementalHash", "CreateHash CreateHMAC", byArgument},
@@ -213,7 +213,7 @@ func (s *boundSource) csharpNamed(path string, first sourceArgument, arguments [
 		case method == "CreateHMAC":
 			return []sourceRule{atRisk(algorithm, "", "mac", jsLegacyHash)}
 		}
-		return []sourceRule{csharpHash(algorithm)}
+		return []sourceRule{hashRule(algorithm)}
 	}
 	general := map[string]string{"MLKem": "ML-KEM", "MLDsa": "ML-DSA", "SlhDsa": "SLH-DSA", "CompositeMLDsa": "ML-DSA"}[class]
 	if named && !strings.Contains(csharpFormats, " "+method) {

@@ -44,7 +44,8 @@ func (r sourceRule) observation(language string, line int) engine.Observation {
 type sourceCall struct {
 	start, arguments int
 	name             string
-	after            byte // A { or a : after the brackets of a script, as in a declaration.
+	after            byte   // A { or a : after the brackets of a script, as in a declaration.
+	generic          string // The first type argument in Rust, as in Hmac::<Sha1>::new.
 }
 
 // notBound starts the name of a call on a value, such as keys().rsa.generate().
@@ -108,6 +109,8 @@ func (s *boundSource) library(path string) bool {
 		return javaClasses[path] || path == "java.security" || path == "javax.crypto"
 	case "csharp":
 		return csharpLibrary(path)
+	case "rust":
+		return rustLibrary(path)
 	default:
 		method, named := strings.CutPrefix(path, "crypto.")
 		return path == "crypto" || named && s.wanted[method] || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
@@ -151,6 +154,8 @@ func (s *boundSource) collect() {
 		file = &scriptNames{}
 	case "csharp":
 		file = &csharpNames{}
+	case "rust":
+		file = &rustNames{}
 	}
 	before, previous := sourceToken{}, sourceToken{kind: lineToken}
 	last := ""
@@ -166,13 +171,20 @@ func (s *boundSource) collect() {
 			continue
 		}
 		at.word = s.word(token)
-		attribute := previous.kind == '.' && before.kind != '.'
+		// In Rust, a word after :: is part of a path, and one after a dot is not.
+		attribute := previous.kind == '.' && before.kind != '.' && (s.language != "rust" || previous.end-previous.start == 1)
 		if !attribute && s.statement(at.word, last, previous) {
 			before, previous, last = sourceToken{}, sourceToken{kind: ';'}, ""
 			continue
 		}
 		s.started = true
-		name, end, owner := s.dotted(token)
+		var name, end, generic string
+		var owner int
+		if s.language == "rust" {
+			name, end, owner, generic = s.rustPath(token)
+		} else {
+			name, end, owner = s.dotted(token)
+		}
 		called := s.peek().kind == '('
 		at.alone = !attribute && !called && name == at.word
 		at.bare = at.alone && s.imported(name)
@@ -184,7 +196,7 @@ func (s *boundSource) collect() {
 			if attribute {
 				name = notBound + name
 			}
-			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name})
+			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic})
 		}
 		file.see(s, token, at)
 		before, previous, last = previous, token, end
@@ -198,7 +210,7 @@ func (s *boundSource) collect() {
 func (s *boundSource) judged(name, first, end string, attribute bool, last string) bool {
 	if name == end {
 		// In C# a bare name is a class, as in new RSACng().
-		return !attribute && last != "def" && last != "function" && last != "class" && s.imported(name) &&
+		return !attribute && last != "def" && last != "function" && last != "class" && last != "fn" && s.imported(name) &&
 			(s.language != "csharp" || last == "new")
 	}
 	if bound := s.names[first]; nobleCalls[end] && len(bound) != 0 && strings.HasPrefix(bound[0], "noble") {
@@ -207,7 +219,8 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	if !s.wanted[end] {
 		return false
 	}
-	whole := first == "java" || first == "javax" || s.language == "csharp" && (first == "System" || first == "Org")
+	whole := first == "java" || first == "javax" || s.language == "csharp" && (first == "System" || first == "Org") ||
+		s.language == "rust" && rustCrates[first]
 	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || whole) ||
 		cueOwners[s.language][plainOwner(name)]
 }
@@ -227,6 +240,18 @@ func (s *boundSource) statement(word, last string, previous sourceToken) bool {
 	case "csharp":
 		if starts && word == "global" && s.acceptWord("using") || starts && word == "using" {
 			return s.csharpUsing()
+		}
+		return false
+	case "rust":
+		// After pub, pub(crate) or an attribute such as #[cfg(test)].
+		starts = starts || last == "pub" || previous.kind == ')' || previous.kind == ']'
+		switch {
+		case starts && word == "use":
+			return s.rustUse()
+		case starts && word == "extern":
+			return s.rustExtern()
+		case starts && word == "type":
+			s.rustAlias()
 		}
 		return false
 	default:
@@ -253,7 +278,7 @@ func (s *boundSource) resolve(name string) []string {
 	for _, module := range s.wildcards {
 		list = append(list, module+"."+name)
 	}
-	if (s.language == "java" || s.language == "csharp") && long {
+	if (s.language == "java" || s.language == "csharp" || s.language == "rust" && rustCrates[first]) && long {
 		list = append(list, name)
 	}
 	return list
@@ -269,6 +294,9 @@ func (s *boundSource) known(path string) bool {
 		return found && javaClasses[owner]
 	case "csharp":
 		_, found := csharpCalls[path]
+		return found
+	case "rust":
+		_, found := rustCalls[path]
 		return found
 	default:
 		method, found := strings.CutPrefix(path, "crypto.")
@@ -288,8 +316,11 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 			doubt = doubt || len(s.names[first]) != 0
 			continue
 		}
+		if arguments == nil && strings.HasSuffix(call.name, "."+typeMention) {
+			arguments = []sourceArgument{} // A type alias has no arguments.
+		}
 		if arguments == nil {
-			arguments = s.callArguments(call.arguments, s.language == "python")
+			arguments = s.callArguments(call.arguments, s.language == "python" || s.language == "rust")
 			if declaration(call, arguments) {
 				return nil
 			}
@@ -302,6 +333,8 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 			rules = s.javaRules(path, arguments)
 		case "csharp":
 			rules = s.csharpRules(path, arguments)
+		case "rust":
+			rules = s.rustRules(path, call, arguments)
 		default:
 			rules = s.scriptRules(path, call, arguments)
 		}
@@ -332,6 +365,7 @@ var cueOwners = map[string]map[string]bool{
 	"java":       wordSet("MessageDigest KeyPairGenerator Signature Cipher Mac SSLContext"),
 	"typescript": wordSet("crypto nodeCrypto"),
 	"csharp":     wordSet("RSA ECDsa ECDiffieHellman DSA MD5 SHA1"),
+	"rust":       wordSet("Rsa RsaPrivateKey Md5 Sha1"),
 }
 
 // csharpCues are the methods of a class found by its name alone.
@@ -370,6 +404,11 @@ func (s *boundSource) cue(call sourceCall) string {
 			return csharpCues[owner]
 		}
 		return ""
+	case s.language == "rust":
+		if s.hidden[owner] {
+			return "" // struct Rsa; in this file.
+		}
+		return rustCues[owner+"."+method]
 	case owner == "hashlib" && method != "new":
 		return algorithmName(method)
 	case owner == "rsa" || owner == "ec":
