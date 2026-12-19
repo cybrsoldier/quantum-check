@@ -54,7 +54,9 @@ jobs:
           path: dist
           retention-days: 1
       - name: A baseline of the example
-        run: go run ./cmd/quantum-check code --format json examples/pebble-books > baseline.json || test $? = 2
+        run: | # go run would turn code 2, for unknown findings, into 1.
+          go build -o "$RUNNER_TEMP/quantum-check" ./cmd/quantum-check
+          "$RUNNER_TEMP/quantum-check" code --format json examples/pebble-books > baseline.json || test $? = 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: baseline
