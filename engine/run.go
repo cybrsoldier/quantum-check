@@ -18,7 +18,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.9"
+	RuleVersion = "version-three.10"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -83,6 +83,16 @@ type Observation struct {
 	ObservedAt  time.Time `json:"observed_at"`
 	Result      string    `json:"result"`
 	Reason      string    `json:"reason"`
+
+	// What the finding needs and how it counts. A finding that does not count
+	// stays in every report, so nothing is hidden.
+	ReplaceWith  string `json:"replace_with,omitempty"`
+	Context      string `json:"context,omitempty"` // test, example or vendored
+	Ignored      bool   `json:"ignored,omitempty"`
+	IgnoredBy    string `json:"ignored_by,omitempty"` // comment, file, or code for a call that says so
+	IgnoreReason string `json:"ignore_reason,omitempty"`
+	MatchKey     string `json:"match_key,omitempty"`
+	New          *bool  `json:"new,omitempty"` // Set only when a baseline was given.
 }
 
 type Coverage struct {
@@ -135,6 +145,10 @@ type Run struct {
 	Observations   []Observation    `json:"observations"`
 	TLS            []TLSObservation `json:"tls,omitempty"`
 	Limitations    []string         `json:"limitations"`
+
+	// Counted holds the contexts that count as ordinary code, from
+	// --include-tests and --include-vendored.
+	Counted []string `json:"counted_contexts,omitempty"`
 }
 
 func NewRun(mode, target, build string) *Run {
@@ -162,8 +176,8 @@ func (r *Run) Status(failOnRisk bool) int {
 		return 2
 	}
 	for _, item := range r.Observations {
-		if NamesNewMethod(item) {
-			continue // Nothing is wrong.
+		if NamesNewMethod(item) || !r.Gates(item) {
+			continue // Nothing is wrong, or it does not count.
 		}
 		if item.Result == Unknown && (item.Purpose != "dependency_inventory" || item.Version == "") {
 			return 2
@@ -171,12 +185,69 @@ func (r *Run) Status(failOnRisk bool) int {
 	}
 	if failOnRisk {
 		for _, item := range r.Observations {
-			if item.Result == AtRisk {
+			if item.Result == AtRisk && r.Gates(item) {
 				return 1
 			}
 		}
 	}
 	return 0
+}
+
+// Counts says if a finding counts as one in the code that is checked: it is
+// not ignored, and not in a test, example or copied library folder, unless
+// those were asked for.
+func (r *Run) Counts(item Observation) bool {
+	if item.Ignored {
+		return false
+	}
+	if item.Context == "" {
+		return true
+	}
+	for _, context := range r.Counted {
+		if context == item.Context {
+			return true
+		}
+	}
+	return false
+}
+
+// Gates says if a finding can change the exit code: it counts, and it is
+// not in the baseline.
+func (r *Run) Gates(item Observation) bool {
+	return r.Counts(item) && (item.New == nil || *item.New)
+}
+
+// MatchKey finds the same finding again in a later check, after lines moved
+// or the tool was updated. It is a hash, so it shows no path. content stands
+// for what is found: a digest of the line, or the fingerprint of a
+// certificate or key.
+func MatchKey(item Observation, path, content string) string {
+	digest := sha256.New()
+	for _, part := range []string{"quantum-check/v1", item.Source, item.Algorithm, item.Parameter, item.Package, path, content} {
+		digest.Write([]byte(part))
+		digest.Write([]byte{0})
+	}
+	return hex.EncodeToString(digest.Sum(nil))
+}
+
+// CompareWith marks each finding as new or as one that the baseline has. A
+// key that is there twice matches two findings.
+func (r *Run) CompareWith(baseline map[string]int) (known int) {
+	left := make(map[string]int, len(baseline))
+	for key, count := range baseline {
+		left[key] = count
+	}
+	for i := range r.Observations {
+		item := &r.Observations[i]
+		fresh := true
+		if key := item.MatchKey; key != "" && left[key] > 0 {
+			left[key]--
+			fresh = false
+			known++
+		}
+		item.New = &fresh
+	}
+	return known
 }
 
 var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)

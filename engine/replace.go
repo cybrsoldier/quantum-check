@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package engine
+
+import "strings"
+
+// Suggested replacements. ML-KEM-768 and ML-DSA-65 are the middle parameter
+// sets of FIPS 203 and FIPS 204 (security category 3), and FIPS 203 names
+// ML-KEM-768 as its default. The largest curves (P-521, X448 and Ed448) are
+// stronger than category 3, so they get the category 5 sets. X25519MLKEM768
+// is the hybrid key exchange that TLS 1.3 clients and servers offer today.
+// ML-KEM is not an encryption method by itself: it agrees a key, which a
+// method such as AES-GCM then uses, as in HPKE. SP 800-131A does not allow an
+// RSA key below 2048 bits, so it needs a larger one first. That is a stopgap,
+// because IR 8547 sets an end date for RSA keys of every size. MD5 and SHA-1
+// are also used for passwords, which need a password hash and not a faster
+// one. These are suggestions: the right choice depends on the system and on
+// any rules that apply to it, such as CNSA 2.0, which asks for the category 5
+// sets.
+const (
+	kem768      = "ML-KEM-768 (FIPS 203)"
+	hybrid      = ", or a hybrid such as X25519MLKEM768 in TLS 1.3"
+	kem1024     = "ML-KEM-1024 (FIPS 203)"
+	dsa65       = "ML-DSA-65 (FIPS 204)"
+	dsa87       = "ML-DSA-87 (FIPS 204)"
+	strongHash  = "SHA-256 or stronger, or for passwords a password hash such as Argon2id, scrypt or PBKDF2"
+	aead        = "AES-256-GCM"
+	newerTLS    = "TLS 1.3, which post quantum key exchange needs, or TLS 1.2 at least"
+	sshSHA2     = "remove it, and use SSH methods with SHA-256 or stronger"
+	modernSuite = "remove it, and use cipher suites with AES-GCM or ChaCha20-Poly1305"
+	largerRSA   = "an RSA key of 3072 bits or more as a stopgap, then "
+)
+
+// Replacement suggests what can take the place of what a finding uses. It is
+// empty for a finding that needs no change, or that is not about one method.
+func Replacement(item Observation) string {
+	if item.Result != AtRisk && item.Result != Unknown || NamesNewMethod(item) ||
+		item.Reason == DraftReason || item.Reason == HybridReason || NewMethod(item.Algorithm) || item.Purpose == "dependency_inventory" ||
+		item.IgnoredBy == "code" {
+		return ""
+	}
+	largest := item.Algorithm == "ECC" && item.Bits >= 512
+	switch strings.ToLower(item.Parameter) {
+	case "x448", "ed448", "p-521", "p521", "secp521r1":
+		largest = true
+	}
+	agreement, signature, exchange := kem768, dsa65, kem768+hybrid
+	if largest {
+		agreement, signature, exchange = kem1024, dsa87, kem1024
+	}
+	if item.Source == "server_settings" {
+		// These options are changed in the list of the directive.
+		switch {
+		case item.Purpose == "mac":
+			return "HMAC-SHA-256"
+		case item.Algorithm == "SHA-1":
+			return sshSHA2
+		case strings.Contains(item.Reason, "option configured"):
+			return modernSuite
+		}
+	}
+	switch item.Algorithm {
+	case "MD5", "SHA-1":
+		if item.Source == "certificate_signature" {
+			return "a new certificate signed with SHA-256 or stronger"
+		}
+		return strongHash
+	case "HMAC-SHA-1":
+		return "HMAC-SHA-256"
+	case "DES", "DESEDE", "3DES", "RC4":
+		return aead
+	case "legacy TLS":
+		return newerTLS
+	case "X25519", "DH":
+		return exchange
+	case "DSA", "Ed25519":
+		return signature
+	case "RSA", "ECC":
+	default:
+		return ""
+	}
+	first := ""
+	if SmallKey(item) {
+		first = largerRSA
+	}
+	switch parameter := strings.ToLower(item.Parameter); {
+	case item.Purpose == "key_establishment" || parameter == "x25519" || parameter == "x448":
+		return first + exchange
+	case item.Purpose == "signature" || parameter == "rsa-pss" || parameter == "ed25519" || parameter == "ed448":
+		return first + signature
+	}
+	return first + agreement + " if it encrypts or exchanges keys, or " + signature + " if it signs"
+}

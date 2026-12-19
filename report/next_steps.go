@@ -70,6 +70,9 @@ func stepText(kind string) string {
 func nextSteps(run *engine.Run) []string {
 	found := map[string]bool{}
 	for _, item := range run.Observations {
+		if !run.Counts(item) {
+			continue
+		}
 		for _, kind := range stepsFor(item) {
 			found[kind] = true
 		}

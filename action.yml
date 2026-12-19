@@ -14,18 +14,21 @@ inputs:
   fail-on-risk:
     description: Set to true to stop the job when something is at risk
     default: "false"
+  baseline:
+    description: An earlier JSON report of Quantum Check, seen from the root of the repository. Only findings that are not in it stop the job
+    default: ""
   options:
     description: More options for quantum-check code, separated by spaces
     default: "--timeout 5m"
   version:
     description: The version of Quantum Check to download
-    default: "0.6.0"
+    default: "0.7.0"
 outputs:
   sarif:
     description: The SARIF file with the findings. Empty when the check could not run
     value: ${{ steps.check.outputs.sarif }}
   at-risk:
-    description: How many findings are at risk
+    description: How many findings are at risk and count, so not ignored, not in test or copied library folders and not in the baseline
     value: ${{ steps.check.outputs.at-risk }}
 runs:
   using: composite
@@ -37,6 +40,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         CHECK_PATH: ${{ inputs.path }}
         CHECK_OPTIONS: ${{ inputs.options }}
+        CHECK_BASELINE: ${{ inputs.baseline }}
         CHECK_VERSION: ${{ inputs.version }}
     - if: inputs.code-scanning == 'true' && steps.check.outputs.sarif != ''
       continue-on-error: true

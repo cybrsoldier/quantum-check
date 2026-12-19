@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -53,12 +54,20 @@ type sarifLocation struct {
 	} `json:"physicalLocation"`
 }
 
+type sarifSuppression struct {
+	Kind          string `json:"kind"`
+	Justification string `json:"justification"`
+}
+
 type sarifResult struct {
-	Rule      string          `json:"ruleId"`
-	RuleIndex int             `json:"ruleIndex"`
-	Level     string          `json:"level"`
-	Message   sarifText       `json:"message"`
-	Locations []sarifLocation `json:"locations"`
+	Rule          string             `json:"ruleId"`
+	RuleIndex     int                `json:"ruleIndex"`
+	Level         string             `json:"level"`
+	Message       sarifText          `json:"message"`
+	Locations     []sarifLocation    `json:"locations"`
+	Fingerprints  map[string]string  `json:"partialFingerprints,omitempty"`
+	BaselineState string             `json:"baselineState,omitempty"`
+	Suppressions  []sarifSuppression `json:"suppressions,omitempty"`
 }
 
 type sarifNotice struct {
@@ -82,7 +91,13 @@ type sarifRun struct {
 	} `json:"tool"`
 	Invocations []sarifInvocation `json:"invocations"`
 	Results     []sarifResult     `json:"results"`
+	Properties  map[string]int    `json:"properties"`
 }
+
+// AtRiskProperty counts the results that can stop a job: not about a date,
+// not ignored, not in a test or copied library folder and not in the baseline.
+// The GitHub Action reads it.
+const AtRiskProperty = "quantum-check/at-risk"
 
 // SARIF gives the findings that say what to do, in the format that GitHub and
 // other tools show beside the code. What is unknown stays in the other reports,
@@ -101,6 +116,8 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 		driver.Rules = append(driver.Rules, entry)
 	}
 	out.Results = []sarifResult{}
+	atRisk := 0
+	seen := map[string]int{} // Identical lines in one file are told apart by their order.
 	for _, item := range run.Observations {
 		for _, kind := range stepsFor(item) {
 			i, known := index[kind]
@@ -114,8 +131,32 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 			var place sarifLocation
 			place.Physical.Artifact.URI = (&url.URL{Path: path.Join(folder, item.Locator)}).EscapedPath()
 			place.Physical.Region.StartLine = max(item.Line, 1)
-			out.Results = append(out.Results, sarifResult{Rule: rules[i].id, RuleIndex: i, Level: rules[i].level,
-				Message: sarifText{strings.TrimSuffix(message, ".") + ". " + stepText(kind)}, Locations: []sarifLocation{place}})
+			if item.ReplaceWith != "" && kind != "expiry" {
+				message = strings.TrimSuffix(message, ".") + ". Suggested replacement: " + item.ReplaceWith
+			}
+			result := sarifResult{Rule: rules[i].id, RuleIndex: i, Level: rules[i].level,
+				Message: sarifText{strings.TrimSuffix(message, ".") + ". " + stepText(kind)}, Locations: []sarifLocation{place}}
+			if item.MatchKey != "" {
+				// The kind keeps the date of a certificate apart from its key.
+				key := item.MatchKey + "/" + kind
+				seen[key]++
+				result.Fingerprints = map[string]string{"quantumCheck/v1": key + ":" + strconv.Itoa(seen[key])}
+			}
+			if item.New != nil {
+				result.BaselineState = map[bool]string{true: "new", false: "unchanged"}[*item.New]
+			}
+			switch {
+			case item.Ignored && item.IgnoredBy == "comment":
+				result.Suppressions = []sarifSuppression{{"inSource", "Ignored in the code: " + item.IgnoreReason}}
+			case item.Ignored:
+				result.Suppressions = []sarifSuppression{{"external", "Ignored: " + item.IgnoreReason}}
+			case !run.Counts(item):
+				result.Suppressions = []sarifSuppression{{"external", "Not counted: " + contextNote[item.Context]}}
+			}
+			if kind != "expiry" && run.Gates(item) {
+				atRisk++
+			}
+			out.Results = append(out.Results, result)
 		}
 	}
 	call := sarifInvocation{Successful: true, Notices: []sarifNotice{}}
@@ -123,6 +164,7 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 		call.Notices = append(call.Notices, sarifNotice{"note", sarifText{fmt.Sprintf("Parts that could not be checked: %d. The text report names them.", gaps)}})
 	}
 	out.Invocations = []sarifInvocation{call}
+	out.Properties = map[string]int{AtRiskProperty: atRisk}
 	data, err := json.MarshalIndent(struct {
 		Schema  string     `json:"$schema"`
 		Version string     `json:"version"`

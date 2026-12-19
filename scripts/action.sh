@@ -44,9 +44,16 @@ if [ "$os" = windows ]; then unpack=$(cygpath -u "$SYSTEMROOT")/System32/tar.exe
 cd "$start" || stopped "the folder to check is gone"
 
 read -r -a options <<< "$CHECK_OPTIONS"
+if [ -n "${CHECK_BASELINE:-}" ]; then options+=(--baseline "$CHECK_BASELINE"); fi
 "$work/$name/$program" code --sarif "$work/quantum-check.sarif" ${options[@]+"${options[@]}"} -- "$CHECK_PATH" > "$work/report.txt"
 status=$?
+# Text from the checked code, such as the reason in a comment, is not read as
+# a workflow command.
+token=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+token=${token:-quantum-check-$RANDOM$RANDOM$RANDOM$RANDOM}
+echo "::stop-commands::$token"
 cat "$work/report.txt"
+echo "::$token::"
 if [ "$status" -gt 2 ] || [ ! -s "$work/quantum-check.sarif" ]; then stopped "it ended with code $status"; fi
 
 {
@@ -60,6 +67,9 @@ sarif=$work/quantum-check.sarif
 if [ "$os" = windows ]; then sarif=$(cygpath -w "$sarif"); fi
 {
   echo "sarif=$sarif"
-  # Every finding in the file is at risk, apart from the dates of certificates.
-  echo "at-risk=$(grep '"ruleId": ' "$work/quantum-check.sarif" | grep -vc certificate-expiry)"
+  # The file counts what can stop the job. Before 0.7.0 every finding in it was
+  # at risk, apart from the dates of certificates.
+  count=$(grep -E '^ *"quantum-check/at-risk": [0-9]+$' "$work/quantum-check.sarif" | grep -oE '[0-9]+$')
+  if [ -z "$count" ]; then count=$(grep '"ruleId": ' "$work/quantum-check.sarif" | grep -vc certificate-expiry); fi
+  echo "at-risk=$count"
 } >> "$GITHUB_OUTPUT"

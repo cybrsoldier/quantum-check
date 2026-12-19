@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,7 +26,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var version = "0.6.0"
+var version = "0.7.0"
 var revisionPattern = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
@@ -43,6 +44,7 @@ type outputConfig struct {
 	failOnRisk  bool
 	revision    string
 	scopeDigest string
+	baseline    string
 }
 
 type activeRun struct {
@@ -171,7 +173,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	registerBudget(flags, stderr, "expiry-days", &expiryDays, false, parseIntBudget, "note a certificate that ends within this many days")
 	registerBudget(flags, stderr, "timeout", &timeout, false, time.ParseDuration, "overall check duration budget")
 	registerBudget(flags, stderr, "interrupt-cleanup-timeout", &cleanup, false, time.ParseDuration, "maximum duration to try removing an unfinished CBOM on the second interrupt")
-	authorized := false
+	authorized, includeTests, includeVendored := false, false, false
 	options := code.Defaults()
 	if mode == "code" {
 		registerBudget(flags, stderr, "max-entries", &options.MaxEntries, false, parseIntBudget, "maximum directory entries examined")
@@ -183,6 +185,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		registerBudget(flags, stderr, "max-findings", &options.MaxFindings, false, parseIntBudget, "observations budget")
 		flags.BoolVar(&options.ShowPaths, "show-paths", false, "include conventional relative paths in local output")
 		flags.StringVar(&output.sarifPath, "sarif", "", "save the at-risk findings to a new SARIF file for GitHub code scanning; turns on --show-paths")
+		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report; findings already in it do not change the exit code")
+		flags.BoolVar(&includeTests, "include-tests", false, "count findings in test code and example folders")
+		flags.BoolVar(&includeVendored, "include-vendored", false, "count findings in copied library folders, such as vendor")
 	} else {
 		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or have authorization for this TLS check")
 	}
@@ -262,6 +267,15 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		}
 	}
 
+	if includeTests {
+		snapshot.Counted = append(snapshot.Counted, "test", "example")
+	}
+	if includeVendored {
+		snapshot.Counted = append(snapshot.Counted, "vendored")
+	}
+	if output.baseline != "" {
+		compareWithBaseline(snapshot, output.baseline, stderr)
+	}
 	snapshot.MarkExpiry(expiryDays)
 	snapshot.EndedAt = time.Now().UTC()
 	if status == 0 && output.cbomPath != "" {
@@ -289,6 +303,49 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return status
 	}
 	return snapshot.Status(output.failOnRisk)
+}
+
+// compareWithBaseline marks the findings that an earlier report has. A
+// baseline that cannot be used gives a warning, and then every finding counts,
+// as it would without one.
+func compareWithBaseline(run *engine.Run, file string, stderr io.Writer) {
+	warn := func(why string) {
+		message := "The baseline " + why + ", so every finding counts."
+		fmt.Fprintln(stderr, message)
+		run.Limitations = append(run.Limitations, message)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		warn("could not be read")
+		return
+	}
+	var earlier struct {
+		Observations *[]struct {
+			MatchKey string `json:"match_key"`
+		} `json:"observations"`
+	}
+	if err := json.Unmarshal(data, &earlier); err != nil || earlier.Observations == nil {
+		warn("is not a JSON report of Quantum Check")
+		return
+	}
+	keys := map[string]int{}
+	for _, item := range *earlier.Observations {
+		if item.MatchKey != "" {
+			keys[item.MatchKey]++
+		}
+	}
+	if len(keys) == 0 && len(*earlier.Observations) != 0 {
+		warn("has no match keys; make it again with version 0.7.0 or later")
+		return
+	}
+	known := run.CompareWith(keys)
+	run.Limitations = append(run.Limitations,
+		fmt.Sprintf("Compared with a baseline: %d of %d findings were already in it.", known, len(run.Observations)))
+	if known == 0 && len(keys) != 0 && len(run.Observations) != 0 {
+		message := "No finding of the baseline was found again. If it was made from another folder, make it again from this one."
+		fmt.Fprintln(stderr, message)
+		run.Limitations = append(run.Limitations, message)
+	}
 }
 
 // folderFromHere gives the checked folder as seen from the working directory,
