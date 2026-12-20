@@ -111,3 +111,22 @@ func TestCertificateNames(t *testing.T) {
 		}
 	}
 }
+
+// Each directive belongs to one server, and its finding names that guide.
+func TestServerGuides(t *testing.T) {
+	for text, want := range map[string]string{
+		"ssl_protocols TLSv1;": "nginx", "ssl_ciphers RC4;": "nginx", "SSLProtocol TLSv1": "apache", "SSLCipherSuite RC4": "apache",
+		"KexAlgorithms diffie-hellman-group1-sha1": "openssh", "Ciphers 3des-cbc": "openssh", "MACs hmac-sha1": "openssh",
+		"HostKeyAlgorithms ssh-rsa": "openssh", "MinProtocol = TLSv1": "", "CipherString = RC4": "",
+	} {
+		found, _, _ := scanServerSettings([]byte(text), 20)
+		if len(found) == 0 {
+			t.Errorf("%s: nothing found", text)
+		}
+		for _, item := range found {
+			if item.Fix != want {
+				t.Errorf("%s: %q, want %q", text, item.Fix, want)
+			}
+		}
+	}
+}

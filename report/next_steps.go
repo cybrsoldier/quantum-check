@@ -2,7 +2,11 @@
 
 package report
 
-import "github.com/cybrsoldier/quantum-check/engine"
+import (
+	"slices"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
 
 // What to do about a kind of finding. The order is the order to do it in.
 var steps = []struct{ kind, text string }{
@@ -84,4 +88,16 @@ func nextSteps(run *engine.Run) []string {
 		}
 	}
 	return list
+}
+
+// guides names the guides for the findings that count, each once.
+func guides(run *engine.Run) []string {
+	var names []string
+	for _, item := range run.Observations {
+		if item.Fix != "" && run.Counts(item) && !slices.Contains(names, item.Fix) {
+			names = append(names, item.Fix)
+		}
+	}
+	slices.Sort(names)
+	return names
 }

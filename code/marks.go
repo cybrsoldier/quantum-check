@@ -403,4 +403,5 @@ func (p fileFacts) annotate(item *engine.Observation) {
 	}
 	item.MatchKey = engine.MatchKey(*item, p.name, content)
 	item.ReplaceWith = engine.Replacement(*item)
+	item.Fix = engine.FixFor(*item)
 }

@@ -64,7 +64,7 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int) ([]en
 				}
 				items = append(items, engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Confidence: "CONFIRMED",
 					Purpose: purpose, Algorithm: f.algorithm, ProtocolVersion: f.version, Result: f.result, Line: lineNumber,
-					Reason: reason})
+					Reason: reason, Fix: settingsOf(directive)})
 			}
 		}
 	}
@@ -110,6 +110,23 @@ func settingsDirectives(work *parseWork, line string) func(func(string) bool) {
 			yield(line[start:])
 		}
 	}
+}
+
+// settingsOf says which guide is about the program that reads a directive.
+func settingsOf(directive string) string {
+	key := strings.ToLower(strings.TrimSpace(directive))
+	switch {
+	case strings.HasPrefix(key, "ssl_"):
+		return "nginx"
+	case strings.HasPrefix(key, "ssl"):
+		return "apache"
+	}
+	for _, name := range []string{"kexalgorithms", "hostkeyalgorithms", "pubkeyaccepted", "hostbasedaccepted", "casignature", "ciphers ", "ciphers\t", "macs"} {
+		if strings.HasPrefix(key, name) {
+			return "openssh"
+		}
+	}
+	return ""
 }
 
 type serverFinding struct {

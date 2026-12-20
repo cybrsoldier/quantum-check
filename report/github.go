@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
+	"github.com/cybrsoldier/quantum-check/fixes"
 )
 
 // DefaultAnnotations is how many warnings GitHub shows for one step of a job.
@@ -142,6 +143,16 @@ func Comment(run *engine.Run, folder string) []byte {
 				markdownCell(item.Algorithm), markdownCell(item.ReplaceWith)))
 		}
 		table("\n| Risk | Where | Found | Suggested replacement |\n| --- | --- | --- | --- |\n", rows)
+	}
+	var links []string
+	for _, item := range found {
+		if link := "[" + item.Fix + "](" + fixes.Page + item.Fix + ".md)"; item.Fix != "" && fixes.Guide(item.Fix) != "" && !slices.Contains(links, link) {
+			links = append(links, link)
+		}
+	}
+	if len(links) != 0 {
+		slices.Sort(links)
+		fmt.Fprintf(&out, "\nHow to change these, test it and undo it: %s\n", strings.Join(links, ", "))
 	}
 	if len(run.Gone) != 0 {
 		var rows []string

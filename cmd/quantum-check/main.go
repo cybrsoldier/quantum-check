@@ -15,17 +15,19 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/cybrsoldier/quantum-check/cbom"
 	"github.com/cybrsoldier/quantum-check/code"
 	"github.com/cybrsoldier/quantum-check/engine"
+	"github.com/cybrsoldier/quantum-check/fixes"
 	"github.com/cybrsoldier/quantum-check/report"
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var version = "0.7.0"
+var version = "0.8.0"
 var revisionPattern = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
@@ -125,8 +127,47 @@ func (active *activeRun) tryRemoveTemporaryCBOM(path string, remove func(string)
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: quantum-check code [flags] <folder>")
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
+	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
 	fmt.Fprintln(w, "       quantum-check version")
 	fmt.Fprintln(w, "Run a command with --help to view its flags.")
+}
+
+// printGuides prints the guides with the given names, or a list of all.
+func printGuides(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("fix", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	forAI := flags.Bool("for-ai", false, "print the guide as a task for an AI coding tool, with the rule to change nothing else")
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(stdout, "Usage: quantum-check fix [--for-ai] [name ...]\nPrint how to make a change, test it and undo it. Without a name, list the guides.")
+		flags.SetOutput(stdout)
+		flags.PrintDefaults()
+		return 0
+	} else if err != nil {
+		return commandError(stderr, 3, err.Error()+"; use quantum-check fix --help")
+	}
+	var text strings.Builder
+	for i, name := range flags.Args() {
+		guide := fixes.Guide(name)
+		if guide == "" {
+			return commandError(stderr, 3, fmt.Sprintf("there is no guide with the name %q; choose from: %s", name, strings.Join(fixes.Names(), ", ")))
+		}
+		if i != 0 {
+			text.WriteString("\n")
+		} else if *forAI {
+			text.WriteString(fixes.ForAI)
+		}
+		text.WriteString(guide)
+	}
+	if flags.NArg() == 0 {
+		text.WriteString("Print one with: quantum-check fix <name>\n\n")
+		for _, name := range fixes.Names() {
+			fmt.Fprintf(&text, "  %-12s %s\n", name, fixes.Title(name))
+		}
+	}
+	if _, err := io.WriteString(stdout, text.String()); err != nil {
+		return commandError(stderr, 4, "the guide could not be written")
+	}
+	return 0
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, executable string, active *activeRun) int {
@@ -153,6 +194,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		}
 		fmt.Fprintf(stdout, "quantum-check %s (%s)\n", version, runtime.Version())
 		return 0
+	case "fix":
+		return printGuides(args[1:], stdout, stderr)
 	case "code", "web":
 	default:
 		usage(stderr)

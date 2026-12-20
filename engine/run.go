@@ -18,7 +18,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.10"
+	RuleVersion = "version-three.11"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -104,6 +104,7 @@ type Observation struct {
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
 	ReplaceWith  string `json:"replace_with,omitempty"`
+	Fix          string `json:"fix,omitempty"`     // The name for quantum-check fix.
 	Context      string `json:"context,omitempty"` // test, example or vendored
 	Ignored      bool   `json:"ignored,omitempty"`
 	IgnoredBy    string `json:"ignored_by,omitempty"` // comment, file, or code for a call that says so

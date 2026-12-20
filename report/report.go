@@ -96,6 +96,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			for i, step := range list {
 				fmt.Fprintf(&output, "  %d. %s\n", i+1, step)
 			}
+			if names := guides(run); len(names) != 0 {
+				fmt.Fprintf(&output, "  How to change these, test it and undo it: quantum-check fix %s\n", strings.Join(names, " "))
+			}
 			fmt.Fprintln(&output)
 		}
 	}

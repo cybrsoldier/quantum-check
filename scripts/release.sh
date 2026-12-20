@@ -19,6 +19,8 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; d
   mkdir "dist/$name"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "dist/$name/$program" ./cmd/quantum-check
   cp -R README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md SECURITY.md CONTRIBUTING.md licenses docs examples "dist/$name/"
+  mkdir "dist/$name/fixes"
+  cp fixes/*.md "dist/$name/fixes/"
   if [ "$os" = windows ]; then
     (cd dist && zip -qr "$name.zip" "$name")
   else
