@@ -14,13 +14,14 @@ type strength struct{ classical, quantum int }
 
 const notStated = -1
 
-// methodOIDs has an identifier for each method that has exactly one. The name
-// is the algorithm, with the parameter or the variant after a space.
+// methodOIDs has an identifier for each method whose name alone says which one
+// it is in today's standards. The name is the algorithm, with the parameter or
+// the variant after a space.
 //
-// Not here, because the name alone does not say which one it is: AES and
-// triple DES, whose identifiers include the mode, Diffie-Hellman, which has two
-// (PKCS #3 and X9.42), and an elliptic curve key without its curve. Drafts and
-// the hybrid groups of TLS have none.
+// Not here, because the name does not say it: AES and triple DES, whose
+// identifiers include the mode, Diffie-Hellman (PKCS #3 and X9.42) and HMAC with
+// SHA-1 (RFC 8018 and RFC 3370), which have two, and an elliptic curve key
+// without its curve. Drafts and the hybrid groups of TLS have no standard one.
 var methodOIDs = map[string]string{
 	// RFC 8017, appendix C. The first is for a key and for encryption with
 	// PKCS #1 v1.5. A signature of that kind has one for each hash.
@@ -41,7 +42,7 @@ var methodOIDs = map[string]string{
 	"Ed25519":     "1.3.101.112",
 	"ECC ed25519": "1.3.101.112",
 	"ECC ed448":   "1.3.101.113",
-	// RFC 3279, section 2.1, and RFC 5754, section 2.
+	// RFC 8017, appendix B.1, and the register of NIST (see below).
 	"MD5":         "1.2.840.113549.2.5",
 	"SHA-1":       "1.3.14.3.2.26",
 	"SHA-224":     "2.16.840.1.101.3.4.2.4",
@@ -51,9 +52,9 @@ var methodOIDs = map[string]string{
 	"SHA-512/224": "2.16.840.1.101.3.4.2.5",
 	"SHA-512/256": "2.16.840.1.101.3.4.2.6",
 	// RFC 8018, appendix B.1.
-	"HMAC-SHA-1":   "1.2.840.113549.2.7",
 	"HMAC-SHA-256": "1.2.840.113549.2.9",
-	// RFC 2313 and the RSA Data Security arc, as used in RFC 8018.
+	// In the arc of RSA Data Security. No RFC has it, but the libraries of
+	// Microsoft (szOID_RSA_RC4) and OpenSSL (objects.txt) agree.
 	"RC4": "1.2.840.113549.3.4",
 	// The register of NIST: csrc.nist.gov/projects/computer-security-objects-register.
 	"ML-KEM 512":         "2.16.840.1.101.3.4.4.1",
@@ -87,20 +88,20 @@ var methodStrengths = map[string]strength{
 	"Ed25519":     {128, 0},
 	"ECC ed25519": {128, 0},
 	"ECC ed448":   {224, 0},
-	// NIST SP 800-57 Part 1 Rev. 5, table 3, for collisions. The categories 2
-	// and 4 of NIST are defined by SHA-256 and SHA-384. MD5 and SHA-1 are
-	// broken, so no number is right for them.
-	"SHA-224":     {112, notStated},
+	// NIST IR 8547 (October 2026), table 8, for collisions. Its "<1" is the 0 of
+	// CycloneDX: none of the categories. SHA-1 is broken, so it has no level,
+	// and for MD5 no document of NIST gives anything.
+	"SHA-1":       {notStated, 0},
+	"SHA-224":     {112, 0},
 	"SHA-256":     {128, 2},
 	"SHA-384":     {192, 4},
-	"SHA-512":     {256, notStated},
-	"SHA-512/224": {112, notStated},
-	"SHA-512/256": {128, notStated},
+	"SHA-512":     {256, 5},
+	"SHA-512/224": {112, 0},
+	"SHA-512/256": {128, 2},
 	// NIST SP 800-57 Part 1 Rev. 5, table 2, for three keys.
 	"3DES": {112, notStated},
-	// FIPS 203, section 8, FIPS 204, table 1, and FIPS 205, table 2. The
-	// categories 1, 3 and 5 are as hard as a search for a key of AES-128, 192
-	// and 256, and category 2 as a collision of SHA-256.
+	// NIST IR 8547 (October 2026), tables 3 and 5. The categories are also in
+	// FIPS 203, section 8, FIPS 204, table 1, and FIPS 205, table 2.
 	"ML-KEM 512":         {128, 1},
 	"ML-KEM 768":         {192, 3},
 	"ML-KEM 1024":        {256, 5},
@@ -121,10 +122,14 @@ var methodStrengths = map[string]strength{
 	"SLH-DSA SHAKE-256f": {256, 5},
 }
 
-// finiteFieldStrengths is for RSA, DSA and Diffie-Hellman: NIST SP 800-57 Part
-// 1 Rev. 5, table 2, and for the sizes between its rows SP 800-56B Rev. 2,
-// table 4, and SP 800-56A Rev. 3, tables 25 and 26. Other sizes have no level.
+// finiteFieldStrengths is for RSA and Diffie-Hellman: NIST SP 800-57 Part 1
+// Rev. 5, table 2, and for the sizes between its rows SP 800-56B Rev. 2, table
+// 4, and SP 800-56A Rev. 3, tables 25 and 26. Other sizes have no level.
 var finiteFieldStrengths = map[int]int{1024: 80, 2048: 112, 3072: 128, 4096: 152, 6144: 176, 7680: 192, 8192: 200, 15360: 256}
+
+// dsaStrengths has the sizes of FIPS 186-4, section 4.2. The level of a larger
+// key depends on its second size, which a finding does not have.
+var dsaStrengths = map[int]int{1024: 80, 2048: 112, 3072: 128}
 
 // curveStrength is for an elliptic curve: NIST SP 800-57 Part 1 Rev. 5, table 2.
 func curveStrength(bits int) int {
@@ -184,7 +189,11 @@ func strengthOf(item engine.Observation) strength {
 	}
 	switch item.Algorithm {
 	case "RSA", "DSA", "DH":
-		if level, found := finiteFieldStrengths[item.Bits]; found {
+		levels := finiteFieldStrengths
+		if item.Algorithm == "DSA" {
+			levels = dsaStrengths
+		}
+		if level, found := levels[item.Bits]; found {
 			return strength{level, 0}
 		}
 		return strength{notStated, 0}
@@ -216,8 +225,10 @@ func primitiveOf(item engine.Observation) string {
 		return "kem"
 	case "ML-DSA", "SLH-DSA", "Dilithium", "SPHINCS+", "Ed25519", "DSA":
 		return "signature"
-	case "X25519", "DH", "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024":
+	case "X25519", "DH":
 		return "key-agree"
+	case "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024":
+		return "combiner" // As CycloneDX has it in its own example of a hybrid group.
 	}
 	switch {
 	case item.Purpose == "signature", item.Parameter == "rsa-pss", item.Parameter == "ed25519", item.Parameter == "ed448":
@@ -242,7 +253,7 @@ func functionsOf(item engine.Observation, primitive string) []string {
 		return []string{"keygen", "sign", "verify"}
 	case "kem":
 		return []string{"keygen", "encapsulate", "decapsulate"}
-	case "key-agree":
+	case "key-agree", "combiner":
 		return []string{"keygen", "keyderive"}
 	case "pke", "block-cipher", "stream-cipher":
 		return []string{"keygen", "encrypt", "decrypt"}
@@ -256,26 +267,30 @@ func functionsOf(item engine.Observation, primitive string) []string {
 }
 
 // A signatureMethod is how a certificate was signed.
-type signatureMethod struct{ algorithm, oid, padding string }
+type signatureMethod struct{ algorithm, parameter, oid, padding string }
 
 // signatureMethods is by the name that Go gives the method in a certificate.
 // The identifiers are from RFC 8017, appendix C, RFC 3279, section 2.2,
-// RFC 5758, section 3, and RFC 8410, section 3. All of RSASSA-PSS have the same
-// one, and the hash is in its parameters.
+// RFC 5758, section 3, RFC 8410, section 3, and RFC 9881, section 2. All of
+// RSASSA-PSS have the same one, and the hash is in its parameters. SHA1-RSA has
+// none here, because Go gives that name to two of them.
 var signatureMethods = map[string]signatureMethod{
-	"MD5-RSA":       {"RSA", "1.2.840.113549.1.1.4", "pkcs1v15"},
-	"SHA1-RSA":      {"RSA", "1.2.840.113549.1.1.5", "pkcs1v15"},
-	"SHA256-RSA":    {"RSA", "1.2.840.113549.1.1.11", "pkcs1v15"},
-	"SHA384-RSA":    {"RSA", "1.2.840.113549.1.1.12", "pkcs1v15"},
-	"SHA512-RSA":    {"RSA", "1.2.840.113549.1.1.13", "pkcs1v15"},
-	"SHA256-RSAPSS": {"RSA", "1.2.840.113549.1.1.10", "other"},
-	"SHA384-RSAPSS": {"RSA", "1.2.840.113549.1.1.10", "other"},
-	"SHA512-RSAPSS": {"RSA", "1.2.840.113549.1.1.10", "other"},
-	"DSA-SHA1":      {"DSA", "1.2.840.10040.4.3", ""},
-	"DSA-SHA256":    {"DSA", "2.16.840.1.101.3.4.3.2", ""},
-	"ECDSA-SHA1":    {"ECC", "1.2.840.10045.4.1", ""},
-	"ECDSA-SHA256":  {"ECC", "1.2.840.10045.4.3.2", ""},
-	"ECDSA-SHA384":  {"ECC", "1.2.840.10045.4.3.3", ""},
-	"ECDSA-SHA512":  {"ECC", "1.2.840.10045.4.3.4", ""},
-	"Ed25519":       {"Ed25519", "1.3.101.112", ""},
+	"MD5-RSA":       {"RSA", "", "1.2.840.113549.1.1.4", "pkcs1v15"},
+	"SHA1-RSA":      {"RSA", "", "", "pkcs1v15"},
+	"SHA256-RSA":    {"RSA", "", "1.2.840.113549.1.1.11", "pkcs1v15"},
+	"SHA384-RSA":    {"RSA", "", "1.2.840.113549.1.1.12", "pkcs1v15"},
+	"SHA512-RSA":    {"RSA", "", "1.2.840.113549.1.1.13", "pkcs1v15"},
+	"SHA256-RSAPSS": {"RSA", "", "1.2.840.113549.1.1.10", "other"},
+	"SHA384-RSAPSS": {"RSA", "", "1.2.840.113549.1.1.10", "other"},
+	"SHA512-RSAPSS": {"RSA", "", "1.2.840.113549.1.1.10", "other"},
+	"DSA-SHA1":      {"DSA", "", "1.2.840.10040.4.3", ""},
+	"DSA-SHA256":    {"DSA", "", "2.16.840.1.101.3.4.3.2", ""},
+	"ECDSA-SHA1":    {"ECC", "", "1.2.840.10045.4.1", ""},
+	"ECDSA-SHA256":  {"ECC", "", "1.2.840.10045.4.3.2", ""},
+	"ECDSA-SHA384":  {"ECC", "", "1.2.840.10045.4.3.3", ""},
+	"ECDSA-SHA512":  {"ECC", "", "1.2.840.10045.4.3.4", ""},
+	"Ed25519":       {"Ed25519", "", "1.3.101.112", ""},
+	"ML-DSA-44":     {"ML-DSA", "44", "2.16.840.1.101.3.4.3.17", ""},
+	"ML-DSA-65":     {"ML-DSA", "65", "2.16.840.1.101.3.4.3.18", ""},
+	"ML-DSA-87":     {"ML-DSA", "87", "2.16.840.1.101.3.4.3.19", ""},
 }

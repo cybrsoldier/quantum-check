@@ -54,12 +54,14 @@ func TestMethodTables(t *testing.T) {
 		owner[oid] = name
 	}
 	for name, method := range signatureMethods {
-		if !number.MatchString(method.oid) || method.algorithm == "" {
+		// Go gives the name SHA1-RSA to two identifiers, so that one has none.
+		if (number.MatchString(method.oid) == (name == "SHA1-RSA")) || method.algorithm == "" {
 			t.Errorf("%s: %+v", name, method)
 		}
 	}
 	for name, value := range methodStrengths {
-		if value.classical < 80 || value.classical > 256 || value.quantum < notStated || value.quantum > 5 {
+		if value.classical != notStated && (value.classical < 80 || value.classical > 256) || value.quantum < notStated || value.quantum > 5 ||
+			value == (strength{notStated, notStated}) {
 			t.Errorf("%s: %+v", name, value)
 		}
 	}
@@ -93,12 +95,20 @@ func TestAlgorithmFields(t *testing.T) {
 		{engine.Observation{Algorithm: "ML-DSA", Parameter: "44", Variant: "pre-hash", Purpose: "signature"}, "signature keygen,sign,verify - - -"},
 		{engine.Observation{Algorithm: "SLH-DSA", Parameter: "SHAKE-256f", Purpose: "signature"}, "signature keygen,sign,verify 256 5 2.16.840.1.101.3.4.3.31"},
 		{engine.Observation{Algorithm: "Kyber", Parameter: "768", Purpose: "key_establishment"}, "kem keygen,encapsulate,decapsulate - - -"},
-		{engine.Observation{Algorithm: "X25519MLKEM768", Purpose: "key_establishment"}, "key-agree keygen,keyderive - - -"},
+		{engine.Observation{Algorithm: "X25519MLKEM768", Purpose: "key_establishment"}, "combiner keygen,keyderive - - -"},
 		{engine.Observation{Algorithm: "SHA-256", Purpose: "unknown"}, "hash digest 128 2 2.16.840.1.101.3.4.2.1"},
 		{engine.Observation{Algorithm: "SHA-512", Variant: "SHA-384", Purpose: "unknown"}, "hash digest 192 4 2.16.840.1.101.3.4.2.2"},
-		{engine.Observation{Algorithm: "SHA-1", Purpose: "signature", Result: engine.AtRisk}, "hash digest - - 1.3.14.3.2.26"},
+		{engine.Observation{Algorithm: "SHA-1", Purpose: "signature", Result: engine.AtRisk}, "hash digest - 0 1.3.14.3.2.26"},
 		{engine.Observation{Algorithm: "SHA-1", Purpose: "mac", Result: engine.AtRisk}, "mac tag - - -"},
-		{engine.Observation{Algorithm: "HMAC-SHA-1", Purpose: "mac"}, "mac tag - - 1.2.840.113549.2.7"},
+		{engine.Observation{Algorithm: "HMAC-SHA-1", Purpose: "mac"}, "mac tag - - -"}, // Two RFCs have one each.
+		{engine.Observation{Algorithm: "HMAC-SHA-256", Purpose: "mac"}, "mac tag - - 1.2.840.113549.2.9"},
+		{engine.Observation{Algorithm: "MD5", Purpose: "unknown"}, "hash digest - - 1.2.840.113549.2.5"},
+		{engine.Observation{Algorithm: "SHA-512", Purpose: "unknown"}, "hash digest 256 5 2.16.840.1.101.3.4.2.3"},
+		{engine.Observation{Algorithm: "SHA-512", Variant: "SHA-512/256", Purpose: "unknown"}, "hash digest 128 2 2.16.840.1.101.3.4.2.6"},
+		{engine.Observation{Algorithm: "SHA-256", Variant: "SHA-224", Purpose: "unknown"}, "hash digest 112 0 2.16.840.1.101.3.4.2.4"},
+		{engine.Observation{Algorithm: "DSA", Bits: 3072, Purpose: "key_generation"}, "signature keygen,sign,verify 128 0 1.2.840.10040.4.1"},
+		{engine.Observation{Algorithm: "DSA", Bits: 4096, Purpose: "key_generation"}, "signature keygen,sign,verify - 0 1.2.840.10040.4.1"},
+		{engine.Observation{Algorithm: "DH", Bits: 4096, Purpose: "key_establishment"}, "key-agree keygen,keyderive 152 0 -"},
 		{engine.Observation{Algorithm: "AES", Purpose: "unknown"}, "block-cipher keygen,encrypt,decrypt - - -"},
 		{engine.Observation{Algorithm: "AES", Mode: "gcm", Purpose: "unknown"}, "ae keygen,encrypt,decrypt,tag - - -"},
 		{engine.Observation{Algorithm: "AES", Mode: "cbc", Padding: "pkcs5", Purpose: "unknown"}, "block-cipher keygen,encrypt,decrypt - - -"},
@@ -187,6 +197,20 @@ func TestCertificateFields(t *testing.T) {
 	}
 }
 
+// A certificate that is signed with ML-DSA.
+func TestNewSignatureMethod(t *testing.T) {
+	doc := buildOne(t, engine.Observation{Source: "pem_certificate", Locator: "a.crt", Algorithm: "ECC", Bits: 256, Fingerprint: synthetic, Signature: "ML-DSA-65"},
+		engine.Observation{Source: "pem_certificate", Locator: "b.crt", Algorithm: "RSA", Bits: 2048, Fingerprint: synthetic, Signature: "SHA1-RSA"})
+	method := doc.Components[2]
+	if have := method.Crypto.Algorithm; method.Ref != "signature-ml-dsa-65" || method.Name != "ML-DSA" || have.Parameter != "65" || *have.Classical != 192 ||
+		*have.Quantum != 3 || method.Crypto.OID != "2.16.840.1.101.3.4.3.18" {
+		t.Errorf("%+v %+v", method, have)
+	}
+	if method = doc.Components[3]; method.Crypto.OID != "" || method.Crypto.Algorithm.Padding != "pkcs1v15" || *method.Crypto.Algorithm.Quantum != 0 {
+		t.Errorf("%+v", method)
+	}
+}
+
 func TestKeyFields(t *testing.T) {
 	for _, tc := range []struct{ source, kind, format string }{
 		{"pem_header", "private-key", "PEM"}, {"der_header", "private-key", "DER"}, {"pem_public_key", "public-key", "PEM"},
@@ -263,7 +287,7 @@ func TestCountFields(t *testing.T) {
 	}
 	fields, err := CountFields(data)
 	want := "Inventory file: 23 of the 35 fields that CERT-In lists for these entries are filled (guidelines version 2.0, table 9). " +
-		"Files cannot show these of a key: state, creation date, activation date. Names in certificates are left out; --certificate-names adds them."
+		"Files cannot show these of a key: state, creation date, activation date. The OID of a protocol is left empty, because we know of no standard one. Names in certificates are left out; --certificate-names adds them."
 	if err != nil || fields.Line() != want {
 		t.Errorf("%v\n got %s\nwant %s", err, fields.Line(), want)
 	}

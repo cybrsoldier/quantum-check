@@ -77,6 +77,7 @@ type Fields struct {
 	Filled, Listed int
 	Unseen         []string // Names of listed fields that no file can show.
 	NamesLeftOut   bool     // There is a certificate without its names.
+	ProtocolOID    bool     // There is a protocol, and no standard identifier for it.
 }
 
 // CountFields looks at a file made by Build.
@@ -105,6 +106,8 @@ func CountFields(data []byte) (Fields, error) {
 				out.Filled++
 			case field.name == "Subject Name":
 				out.NamesLeftOut = true
+			case field.name == "OID" && entry.Crypto.AssetType == "protocol":
+				out.ProtocolOID = true
 			}
 		}
 	}
@@ -119,6 +122,9 @@ func (f Fields) Line() string {
 	line := fmt.Sprintf("Inventory file: %d of the %d fields that CERT-In lists for these entries are filled (guidelines version 2.0, table 9).", f.Filled, f.Listed)
 	if len(f.Unseen) != 0 {
 		line += " Files cannot show these of a key: " + strings.Join(f.Unseen, ", ") + "."
+	}
+	if f.ProtocolOID {
+		line += " The OID of a protocol is left empty, because we know of no standard one."
 	}
 	if f.NamesLeftOut {
 		line += " Names in certificates are left out; --certificate-names adds them."

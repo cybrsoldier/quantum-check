@@ -297,11 +297,12 @@ func (p *certificateParts) add(ref, signature string, key engine.Observation) []
 		if p.signatures[signature] == "" {
 			id := "signature-" + strings.ToLower(signature)
 			p.signatures[signature] = id
-			item := engine.Observation{Algorithm: method.algorithm, Purpose: "signature"}
+			strength := strengthOf(engine.Observation{Algorithm: method.algorithm, Parameter: method.parameter, Purpose: "signature"})
 			p.components = append(p.components, component{
 				Type: "cryptographic-asset", Ref: id, Name: method.algorithm,
 				Crypto: &cryptoProperties{AssetType: "algorithm", OID: method.oid, Algorithm: &algorithmProperties{
-					Primitive: "signature", Padding: method.padding, Functions: []string{"sign", "verify"}, Quantum: level(strengthOf(item).quantum),
+					Primitive: "signature", Padding: method.padding, Functions: []string{"sign", "verify"}, Parameter: method.parameter,
+					Classical: level(strength.classical), Quantum: level(strength.quantum),
 				}},
 				Properties: []property{
 					detail("source", "certificate_signature"), detail("kind", "OBSERVED"), detail("purpose", "signature"),
