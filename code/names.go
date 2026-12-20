@@ -342,6 +342,67 @@ func (c *sourceCursor) compares(previous sourceToken, last string) bool {
 
 var csharpPatterns = wordSet("is or and not")
 
+// longestPattern is the most words and signs that are read to find the => of an
+// arm. A longer one is taken for a value.
+const longestPattern = 1 << 10
+
+// startsArm says if a pattern and its => come next. The comma before them can
+// also stand between two types, as in Create<A, B>(x).
+func (c *sourceCursor) startsArm() bool {
+	look, nested := *c, 0
+	for range longestPattern {
+		token := look.next()
+		switch token.kind {
+		case 0:
+			return false
+		case wordToken:
+			if nested == 0 && look.word(token) == "else" {
+				return false
+			}
+		case '(', '[', '{':
+			nested++
+		case ')', ']', '}':
+			if nested--; nested < 0 {
+				return false
+			}
+		case ',', ';':
+			if nested == 0 {
+				return false
+			}
+		case '=':
+			if nested == 0 && look.follows(token, '>') {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// startsCase says if the word case starts the values of a case. In Python it
+// is also a common name.
+func startsCase(language string, previous sourceToken, open int, next sourceToken) bool {
+	if language == "python" {
+		return previous.kind == lineToken && open == 1 && strings.IndexByte("=,.)", next.kind) < 0
+	}
+	return language != "rust"
+}
+
+// ownCode says if a bracket starts code of its own, so that what asks about a
+// method around it does not ask about the names in it: the body of a function,
+// and a call such as issue<Token>(x), list[0](x) and make()(x).
+func (c *sourceCursor) ownCode(token, previous sourceToken, last string) bool {
+	arrow := previous.kind == '>' && previous.start > 0 && strings.IndexByte("=-", c.text[previous.start-1]) >= 0
+	switch token.kind {
+	case '(':
+		return strings.IndexByte(">)].", previous.kind) >= 0
+	case '{':
+		return arrow || previous.kind == ')' && c.language != "csharp" || previous.kind == wordToken && startsBlock[last]
+	}
+	return false
+}
+
+var startsBlock = wordSet("else do try finally catch loop unsafe async move")
+
 // only says if a name at this place is one that something is compared with, or
 // one that an arm of a switch gives for the same method in another form.
 func (b *nameBracket) only() bool {
@@ -465,7 +526,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				here.asks = true // Up to the end of the line.
 			case name == "for" && language == "python":
 				looping = true
-			case name == "case" && language != "rust":
+			case name == "case" && startsCase(language, previous, len(open), c.peek()):
 				here.pattern = true
 			case name == "match" && language == "rust" || name == "switch" && language == "csharp" && c.peek().kind == '{':
 				here.choosing = true
@@ -542,8 +603,8 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 					continue
 				}
 			}
-			if here.signs {
-				found = appendXMLSignature(found, token.start, text)
+			if signature := appendXMLSignature(found, token.start, text); here.signs && len(signature) != len(found) {
+				found = signature
 			} else if rule, is := plainName(text); is {
 				use := false
 				if method, jwt := jwtMethod(text); jwt && !choice && !declares && (!here.types || here.given) {
@@ -578,12 +639,15 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			}
 			macro := language == "rust" && previous.kind == '!'
 			if macro {
-				next.asks = askCalls[last]
+				next.asks = askCalls[last] || last == "vec" && here.only()
+			}
+			if c.ownCode(token, previous, last) {
+				next.asks = false
 			}
 			if token.kind == '(' && previous.kind == wordToken {
 				next.key, next.argument = "", 0
 				next.types = language == "typescript" && (last == "function" || before == "function")
-				next.asks = askCalls[last] || listCalls[last] && here.asks
+				next.asks = askCalls[last] || listCalls[last] && here.asks || language == "rust" && (last == "Ok" || last == "Some") && here.only()
 				next.makes = sshKeys && last == "random" && plainOwner(lastWhole) == "PrivateKey"
 				next.signs = language == "java" && last == "newSignatureMethod"
 				switch {
@@ -607,7 +671,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			} else if len(open) > 1 {
 				inner := open[len(open)-1]
 				open = open[:len(open)-1]
-				if outer := &open[len(open)-1]; outer.arms && token.kind == '}' && language == "rust" && c.peek().kind != '.' {
+				if outer := &open[len(open)-1]; outer.arms && token.kind == '}' && language == "rust" && c.startsArm() {
 					outer.pattern, outer.maps = true, false // An arm that is a block needs no comma.
 				}
 				if next := c.peek().kind; inner.types && token.kind == '}' && (next == '|' || next == '&') {
@@ -625,12 +689,12 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			if token.kind == ';' {
 				declares = false
 			}
-			if token.kind == ',' && here.arms {
+			if token.kind == ',' && here.arms && c.startsArm() {
 				here.pattern, here.maps = true, false
 			} else if token.kind != ',' {
 				here.pattern = false
 			}
-			if token.kind == lineToken && len(open) == 1 {
+			if token.kind != ',' && len(open) == 1 {
 				here.asks, looping = false, false
 			}
 		case '?':

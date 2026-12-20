@@ -385,3 +385,38 @@ func TestManyUsesAreQuick(t *testing.T) {
 		t.Errorf("took %v", took)
 	}
 }
+
+func TestWhatEndsAQuestion(t *testing.T) {
+	const tokens, rust = "using Microsoft.IdentityModel.Tokens;\n", "use jsonwebtoken::{Algorithm, Header, encode};\n"
+	const script, python = "import jwt from 'jsonwebtoken';\n", "from jose import jwt\n"
+	checkNames(t, "a.rs", []boundCase{
+		{"else in an arm", rust + "fn a() { Header::new(match k {\n Kind::A => if old { Algorithm::RS256 } else { Algorithm::ES256 },\n Kind::B => Algorithm::PS256 }) }\n",
+			[]string{"3 RSA signature", "3 ECC P-256 signature", "4 RSA signature"}},
+		{"types with a comma", rust + "fn a() { match k {\n Kind::A => sign_with::<Claims, Key>(Algorithm::RS256),\n Kind::B => Token::<Claims, Key> { alg: Algorithm::ES256 },\n K::D => |a, b| Algorithm::ES384 } }\n",
+			[]string{"3 RSA signature", "4 ECC P-256 signature", "5 ECC P-384 signature"}},
+		{"names in a wrapper", rust + "fn a() { match s { \"RS256\" => Ok(Algorithm::RS256), _ => b };\n match s { Some(Algorithm::ES256) | None => 2, _ => 3 };\n assert_eq!(v, vec![Algorithm::ES384]);\n match s { K::A => Ok(Algorithm::PS256), _ => c } }\n",
+			[]string{"5 RSA signature", "2 named RSA signature", "3 named ECC P-256 signature", "4 named ECC P-384 signature"}},
+		{"an arm without a comma", rust + "fn a() { match s { K::A => { b }\n Algorithm::RS256 => 1, _ => 2 } }\n", []string{"3 named RSA signature"}},
+		{"a typed call in an assertion", rust + "fn a() { assert_eq!(issue::<Claims>(Algorithm::PS512), x); }\n", []string{"2 RSA signature"}},
+	})
+	checkNames(t, "A.cs", []boundCase{
+		{"types with a comma", tokens + "object F(K k) => k switch {\n K.Rsa => new Dictionary<string, object> { [\"alg\"] = SecurityAlgorithms.RsaSha256 },\n K.Ec => Create<EcKey, EcOptions>(SecurityAlgorithms.EcdsaSha256),\n _ => null };\n",
+			[]string{"3 RSA signature", "4 ECC P-256 signature"}},
+		{"calls in an assertion", tokens + "Assert.Equal(a, Issue<Token>(SecurityAlgorithms.RsaSha384));\nAssert.Equal(a, handlers[0](SecurityAlgorithms.EcdsaSha512));\nAssert.Equal(new List<string>() { SecurityAlgorithms.RsaSha256 }, b);\n",
+			[]string{"2 RSA signature", "3 ECC P-521 signature", "4 named RSA signature"}},
+	})
+	checkNames(t, "a.py", []boundCase{
+		{"case as a name", python + "jwt.encode(\n    case,\n    key,\n    'ES384',\n)\nt = [issue(case, ALGORITHMS.ES512) for case in cases]\nfor case in [ALGORITHMS.RS256]:\n    pass\ncase, b = 1, ALGORITHMS.ES256\n",
+			[]string{"5 ECC P-384 signature", "7 ECC P-521 signature", "8 RSA signature", "10 ECC P-256 signature"}},
+		{"after an assertion", python + "assert key; algorithm = 'ES256'\n", []string{"2 ECC P-256 signature"}},
+	})
+	checkNames(t, "a.ts", []boundCase{
+		{"calls in an assertion", script + "expect(await issue<Token>(user, { algorithm: 'RS256' })).toBeDefined();\nexpect(signer?.({ algorithm: 'ES384' })).toBeDefined();\nexpect((await signer)({ algorithm: 'ES256' })).toBeDefined();\n",
+			[]string{"2 RSA signature", "3 ECC P-384 signature", "4 ECC P-256 signature"}},
+		{"code in an assertion", script + "expect(() => { const options = { algorithm: 'ES256' }; jwt.sign(p, k, options); }).not.toThrow();\nexpect({ algorithm: 'RS256' }).toEqual(b);\n",
+			[]string{"2 ECC P-256 signature", "3 named RSA signature"}},
+	})
+	checkNames(t, "A.java", []boundCase{
+		{"a MAC for XML", "class A { void a() { f.newSignatureMethod(\"http://www.w3.org/2000/09/xmldsig#hmac-sha1\", null); } }\n", []string{"1 named HMAC-SHA-1 mac"}},
+	})
+}
