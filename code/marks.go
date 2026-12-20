@@ -31,6 +31,9 @@ var contextFolders = map[string]string{
 // product named src/SpeedTest.
 var testSources = regexp.MustCompile(`^(?i:src/test/)|^src/(?:test[A-Z][^/]*|[^/]*Test)/(?:java|kotlin|scala|groovy)/`)
 
+// Not every name that ends in tests: lab-tests can be a product.
+var testEndings = []string{"integration_tests", "integration-tests", "unit_tests", "unit-tests", "_testdata", "-testdata"}
+
 // fileContext says if a file is test code, an example or a copied library.
 // The first folder from the top decides, so vendor/x/tests is vendored. Below
 // src/main, the product in a Maven or Gradle project, folder names say
@@ -61,6 +64,10 @@ func fileContext(name string) string {
 		}
 		if context, found := contextFolders[lower]; found {
 			return context
+		}
+		// A package of tests, as in shop_integration_tests or nginx-testdata.
+		if slices.ContainsFunc(testEndings, func(end string) bool { return strings.HasSuffix(lower, end) }) {
+			return "test"
 		}
 		// A .NET test project, as in MyApp.Tests or MyApp.UnitTests.
 		if dot := strings.LastIndexByte(folder, '.'); dot > 0 {

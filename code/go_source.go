@@ -20,6 +20,9 @@ var goCrypto = map[string]string{
 	"crypto/tls": "TLS",
 }
 
+// These functions only give names or lists. They use no method.
+var goNames = wordSet("VersionName CipherSuiteName CipherSuites")
+
 // These functions give another hash than the name of their package says.
 var goVariants = map[string]string{
 	"crypto/sha256.New224": "SHA-224", "crypto/sha256.Sum224": "SHA-224",
@@ -195,6 +198,8 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			}
 			hybrid = hybrid || rule.algorithm == "ML-KEM" && rule.reason == newMethodNamed
 			item = goKeySize(rule, call, imports).observation("go", line)
+		case path == "crypto/tls" && goNames[sel.Sel.Name]:
+			return true
 		case goCrypto[path] != "":
 			item = sourceCue("go", goCrypto[path], line)
 			item.Variant = goVariants[path+"."+sel.Sel.Name]

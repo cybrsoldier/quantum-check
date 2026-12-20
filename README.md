@@ -416,7 +416,7 @@ The action downloads the tool from our releases and checks that it is really our
 </picture>
 
 1. **Open.** You name a folder. The tool looks only inside it and does not follow links out of it.
-2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env`. It reads test code, examples and copied libraries too, and lists what it finds there apart.
+2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env` or a folder `secrets`. Source code with such a word in its name, such as `SecretKey.java`, is read. It reads test code, examples and copied libraries too, and lists what it finds there apart.
 3. **Read.** It reads each file as text. It never runs your code or installs anything. For a private key, it only notes that the file is there.
 4. **Sort.** It puts each finding under `ready`, `at_risk` or `unknown`. When it is not sure, it says `unknown`.
 5. **Report.** It tells you what it found, what to do next, what it checked and what it left out.

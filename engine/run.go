@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -247,13 +248,19 @@ func (r *Run) Gates(item Observation) bool {
 	return r.Counts(item) && (item.New == nil || *item.New)
 }
 
+var publicMaterial = map[string]bool{"pem_certificate": true, "der_certificate": true, "pem_public_key": true}
+
 // MatchKey finds the same finding again in a later check, after lines moved
 // or the tool was updated. It is a hash, so it shows no path. content stands
 // for what is found: a digest of the line, or the fingerprint of a
 // certificate or key.
 func MatchKey(item Observation, path, content string) string {
+	algorithm := item.Algorithm
+	if (algorithm == "DSA" || algorithm == "X25519") && publicMaterial[item.Source] {
+		algorithm = "unknown public key algorithm" // The name before 0.8.0, so that old baselines still match.
+	}
 	digest := sha256.New()
-	for _, part := range []string{"quantum-check/v1", item.Source, item.Algorithm, item.Parameter, item.Package, path, content} {
+	for _, part := range []string{"quantum-check/v1", item.Source, algorithm, item.Parameter, item.Package, path, content} {
 		digest.Write([]byte(part))
 		digest.Write([]byte{0})
 	}
@@ -280,13 +287,23 @@ var hiddenPath = regexp.MustCompile(`^file-[0-9a-f]{16}$`)
 // HiddenLocator says if a locator stands for a name that is not shown.
 func HiddenLocator(locator string) bool { return hiddenPath.MatchString(locator) }
 
+// Endings of files that hold secrets, also in .env.local, .envs and key.pem.old
+// but not in Media.Keyframes or App.Environment, and words that say so.
+var (
+	secretEnding = regexp.MustCompile(`(?:^|/)\.env|\.(?:env|pem|key|p12|pfx)s?(?:[^a-z]|$)|\.key(?:store|pair|tab|ring)$|\.npmrc`)
+	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
+	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
+	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go)$`)
+)
+
+// SensitiveName says if a name suggests a secret. Source code that works with
+// secrets, such as SecretKey.java, is code like any other.
 func SensitiveName(path string) bool {
-	for _, part := range strings.Split(strings.ToLower(path), "/") {
-		for _, marker := range []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"} {
-			if strings.Contains(part, marker) {
-				return true
-			}
-		}
+	path = strings.ToLower(path)
+	if !slices.ContainsFunc(secretParts, func(part string) bool { return strings.Contains(path, part) }) {
+		return false // Most names, and quicker than the patterns.
 	}
-	return false
+	folder := path[:strings.LastIndexByte(path, '/')+1]
+	return secretEnding.MatchString(path) || secretWord.MatchString(folder) ||
+		secretWord.MatchString(path) && !sourceEnding.MatchString(path)
 }

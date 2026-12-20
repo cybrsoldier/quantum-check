@@ -4,6 +4,8 @@ package code
 
 import (
 	"bytes"
+	"crypto/dsa"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -14,7 +16,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"math/big"
@@ -27,8 +28,10 @@ import (
 func materialKind(name string) string {
 	base := strings.ToLower(path.Base(name))
 	switch path.Ext(base) {
-	case ".pem", ".key":
+	case ".pem":
 		return "pem"
+	case ".key":
+		return "key"
 	case ".crt", ".cer":
 		return "certificate"
 	case ".der":
@@ -40,7 +43,7 @@ func materialKind(name string) string {
 	}
 	switch base {
 	case "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa":
-		return "pem"
+		return "key"
 	default:
 		return ""
 	}
@@ -62,11 +65,6 @@ func readHeaderLine(input io.Reader, limit int) ([]byte, error) {
 	return nil, io.ErrShortBuffer
 }
 
-var privatePEM = map[string]string{
-	"RSA PRIVATE KEY": "RSA", "EC PRIVATE KEY": "ECC", "DSA PRIVATE KEY": "DSA",
-	"PRIVATE KEY": "PKCS#8", "ENCRYPTED PRIVATE KEY": "encrypted PKCS#8", "OPENSSH PRIVATE KEY": "OpenSSH",
-}
-
 func privateMarker(source, keyType string) engine.Observation {
 	return engine.Observation{Source: source, Kind: "OBSERVED", Confidence: "CONFIRMED", Purpose: "key_material",
 		Algorithm: keyType, Result: engine.Unknown, Reason: "private key present; only the format marker was inspected"}
@@ -78,7 +76,11 @@ func scanMaterial(input io.Reader, kind string, size int64) (engine.Observation,
 		if _, err := io.ReadFull(input, marker[:]); err != nil {
 			return engine.Observation{}, "empty certificate input"
 		}
-		input = io.MultiReader(bytes.NewReader(marker[:]), input)
+		if blocks, ok := input.(*pemReader); ok {
+			blocks.ahead = marker[:]
+		} else {
+			input = io.MultiReader(bytes.NewReader(marker[:]), input)
+		}
 		if marker[0] == 0x30 {
 			kind = "der"
 		} else {
@@ -86,8 +88,16 @@ func scanMaterial(input io.Reader, kind string, size int64) (engine.Observation,
 		}
 	}
 	switch kind {
-	case "pem":
-		return scanPEM(input, size)
+	case "pem", "key":
+		blocks, ok := input.(*pemReader)
+		if !ok {
+			blocks = &pemReader{input: input}
+		}
+		item, gap := scanPEM(blocks, kind == "pem")
+		if gap == pemEnd {
+			gap = noPEMBlock
+		}
+		return item, gap
 	case "ssh":
 		return scanSSH(input, size)
 	case "pkcs12", "der":
@@ -188,62 +198,10 @@ func readDERHeader(reader io.Reader) (derHeader, error) {
 	return derHeader{header[0], length, header}, nil
 }
 
-func scanPEM(input io.Reader, size int64) (engine.Observation, string) {
-	// Read one line without a buffered prefetch. A private block terminates
-	// inspection at the marker, before any encoded key body is read.
-	header, err := readHeaderLine(input, int(min(size, 64)))
-	if err != nil {
-		return engine.Observation{}, "unrecognized PEM header"
-	}
-	kind, ok := strings.CutPrefix(strings.TrimSuffix(string(header), "\r"), "-----BEGIN ")
-	kind, ended := strings.CutSuffix(kind, "-----")
-	if !ok || !ended {
-		return engine.Observation{}, "unrecognized PEM header"
-	}
-	if m, found := privatePEM[kind]; found {
-		return privateMarker("pem_header", m), ""
-	}
-	if kind != "CERTIFICATE" && kind != "PUBLIC KEY" && kind != "RSA PUBLIC KEY" {
-		return engine.Observation{}, "PEM format is outside public metadata scope"
-	}
-	closeMarker := "-----END " + kind + "-----"
-	buffer := append(append([]byte(nil), header...), '\n')
-	for int64(len(buffer)) < size {
-		line, err := readHeaderLine(input, int(size-int64(len(buffer))+1))
-		if bytes.HasPrefix(line, []byte("-----BEGIN ")) {
-			return engine.Observation{}, "public PEM block did not close"
-		}
-		buffer = append(append(buffer, line...), '\n')
-		if strings.TrimSuffix(string(line), "\r") == closeMarker {
-			block, _ := pem.Decode(buffer)
-			if block == nil || block.Type != kind {
-				return engine.Observation{}, "invalid public PEM block"
-			}
-			if kind == "CERTIFICATE" {
-				return certificateObservation(block.Bytes, "pem_certificate")
-			}
-			var key any
-			if kind == "RSA PUBLIC KEY" {
-				key, err = x509.ParsePKCS1PublicKey(block.Bytes)
-			} else {
-				key, err = x509.ParsePKIXPublicKey(block.Bytes)
-			}
-			if err != nil {
-				return engine.Observation{}, "invalid public key"
-			}
-			return publicObservation("pem_public_key", key, block.Bytes), ""
-		}
-		if err != nil {
-			break
-		}
-	}
-	return engine.Observation{}, "public PEM block was incomplete"
-}
-
 func certificateObservation(der []byte, source string) (engine.Observation, string) {
 	cert, err := x509.ParseCertificate(der)
 	if err != nil {
-		return engine.Observation{}, "invalid X.509 certificate"
+		return engine.Observation{}, invalidCert
 	}
 	item := publicObservation(source, cert.PublicKey, cert.Raw)
 	item.NotBefore = cert.NotBefore.UTC().Format(engine.CertificateTime)
@@ -290,6 +248,10 @@ func publicObservation(source string, key any, encoded []byte) engine.Observatio
 		item.Algorithm, item.Bits = "ECC", k.Params().BitSize
 	case ed25519.PublicKey:
 		item.Algorithm, item.Bits = "Ed25519", len(k)*8
+	case *dsa.PublicKey:
+		item.Algorithm, item.Bits = "DSA", k.P.BitLen()
+	case *ecdh.PublicKey:
+		item.Algorithm, item.Bits = "X25519", len(k.Bytes())*8 // The only one that a certificate library gives in this form.
 	}
 	if engine.SmallKey(item) {
 		item.Result, item.Reason = engine.AtRisk, fmt.Sprintf("an RSA key of %d bits is weak today; replace it if it is in use", item.Bits)

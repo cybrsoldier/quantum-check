@@ -3,6 +3,8 @@
 package code
 
 import (
+	"bytes"
+	"regexp"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -27,6 +29,10 @@ func hashRule(algorithm string) sourceRule {
 	return sourceRule{algorithm: algorithm, purpose: "unknown", result: engine.Unknown, reason: jsHashUncertain}
 }
 
+func weakCipher(algorithm string) sourceRule {
+	return sourceRule{algorithm: algorithm, purpose: "unknown", result: engine.Unknown, reason: "static cipher call does not establish what it protects"}
+}
+
 // The import and export calls of the new methods that take no parameter set.
 const csharpFormats = " ImportSubjectPublicKeyInfo ImportPkcs8PrivateKey ImportEncryptedPkcs8PrivateKey ImportFromPem ImportFromEncryptedPem"
 
@@ -46,6 +52,11 @@ var csharpClasses = []csharpClass{
 	{dotnet, "DSACng", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
 	{dotnet, "DSACryptoServiceProvider", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
 	{dotnet, "DSAOpenSsl", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "TripleDES", "Create", weakCipher("3DES")},
+	{dotnet, "TripleDESCng", "", weakCipher("3DES")},
+	{dotnet, "TripleDESCryptoServiceProvider", "", weakCipher("3DES")},
+	{dotnet, "DES", "Create", weakCipher("DES")},
+	{dotnet, "DESCryptoServiceProvider", "", weakCipher("DES")},
 	{dotnet, "MD5", "Create HashData HashDataAsync", hashRule("MD5")},
 	{dotnet, "MD5CryptoServiceProvider", "", hashRule("MD5")},
 	{dotnet, "SHA1", "Create HashData HashDataAsync", hashRule("SHA-1")},
@@ -78,6 +89,7 @@ var csharpClasses = []csharpClass{
 	{bouncyCastle + ".Crypto.Signers", "DsaSigner", "", atRisk("DSA", "", "signature", classicalSignature)},
 	{bouncyCastle + ".Crypto.Signers", "Ed25519Signer", "", atRisk("Ed25519", "", "signature", classicalSignature)},
 	{bouncyCastle + ".Crypto.Agreement", "ECDHBasicAgreement", "", atRisk("ECC", "", "key_establishment", classicalAgreement)},
+	{bouncyCastle + ".Crypto.Agreement", "ECDHCBasicAgreement", "", atRisk("ECC", "", "key_establishment", classicalAgreement)},
 	{bouncyCastle + ".Crypto.Agreement", "X25519Agreement", "", atRisk("X25519", "", "key_establishment", classicalAgreement)},
 	{bouncyCastle + ".Crypto.Agreement", "DHBasicAgreement", "", diffieHellman(0)},
 }
@@ -183,13 +195,40 @@ func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sou
 	case rule.purpose != "key_generation":
 	case rule.algorithm != "ECC" && first.plain && !first.quoted && keySize(first.text) != 0:
 		rule.bits = keySize(first.text) // RSA.Create(2048)
-	case rule.algorithm == "RSA":
-		// Given a key, its parameters or a size we cannot read: it may be used and not made.
-		rule.purpose, rule.reason = "unknown", classicalRSA
 	default:
-		rule.purpose, rule.reason = "signature", classicalSignature
+		// Given a key, its parameters or a size we cannot read: it may be used and not made.
+		rule = rule.loaded()
 	}
 	return []sourceRule{rule}
+}
+
+// csharpFilled matches what comes after RSA.Create( when the next statement
+// gives the new object a key, as in rsa.ImportFromPem(text). csharpAssigned
+// matches what comes before it: rsa = RSA.Create( or rsa = new RSACng(.
+var (
+	csharpFilled   = regexp.MustCompile(`^\s*\)\s*[;)]\s*\{?\s*([\w.]{1,200})\??\.(?:Import(?:Parameters|FromPem|FromEncryptedPem|CspBlob|\w{1,60}Key|\w{1,60}KeyInfo)|FromXmlString)\s*\(`)
+	csharpAssigned = regexp.MustCompile(`(?:^|[^\w.])([\w.]{1,200})\s*(?:\?\?)?=\s*(?:new\s+)?(?:[\w.]{1,100}\.)?$`)
+)
+
+// filled says if the object that a call without arguments makes is given a key
+// right away, so that the call does not make one.
+func (s *boundSource) filled(call sourceCall) bool {
+	after := csharpFilled.FindSubmatch(s.text[call.arguments:])
+	if after == nil {
+		return false
+	}
+	before := csharpAssigned.FindSubmatch(s.text[max(0, call.start-400):call.start])
+	return before != nil && bytes.Equal(before[1], after[1])
+}
+
+// loaded is the rule for a key that is used and not made.
+func (r sourceRule) loaded() sourceRule {
+	if r.algorithm == "RSA" {
+		r.purpose, r.reason = "unknown", classicalRSA
+	} else {
+		r.purpose, r.reason = "signature", classicalSignature
+	}
+	return r
 }
 
 // csharpNamed reads the method from the first argument, such as

@@ -16,6 +16,8 @@ const namedByArgument = "method named by the first argument"
 // Calls that name a method, by the full name of the call.
 var pythonCalls = func() map[string]sourceRule {
 	calls := map[string]sourceRule{
+		"cryptography.hazmat.primitives.hashes.MD5":             hashRule("MD5"),
+		"cryptography.hazmat.primitives.hashes.SHA1":            hashRule("SHA-1"),
 		pythonAsymmetric + "rsa.generate_private_key":           atRisk("RSA", "", "key_generation", jsKeyGeneration),
 		pythonAsymmetric + "ec.generate_private_key":            atRisk("ECC", "", "key_generation", jsKeyGeneration),
 		pythonAsymmetric + "dsa.generate_private_key":           atRisk("DSA", "", "key_generation", jsKeyGeneration),
@@ -30,12 +32,15 @@ var pythonCalls = func() map[string]sourceRule {
 		pythonAsymmetric + "padding.PKCS1v15":                   atRisk("RSA", "", "unknown", classicalRSA).padded(paddingPKCS1),
 		pythonAsymmetric + "dh.generate_parameters":             diffieHellman(0),
 		pythonAsymmetric + "dh.DHParameterNumbers":              diffieHellman(0),
-		"oqs.KeyEncapsulation":                                  {reason: namedByArgument},
-		"oqs.Signature":                                         {reason: namedByArgument},
-		"rsa.newkeys":                                           atRisk("RSA", "", "key_generation", jsKeyGeneration),
-		"ecdsa.SigningKey.generate":                             atRisk("ECC", "", "key_generation", jsKeyGeneration),
-		"paramiko.RSAKey.generate":                              atRisk("RSA", "", "key_generation", jsKeyGeneration),
-		"paramiko.ECDSAKey.generate":                            atRisk("ECC", "", "key_generation", jsKeyGeneration),
+		"hmac.new":                   atRisk("", "", "mac", jsLegacyHash),
+		"hmac.HMAC":                  atRisk("", "", "mac", jsLegacyHash),
+		"hmac.digest":                atRisk("", "", "mac", jsLegacyHash),
+		"oqs.KeyEncapsulation":       {reason: namedByArgument},
+		"oqs.Signature":              {reason: namedByArgument},
+		"rsa.newkeys":                atRisk("RSA", "", "key_generation", jsKeyGeneration),
+		"ecdsa.SigningKey.generate":  atRisk("ECC", "", "key_generation", jsKeyGeneration),
+		"paramiko.RSAKey.generate":   atRisk("RSA", "", "key_generation", jsKeyGeneration),
+		"paramiko.ECDSAKey.generate": atRisk("ECC", "", "key_generation", jsKeyGeneration),
 	}
 	for module, sizes := range map[string][]string{"mlkem.MLKEM": {"768", "1024"}, "mldsa.MLDSA": {"44", "65", "87"}} {
 		for _, size := range sizes {
@@ -87,6 +92,19 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 		if rule, known = postQuantumMethod(arguments[0].text); !known {
 			return nil
 		}
+	}
+	if strings.HasPrefix(path, "hmac.") {
+		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one is a finding.
+		name := "digestmod"
+		if path == "hmac.digest" {
+			name = "digest"
+		}
+		text, plain := argument(arguments, name, 2)
+		rule.algorithm = map[string]string{"md5": "MD5", "sha1": "SHA-1", "sha-1": "SHA-1"}[strings.ToLower(text)]
+		if !plain || rule.algorithm == "" {
+			return nil
+		}
+		return []sourceRule{rule}
 	}
 	if strings.HasSuffix(path, ".dh.generate_parameters") {
 		if text, plain := argument(arguments, "key_size", 1); plain {

@@ -370,6 +370,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 			rules = s.javaRules(path, arguments)
 		case "csharp":
 			rules = s.csharpRules(path, arguments)
+			if len(arguments) == 0 && len(rules) == 1 && rules[0].purpose == "key_generation" && s.filled(call) {
+				rules[0] = rules[0].loaded()
+			}
 		case "rust":
 			rules = s.rustRules(path, call, arguments)
 		default:

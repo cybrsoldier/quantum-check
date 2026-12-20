@@ -443,6 +443,19 @@ func (s *scanner) readFile(name string, limit int64, settings, siteDirectory boo
 	return content, ""
 }
 
+// contextReader stops at the deadline of the scan.
+type contextReader struct {
+	ctx   context.Context
+	input io.Reader
+}
+
+func (r contextReader) Read(data []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.input.Read(data)
+}
+
 func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 	s.run.Coverage.Selected++
 	locator := s.locator(name)
@@ -470,22 +483,36 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 		s.run.Skip(locator, "metadata file is unavailable or exceeds the read budget")
 		return
 	}
-	reader := &io.LimitedReader{R: file, N: before.Size()}
-	item, reason := scanMaterial(reader, kind, before.Size())
+	reader := &io.LimitedReader{R: contextReader{s.ctx, file}, N: before.Size()}
+	items, gaps := readMaterial(reader, kind, before.Size(), s.options.MaxFindings-len(s.run.Observations))
+	if s.ctx.Err() != nil {
+		gaps = append(gaps, blocksLeft)
+	}
 	s.readBytes += before.Size() - reader.N
 	after, err := file.Stat()
 	if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
 		s.run.Skip(locator, "metadata file changed during collection")
 		return
 	}
-	if reason != "" {
-		s.run.Skip(locator, reason)
+	for _, gap := range gaps {
+		s.run.Skip(locator, gap)
+	}
+	if len(items) == 0 {
 		return
 	}
-	if (kind == "pem" || kind == "certificate") && item.Reason != "private key present; only the format marker was inspected" && reader.N != 0 {
-		s.run.Skip(locator, "only the first public block was inspected")
-	}
 	s.run.Coverage.Checked++
+	for _, item := range items {
+		// A certificate with an old signature takes the place of two.
+		if len(s.run.Observations) >= s.options.MaxFindings {
+			s.stop("observation budget reached")
+			return
+		}
+		s.material(name, locator, item)
+	}
+}
+
+// material adds what one block of a file holds.
+func (s *scanner) material(name, locator string, item engine.Observation) {
 	item.Locator = locator
 	if item.Signature != "" {
 		item.FileExtension = strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
