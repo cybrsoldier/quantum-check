@@ -188,3 +188,13 @@ func TestSigningNamePutTogether(t *testing.T) {
 		}
 	}
 }
+
+// The module and the call can stand on one line.
+func TestRequireAndCallInOne(t *testing.T) {
+	for _, file := range []string{"a.js", "a.ts", "a.jsx"} {
+		checkNames(t, file, []boundCase{
+			{"a hash and a key", "const h = require('crypto').createHash('md5').update(x);\nrequire(\"node:crypto\").generateKeyPairSync('rsa', { modulusLength: 1024 });\n", []string{"1 MD5 unknown", "2 RSA 1024 key_generation"}},
+			{"another module", "require('./crypto').createHash('md5');\nrequire('crypto').randomBytes(4);\n", nil},
+		})
+	}
+}

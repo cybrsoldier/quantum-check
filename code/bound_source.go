@@ -221,6 +221,13 @@ func (s *boundSource) collect() {
 			continue
 		}
 		s.started = true
+		if at.word == "require" && !attribute && s.language == "typescript" {
+			if method, found := s.requiredCall(); found {
+				s.calls = append(s.calls, sourceCall{start: method.start, arguments: s.peek().end, name: "require." + s.word(method)})
+				before, previous, last = sourceToken{}, method, s.word(method)
+				continue
+			}
+		}
 		var name, end, generic string
 		var owner int
 		if s.language == "rust" {

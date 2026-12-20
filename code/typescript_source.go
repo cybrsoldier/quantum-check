@@ -119,6 +119,28 @@ func (c *sourceCursor) required() (string, bool) {
 	return module, plain && c.accept(')')
 }
 
+// requiredCall reads the rest of require('crypto').createHash( up to the
+// bracket. The name require then stands for the module.
+func (s *boundSource) requiredCall() (sourceToken, bool) {
+	look := s.sourceCursor
+	if !look.accept('(') {
+		return sourceToken{}, false
+	}
+	module, plain := look.literal(look.next())
+	if !plain || !isNodeCrypto(module) || !look.accept(')') || !look.accept('.') {
+		return sourceToken{}, false
+	}
+	method := look.next()
+	if method.kind != wordToken || !s.wanted[look.word(method)] || look.peek().kind != '(' {
+		return sourceToken{}, false
+	}
+	s.sourceCursor = look
+	if len(s.names["require"]) == 0 {
+		s.bind("require", "crypto")
+	}
+	return method, true
+}
+
 // scriptConstant reads const a = require('b'), const { a, b: c } = require('d')
 // and const { a } = crypto, when crypto is the imported module.
 func (s *boundSource) scriptConstant() bool {

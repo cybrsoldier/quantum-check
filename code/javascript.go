@@ -246,6 +246,9 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 	var site []byte
 	if dot, ok := call.X.(*js.DotExpr); ok {
 		owner := r.binding(dot.X)
+		if isNodeCrypto(directRequire(dot.X)) {
+			owner = namespace // require('crypto').createHash('sha256')
+		}
 		if inner, ok := dot.X.(*js.DotExpr); ok {
 			// kem.ml_kem768.keygen()
 			if module, found := strings.CutPrefix(r.binding(inner.X), nobleModule); found {
