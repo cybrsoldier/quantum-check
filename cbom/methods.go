@@ -210,6 +210,8 @@ func primitiveOf(item engine.Observation) string {
 		return "mac"
 	}
 	switch item.Algorithm {
+	case engine.NoEncryption:
+		return "other"
 	case "MD5", "SHA-1", "SHA-256", "SHA-512":
 		return "hash"
 	case "HMAC-SHA-1", "HMAC-SHA-256":

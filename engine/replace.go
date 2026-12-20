@@ -48,7 +48,7 @@ func Replacement(item Observation) string {
 	if largest {
 		agreement, signature, exchange = kem1024, dsa87, kem1024
 	}
-	if item.Source == "server_settings" {
+	if item.Source == "server_settings" || item.Source == "ssh_server" {
 		// These options are changed in the list of the directive.
 		switch {
 		case item.Purpose == "mac":

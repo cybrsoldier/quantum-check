@@ -9,6 +9,9 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Stop only on new problems (baseline)](#stop-only-on-new-problems-baseline)
 - [Mark a finding you have checked](#mark-a-finding-you-have-checked)
 - [Use it with Docker](#use-it-with-docker)
+- [Check an SSH server](#check-an-ssh-server)
+- [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
+- [Read the certificate chain](#read-the-certificate-chain)
 - [Check a very large project](#check-a-very-large-project)
 - [Exit codes, for scripts](#exit-codes-for-scripts)
 - [Check that your download is really ours](#check-that-your-download-is-really-ours)
@@ -128,6 +131,40 @@ docker run --rm ghcr.io/cybrsoldier/quantum-check web --authorized example.com
 
 The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.8.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
 
+## Check an SSH server
+
+Use this only for a server you own or may check. It must have a public address:
+
+```sh
+quantum-check ssh --authorized server.example.com
+```
+
+The check asks the server which methods it offers and then closes the connection. It agrees no key and does not sign in. The server can write the connection to its log. `--port 2222` checks another port.
+
+`ready` means that the server offers a post quantum key exchange. A connection uses it only when the client knows it too. Older key exchanges that are offered beside it are listed as `at_risk`, because older clients still get them. The same goes for host keys, which are all classical on most servers today. So `--fail-on-risk` ends with 1 for nearly every server.
+
+The list does not say how large the host key is, and the check does not verify whose server it is.
+
+## Check the mail servers of a domain
+
+```sh
+quantum-check mail --authorized example.com
+```
+
+This looks up the servers that receive mail for the domain, connects to each one on port 25 and asks for an encrypted connection (STARTTLS). It then does the same two TLS checks as for a website. It sends no mail and does not sign in.
+
+- **Many home and office networks block port 25.** The report then says that the servers could not be checked. Try again from a server that may send mail.
+- **`unverified` beside the certificate is common.** Mail servers usually send to each other even when a certificate cannot be verified. The key exchange is reported either way.
+- A server that offers no encryption at all is `at_risk` and weak today.
+
+Some servers accept only a real name in the greeting. `--mail-name mail.example.com` sets one. The default, `quantum-check.invalid`, says nothing about you.
+
+## Read the certificate chain
+
+`web` and `mail` list the certificates up to the trusted root, with the method, the size and the days left of each one. The names in them are left out. `--certificate-names` adds them.
+
+The report has a note when an authority in the chain of a website has a P-256 key. [Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/) and [Firefox](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c) say that they stop trusting such public chains on 15 March 2027. The key of the website itself may stay P-256 for this rule. The note does not change a result or the exit code.
+
 ## Check a very large project
 
 If your project is very large, you can give the tool more time and room:
@@ -147,7 +184,7 @@ If the tool reaches a limit, it says what it could not check.
 | 2 | Finished, but a result is `unknown` or part of it could not be checked. A `new_method` alone does not count |
 | 3 | A wrong option or input |
 | 4 | It could not run or save the report |
-| 5 | You did not confirm permission, or the site is not public |
+| 5 | You did not confirm permission, or the site or server is not public |
 | 130 | Stopped by pressing Ctrl C twice |
 
 Only findings that count change the code. Findings under **not counted**, and findings that are already in the baseline, do not.

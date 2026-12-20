@@ -240,6 +240,9 @@ func componentFor(observation engine.Observation) (component, bool) {
 			param = strconv.Itoa(observation.Bits)
 		}
 	}
+	if len(observation.OfferedNames) != 0 {
+		common = append(common, detail("offeredNames", strings.Join(observation.OfferedNames, ",")))
+	}
 	if observation.Variant != "" {
 		common = append(common, detail("variant", observation.Variant))
 	}
@@ -335,6 +338,35 @@ func (p *certificateParts) add(ref, signature string, key engine.Observation) []
 	return out
 }
 
+// chainParts are the certificates of the authorities above the ones of
+// servers, each once. Property partOf tells them from findings.
+type chainParts map[string]string
+
+func (c chainParts) add(link engine.CertificateLink, parts *certificateParts) (string, *component) {
+	if ref := c[link.Fingerprint]; ref != "" {
+		return ref, nil
+	}
+	ref := fmt.Sprintf("authority-%06d", len(c)+1)
+	c[link.Fingerprint] = ref
+	out := component{
+		Type: "cryptographic-asset", Ref: ref, Name: "TLS authority certificate",
+		Crypto: &cryptoProperties{AssetType: "certificate", Certificate: &certificateProperties{
+			Subject: link.Subject, Issuer: link.Issuer, NotBefore: link.NotBefore, NotAfter: link.NotAfter, Format: "X.509",
+			Related: parts.add(ref, link.Signature, engine.Observation{
+				Algorithm: link.Key, Bits: link.Bits, KeyFingerprint: link.KeyPrint, Result: engine.Unknown,
+			}),
+		}},
+		Properties: []property{
+			detail("sha256", link.Fingerprint), detail("key", link.Key), detail("keyBits", strconv.Itoa(link.Bits)),
+			detail("signature", link.Signature), detail("partOf", "certificate"),
+		},
+	}
+	if print := sha256Hash(link.Fingerprint); print != nil {
+		out.Hashes = []hash{*print}
+	}
+	return ref, &out
+}
+
 func Build(run *engine.Run) ([]byte, error) {
 	doc := bom{
 		Schema: schemaBase + schemaName, Format: "CycloneDX", SpecVersion: "1.7", Serial: serialNumber(run.ID), Version: 1,
@@ -376,8 +408,9 @@ func Build(run *engine.Run) ([]byte, error) {
 	if named != 0 {
 		doc.Properties = append(doc.Properties, detail("namedOnly", strconv.Itoa(named)))
 	}
+	authorities := chainParts{}
 	for i, entry := range run.TLS {
-		if entry.PeerStatus != "verified" {
+		if entry.PeerStatus != "verified" && entry.PeerStatus != "unverified" {
 			continue
 		}
 		ref := fmt.Sprintf("protocol-%06d", i+1)
@@ -396,7 +429,10 @@ func Build(run *engine.Run) ([]byte, error) {
 			part.Crypto.Protocol.CipherSuites = []cipherSuite{suite}
 		}
 		depd := dependency{Ref: ref, DependsOn: make([]string, 0, 2)}
-		if group := tlsRefs[entry.Profile]; group != "" {
+		if entry.Server != "" {
+			part.Properties = append(part.Properties, detail("server", entry.Server))
+		}
+		if group := tlsRefs[strings.TrimSpace(entry.Server+" "+entry.Profile)]; group != "" {
 			depd.DependsOn = append(depd.DependsOn, group)
 		}
 		if entry.Fingerprint != "" {
@@ -416,7 +452,17 @@ func Build(run *engine.Run) ([]byte, error) {
 			cert.Crypto.Certificate.Related = parts.add(cert.Ref, entry.Signature, engine.Observation{
 				Algorithm: entry.PublicKey, Bits: entry.PublicKeyBits, KeyFingerprint: entry.KeyPrint, Result: engine.Unknown,
 			})
+			if len(entry.ServedChain) != 0 {
+				cert.Crypto.Certificate.Subject, cert.Crypto.Certificate.Issuer = entry.ServedChain[0].Subject, entry.ServedChain[0].Issuer
+			}
 			doc.Components = append(doc.Components, cert)
+			for i := 1; i < len(entry.VerifiedChain); i++ {
+				ref, added := authorities.add(entry.VerifiedChain[i], &parts)
+				if added != nil {
+					doc.Components = append(doc.Components, *added)
+				}
+				depd.DependsOn = append(depd.DependsOn, ref)
+			}
 			depd.DependsOn = append(depd.DependsOn, cert.Ref)
 		}
 		doc.Components = append(doc.Components, part)
@@ -425,6 +471,20 @@ func Build(run *engine.Run) ([]byte, error) {
 		}
 	}
 
+	if run.SSH != nil {
+		part := component{
+			Type: "cryptographic-asset", Ref: "protocol-ssh", Name: "SSH",
+			Crypto:     &cryptoProperties{AssetType: "protocol", Protocol: &protocolProperties{Type: "ssh", Version: "2.0"}},
+			Properties: []property{detail("server", run.SSH.Server), detail("software", run.SSH.Software)},
+		}
+		depd := dependency{Ref: part.Ref, DependsOn: make([]string, 0)}
+		for _, entry := range run.Observations {
+			if entry.Source == "ssh_server" && entry.Algorithm != "" {
+				depd.DependsOn = append(depd.DependsOn, entry.ID)
+			}
+		}
+		doc.Components, doc.Dependencies = append(doc.Components, part), append(doc.Dependencies, depd)
+	}
 	doc.Components = append(doc.Components, parts.components...)
 
 	data, err := json.MarshalIndent(doc, "", "  ")

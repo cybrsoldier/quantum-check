@@ -84,7 +84,7 @@ func officialQuestionCounts(mode string) (QuestionCounts, error) {
 // never an answer, and never says compliant.
 func questionLine(mode string, partial bool) string {
 	counts, err := officialQuestionCounts(mode)
-	if err != nil || counts.Total == 0 {
+	if err != nil || counts.Total == 0 || counts.Scan == 0 { // The lists were not matched to a check of an SSH or mail server.
 		return ""
 	}
 	kind := "A scan like this"

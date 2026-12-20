@@ -23,7 +23,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
-var ErrScope = errors.New("the name did not resolve exclusively to addresses supported by the public HTTPS profile")
+var ErrScope = errors.New("the name did not resolve exclusively to public addresses, and this check connects to no other")
 var ErrTarget = errors.New("invalid public TLS scope")
 var ErrTrustStore = errors.New("the embedded certificate trust store could not be loaded")
 var hostLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -61,6 +61,7 @@ type network struct {
 	lookup func(context.Context, string) ([]netip.Addr, error)
 	dial   func(context.Context, string, string) (net.Conn, error)
 	roots  *x509.CertPool
+	mail   func(context.Context, string) ([]*net.MX, error)
 	admit  func(netip.Addr) error
 }
 
@@ -172,6 +173,10 @@ func scan(ctx context.Context, host string, timeout time.Duration, run *engine.R
 		}
 		run.Coverage.Visited++
 		observation := observe(ctx, transport, host, address, p)
+		hideNames(run, &observation)
+		if everyChainHasP256(observation) {
+			observation.ChainNote = p256Note
+		}
 		if observation.PeerStatus != "verified" {
 			observation.Reason = engine.InterruptionReason(ctx, observation.Reason)
 		}
@@ -208,6 +213,12 @@ func observe(ctx context.Context, transport network, host string, address netip.
 		ServerName: host, RootCAs: transport.roots, MinVersion: p.minVersion, MaxVersion: tls.VersionTLS13,
 		CurvePreferences: p.groups, SessionTicketsDisabled: true, NextProtos: []string{"h2", "http/1.1"},
 	})
+	handshake(ctx, client, &out)
+	return out
+}
+
+// handshake completes a TLS connection and reads what it shows.
+func handshake(ctx context.Context, client *tls.Conn, out *engine.TLSObservation) {
 	if err := client.HandshakeContext(ctx); err != nil {
 		var verification *tls.CertificateVerificationError
 		if errors.As(err, &verification) {
@@ -221,7 +232,7 @@ func observe(ctx context.Context, transport network, host string, address netip.
 		} else {
 			out.Reason = "TLS handshake did not yield an authenticated observation for this profile"
 		}
-		return out
+		return
 	}
 
 	state := client.ConnectionState()
@@ -261,5 +272,5 @@ func observe(ctx context.Context, transport network, host string, address netip.
 			out.PublicKeyBits = len(public) * 8
 		}
 	}
-	return out
+	addChains(out, state.PeerCertificates, state.VerifiedChains)
 }
