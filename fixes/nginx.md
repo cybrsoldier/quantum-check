@@ -14,7 +14,7 @@ ssl_protocols TLSv1.2 TLSv1.3;
 
 Versions before 1.27.3 still allow the old ones when there is no such line.
 
-**2. Remove old ciphers.** Take names with `RC4`, `DES`, `3DES`, `MD5` or `NULL` out of `ssl_ciphers`, or remove the line. Its default is good.
+**2. Remove old ciphers.** Take names with `RC4`, `DES`, `3DES`, `MD5` or `NULL` out of `ssl_ciphers`, or remove the line. Its default is good. Leave names with a `!` in front, such as `!aNULL` and `!MD5`: they are bans.
 
 **3. Let the new key exchange in.** Look for `ssl_ecdh_curve` in all your files. A line with only old names, such as `X25519:prime256v1`, turns the new key exchange off. With OpenSSL 3.5 or newer, remove the line: nginx then offers `X25519MLKEM768` first, and older ones for visitors that do not know it yet. With an older OpenSSL, change nothing here until you can update it.
 
@@ -24,7 +24,7 @@ Only if you need a list of your own, and only with OpenSSL 3.5 or newer:
 ssl_ecdh_curve X25519MLKEM768/X25519:secp384r1:prime256v1;
 ```
 
-Add `:secp521r1` when your certificate has a P-521 key. Do not write a `?` before the first name: OpenSSL 3.3 and 3.4 then take the line without a message and turn X25519 off.
+Do not write a `?` before the first name: OpenSSL 3.3 and 3.4 then take the line without a message and turn X25519 off.
 
 ## Test
 

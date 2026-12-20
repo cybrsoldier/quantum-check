@@ -285,7 +285,7 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 			}
 			marked = line
 			mark := commentMark{reason: markerReason}
-			if after := start + match[1]; content[after-1] == ':' {
+			if after := start + match[1]; bytes.IndexByte([]byte(":,;"), content[after-1]) >= 0 {
 				if given := cleanReason(string(content[after:max(after, min(end, lines[line][1]))])); given != "" {
 					mark.reason = given
 				}

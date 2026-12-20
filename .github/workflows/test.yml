@@ -54,7 +54,7 @@ jobs:
       - name: Servers to try the guides on
         run: |
           apt-get update
-          apt-get install --yes --no-install-recommends ca-certificates git nginx-light apache2 openssh-server openssh-client openssl
+          apt-get install --yes --no-install-recommends ca-certificates git nginx apache2 openssh-server openssh-client openssl
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

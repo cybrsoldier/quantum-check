@@ -197,7 +197,7 @@ func TestCommentDates(t *testing.T) {
 		"# quantum-check: ignore until 2027-02-30: partner API":   {"partner API" + unreadDate, ""},
 		"# quantum-check: ignore until 30.06.2027: partner API":   {"partner API" + unreadDate, ""},
 		"# quantum-check: ignore until: 2027-06-30: partner API":  {"partner API", "2027-06-30"},
-		"# quantum-check: ignore until 2027-6-3, partner API":     {markerReason, "2027-06-03"},
+		"# quantum-check: ignore until 2027-6-3, partner API":     {"partner API", "2027-06-03"},
 		"# quantum-check: ignore until 2027-06-30T10:00Z: x":      {"x", "2027-06-30"},
 		"# quantum-check: ignore until Tuesday: partner API":      {"partner API" + unreadDate, ""},
 		"# quantum-check: ignore until we move":                   {markerReason + unreadDate, ""},

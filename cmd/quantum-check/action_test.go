@@ -126,9 +126,11 @@ printf '{\n  "quantum-check/at-risk": 4\n}\n' > "$3"
 	write(filepath.Join(large, "other/old.py"), key, 0o600)
 	command(large, "git", "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", "file://"+parts, "libs/part")
 	command(filepath.Join(large, "libs/part"), "git", "checkout", "--quiet", partOne)
+	command(large, "git", "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", "--name", "odd", "file://"+parts, "libs/odd \"part ")
 	largeBase := commitIn(large, "start")
 	write(filepath.Join(large, "readme.txt"), "more\n", 0o600)
 	write(filepath.Join(large, "fresh/a.txt"), "more\n", 0o600)
+	write(filepath.Join(large, "-dash/a.txt"), "more\n", 0o600)
 	largeHead := commitIn(large, "change")
 	command(filepath.Join(large, "libs/part"), "git", "checkout", "--quiet", partTwo)
 	largeMoved := commitIn(large, "another version of the submodule")
@@ -137,6 +139,13 @@ printf '{\n  "quantum-check/at-risk": 4\n}\n' > "$3"
 	command(large, "git", "update-index", "--add", "--cacheinfo", "100644,"+blob+",src/case.py", "--cacheinfo", "100644,"+blob+",src/CASE.py")
 	command(large, "git", "commit", "--quiet", "--message", "two names")
 	largeCase := command(large, "git", "rev-parse", "HEAD")
+	// A version in which the folder fresh was a link to src.
+	write(filepath.Join(base, "link"), "src", 0o600)
+	link := command(large, "git", "hash-object", "-w", filepath.Join(base, "link"))
+	command(large, "git", "read-tree", largeBase)
+	command(large, "git", "update-index", "--add", "--cacheinfo", "120000,"+link+",fresh")
+	command(large, "git", "commit", "--quiet", "--message", "a link")
+	largeLink := command(large, "git", "rev-parse", "HEAD")
 
 	tools := filepath.Join(base, "tools")
 	write(filepath.Join(tools, "gh"), `#!/usr/bin/env bash
@@ -153,6 +162,7 @@ esac
 	write(filepath.Join(tools, "git"), `#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG.git"
 case "$*" in
+  *" check-rules "*) [ -z "$OLD_GIT" ] || exit 129 ;;
   *" fetch "*) printf '%s|%s|%s|%s\n' "$GIT_CONFIG_KEY_0" "$GIT_CONFIG_VALUE_0" "$GIT_CONFIG_KEY_1" "$GIT_CONFIG_VALUE_1" >> "$GH_LOG.header" ;;
   *" checkout-index "*) printf '%s\n' "$GIT_LFS_SKIP_SMUDGE" >> "$GH_LOG.lfs" ;;
 esac
@@ -187,7 +197,12 @@ exec "`+realGit+`" "$@"
 		if after := state(); after != before || command(clone, "git", "status", "--porcelain", "--ignore-submodules") != "" {
 			t.Errorf("the repository of the job changed: %s, was %s", after, before)
 		}
-		if left, _ := filepath.Glob(filepath.Join(work, "quantum-check.*", "*")); len(left) != 1 || filepath.Base(left[0]) != "quantum-check.sarif" {
+		left, _ := filepath.Glob(filepath.Join(work, "quantum-check.*", "*"))
+		if strings.Contains(string(output), "Quantum Check did not run") {
+			if len(left) != 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		} else if len(left) != 1 || filepath.Base(left[0]) != "quantum-check.sarif" {
 			t.Errorf("left behind: %v", left)
 		}
 		return result{string(output), read(work + "/summary"), read(work + "/values"), read(work + "/calls"), read(work + "/calls.body"),
@@ -289,6 +304,9 @@ exec "`+realGit+`" "$@"
 		t.Parallel()
 		got := check(t, change, "CHECK_COMPARE=true", "CHECK_ANNOTATIONS=false", "CHECK_BASE_SHA="+strings.Repeat("1", 40))
 		expect(t, got, 4, "::warning::Quantum Check could not read the base version")
+		if strings.Count(got.output, "::stop-commands::") != 2 {
+			t.Error(got.output)
+		}
 	})
 	t.Run("no pull request", func(t *testing.T) {
 		t.Parallel()
@@ -377,6 +395,8 @@ exec "`+realGit+`" "$@"
 		t.Parallel()
 		// A commit with one parent is not the merge that GitHub makes.
 		expect(t, check(t, change, "CHECK_COMPARE=true", "GITHUB_SHA="+change, "GH_COMMON="+change), 0)
+		// The job has another commit than the one that GitHub made.
+		expect(t, check(t, merge, "CHECK_COMPARE=true", "GITHUB_SHA="+change, "GH_COMMON="+merge), 0)
 	})
 	t.Run("an earlier version", func(t *testing.T) {
 		t.Parallel()
@@ -400,7 +420,7 @@ exec "`+realGit+`" "$@"
 		work, clone := whole(t, "large", largeHead)
 		withParts(t, clone)
 		for _, test := range []struct{ folder, path string }{{clone, "."}, {clone, "src"}, {clone, filepath.Join(clone, "src")}, {filepath.Dir(clone), "clone"},
-			{filepath.Dir(clone), "clone/src"}, {clone, "libs/part"}, {clone, "fresh"}} {
+			{filepath.Dir(clone), "clone/src"}, {clone, "libs/part"}, {clone, "fresh"}, {clone, "-dash"}} {
 			got := checkIn(t, work, clone, test.folder, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeBase, "CHECK_PATH="+test.path, "GITHUB_REPOSITORY=owner/large")
 			expect(t, got, 0)
 			if !strings.Contains(got.output, "Compared with a baseline") || strings.Contains(got.output, "gone now") {
@@ -428,6 +448,28 @@ exec "`+realGit+`" "$@"
 		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeBase, "CHECK_PATH=.", "GITHUB_REPOSITORY=owner/large")
 		expect(t, got, 0)
 		if strings.Contains(got.output, "gone now") {
+			t.Error(got.output)
+		}
+	})
+	t.Run("a part of the files with an older git", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "large", largeHead)
+		command(clone, "git", "sparse-checkout", "set", "src")
+		expect(t, checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeBase, "CHECK_PATH=.", "GITHUB_REPOSITORY=owner/large", "OLD_GIT=1"), 0,
+			"::notice::git on this runner is older than 2.41")
+	})
+	t.Run("a folder that was a link", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "large", largeHead)
+		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeLink, "CHECK_PATH=fresh", "GITHUB_REPOSITORY=owner/large")
+		expect(t, got, 0)
+		if strings.Contains(got.output, "gone now") {
+			t.Error(got.output)
+		}
+	})
+	t.Run("a check that cannot run", func(t *testing.T) {
+		t.Parallel()
+		if got := check(t, merge, "CHECK_COMPARE=true", "CHECK_OPTIONS=--nothing"); !strings.Contains(got.output, "::warning::Quantum Check did not run: it ended with code 3") {
 			t.Error(got.output)
 		}
 	})

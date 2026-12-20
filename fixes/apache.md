@@ -14,7 +14,7 @@ SSLProtocol -all +TLSv1.2 +TLSv1.3
 
 Without such a line, Apache 2.4 still allows the old ones.
 
-**2. Remove old ciphers.** Take names with `RC4`, `DES`, `3DES`, `MD5` or `NULL` out of `SSLCipherSuite`, or remove the line. Then the defaults of OpenSSL count.
+**2. Remove old ciphers.** Take names with `RC4`, `DES`, `3DES`, `MD5` or `NULL` out of `SSLCipherSuite`, or remove the line. Then the defaults of OpenSSL count. Leave names with a `!` in front, such as `!aNULL` and `!MD5`: they are bans.
 
 **3. Let the new key exchange in.** Apache leaves the choice to OpenSSL, and OpenSSL 3.5 or newer offers `X25519MLKEM768` first by itself. Two things turn it off, so remove them: a line `SSLOpenSSLConfCmd Groups` or `SSLOpenSSLConfCmd Curves` with only old names, and the name of a curve at the end of the file in the first `SSLCertificateFile` line. With an older OpenSSL, change nothing here until you can update it.
 
@@ -24,9 +24,7 @@ Only if you need a list of your own, and only when the error log shows OpenSSL 3
 SSLOpenSSLConfCmd Groups X25519MLKEM768/X25519:secp384r1:prime256v1
 ```
 
-Add `:secp521r1` when your certificate has a P-521 key.
-
-**Take care with this last line.** `apachectl configtest` reads the form of your settings and does not try the values that go to OpenSSL. It can say `Syntax OK`, and then the restart stops Apache with all its sites. Try the line on a test server first, and have the copy of your settings ready.
+**Take care with steps 2 and 3.** `apachectl configtest` reads the form of your settings and does not try the values that go to OpenSSL. It can say `Syntax OK`, and then the restart stops Apache with all its sites. Try the change on a test server first, and have the copy of your settings ready.
 
 ## Test
 

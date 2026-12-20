@@ -2,6 +2,7 @@
 # The GitHub Action: downloads Quantum Check, checks a folder and writes the
 # report to the job. It never stops the job by itself.
 set -uo pipefail
+GITHUB_SERVER_URL=${GITHUB_SERVER_URL:-https://github.com}
 
 stopped() {
   echo "::warning::Quantum Check did not run: $1"
@@ -22,6 +23,15 @@ name=quantum-check_${CHECK_VERSION}_${os}_${arch}
 source=${QUANTUM_CHECK_DOWNLOADS:-https://github.com/cybrsoldier/quantum-check/releases/download}/v$CHECK_VERSION
 
 work=$(mktemp -d "$RUNNER_TEMP/quantum-check.XXXXXX") || stopped "no room for temporary files"
+keep= # Only the SARIF file is for later steps.
+# shellcheck disable=SC2329 # It runs at the end.
+clean_up() {
+  local file
+  for file in "$work"/*; do
+    if [ "$file" != "$keep" ]; then rm -rf "$file" 2> /dev/null; fi
+  done
+}
+trap clean_up EXIT
 start=$PWD
 cd "$work" || stopped "no room for temporary files"
 for file in "$name.$ending" SHA256SUMS; do
@@ -34,7 +44,7 @@ command -v sha256sum > /dev/null || sum="shasum -a 256"
 grep -F " $name.$ending" SHA256SUMS > expected || stopped "the download has no checksum"
 $sum -c expected > /dev/null || stopped "the download does not match its checksum"
 if [ -z "${QUANTUM_CHECK_DOWNLOADS:-}" ] && command -v gh > /dev/null; then
-  if [ "${GITHUB_SERVER_URL:-https://github.com}" = https://github.com ]; then
+  if [ "$GITHUB_SERVER_URL" = https://github.com ]; then
     # The signed record says that this repository built the file.
     gh attestation verify "$name.$ending" --repo cybrsoldier/quantum-check > /dev/null || stopped "the download has no valid build record"
   else # The token of another server is not for github.com.
@@ -77,33 +87,41 @@ job_git() { git -c "safe.directory=*" -c "core.hooksPath=$work/empty" -c core.fs
 # write to, and where the job has the same repository.
 written=0
 write_version() {
-  local from=$4 to=$3 version=$2 list line place inner
+  local from=$4 to=$3 version=$2 line place inner rules=all
   local here=(job_git "--git-dir=$1" "--work-tree=$3")
   mkdir -p "$to" || return 1
   export GIT_INDEX_FILE=$work/index.$((written += 1)) GIT_LFS_SKIP_SMUDGE=1
   "${here[@]}" read-tree "$version" || return 1
   if [ "$(job_git -C "$from" config --type=bool core.sparseCheckout)" = true ]; then # Only what the job has.
+    rules=sparse
+    if ! printf 'a\0' | (unset GIT_INDEX_FILE; job_git -C "$from" sparse-checkout check-rules -z) > /dev/null 2>&1; then
+      rules=all # git before 2.41 cannot say it.
+      touch "$work/whole"
+    fi
+  fi
+  if [ "$rules" = sparse ]; then
     "${here[@]}" ls-files -z | (unset GIT_INDEX_FILE; job_git -C "$from" sparse-checkout check-rules -z) |
       "${here[@]}" checkout-index --force --quiet -z --stdin || return 1
   else
     # Two names can be the same file on macOS and Windows, so --force.
     "${here[@]}" checkout-index --all --force --quiet || return 1
   fi
-  list=$("${here[@]}" -c core.quotePath=false ls-files --stage | grep '^160000 ')
-  while read -r line; do # Submodules: mode, version, number, a tab and the place.
+  # Submodules: mode, version, number, a tab and the place, which can hold any
+  # character but zero. So zero and the line end change places for grep.
+  while IFS= read -r -d '' line; do
     place=${line#*$'\t'}
-    if [ -z "$line" ] || [ ! -e "$from/$place/.git" ]; then continue; fi # The job does not have it either.
+    if [ ! -e "$from/$place/.git" ]; then continue; fi # The job does not have it either.
     line=${line#160000 }
     if inner=$(job_git -C "$from/$place" rev-parse --absolute-git-dir) && job_git "--git-dir=$inner" cat-file -e "${line%% *}^{tree}" 2> /dev/null; then
       write_version "$inner" "${line%% *}" "$to/$place" "$from/$place" || return 1
     else
-      echo "$place" >> "$work/submodules"
+      echo missing >> "$work/submodules"
     fi
-  done <<< "$list"
+  done < <("${here[@]}" ls-files --stage -z | LC_ALL=C tr '\n\0' '\0\n' | LC_ALL=C grep -a '^160000 ' | LC_ALL=C tr '\n\0' '\0\n')
 }
 base_version() {
   local top next inside base head parents common folder key header
-  inside=$(cd "$CHECK_PATH" && pwd -P) || return 1
+  inside=$(cd -- "$CHECK_PATH" && pwd -P) || return 1
   top=$(job_git -C "$inside" rev-parse --show-toplevel) || return 1
   while next=$(job_git -C "$top" rev-parse --show-superproject-working-tree) && [ -n "$next" ]; do top=$next; done
   top=$(cd "$top" && pwd -P) || return 1
@@ -123,13 +141,13 @@ base_version() {
     folder=$(job_git -C "$top" rev-parse --absolute-git-dir) || return 1
   else
     folder=$work/base.git
-    git init --quiet --bare "$folder" || return 1
+    job_git init --quiet --bare "$folder" || return 1
     # git takes the token from the environment, so no command line shows it. The
     # empty value first drops a header that is set already: GitHub refuses two.
     key=http.$GITHUB_SERVER_URL/.extraheader
     header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
     GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=$key GIT_CONFIG_VALUE_0='' GIT_CONFIG_KEY_1=$key GIT_CONFIG_VALUE_1=$header \
-      git --git-dir="$folder" fetch --quiet --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$base" || return 1
+      job_git --git-dir="$folder" fetch --quiet --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$base" || return 1
   fi
   write_version "$folder" "$base" "$work/base" "$top" || return 1
   # A folder that is new, or was something else before, starts empty.
@@ -145,6 +163,9 @@ if [ "${CHECK_COMPARE:-false}" = true ]; then
     echo "::notice::Quantum Check $CHECK_VERSION cannot compare with the base version. Version 0.8.0 and later can."
   elif problem=$(base_version 2>&1); then
     CHECK_BASELINE=$(cat "$work/place")
+    if [ -e "$work/whole" ]; then
+      echo "::notice::git on this runner is older than 2.41, so findings outside of the folders that this job has are shown as removed."
+    fi
     if [ -s "$work/submodules" ]; then
       echo "::notice::The base version of $(grep -c '' "$work/submodules") submodules is not in this job, so what is in them counts as new."
     fi
@@ -211,9 +232,5 @@ if [ "$os" = windows ]; then sarif=$(cygpath -w "$sarif"); fi
   if [ -z "$count" ]; then count=$(grep '"ruleId": ' "$work/quantum-check.sarif" | grep -vc certificate-expiry); fi
   echo "at-risk=$count"
 } >> "$GITHUB_OUTPUT"
-
-# Only the SARIF file is for later steps.
-for file in "$work"/*; do
-  if [ "$file" != "$work/quantum-check.sarif" ]; then rm -rf "$file" 2> /dev/null; fi
-done
+keep=$work/quantum-check.sarif
 exit 0
