@@ -24,6 +24,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--baseline` | Off | An earlier JSON report, or a folder with an earlier version of the code, which is then checked with the same settings and its own `--timeout`. Findings whose `match_key` is in it are marked `"new": false` and do not change the exit code. The JSON field `gone` lists its `at_risk` findings that are no longer there. What is in a file or folder that could not be read is never listed as gone, and the report says how many new findings can be old because the earlier check did not read their files. A baseline that cannot be read gives a warning, and then every finding counts. | Local code checks |
 | `--include-tests` | Off | Count findings in test code and example folders, which are otherwise listed under not counted. | Local code checks |
 | `--include-vendored` | Off | Count findings in copied library folders, such as `vendor` and `third_party`. | Local code checks |
+| `--count-names` | Off | Count methods that a list or a setting only names, such as `ssh-rsa` in a list of allowed keys. Their result is `unknown`, so with this option they give exit code 2. | Local code checks |
 | `--format` | `text` | `json` prints the same result for a computer to read. | Local code and website checks |
 | `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | Local code and website checks |
 | `--revision` | Empty | Record the commit that was checked, 7 to 64 hexadecimal characters, in the report. | Local code checks |
@@ -60,6 +61,7 @@ A finding that does not count stays in the text and JSON reports, which say why.
 | Marked in the code | `quantum-check: ignore` in a comment on the line, or on a line with only a comment just above it, in source code and server settings. Text after a further colon is the reason. Comments inside JSX are not read, and findings in dependency files have no line to mark, so use the ignore file there | `"ignored": true`, `"ignored_by": "comment"`, `"ignore_reason"` | Suppressed, kind `inSource` |
 | Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. A date that cannot be read gives a note, and the mark goes on without an end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"` | Suppressed until that day |
 | Marked by the code | A Python `hashlib` call with `usedforsecurity=False`. The result stays `unknown` | `"ignored": true`, `"ignored_by": "code"`, `"ignore_reason"` | Not in it, because the result is `unknown` |
+| Named only | A clear name such as `RS256`, `ssh-rsa` or `SHA256withRSA` in quotes, without a call that uses it. Each name is listed once for each file. Short words such as `RSA` are not read. `--count-names` counts them | `"kind": "NAMED"` | Not in it, because the result is `unknown` |
 | Listed in `.quantum-check-ignore` | A pattern in that file at the top of the checked folder | `"ignored": true`, `"ignored_by": "file"`, `"ignore_reason"` | Suppressed, kind `external` |
 
 The first folder from the top decides, so `vendor/x/tests` is a copied library. Folder names below `src/main` say nothing, because that is the product. In Java, Kotlin, Scala and Groovy files, neither do the folders after `com`, `org`, `net` or `io`, which are package names as in `com/example/app`. Files in these languages are test code in `src/test`, and in other sets of test sources such as `src/testFixtures/java` and `src/androidTest/kotlin`. The folder you check is not part of the path, so checking `examples/shop` itself counts everything in it.
@@ -73,6 +75,7 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | Field | Meaning |
 | --- | --- |
 | `result` | `ready`, `at_risk` or `unknown` |
+| `purpose` | What the call does: `key_generation`, `key_loading` (it reads a key and makes none), `signature`, `key_establishment`, `mac`, or `unknown` |
 | `risks` | For `at_risk`: `weak_today`, `quantum` or both |
 | `variant` | A close relative of the named method, such as `SHA-384` for SHA-512 code, or `pre-hash` for that form of ML-DSA |
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
@@ -80,6 +83,8 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
 | `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
 | `fix` | The name of a guide for `quantum-check fix` |
+
+The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it.
 
 In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.
 
