@@ -7,7 +7,7 @@ import "github.com/cybrsoldier/quantum-check/engine"
 // What to do about a kind of finding. The order is the order to do it in.
 var steps = []struct{ kind, text string }{
 	{"old", "Old settings and hashes: they are weak already, so fix them soon."},
-	{"small", "Small RSA keys: below 2048 bits is weak already, so replace the ones in use soon."},
+	{"small", "Small keys: RSA, DSA or Diffie-Hellman below 2048 bits is weak already, so replace the ones in use soon."},
 	{"expiry", "Certificates that have expired or end soon: renew the ones in use. Old ones kept for tests can stay."},
 	{"agreement", "Key exchange: start here if the data must stay private for many years. It can be recorded today and read later."},
 	{"key", "RSA and elliptic curve keys: find out what each one protects. Keys that protect data come before keys that only sign."},
@@ -27,7 +27,7 @@ func stepFor(item engine.Observation) string {
 	if item.Result != engine.AtRisk {
 		return ""
 	}
-	if engine.SmallKey(item) {
+	if engine.WeakKey(item) {
 		return "small"
 	}
 	switch item.Algorithm {

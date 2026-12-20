@@ -233,6 +233,17 @@ var rustCalls, rustCrates = func() (map[string]rustType, map[string]bool) {
 	return calls, crates
 }()
 
+// rustModules is every crate, module and type that holds one of the calls.
+var rustModules = func() map[string]bool {
+	modules := map[string]bool{}
+	for path := range rustCalls {
+		for end := strings.LastIndexByte(path, '.'); end > 0; end = strings.LastIndexByte(path[:end], '.') {
+			modules[path[:end]] = true
+		}
+	}
+	return modules
+}()
+
 // The types whose name alone is a cue without a use declaration.
 var rustCues = map[string]string{
 	"Rsa.generate": "RSA", "RsaPrivateKey.new": "RSA",
@@ -266,15 +277,16 @@ const rustUseDepth = 8
 func (s *boundSource) rustUse() bool {
 	look := s.sourceCursor
 	look.pathSeparator() // use ::rsa::RsaPrivateKey;
-	if !s.rustTree(&look, "", 0) || !look.accept(';') {
+	if !s.rustTree(&look, "", "", 0) || !look.accept(';') {
 		return false
 	}
 	s.sourceCursor = look
 	return true
 }
 
-func (s *boundSource) rustTree(c *sourceCursor, prefix string, depth int) bool {
-	path := prefix
+// rustTree reads one branch of the tree. last is the last word of the path so
+// far, which self stands for.
+func (s *boundSource) rustTree(c *sourceCursor, path, last string, depth int) bool {
 	for {
 		token := c.peek()
 		switch token.kind {
@@ -288,7 +300,7 @@ func (s *boundSource) rustTree(c *sourceCursor, prefix string, depth int) bool {
 			}
 			c.next()
 			for !c.accept('}') {
-				if !s.rustTree(c, path, depth+1) {
+				if !s.rustTree(c, path, last, depth+1) {
 					return false
 				}
 				if !c.accept(',') {
@@ -301,13 +313,14 @@ func (s *boundSource) rustTree(c *sourceCursor, prefix string, depth int) bool {
 			word := c.word(token)
 			name := word
 			if word == "self" && path != "" {
-				name = path[strings.LastIndexByte(path, '.')+1:] // use ring::signature::{self};
+				name = last // use ring::signature::{self};
 			} else {
 				if path != "" {
-					path += "."
+					path = within(path, word)
+				} else {
+					path = word
 				}
-				path += word
-				if c.pathSeparator() {
+				if last = word; c.pathSeparator() {
 					continue
 				}
 			}

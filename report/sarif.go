@@ -18,7 +18,7 @@ import (
 // stop a change by itself.
 var rules = []struct{ kind, id, title, level, severity string }{
 	{"old", "weak-method", "Old setting or hash that is weak today", "warning", "5.0"},
-	{"small", "small-rsa-key", "RSA key that is weak today", "warning", "5.0"},
+	{"small", "small-rsa-key", "Key that is too small and weak today", "warning", "5.0"},
 	{"expiry", "certificate-expiry", "Certificate that expired or ends soon", "note", "2.0"},
 	{"agreement", "classical-key-exchange", "Key exchange that a large quantum computer could break", "note", "3.0"},
 	{"key", "classical-key", "Key that a large quantum computer could break", "note", "3.0"},
@@ -134,6 +134,10 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 			if item.ReplaceWith != "" && kind != "expiry" {
 				message = strings.TrimSuffix(message, ".") + ". Suggested replacement: " + item.ReplaceWith
 			}
+			if !item.Ignored && item.IgnoreUntil != "" {
+				ended := endedNote(item)
+				message = strings.TrimSuffix(message, ".") + ". " + strings.ToUpper(ended[:1]) + ended[1:]
+			}
 			result := sarifResult{Rule: rules[i].id, RuleIndex: i, Level: rules[i].level,
 				Message: sarifText{strings.TrimSuffix(message, ".") + ". " + stepText(kind)}, Locations: []sarifLocation{place}}
 			if item.MatchKey != "" {
@@ -147,9 +151,9 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 			}
 			switch {
 			case item.Ignored && item.IgnoredBy == "comment":
-				result.Suppressions = []sarifSuppression{{"inSource", "Ignored in the code: " + item.IgnoreReason}}
+				result.Suppressions = []sarifSuppression{{"inSource", "Ignored in the code" + untilNote(item) + ": " + item.IgnoreReason}}
 			case item.Ignored:
-				result.Suppressions = []sarifSuppression{{"external", "Ignored: " + item.IgnoreReason}}
+				result.Suppressions = []sarifSuppression{{"external", "Ignored" + untilNote(item) + ": " + item.IgnoreReason}}
 			case !run.Counts(item):
 				result.Suppressions = []sarifSuppression{{"external", "Not counted: " + contextNote[item.Context]}}
 			}

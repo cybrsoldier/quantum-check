@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -86,5 +87,19 @@ func TestBaselineAndFolders(t *testing.T) {
 	var output2, diagnostics2 bytes.Buffer
 	if status := run(context.Background(), []string{"web", "--authorized", "--baseline", baseline, "example.com"}, &output2, &diagnostics2, "", nil); status != 3 {
 		t.Errorf("--baseline is only for code: %d", status)
+	}
+}
+
+// A baseline made by 0.7.0 still knows every finding, so an update does not
+// turn old findings into new ones.
+func TestBaselineFromVersion070(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, _ := exec.Command(executable, testCLIMarker, "code", "--fail-on-risk", "--timeout", "2m", "--javascript-file-timeout", "1m",
+		"--baseline", "testdata/baseline-0.7.0.json", "../../examples/pebble-books").Output()
+	if !strings.Contains(string(output), "Compared with a baseline: 7 of 7 findings were already in it.") {
+		t.Fatalf("%s", output)
 	}
 }

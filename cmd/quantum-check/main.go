@@ -183,6 +183,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		registerBudget(flags, stderr, "javascript-file-timeout", &jsTimeout, true, time.ParseDuration, "per-file duration budget for supervised JavaScript parsing")
 		registerBudget(flags, stderr, "max-depth", &options.MaxDepth, false, parseIntBudget, "source tree depth budget")
 		registerBudget(flags, stderr, "max-findings", &options.MaxFindings, false, parseIntBudget, "observations budget")
+		registerBudget(flags, stderr, "max-ignore-wildcards", &options.MaxIgnoreWildcards, true, parseIntBudget, "patterns with wildcards used from .quantum-check-ignore")
 		flags.BoolVar(&options.ShowPaths, "show-paths", false, "include conventional relative paths in local output")
 		flags.StringVar(&output.sarifPath, "sarif", "", "save the at-risk findings to a new SARIF file for GitHub code scanning; turns on --show-paths")
 		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report; findings already in it do not change the exit code")

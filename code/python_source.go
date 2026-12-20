@@ -286,7 +286,7 @@ func (s *boundSource) pythonImport(word string) bool {
 			if s.acceptWord("as") && s.peek().kind == wordToken {
 				local = s.word(s.next())
 			}
-			s.bind(local, module+"."+name)
+			s.bind(local, within(module, name))
 			if !s.accept(',') {
 				break
 			}

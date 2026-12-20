@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -78,6 +79,9 @@ func componentFor(observation engine.Observation) (component, bool) {
 	common := []property{
 		detail("source", observation.Source), detail("kind", observation.Kind), detail("locator", observation.Locator),
 		detail("purpose", observation.Purpose), detail("result", observation.Result),
+	}
+	if len(observation.Risks) != 0 {
+		common = append(common, detail("risks", strings.Join(observation.Risks, ",")))
 	}
 	if observation.Fingerprint != "" {
 		common = append(common, detail("fingerprintSha256", observation.Fingerprint))

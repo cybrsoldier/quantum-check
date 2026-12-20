@@ -25,7 +25,7 @@ func (s *boundSource) bindModule(module string, names []scriptImportName) {
 		if one.name == "" || one.name == "default" {
 			s.bind(one.local, path)
 		} else {
-			s.bind(one.local, path+"."+one.name)
+			s.bind(one.local, within(path, one.name))
 		}
 	}
 }

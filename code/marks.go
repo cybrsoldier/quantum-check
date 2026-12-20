@@ -3,15 +3,12 @@
 package code
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	goscanner "go/scanner"
 	"go/token"
-	"io"
 	"path"
 	"regexp"
 	"slices"
@@ -91,129 +88,17 @@ func fileContext(name string) string {
 	return ""
 }
 
-// IgnoreFile is the file at the top of the checked folder that lists paths
-// whose findings are ignored, one pattern a line.
-const IgnoreFile = ".quantum-check-ignore"
+// The marker in a comment: quantum-check: ignore, with a last day and, after a
+// colon, a reason if the writer gives them.
+var ignoreMarker = regexp.MustCompile(`(?i)quantum-check:[ \t]*ignore\b(?:[ \t]+until\b[ \t]*([^\s:]*))?(?:[ \t]*:)?`)
 
-type ignorePattern struct {
-	parts     []string // ** stands for any number of folders.
-	directory bool     // A pattern that ends in a slash matches folders only.
-	line      int
-}
+const (
+	markerReason = "marked in the code"
+	unreadDate   = "; its date could not be read, so it has no end"
+)
 
-// readIgnoreFile reads the patterns. A line it cannot use becomes a note and
-// is left out; the check goes on.
-func readIgnoreFile(content io.Reader) (patterns []ignorePattern, notes []string) {
-	lines := bufio.NewScanner(content)
-	lines.Buffer(nil, 64<<10)
-	number := 0
-	for lines.Scan() {
-		number++
-		text := strings.TrimSpace(lines.Text())
-		if text == "" || strings.HasPrefix(text, "#") {
-			continue
-		}
-		note := func(why string) {
-			notes = append(notes, fmt.Sprintf("Line %d of %s was not used: %s.", number, IgnoreFile, why))
-		}
-		if strings.HasPrefix(text, "!") {
-			note("a pattern that starts with ! is not supported")
-			continue
-		}
-		pattern := ignorePattern{line: number}
-		text = strings.ReplaceAll(text, "\\", "/")
-		if strings.HasSuffix(text, "/") {
-			pattern.directory, text = true, strings.TrimRight(text, "/")
-		}
-		anchored := strings.Contains(text, "/")
-		text = strings.TrimLeft(text, "/")
-		if text == "" {
-			note("the pattern is empty")
-			continue
-		}
-		valid := true
-		for _, part := range strings.Split(text, "/") {
-			if _, err := path.Match(part, ""); err != nil || part == "." || part == ".." || part == "" {
-				valid = false
-			}
-			// More than one ** in a row means the same as one.
-			if part != "**" || len(pattern.parts) == 0 || pattern.parts[len(pattern.parts)-1] != "**" {
-				pattern.parts = append(pattern.parts, part)
-			}
-		}
-		if !valid {
-			note("the pattern is not valid")
-			continue
-		}
-		if !anchored && pattern.parts[0] != "**" {
-			pattern.parts = append([]string{"**"}, pattern.parts...)
-		}
-		patterns = append(patterns, pattern)
-	}
-	if lines.Err() != nil {
-		notes = append(notes, fmt.Sprintf("%s was read only up to line %d: a line is too long or the file could not be read.", IgnoreFile, number))
-	}
-	return patterns, notes
-}
-
-// ignoredBy gives the line of the first pattern that matches the file or a
-// folder above it, or 0. When time runs out it gives 0, so the findings count.
-func ignoredBy(ctx context.Context, patterns []ignorePattern, name string) int {
-	if len(patterns) == 0 {
-		return 0
-	}
-	parts := strings.Split(name, "/")
-	reach := make([]bool, len(parts)+1)
-	for _, pattern := range patterns {
-		if ctx.Err() != nil {
-			return 0
-		}
-		if pattern.matches(parts, reach) {
-			return pattern.line
-		}
-	}
-	return 0
-}
-
-// matches tries the pattern against the file and every folder above it in
-// one pass: reach[n] says if the parts so far match the first n names. So
-// many ** cost no more than other parts, and most patterns end early.
-func (p ignorePattern) matches(names []string, reach []bool) bool {
-	clear(reach)
-	reach[0] = true
-	for _, part := range p.parts {
-		open := false
-		if part == "**" {
-			for n := 1; n < len(reach); n++ {
-				reach[n] = reach[n] || reach[n-1]
-			}
-			continue
-		}
-		for n := len(names); n > 0; n-- {
-			matched := false
-			if reach[n-1] {
-				matched, _ = path.Match(part, names[n-1])
-			}
-			reach[n] = matched
-			open = open || matched
-		}
-		reach[0] = false
-		if !open {
-			return false
-		}
-	}
-	last := len(names)
-	if p.directory {
-		last--
-	}
-	return slices.Contains(reach[1:last+1], true)
-}
-
-// The marker in a comment: quantum-check: ignore, with a reason after a
-// colon if the writer gives one.
-var ignoreMarker = regexp.MustCompile(`(?i)quantum-check:[ \t]*ignore\b(?:[ \t]*:)?`)
-
-const markerReason = "marked in the code"
+// A commentMark says why findings are ignored, and until which day.
+type commentMark struct{ reason, until string }
 
 // hasMarker is a quick test before the file is read line by line.
 func hasMarker(content []byte) bool {
@@ -363,7 +248,7 @@ func lineSpans(content []byte, loneCR bool) [][2]int {
 // commentMarks finds the lines with the marker in a comment. A marker on a
 // line with only a comment also marks the next line. Nothing is found if the
 // file cannot be read in time; its findings then count, as they did before.
-func commentMarks(ctx context.Context, content []byte, language string) map[int]string {
+func commentMarks(ctx context.Context, content []byte, language string) map[int]commentMark {
 	if !hasMarker(content) {
 		return nil
 	}
@@ -381,7 +266,7 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 			code[i] = ' '
 		}
 	}
-	marks := map[int]string{}
+	marks := map[int]commentMark{}
 	line, marked := 0, -1
 	for i, comment := range comments {
 		if i%1024 == 0 && ctx.Err() != nil {
@@ -391,7 +276,7 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 		if bytes.HasPrefix(content[start:], []byte("/*")) && language != "" {
 			end = start + len(bytes.TrimSuffix(content[start:end], []byte("*/")))
 		}
-		for _, match := range ignoreMarker.FindAllIndex(content[start:end], -1) {
+		for _, match := range ignoreMarker.FindAllSubmatchIndex(content[start:end], -1) {
 			for lines[line][1] < start+match[0] {
 				line++
 			}
@@ -399,15 +284,21 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 				continue // The first marker of a line decides.
 			}
 			marked = line
-			reason := markerReason
+			mark := commentMark{reason: markerReason}
 			if after := start + match[1]; content[after-1] == ':' {
 				if given := cleanReason(string(content[after:max(after, min(end, lines[line][1]))])); given != "" {
-					reason = given
+					mark.reason = given
 				}
 			}
-			marks[line+1] = reason
+			if match[2] >= 0 {
+				var valid bool
+				if mark.until, valid = lastDay(string(content[start+match[2] : start+match[3]])); !valid {
+					mark.reason += unreadDate
+				}
+			}
+			marks[line+1] = mark
 			if len(bytes.TrimSpace(code[lines[line][0]:lines[line][1]])) == 0 {
-				marks[line+2] = reason
+				marks[line+2] = mark
 			}
 		}
 	}
@@ -460,13 +351,14 @@ func fileLines(content []byte, loneCR bool) func(int) string {
 type fileFacts struct {
 	name    string
 	context string
-	ignore  int            // The line of the ignore file that matches, or 0.
-	marks   map[int]string // Lines marked in a comment, with the reason.
+	today   string
+	ignore  commentMark // From the ignore file. Without a reason, no line matches.
+	marks   map[int]commentMark
 	lines   func(int) string
 }
 
 func (s *scanner) facts(name string) fileFacts {
-	return fileFacts{name: name, context: fileContext(name), ignore: ignoredBy(s.ctx, s.ignore, name)}
+	return fileFacts{name: name, context: fileContext(name), today: s.today, ignore: s.ignore.match(s.ctx, name)}
 }
 
 // read adds what the file itself says: its marks and its lines. A finding in
@@ -487,13 +379,20 @@ func (p *fileFacts) read(ctx context.Context, content []byte, settings bool, fin
 // whether it is ignored, its match key and a suggested replacement.
 func (p fileFacts) annotate(item *engine.Observation) {
 	item.Context = p.context
-	reason, marked := p.marks[item.Line]
+	var mark commentMark
+	if item.Line > 0 {
+		mark = p.marks[item.Line]
+	}
 	switch {
 	case item.Ignored: // The code itself says that it is not for security.
-	case marked && item.Line > 0:
-		item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "comment", reason
-	case p.ignore != 0:
-		item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "file", fmt.Sprintf("matches line %d of %s", p.ignore, IgnoreFile)
+	case mark.reason != "" && !ended(mark.until, p.today):
+		item.Ignored, item.IgnoredBy, item.IgnoreReason, item.IgnoreUntil = true, "comment", mark.reason, mark.until
+	case p.ignore.reason != "" && !ended(p.ignore.until, p.today):
+		item.Ignored, item.IgnoredBy, item.IgnoreReason, item.IgnoreUntil = true, "file", p.ignore.reason, p.ignore.until
+	case mark.until != "":
+		item.IgnoreUntil = mark.until // It ended, so the finding counts again.
+	default:
+		item.IgnoreUntil = p.ignore.until
 	}
 	content := item.Fingerprint
 	if p.lines != nil {

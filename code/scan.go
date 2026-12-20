@@ -25,16 +25,19 @@ type Options struct {
 	MaxFindings       int
 	ShowPaths         bool
 
+	// Patterns with wildcards in the ignore file. Zero selects the default.
+	MaxIgnoreWildcards int
+
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 }
 
 func Defaults() Options {
 	return Options{MaxEntries: 20000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20, MaxSiteProbeBytes: defaultSiteProbeBytes,
-		MaxDepth: 40, MaxFindings: 10000}
+		MaxDepth: 40, MaxFindings: 10000, MaxIgnoreWildcards: defaultIgnoreWildcards}
 }
 
 func (o Options) Valid() bool {
-	return o.MaxEntries > 0 && o.MaxFileBytes > 0 && o.MaxTotalBytes > 0 && o.MaxSiteProbeBytes >= 0 && o.MaxDepth > 0 && o.MaxFindings > 0
+	return o.MaxEntries > 0 && o.MaxFileBytes > 0 && o.MaxTotalBytes > 0 && o.MaxSiteProbeBytes >= 0 && o.MaxDepth > 0 && o.MaxFindings > 0 && o.MaxIgnoreWildcards >= 0
 }
 
 type scanner struct {
@@ -46,7 +49,8 @@ type scanner struct {
 	readBytes int64
 	siteRoot  bool
 	stopped   bool
-	ignore    []ignorePattern
+	today     string // The day of the check in UTC, as 2027-06-30.
+	ignore    *ignoreList
 }
 
 const fileByteBudgetGap = "file exceeds available byte budget"
@@ -57,6 +61,9 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	}
 	if options.MaxSiteProbeBytes == 0 {
 		options.MaxSiteProbeBytes = defaultSiteProbeBytes
+	}
+	if options.MaxIgnoreWildcards <= 0 {
+		options.MaxIgnoreWildcards = defaultIgnoreWildcards
 	}
 	root, err := os.OpenRoot(folder)
 	if err != nil {
@@ -70,6 +77,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	run.Budgets["site_probe_bytes"] = options.MaxSiteProbeBytes
 	run.Budgets["depth"] = int64(options.MaxDepth)
 	run.Budgets["observations"] = int64(options.MaxFindings)
+	run.Budgets["ignore_wildcards"] = int64(options.MaxIgnoreWildcards)
 	run.Limitations = append(run.Limitations,
 		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust and Go, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
@@ -81,7 +89,8 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 
 	folderPath, _ := filepath.Abs(folder)
 	siteRoot := isSiteSettingsDirectory(filepath.Base(folderPath))
-	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx)}
+	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx),
+		today: run.StartedAt.UTC().Format(dateFormat)}
 	s.readIgnoreFile()
 	s.directory(".", 0)
 	if s.work != nil {
@@ -109,8 +118,8 @@ func (s *scanner) readIgnoreFile() {
 		s.run.Limitations = append(s.run.Limitations, IgnoreFile+" is not a regular file, so it was not used.")
 		return
 	}
-	patterns, notes := readIgnoreFile(io.LimitReader(file, s.options.MaxFileBytes))
-	s.ignore = patterns
+	list, notes := readIgnoreFile(file, s.options.MaxFileBytes, s.options.MaxIgnoreWildcards, s.today)
+	s.ignore = list
 	s.run.Limitations = append(s.run.Limitations, notes...)
 }
 

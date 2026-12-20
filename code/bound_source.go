@@ -67,6 +67,26 @@ type boundSource struct {
 // More libraries than this under one name are too many to tell.
 const sameName = 4
 
+// longestName is longer than every library and every call in the rules, so of
+// a longer name the start is enough: it is none of them. This keeps a file
+// with one very long name, used many times, as quick as any other.
+const longestName = 200
+
+func shortened(name string) string {
+	if len(name) > longestName {
+		return name[:longestName]
+	}
+	return name
+}
+
+// within gives the whole name of something in a module.
+func within(module, name string) string {
+	if len(module) >= longestName {
+		return shortened(module)
+	}
+	return module + "." + name
+}
+
 // bind keeps an imported name when it belongs to a library we know. Any other
 // import gives the name another meaning.
 func (s *boundSource) bind(name, path string) {
@@ -75,6 +95,7 @@ func (s *boundSource) bind(name, path string) {
 		s.started = true
 		return
 	}
+	path = shortened(path)
 	for _, known := range s.names[name] {
 		if known == path {
 			return
@@ -88,8 +109,10 @@ func (s *boundSource) bind(name, path string) {
 	s.again = s.again || s.started
 }
 
+// bindAll keeps a module that is imported as a whole. In Rust only one that
+// holds a call in the rules matters, so the list stays short.
 func (s *boundSource) bindAll(module string) {
-	if !s.library(module) {
+	if !s.library(module) || s.language == "rust" && !rustModules[module] {
 		return
 	}
 	for _, known := range s.wildcards {

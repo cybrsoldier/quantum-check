@@ -82,6 +82,7 @@ type Observation struct {
 	Line        int       `json:"line,omitempty"`
 	ObservedAt  time.Time `json:"observed_at"`
 	Result      string    `json:"result"`
+	Risks       []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
 	Reason      string    `json:"reason"`
 
 	// What the finding needs and how it counts. A finding that does not count
@@ -91,6 +92,7 @@ type Observation struct {
 	Ignored      bool   `json:"ignored,omitempty"`
 	IgnoredBy    string `json:"ignored_by,omitempty"` // comment, file, or code for a call that says so
 	IgnoreReason string `json:"ignore_reason,omitempty"`
+	IgnoreUntil  string `json:"ignore_until,omitempty"` // The last day of the mark. Without ignored it is over.
 	MatchKey     string `json:"match_key,omitempty"`
 	New          *bool  `json:"new,omitempty"` // Set only when a baseline was given.
 }
@@ -164,6 +166,7 @@ func NewRun(mode, target, build string) *Run {
 func (r *Run) Add(observation Observation) {
 	observation.ID = fmt.Sprintf("observation-%06d", len(r.Observations)+1)
 	observation.ObservedAt = time.Now().UTC()
+	observation.Risks = Risks(observation)
 	r.Observations = append(r.Observations, observation)
 }
 
