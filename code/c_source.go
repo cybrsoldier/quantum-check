@@ -630,10 +630,17 @@ func (s *boundSource) cPreprocessor(token sourceToken) bool {
 // ownHeader stands for a header of the project, which can include a library.
 const ownHeader = "own"
 
+// included says if the file includes the library of a call. Names that start
+// with mbedtls_ belong to no other library, so they need no header: the file
+// can be a part of another one that has it.
+func (s *boundSource) included(name, library string) bool {
+	return s.headers[library] || strings.HasPrefix(name, "mbedtls_")
+}
+
 // cRules gives what a call shows, when the file includes its library.
 func (s *boundSource) cRules(call sourceCall) []sourceRule {
 	known := cCalls[call.name]
-	if !s.headers[known.library] {
+	if !s.included(call.name, known.library) {
 		return nil
 	}
 	rules := s.cShown(call, known)
@@ -696,7 +703,7 @@ func (s *boundSource) innerPSA(value sourceArgument) sourceArgument {
 // are left out, because many projects have their own MD5_Init.
 func (s *boundSource) cCue(call sourceCall) string {
 	known := cCalls[call.name]
-	if !s.headers[ownHeader] || s.headers[known.library] || s.hidden[call.name] ||
+	if !s.headers[ownHeader] || s.included(call.name, known.library) || s.hidden[call.name] ||
 		!strings.Contains(call.name, "_") && known.library != "windows" || oldHash(known.rule.algorithm) != "" {
 		return ""
 	}

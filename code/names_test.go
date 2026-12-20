@@ -259,3 +259,73 @@ func TestTypesWithoutSemicolon(t *testing.T) {
 		{"an interface over lines", jwt + "interface A\n  extends B { algorithm: 'RS256' }\n", []string{"3 named RSA signature"}},
 	})
 }
+
+func TestNamesThatAreOnlyCompared(t *testing.T) {
+	const tokens = "using Microsoft.IdentityModel.Tokens;\n"
+	checkNames(t, "A.cs", []boundCase{
+		{"patterns", tokens + "bool a = x is SecurityAlgorithms.RsaSha256 or\n SecurityAlgorithms.RsaSha384 or SecurityAlgorithms.EcdsaSha256;\n", []string{"2 named RSA signature", "3 named RSA signature", "3 named ECC P-256 signature"}},
+		{"a question", tokens + "if (key.IsSupportedAlgorithm(SecurityAlgorithms.RsaSha256)) { return new SigningCredentials(key, SecurityAlgorithms.RsaSha256); }\n", []string{"2 RSA signature"}},
+		{"only a question", tokens + "if (key.IsSupportedAlgorithm(SecurityAlgorithms.EcdsaSha256)) { }\n", []string{"2 named ECC P-256 signature"}},
+		{"a switch", tokens + "var a = x switch {\n SecurityAlgorithms.RsaSha256 => SecurityAlgorithms.RsaSha256,\n SecurityAlgorithms.EcdsaSha256 => 1 };\n",
+			[]string{"3 named RSA signature", "4 named ECC P-256 signature"}},
+		{"a property", tokens + "string Method => SecurityAlgorithms.RsaSha256;\n", []string{"2 RSA signature"}},
+		{"equal", tokens + "if (a == SecurityAlgorithms.RsaSha256) { }\nif (SecurityAlgorithms.EcdsaSha256 != a) { }\n", []string{"2 named RSA signature", "3 named ECC P-256 signature"}},
+		{"test input", tokens + "[InlineData(SecurityAlgorithms.RsaSha256)]\nvoid A() { Assert.Equal(SecurityAlgorithms.EcdsaSha256, a); }\n", []string{"2 named RSA signature", "3 named ECC P-256 signature"}},
+		{"an assignment", tokens + "a.Algorithm = SecurityAlgorithms.RsaSha256;\n", []string{"2 RSA signature"}},
+	})
+	checkNames(t, "a.rs", []boundCase{
+		{"match", "use jsonwebtoken::Algorithm;\nfn a() { match x { Algorithm::RS256 | Algorithm::PS256 => 1,\n Alg::E => Algorithm::ES256, }; }\n",
+			[]string{"2 named RSA signature", "2 named RSA signature", "3 named ECC P-256 signature"}},
+		{"a closure", "use jsonwebtoken::{Algorithm, Header};\nfn a() { b(|| Header::new(Algorithm::RS256)); }\n", []string{"2 RSA signature"}},
+	})
+	checkNames(t, "a.py", []boundCase{
+		{"assert", "import jwt\nassert decoded.header == {'alg': 'RS256'}\nassert jwt.decode(t, key, algorithms=['ES256'])\nalgorithm = algorithm or 'PS256'\n",
+			[]string{"3 ECC P-256 signature", "4 RSA signature", "2 named RSA signature"}},
+	})
+	checkNames(t, "a.test.js", []boundCase{
+		{"expect", "import jwt from 'jsonwebtoken';\nexpect(head).toEqual({ alg: 'RS256' });\nexpect(jwt.verify(t, key, { algorithms: ['ES256'] })).toBe(1);\n",
+			[]string{"3 ECC P-256 signature", "2 named RSA signature"}},
+	})
+	checkNames(t, "a.go", []boundCase{
+		{"case", "package a\nimport \"github.com/golang-jwt/jwt/v5\"\nfunc a() { switch b { case jwt.SigningMethodRS256: } }\n", []string{"3 named RSA signature"}},
+		{"new sizes", "package a\nimport \"crypto/mldsa\"\nfunc a() { switch b { case mldsa.MLDSA44(): }\n if b == mldsa.MLDSA65() { }\n mldsa.GenerateKey(mldsa.MLDSA87()) }\n",
+			[]string{"5 ML-DSA 87 key_generation", "3 named ML-DSA 44 signature", "4 named ML-DSA 65 signature"}},
+	})
+}
+
+func TestUsesThatLookLikeNames(t *testing.T) {
+	checkNames(t, "a.rs", []boundCase{
+		{"ssh-key", "use ssh_key::{Algorithm, PrivateKey};\nfn a() { PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519);\n ssh_key::PrivateKey::random(&mut rng, ssh_key::Algorithm::Rsa { hash: None });\n PrivateKey::random(&mut rng, Algorithm::Ecdsa { curve: c }); }\n",
+			[]string{"2 Ed25519 key_generation", "3 RSA key_generation", "4 ECC key_generation"}},
+		{"another library", "use other::PrivateKey;\nfn a() { PrivateKey::random(&mut rng, Algorithm::Ed25519); }\n", []string{"2 named Ed25519 signature"}},
+	})
+	checkNames(t, "A.java", []boundCase{
+		{"XML", "import javax.xml.crypto.dsig.*;\nclass A { void a() { f.newSignatureMethod(\"http://www.w3.org/2000/09/xmldsig#rsa-sha1\", null);\n f.newSignatureMethod(SignatureMethod.DSA_SHA1, null);\n f.newSignatureMethod(SignatureMethod.ECDSA_SHA256, null);\n f.newSignatureMethod(SignatureMethod.HMAC_SHA1, null);\n f.newSignatureMethod(SignatureMethod.SHA256_RSA_MGF1, null); } }\n",
+			[]string{"2 RSA signature", "3 DSA signature", "4 ECC signature", "6 RSA signature"}},
+	})
+	checkNames(t, "a.py", []boundCase{
+		{"authlib", "from authlib.jose import OKPKey, ECKey, RSAKey\nOKPKey.generate_key(\"X25519\", is_private=True)\nOKPKey.generate_key()\nECKey.generate_key('P-384')\nRSAKey.generate_key(key_size=3072)\nOKPKey.generate_key(crv)\n",
+			[]string{"2 X25519 key_generation", "3 Ed25519 key_generation", "4 ECC P-384 key_generation", "5 RSA 3072 key_generation", "6 key_generation"}},
+	})
+	checkNames(t, "A.cs", []boundCase{
+		{"a size or a curve", "using System.Security.Cryptography;\nclass A { object a = RSA.Create(keySizeInBits: 4096);\n object b = RSA.Create(size);\n object c = ECDsa.Create(curve);\n object d = RSA.Create(parameters); }\n",
+			[]string{"2 RSA 4096 key_generation", "3 RSA key_generation", "4 ECC key_generation", "5 RSA key_loading"}},
+	})
+}
+
+func TestCallsFoundInTheSecondCheck(t *testing.T) {
+	checkNames(t, "a.go", []boundCase{
+		{"a MAC with an old hash", "package a\nimport (\n\"crypto/hmac\"\n\"crypto/sha1\"\n\"crypto/sha256\"\n)\nvar a = hmac.New(sha1.New, key)\nvar b = hmac.New(sha256.New, key)\nvar c = hmac.Equal(a, b)\n", []string{"7 SHA-1 mac"}},
+	})
+	checkNames(t, "A.java", []boundCase{
+		{"reading a key", "import java.security.*;\nclass A { void a() { KeyFactory.getInstance(\"RSA\");\n KeyFactory.getInstance(\"EC\");\n KeyFactory.getInstance(kind);\n KeyFactory.getInstance(\"ML-DSA-65\"); } }\n", []string{"2 RSA key_loading", "3 ECC key_loading", "5 ML-DSA 65 key_loading"}},
+	})
+	checkNames(t, "a.c", []boundCase{
+		{"mbedTLS without its header", "#include <stdlib.h>\nint f(void) { return mbedtls_rsa_gen_key(&rsa, f, &c, 2048, 65537); }\n", []string{"2 RSA 2048 key_generation"}},
+		{"another library still needs one", "#include <stdlib.h>\nint f(void) { return RSA_generate_key_ex(k, 2048, e, NULL); }\n", nil},
+	})
+	checkNames(t, "a.rs", []boundCase{
+		{"key exchange", "use p256::{ecdh::EphemeralSecret, NistP256};\nfn a() { EphemeralSecret::<NistP256>::generate_from_rng(&mut rng);\n elliptic_curve::ecdh::EphemeralSecret::<C>::generate_from_rng(&mut rng);\n ssh_key::private::RsaKeypair::random(&mut rng, 2048); }\n",
+			[]string{"2 ECC P-256 key_establishment", "3 ECC key_establishment", "4 RSA 2048 key_generation"}},
+	})
+}

@@ -195,6 +195,9 @@ func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sou
 	case rule.purpose != "key_generation":
 	case rule.algorithm != "ECC" && first.plain && !first.quoted && keySize(first.text) != 0:
 		rule.bits = keySize(first.text) // RSA.Create(2048)
+	case rule.algorithm != "ECC" && csharpSize.MatchString(first.text) && first.plain && !first.quoted,
+		rule.algorithm == "ECC" && csharpCurve.MatchString(first.text) && first.plain && !first.quoted:
+		// RSA.Create(keySize) and ECDsa.Create(curve) make a key.
 	default:
 		// Given a key, its parameters or a size we cannot read: it may be used and not made.
 		rule = rule.loaded()
@@ -208,6 +211,12 @@ func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sou
 var (
 	csharpFilled   = regexp.MustCompile(`^\s*\)\s*[;)]\s*\{?\s*([\w.]{1,200})\??\.(?:Import(?:Parameters|FromPem|FromEncryptedPem|CspBlob|\w{1,60}Key|\w{1,60}KeyInfo)|FromXmlString)\s*\(`)
 	csharpAssigned = regexp.MustCompile(`(?:^|[^\w.])([\w.]{1,200})\s*(?:\?\?)?=\s*(?:new\s+)?(?:[\w.]{1,100}\.)?$`)
+)
+
+// The names that a size and a curve have in practice.
+var (
+	csharpSize  = regexp.MustCompile(`(?i)(?:size|bits|length)(?:inbits)?$`)
+	csharpCurve = regexp.MustCompile(`(?i)curve$`)
 )
 
 // filled says if the object that a call without arguments makes is given a key

@@ -110,6 +110,9 @@ var (
 	jwtCalls = wordSet("sign signAsync verify verifyAsync decode encode setProtectedHeader generateKeyPair importPKCS8 importSPKI importX509 importJWK " +
 		"jwtVerify compactVerify createSign createVerify createSigner createVerifier expressjwt jwt JWSHeader SigningCredentials NewWithClaims WithValidMethods NewSigner " +
 		"signWith ParseSigned setAlgorithmHeaderValue")
+	// The calls that only ask about a method or compare it.
+	askCalls = wordSet("IsSupportedAlgorithm Contains contains includes Equal equal Equals equals assertEqual assertEquals assertIn " +
+		"InlineData DataRow TestCase expect toBe toEqual toContain")
 	jwtMakes = wordSet("generateKeyPair generateKey")
 	jwtReads = wordSet("importPKCS8 importSPKI importX509 importJWK")
 
@@ -287,6 +290,9 @@ type nameBracket struct {
 	curve    string
 	bits     int
 	mac      bool // The call of Web Crypto makes a MAC.
+	asks     bool // It is in a call that only asks about a method.
+	makes    bool // PrivateKey::random of the crate ssh-key makes a key.
+	signs    bool // newSignatureMethod of Java's XML signatures.
 	hash     int  // The SHA-1 in it, plus one.
 }
 
@@ -303,6 +309,72 @@ func typeEnded(text []byte, previous, token sourceToken, name string) bool {
 	}
 	arrow := previous.kind == '>' && previous.start > 0 && text[previous.start-1] == '='
 	return !arrow && strings.IndexByte("=|&:,<?(", previous.kind) < 0
+}
+
+// compares says if a constant is only compared with something, so that it is
+// no use: case X, x == X, x is X or Y, and X => in a switch or a match. What
+// such an arm gives, as in name => X, is one of several choices.
+func (c *sourceCursor) compares(previous sourceToken, last string) bool {
+	patterns := c.language == "csharp" || c.language == "rust"
+	if previous.kind == wordToken && (last == "case" || c.language == "csharp" && (last == "is" || last == "or" || last == "and" || last == "not")) {
+		return true
+	}
+	if before := previous.start - 1; before >= 0 {
+		switch sign := c.text[before]; {
+		case previous.kind == '=' && (sign == '=' || sign == '!'):
+			return true
+		case previous.kind == '>' && sign == '=' && patterns && (c.peek().kind == ',' || c.peek().kind == '}'):
+			return true
+		}
+	}
+	if c.language == "rust" && previous.kind == '|' {
+		return true
+	}
+	look := *c
+	next := look.next()
+	switch next.kind {
+	case '=':
+		return look.follows(next, '=') || patterns && look.follows(next, '>')
+	case '!':
+		return look.follows(next, '=')
+	case '|':
+		return c.language == "rust" && !look.follows(next, '|')
+	case wordToken:
+		word := look.word(next)
+		return c.language == "csharp" && (word == "or" || word == "and")
+	}
+	return false
+}
+
+// sshKeyMethod reads what PrivateKey::random of the crate ssh-key is given.
+func sshKeyMethod(owner, name string) (sourceRule, bool) {
+	if owner != "Algorithm" {
+		return sourceRule{}, false
+	}
+	algorithm := map[string]string{"Ed25519": "Ed25519", "SkEd25519": "Ed25519", "Rsa": "RSA", "Ecdsa": "ECC", "SkEcdsaSha2NistP256": "ECC", "Dsa": "DSA"}[name]
+	return atRisk(algorithm, "", "key_generation", jsKeyGeneration), algorithm != ""
+}
+
+// xmlSignature reads what newSignatureMethod of Java is given: the address of
+// the method, or a constant such as SignatureMethod.RSA_SHA256.
+func xmlSignature(text string) (sourceRule, bool) {
+	rule, known := plainName(text)
+	if !known {
+		for _, family := range [...]struct{ part, name string }{{"ECDSA_", "ecdsa-sha256"}, {"DSA_", "dsa-with-sha256"}, {"RSA_", "rsa-sha256"}} {
+			if strings.Contains(text, family.part) {
+				rule, known = plainNames[family.name]
+				break
+			}
+		}
+	}
+	if !known || rule.purpose != "signature" || rule.reason == newMethodNamed {
+		return rule, known && rule.purpose == "signature"
+	}
+	use := atRisk(rule.algorithm, "", "signature", classicalSignature)
+	if rule.algorithm == "RSA" {
+		use.reason = jsRSASignature
+	}
+	return use, true
 }
 
 // More brackets than this in each other are not followed.
@@ -347,7 +419,8 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 	open := []nameBracket{{}}
 	more := 0
 	last, lastWhole, before := "", "", ""
-	importing, declares := false, false
+	importing, declares, asserting := false, false, false
+	sshKeys := language == "rust" && (bytes.Contains(content, []byte("ssh_key")) || bytes.Contains(content, []byte("russh")))
 	previous := sourceToken{kind: lineToken}
 	for {
 		token := c.next()
@@ -360,6 +433,9 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			return finishNames(ctx, content, source, found, library, known)
 		case wordToken:
 			name, end, _ := c.dotted(token)
+			if language == "python" && previous.kind == lineToken && len(open) == 1 {
+				asserting = name == "assert"
+			}
 			afterImport := last == "import" || last == "from" || last == "using" || last == "use"
 			if importing = afterImport || importing && previous.kind != lineToken; !library && (afterImport || importing && previous.kind == ',') {
 				library = language != "typescript" && jwtPackage(language, name) // import os, jwt
@@ -376,8 +452,15 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				owner := plainOwner(name)
 				whole, _, _ := strings.Cut(name, ".")
 				library = library || language == "rust" && jwtPackage(language, whole)
-				if rule, is := jwtConstant(owner, end); is {
-					found = append(found, namedMethod{start: token.start, text: end, rule: rule, token: true})
+				if made, is := sshKeyMethod(owner, end); is && here.makes {
+					found = append(found, namedMethod{start: token.start, text: end, rule: made, used: true})
+				} else if rule, is := jwtConstant(owner, end); is {
+					use := !here.asks && !asserting && !c.compares(previous, last)
+					found = append(found, namedMethod{start: token.start, text: end, rule: rule, token: use})
+				} else if rule, is := xmlSignature(end); is && here.signs {
+					found = append(found, namedMethod{start: token.start, text: end, rule: rule, used: true})
+				} else if rule, is := postQuantumMethod(end); is && language == "go" && owner == "mldsa" {
+					found = append(found, namedMethod{start: token.start, text: end, rule: rule}) // case mldsa.MLDSA65():
 				}
 			}
 			before, last, lastWhole = last, end, name
@@ -421,10 +504,12 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 					continue
 				}
 			}
-			if rule, is := plainName(text); is {
+			if rule, is := xmlSignature(text); is && here.signs {
+				found = append(found, namedMethod{start: token.start, text: text, rule: rule, used: true})
+			} else if rule, is := plainName(text); is {
 				use := false
 				if method, jwt := jwtMethod(text); jwt && !choice && !declares && (!here.types || here.given) {
-					use = here.call != "" && !here.web || methodKey(here.key)
+					use = (here.call != "" && !here.web || methodKey(here.key)) && !here.asks && (!asserting || here.call != "")
 					rule = method
 					switch {
 					case jwtMakes[here.call]:
@@ -442,7 +527,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				more++
 				break
 			}
-			next := nameBracket{call: here.call, web: here.web, argument: here.argument, types: here.types && !here.given || declares && token.kind == '{'}
+			next := nameBracket{call: here.call, web: here.web, argument: here.argument, types: here.types && !here.given || declares && token.kind == '{', asks: here.asks, makes: here.makes}
 			declares = declares && token.kind != '{'
 			if token.kind != '{' || previous.kind == ']' { // new[] { "RS256" }
 				next.key = here.key
@@ -450,6 +535,9 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			if token.kind == '(' && previous.kind == wordToken {
 				next.key, next.argument = "", 0
 				next.types = language == "typescript" && (last == "function" || before == "function")
+				next.asks = !jwtCalls[last] && (here.asks || askCalls[last])
+				next.makes = sshKeys && last == "random" && plainOwner(lastWhole) == "PrivateKey"
+				next.signs = language == "java" && last == "newSignatureMethod"
 				switch {
 				case language == "typescript" && webCalls[last] != "" && strings.HasSuffix(strings.TrimSuffix(lastWhole, "."+last), "subtle"):
 					next.call, next.web = last, true

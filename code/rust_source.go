@@ -83,6 +83,10 @@ var rustTypes = func() []rustType {
 		{"rsa.Pss", "new new_with_salt new_blinded new_blinded_with_salt", rustRSASignature.padded(paddingPSS), "generic", 0},
 		{"rsa.Oaep", "new new_with_label new_with_mgf_hash", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP), "", 0},
 		{"ecdsa.SigningKey", "random", rustKey("ECC", ""), "generic", 0},
+		{"elliptic_curve.ecdh.EphemeralSecret", "random generate_from_rng try_generate_from_rng", rustAgreement("ECC"), "", 0},
+		{"ssh_key.private.RsaKeypair", "random", rustRSAKey, "size", 1},
+		{"ssh_key.private.Ed25519Keypair", "random", rustKey("Ed25519", ""), "", 0},
+		{"ssh_key.private.EcdsaKeypair", "random", rustKey("ECC", ""), "", 0},
 		{"ecdsa.SigningKey", "from_bytes from_slice from_pkcs8_der from_pkcs8_pem from_sec1_der from_sec1_pem", rustSignature("ECC"), "generic", 0},
 		{"ecdsa.VerifyingKey", "from_sec1_bytes from_encoded_point from_affine from_public_key_der from_public_key_pem", rustSignature("ECC"), "generic", 0},
 		{"ed25519_dalek.SigningKey", "generate", rustKey("Ed25519", ""), "", 0},
@@ -169,7 +173,7 @@ var rustTypes = func() []rustType {
 			rustType{crate + ".SecretKey", "random", key(rustKey("ECC", "")), "", 0},
 			rustType{crate + ".SecretKey", "from_bytes from_slice from_sec1_der from_sec1_pem from_pkcs8_der from_pkcs8_pem from_jwk_str", key(atRisk("ECC", "", "unknown", classicalCurve)), "", 0},
 			rustType{crate + ".PublicKey", "from_sec1_bytes from_encoded_point from_affine from_public_key_der from_public_key_pem from_jwk_str", key(atRisk("ECC", "", "unknown", classicalCurve)), "", 0},
-			rustType{crate + ".ecdh.EphemeralSecret", "random", key(rustAgreement("ECC")), "", 0},
+			rustType{crate + ".ecdh.EphemeralSecret", "random generate_from_rng try_generate_from_rng", key(rustAgreement("ECC")), "", 0},
 			rustType{crate + ".ecdh.diffie_hellman", "", key(rustAgreement("ECC")), "", 0},
 		)
 	}

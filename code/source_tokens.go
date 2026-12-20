@@ -275,6 +275,10 @@ func (s *boundSource) callArguments(position int, all bool) []sourceArgument {
 				token = c.next()
 			}
 		}
+		if look := c; token.kind == wordToken && c.language == "csharp" && look.accept(':') && look.peek().kind != ':' {
+			c = look // RSA.Create(keySizeInBits: 4096)
+			token = c.next()
+		}
 		switch token.kind {
 		case wordToken:
 			var name string

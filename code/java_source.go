@@ -8,7 +8,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
-var javaClasses = wordSet("java.security.KeyPairGenerator java.security.Signature javax.crypto.KeyAgreement javax.crypto.KEM javax.crypto.KeyGenerator javax.crypto.Cipher")
+var javaClasses = wordSet("java.security.KeyPairGenerator java.security.KeyFactory java.security.Signature javax.crypto.KeyAgreement javax.crypto.KEM javax.crypto.KeyGenerator javax.crypto.Cipher")
 
 func (s *boundSource) javaImport() bool {
 	if s.acceptWord("static") || s.peek().kind != wordToken {
@@ -119,6 +119,21 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 	switch owner {
 	case "java.security.KeyPairGenerator":
 		rules = javaKey(name, "key_generation", jsKeyGeneration)
+	case "java.security.KeyFactory": // It reads a key. One chosen while the program runs says nothing.
+		if !plain {
+			return nil
+		}
+		purpose, reason := "unknown", classicalCurve
+		switch {
+		case strings.HasPrefix(name, "RSA"):
+			reason = classicalRSA
+		case name == "DSA" || strings.HasPrefix(name, "ED") || name == "ECDSA":
+			purpose, reason = "signature", classicalSignature
+		}
+		rules = javaKey(name, purpose, reason)
+		for i, rule := range rules {
+			rules[i] = rule.loading()
+		}
 	case "java.security.Signature":
 		digest, key, with := strings.Cut(name, "WITH")
 		switch {
