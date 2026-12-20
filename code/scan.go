@@ -101,7 +101,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 		s.work.fileBytes += uint(s.readBytes)
 	}
 	if run.Coverage.Checked == 0 {
-		run.Skip("source tree", "no supported source, manifest, settings or public metadata inputs were checked")
+		run.Skip(engine.WholeTree, engine.NothingToCheck)
 	}
 	return nil
 }
@@ -133,7 +133,7 @@ func (s *scanner) locator(name string) string {
 
 func (s *scanner) stop(reason string) {
 	if !s.stopped {
-		s.run.Skip("source tree", engine.InterruptionReason(s.ctx, reason))
+		s.run.Skip(engine.WholeTree, engine.InterruptionReason(s.ctx, reason))
 	}
 	s.stopped = true
 }

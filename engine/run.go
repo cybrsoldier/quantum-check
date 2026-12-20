@@ -121,6 +121,13 @@ type Coverage struct {
 	Skipped  []Skip `json:"skipped,omitempty"`
 }
 
+// WholeTree is the locator of a gap that stopped the whole check of a folder.
+const WholeTree = "source tree"
+
+// NothingToCheck is the reason of that gap when the folder has no file that
+// can be checked.
+const NothingToCheck = "no supported source, manifest, settings or public metadata inputs were checked"
+
 type Skip struct {
 	Locator string `json:"locator"`
 	Reason  string `json:"reason"`
@@ -163,6 +170,7 @@ type Run struct {
 	Profiles       []string         `json:"profiles,omitempty"`
 	Coverage       Coverage         `json:"coverage"`
 	Observations   []Observation    `json:"observations"`
+	Gone           []Gone           `json:"gone,omitempty"` // Set only when a baseline was given.
 	TLS            []TLSObservation `json:"tls,omitempty"`
 	Limitations    []string         `json:"limitations"`
 
@@ -251,26 +259,6 @@ func MatchKey(item Observation, path, content string) string {
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
-// CompareWith marks each finding as new or as one that the baseline has. A
-// key that is there twice matches two findings.
-func (r *Run) CompareWith(baseline map[string]int) (known int) {
-	left := make(map[string]int, len(baseline))
-	for key, count := range baseline {
-		left[key] = count
-	}
-	for i := range r.Observations {
-		item := &r.Observations[i]
-		fresh := true
-		if key := item.MatchKey; key != "" && left[key] > 0 {
-			left[key]--
-			fresh = false
-			known++
-		}
-		item.New = &fresh
-	}
-	return known
-}
-
 var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)
 
 // Locator keeps source names private by default. An explicit local display option
@@ -282,6 +270,11 @@ func Locator(path string, showPaths bool) string {
 	digest := sha256.Sum256([]byte(path))
 	return "file-" + hex.EncodeToString(digest[:8])
 }
+
+var hiddenPath = regexp.MustCompile(`^file-[0-9a-f]{16}$`)
+
+// HiddenLocator says if a locator stands for a name that is not shown.
+func HiddenLocator(locator string) bool { return hiddenPath.MatchString(locator) }
 
 func SensitiveName(path string) bool {
 	for _, part := range strings.Split(strings.ToLower(path), "/") {

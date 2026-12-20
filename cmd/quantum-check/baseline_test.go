@@ -90,6 +90,47 @@ func TestBaselineAndFolders(t *testing.T) {
 	}
 }
 
+// The baseline can be a folder with an earlier version of the code. It is
+// checked with the same settings, and only the check itself writes files.
+func TestFolderAsBaseline(t *testing.T) {
+	const key = "from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 2048)\n"
+	before, after, files := t.TempDir(), t.TempDir(), t.TempDir()
+	for name, content := range map[string]string{before + "/a.py": key, before + "/gone.py": key, after + "/a.py": "\n" + key, after + "/new.py": key} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(args ...string) (int, string, string) {
+		var output, diagnostics bytes.Buffer
+		status := run(context.Background(), append([]string{"code", "--fail-on-risk"}, args...), &output, &diagnostics, "", nil)
+		return status, output.String(), diagnostics.String()
+	}
+	status, output, diagnostics := check("--baseline", before, "--annotations", files+"/a.txt", "--comment", files+"/c.md", "--cbom", files+"/c.json", "--sarif", files+"/s.json", after)
+	if status != 1 || diagnostics != "" || !strings.Contains(output, "Compared with a baseline: 1 of 2 findings were already in it. At risk there and gone now: 1.") {
+		t.Fatalf("%d %q\n%s", status, diagnostics, output)
+	}
+	warnings, _ := os.ReadFile(files + "/a.txt")
+	if strings.Count(string(warnings), "\n") != 1 || !strings.Contains(string(warnings), "new.py,line=2,") {
+		t.Errorf("%s", warnings)
+	}
+	comment, _ := os.ReadFile(files + "/c.md")
+	if !strings.Contains(string(comment), "adds 1 finding at risk and removes 1.") || !strings.Contains(string(comment), "gone.py:2") {
+		t.Errorf("%s", comment)
+	}
+	if status, output, _ := check("--format", "json", "--show-paths", "--baseline", before, after); status != 1 || !strings.Contains(output, `"gone": [`) {
+		t.Errorf("%d\n%s", status, output)
+	}
+	if err := os.Remove(after + "/new.py"); err != nil {
+		t.Fatal(err)
+	}
+	if status, _, diagnostics := check("--baseline", before, after); status != 0 || diagnostics != "" {
+		t.Errorf("%d %q", status, diagnostics)
+	}
+	if status, _, diagnostics := check("--annotations", files+"/a.txt", after); status != 4 || !strings.Contains(diagnostics, "choose a new file") {
+		t.Errorf("a file that is there stays as it is: %d %q", status, diagnostics)
+	}
+}
+
 // A baseline made by 0.7.0 still knows every finding, so an update does not
 // turn old findings into new ones.
 func TestBaselineFromVersion070(t *testing.T) {
