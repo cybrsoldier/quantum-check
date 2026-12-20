@@ -127,6 +127,8 @@ quantum-check code --baseline quantum-check-baseline.json --fail-on-risk ./my-pr
 
 Each finding has a `match_key`, which stays the same when lines move or spaces change. When the line itself changes, the finding counts as new. A library in a dependency file keeps its key when only its version changes. If the baseline has none of the findings of this folder, the report says so, in case it was made from another folder. Findings from the baseline are still in the report, with the words "already in the baseline". If the baseline cannot be read, the tool says so, and every finding counts. Make the file with version 0.7.0 or later.
 
+A new version of Quantum Check can find more in the same code. A finding that the older version did not know counts as new, so make the baseline again after you move to a new version, or give the earlier code as a folder, which is then checked with the same version.
+
 The baseline can also be a folder with an earlier version of the code. Then it is checked first, in the same way:
 
 ```sh

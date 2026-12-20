@@ -206,7 +206,7 @@ func parseKexInit(message []byte) (sshOffer, error) {
 	}
 	exchanges := slices.DeleteFunc(lists[0], func(name string) bool {
 		// These say what a server can do, and are no method.
-		return strings.HasPrefix(name, "ext-info-") || strings.HasPrefix(name, "kex-strict-")
+		return strings.HasPrefix(name, "ext-info-") || strings.HasPrefix(name, "kex-strict-") || strings.HasPrefix(name, "kexguess2@")
 	})
 	return sshOffer{exchanges, lists[1], both(lists[2], lists[3]), both(lists[4], lists[5])}, nil
 }
@@ -232,7 +232,7 @@ const (
 	sshUnknown   = "key exchange offered by the server that this check does not know"
 	sshHostKey   = "classical signature that proves the identity of the server; it cannot be recorded today and broken later, so key exchange comes first"
 	sshOldHash   = "method with SHA-1 offered by the server, which is weak today"
-	sshDraft     = "early draft of a post quantum key exchange offered by the server; a newer version has the published standard"
+	sshDraft     = "early version of a post quantum key exchange offered by the server; later versions of the method replaced it"
 )
 
 // sshModern is in the guide for OpenSSH, with its source.
@@ -256,10 +256,15 @@ func sshExchange(name string) engine.Observation {
 				break
 			}
 		}
+	case has("sntrup4591761"):
+		item.Algorithm, item.Parameter = "NTRU Prime", "4591761" // Before sntrup761.
 	case has("sntrup"):
 		item.Algorithm = "NTRU Prime"
 	case has("kyber"):
 		item.Algorithm = "Kyber"
+	case has("frodokem"), has("bike"), has("hqc"), has("mceliece"):
+		// Often together with a classical method, so the rest of the name is not
+		// all that protects the connection.
 	case starts("curve25519-"):
 		item.Algorithm = "X25519"
 	case starts("curve448-"):
@@ -303,6 +308,8 @@ func sshKey(name string) engine.Observation {
 		return item
 	case has("slhdsa"), has("slh-dsa"):
 		return engine.Observation{Algorithm: "SLH-DSA"}
+	case has("falcon"), has("sphincs"), has("dilithium"), has("mayo"):
+		return engine.Observation{} // Also with a classical one, as in rsa3072-falcon512.
 	case has("rsa"):
 		return engine.Observation{Algorithm: "RSA"}
 	case has("ecdsa"):
@@ -359,14 +366,17 @@ func judgeSSH(run *engine.Run, seen *engine.SSHObservation) {
 	}
 
 	isNew := func(item engine.Observation) bool {
-		return item.Algorithm == "ML-KEM" || item.Algorithm == "NTRU Prime"
+		return item.Algorithm == "ML-KEM" || item.Algorithm == "NTRU Prime" && item.Parameter == ""
+	}
+	isEarly := func(item engine.Observation) bool {
+		return item.Algorithm == "Kyber" || item.Algorithm == "NTRU Prime" && item.Parameter != ""
 	}
 	modern, draft := "", ""
 	for _, name := range seen.KeyExchanges {
 		switch item := sshExchange(name); {
 		case isNew(item) && modern == "":
 			modern = name
-		case item.Algorithm == "Kyber" && draft == "":
+		case isEarly(item) && draft == "":
 			draft = name
 		}
 	}
@@ -376,7 +386,7 @@ func judgeSSH(run *engine.Run, seen *engine.SSHObservation) {
 		switch {
 		case isNew(item):
 			item.Result, item.Reason = engine.Ready, sshOffered
-		case item.Algorithm == "Kyber":
+		case isEarly(item):
 			item.Result, item.Reason = engine.Unknown, sshDraft
 		case item.Algorithm == "":
 			item.Result, item.Reason = engine.Unknown, sshUnknown
@@ -421,6 +431,8 @@ func judgeSSH(run *engine.Run, seen *engine.SSHObservation) {
 	}
 	for _, name := range seen.MACs {
 		switch lower := strings.ToLower(name); {
+		case lower == "none":
+			old("mac", engine.NoMessageCheck, "the server offers a connection without a message check", name)
 		case strings.HasPrefix(lower, "hmac-sha1"):
 			old("mac", "HMAC-SHA-1", "old message check offered by the server", name)
 		case strings.HasPrefix(lower, "hmac-md5"):

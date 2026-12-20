@@ -27,3 +27,19 @@ func TestNamesCountOnlyWhenAsked(t *testing.T) {
 		t.Error("a name does not count when asked for")
 	}
 }
+
+// A baseline that has only the name does not hide the use that comes later.
+func TestNameInBaselineIsNoUse(t *testing.T) {
+	name := Observation{Kind: Named, Algorithm: "RSA", MatchKey: "a", Result: Unknown}
+	use := Observation{Algorithm: "RSA", MatchKey: "a", Result: AtRisk}
+	for _, tc := range []struct {
+		before, now Observation
+		known       int
+	}{{name, use, 0}, {name, name, 1}, {use, use, 1}, {use, name, 1}} {
+		run := NewRun("code", "synthetic", "test")
+		run.Add(tc.now)
+		if known, _ := run.CompareWith(BaselineOf([]Observation{tc.before}, Coverage{})); known != tc.known || *run.Observations[0].New != (tc.known == 0) {
+			t.Errorf("%q to %q: %d known", tc.before.Kind, tc.now.Kind, known)
+		}
+	}
+}

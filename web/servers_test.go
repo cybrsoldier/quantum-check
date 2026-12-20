@@ -386,10 +386,14 @@ func TestMailServers(t *testing.T) {
 		{"in order and once", []*net.MX{{Host: "b.example.com.", Pref: 20}, {Host: "A.example.com.", Pref: 10}, {Host: "b.example.com.", Pref: 30}}, nil, "a.example.com b.example.com", ""},
 		{"the domain itself", nil, notFound, "example.com", ""},
 		{"no mail", []*net.MX{{Host: "."}}, nil, "", "receives no mail"},
+		{"one that cannot be read", []*net.MX{{Host: "a.example.com."}}, &net.DNSError{Err: "invalid names"}, "a.example.com", ""},
 		{"broken DNS", nil, &net.DNSError{IsTimeout: true}, "", "not complete"},
 	} {
 		n := network{mail: func(context.Context, string) ([]*net.MX, error) { return tc.records, tc.err }}
-		servers, reason := n.mailServers(context.Background(), "example.com")
+		servers, partly, reason := n.mailServers(context.Background(), "example.com")
+		if partly != (len(servers) != 0 && tc.err != nil && tc.err != error(notFound)) {
+			t.Errorf("%s: partly is %v", tc.name, partly)
+		}
 		if strings.Join(servers, " ") != tc.servers || !strings.Contains(reason, tc.reason) || (reason == "") != (tc.reason == "") {
 			t.Errorf("%s: %q %q", tc.name, servers, reason)
 		}
@@ -489,5 +493,22 @@ func TestCertificateChain(t *testing.T) {
 				t.Error(inventory)
 			}
 		})
+	}
+}
+
+// Methods that are new or early in one part are not called classical.
+func TestSSHNamesOfEarlyMethods(t *testing.T) {
+	seen := &engine.SSHObservation{Server: "example.com",
+		KeyExchanges: []string{"ecdh-nistp256-frodokem-640-aes-sha256@openquantumsafe.org", "x25519-hqc-128-sha256", "sntrup4591761x25519-sha512@tinyssh.org"},
+		HostKeys:     []string{"ssh-rsa3072-falcon512", "ssh-ecdsa-nistp256-sphincssha2128fsimple"}, MACs: []string{"none"}}
+	run := engine.NewRun("ssh", "example.com", "test")
+	judgeSSH(run, seen)
+	for _, item := range run.Observations {
+		if item.Result != engine.Unknown && item.Algorithm != engine.NoMessageCheck {
+			t.Errorf("%+v", item)
+		}
+	}
+	if len(run.Observations) != 4 {
+		t.Errorf("%d findings", len(run.Observations))
 	}
 }

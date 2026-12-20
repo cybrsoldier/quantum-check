@@ -5,6 +5,7 @@ package code
 import (
 	"bytes"
 	"context"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -19,7 +20,7 @@ import (
 // clear on their own are read. A word such as RSA is not.
 
 // jwtMethod reads the name of a method in a JSON Web Token (RFC 7518, RFC 8037
-// and RFC 8812).
+// RFC 8812 and RFC 9864).
 func jwtMethod(name string) (sourceRule, bool) {
 	curve := func(parameter string, bits int) (sourceRule, bool) {
 		rule := atRisk("ECC", parameter, "signature", classicalSignature)
@@ -39,8 +40,12 @@ func jwtMethod(name string) (sourceRule, bool) {
 		return curve("P-521", 521)
 	case "ES256K":
 		return curve("secp256k1", 256)
-	case "EdDSA":
+	case "EdDSA": // It can be Ed25519 or Ed448.
+		return curve("", 0)
+	case "Ed25519": // RFC 9864 has a name for each.
 		return atRisk("Ed25519", "", "signature", classicalSignature), true
+	case "Ed448":
+		return curve("ed448", 0)
 	case "RSA1_5":
 		return atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1), true
 	case "RSA-OAEP", "RSA-OAEP-256", "RSA-OAEP-384", "RSA-OAEP-512":
@@ -60,7 +65,23 @@ func jwtConstant(owner, name string) (sourceRule, bool) {
 	if !jwtOwners[owner] {
 		return sourceRule{}, false
 	}
-	name = strings.TrimPrefix(name, "SigningMethod")
+	switch name {
+	case "SigningMethodEdDSA": // This library has only Ed25519 under the name.
+		return jwtMethod("Ed25519")
+	case "RsaPKCS1":
+		return jwtMethod("RSA1_5")
+	case "RsaOAEP":
+		return jwtMethod("RSA-OAEP")
+	case "ECDSA_USING_P256_CURVE_AND_SHA256":
+		return jwtMethod("ES256")
+	case "ECDSA_USING_P384_CURVE_AND_SHA384":
+		return jwtMethod("ES384")
+	case "ECDSA_USING_P521_CURVE_AND_SHA512":
+		return jwtMethod("ES512")
+	case "ECDSA_USING_SECP256K1_CURVE_AND_SHA256":
+		return jwtMethod("ES256K")
+	}
+	name = strings.TrimSuffix(strings.TrimPrefix(name, "SigningMethod"), "Signature")
 	for _, family := range [...]struct{ long, short string }{
 		{"RsaSsaPssSha", "PS"}, {"RsaSha", "RS"}, {"EcdsaSha", "ES"}, {"RSA_USING_SHA", "RS"}, {"RSA_PSS_USING_SHA", "PS"}, {"RSA", "RS"}, {"ECDSA", "ES"},
 	} {
@@ -72,7 +93,13 @@ func jwtConstant(owner, name string) (sourceRule, bool) {
 	if rule, known := jwtMethod(name); known {
 		return rule, true
 	}
-	return jwtMethod(strings.ReplaceAll(strings.ReplaceAll(name, "RSA_OAEP", "RSA-OAEP"), "ECDH_ES", "ECDH-ES"))
+	if size, found := strings.CutPrefix(name, "RSA_OAEP"); found {
+		return jwtMethod("RSA-OAEP" + strings.ReplaceAll(size, "_", "-"))
+	}
+	if wrap, found := strings.CutPrefix(name, "ECDH_ES"); found {
+		return jwtMethod("ECDH-ES" + strings.ReplaceAll(wrap, "_", "+"))
+	}
+	return sourceRule{}, false
 }
 
 var (
@@ -81,7 +108,7 @@ var (
 
 	// The calls of these libraries that take the name of a method.
 	jwtCalls = wordSet("sign signAsync verify verifyAsync decode encode setProtectedHeader generateKeyPair importPKCS8 importSPKI importX509 importJWK " +
-		"jwtVerify compactVerify createSign createVerify createSigner createVerifier expressjwt jwt JWSHeader SigningCredentials NewWithClaims New WithValidMethods NewSigner " +
+		"jwtVerify compactVerify createSign createVerify createSigner createVerifier expressjwt jwt JWSHeader SigningCredentials NewWithClaims WithValidMethods NewSigner " +
 		"signWith ParseSigned setAlgorithmHeaderValue")
 	jwtMakes = wordSet("generateKeyPair generateKey")
 	jwtReads = wordSet("importPKCS8 importSPKI importX509 importJWK")
@@ -117,8 +144,12 @@ var webCalls = map[string]string{
 	"encapsulateKey": "key_establishment", "encapsulateBits": "key_establishment", "decapsulateKey": "key_establishment", "decapsulateBits": "key_establishment",
 }
 
-// webMethod reads the name of a method of Web Crypto, which takes it in any case.
-func webMethod(call, text string) (sourceRule, bool) {
+// webMethod reads the name of a method of Web Crypto, which takes it in any
+// case. The number is that of the argument, from zero.
+func webMethod(call, text string, argument int) (sourceRule, bool) {
+	if call == "unwrapKey" && argument == 3 {
+		call = "decrypt" // This one opens the key. The next one says what the key is for.
+	}
 	purpose, name := webCalls[call], strings.ToUpper(text)
 	rule := sourceRule{}
 	switch name {
@@ -244,12 +275,18 @@ type namedMethod struct {
 
 // A nameBracket is what an open bracket belongs to.
 type nameBracket struct {
-	call  string // The call of Web Crypto or of a token library that it is in.
-	web   bool
-	key   string // The name before the = or : that the value belongs to.
-	first int    // The first method of a call of Web Crypto, plus one.
-	curve string
-	bits  int
+	call     string // The call of Web Crypto or of a token library that it is in.
+	web      bool
+	argument int    // Which one of that call, from zero.
+	key      string // The name before the = or : that the value belongs to.
+	list     string // The same for each value of a list.
+	types    bool   // It says which values are allowed, as in an interface of TypeScript.
+	choices  int    // Question marks that still have no colon.
+	first    int    // The first method of a call of Web Crypto, plus one.
+	curve    string
+	bits     int
+	mac      bool // The call of Web Crypto makes a MAC.
+	hash     int  // The SHA-1 in it, plus one.
 }
 
 // More brackets than this in each other are not followed.
@@ -267,7 +304,7 @@ func methodKey(key string) bool {
 
 // Every name above has one of these parts.
 var nameParts = func() (parts [][]byte) {
-	for _, part := range strings.Fields("256 384 512 224 25519 448 sha1 SHA1 sha-1 SHA-1 md5 MD5 dsa DSA rsa RSA kem KEM Kem yber YBER ilithium ILITHIUM phincs PHINCS ecdh ECDH dss diffie sntrup") {
+	for _, part := range strings.Fields("256 384 512 224 25519 448 sha1 SHA1 sha-1 SHA-1 md5 MD5 dsa DSA rsa RSA kem KEM Kem yber YBER ilithium ILITHIUM phincs PHINCS ecdh ECDH dss diffie sntrup OAEP Rsa") {
 		parts = append(parts, []byte(part))
 	}
 	return parts
@@ -293,7 +330,8 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 	library := false
 	open := []nameBracket{{}}
 	more := 0
-	last, lastWhole := "", ""
+	last, lastWhole, before := "", "", ""
+	importing, declares := false, false
 	previous := sourceToken{kind: lineToken}
 	for {
 		token := c.next()
@@ -306,8 +344,12 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			return finishNames(ctx, content, source, found, library, known)
 		case wordToken:
 			name, end, _ := c.dotted(token)
-			if !library && (last == "import" || last == "from" || last == "using" || last == "use") {
-				library = language != "typescript" && jwtPackage(language, name)
+			afterImport := last == "import" || last == "from" || last == "using" || last == "use"
+			if importing = afterImport || importing && previous.kind != lineToken; !library && (afterImport || importing && previous.kind == ',') {
+				library = language != "typescript" && jwtPackage(language, name) // import os, jwt
+			}
+			if language == "typescript" && (last == "interface" || last == "type") && previous.kind == wordToken {
+				declares = true // Up to its bracket.
 			}
 			if here.web && here.key == "modulusLength" {
 				here.bits = keySize(end)
@@ -321,7 +363,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 					found = append(found, namedMethod{start: token.start, text: end, rule: rule, token: true})
 				}
 			}
-			last, lastWhole = end, name
+			before, last, lastWhole = last, end, name
 			previous = token
 			continue
 		case stringToken:
@@ -344,7 +386,15 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			}
 			choice := previous.kind == '|' || c.peek().kind == '|'
 			if here.web && (here.key == "" || here.key == "name" || here.key == "hash") {
-				if rule, is := webMethod(here.call, text); is {
+				if here.mac = here.mac || strings.EqualFold(text, "HMAC"); here.mac && here.hash != 0 {
+					found[here.hash-1].rule.purpose = "mac"
+				}
+				if rule, is := webMethod(here.call, text, here.argument); is {
+					if rule.algorithm == "SHA-1" && rule.purpose == "signature" {
+						if here.hash = len(found) + 1; here.mac {
+							rule.purpose = "mac"
+						}
+					}
 					found = append(found, namedMethod{start: token.start, text: text, rule: rule, used: true})
 					if here.first == 0 && rule.algorithm != "SHA-1" {
 						here.first = len(found)
@@ -356,7 +406,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			}
 			if rule, is := plainName(text); is {
 				use := false
-				if method, jwt := jwtMethod(text); jwt && !choice {
+				if method, jwt := jwtMethod(text); jwt && !choice && !here.types {
 					use = here.call != "" && !here.web || methodKey(here.key)
 					rule = method
 					switch {
@@ -375,12 +425,14 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				more++
 				break
 			}
-			next := nameBracket{call: here.call, web: here.web}
-			if token.kind != '{' {
+			next := nameBracket{call: here.call, web: here.web, argument: here.argument, types: here.types || declares && token.kind == '{'}
+			declares = declares && token.kind != '{'
+			if token.kind != '{' || previous.kind == ']' { // new[] { "RS256" }
 				next.key = here.key
 			}
 			if token.kind == '(' && previous.kind == wordToken {
-				next.key = ""
+				next.key, next.argument = "", 0
+				next.types = language == "typescript" && (last == "function" || before == "function")
 				switch {
 				case language == "typescript" && webCalls[last] != "" && strings.HasSuffix(strings.TrimSuffix(lastWhole, "."+last), "subtle"):
 					next.call, next.web = last, true
@@ -390,6 +442,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 					next.key = here.key // algorithms = List.of("RS256")
 				}
 			}
+			next.list = next.key
 			open = append(open, next)
 		case ')', ']', '}':
 			if more != 0 {
@@ -402,9 +455,23 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				}
 			}
 		case ',', ';', lineToken:
-			here.key = ""
+			here.key, here.choices = here.list, 0
+			if token.kind == ',' && len(open) > 1 && open[len(open)-2].call != here.call {
+				here.argument++
+			}
+			if token.kind == ';' {
+				declares = false
+			}
+		case '?':
+			if next := c.peek().kind; previous.kind != '?' && strings.IndexByte("?.:),=;", next) < 0 {
+				here.choices++
+			}
 		case ':', '=':
 			if token.kind == '=' && !c.assigns(token) {
+				break
+			}
+			if token.kind == ':' && here.choices > 0 {
+				here.choices-- // prod ? 'RS256' : 'ES256'
 				break
 			}
 			if token.kind == ':' || !methodKey(here.key) || methodKey(last) {
@@ -448,8 +515,15 @@ func finishNames(ctx context.Context, content []byte, language string, found []n
 	for _, item := range found {
 		if item.used || item.token && library {
 			line := 1 + sort.SearchInts(breaks, item.start)
-			if !seen[method{line, item.rule.algorithm}] {
-				uses = append(uses, item.rule.observation(language, line))
+			if seen[method{line, item.rule.algorithm}] || item.text == "EdDSA" && seen[method{line, "Ed25519"}] {
+				continue
+			}
+			use := item.rule.observation(language, line)
+			if !slices.ContainsFunc(uses, func(other engine.Observation) bool {
+				other.ID = use.ID
+				return reflect.DeepEqual(other, use)
+			}) {
+				uses = append(uses, use) // Two of one kind on a line are one finding.
 			}
 		}
 	}

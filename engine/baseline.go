@@ -133,15 +133,23 @@ func plainly(text string) string {
 // It returns how many findings the baseline has, and how many count as new
 // although the check that made the baseline did not read their file.
 func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
-	left := make(map[string]int, len(baseline.found))
+	left, named := make(map[string]int, len(baseline.found)), map[string]int{}
 	for _, item := range baseline.found {
-		left[item.MatchKey]++
+		if item.Kind == Named {
+			named[item.MatchKey]++ // A name that gets a real use is something new.
+		} else {
+			left[item.MatchKey]++
+		}
 	}
 	for i := range r.Observations {
 		item := &r.Observations[i]
 		fresh := true
-		if key := item.MatchKey; key != "" && left[key] > 0 {
-			left[key]--
+		from := left
+		if item.Kind == Named && named[item.MatchKey] > 0 {
+			from = named
+		}
+		if key := item.MatchKey; key != "" && from[key] > 0 {
+			from[key]--
 			fresh = false
 			known++
 		}
@@ -155,11 +163,14 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 	}
 	unread, listed := r.Coverage.unread(), r.LooksAt()
 	for i := len(baseline.found) - 1; i >= 0; i-- { // Of identical lines, the last ones are gone.
-		item := baseline.found[i]
-		if left[item.MatchKey] == 0 {
+		item, from := baseline.found[i], left
+		if item.Kind == Named {
+			from = named
+		}
+		if from[item.MatchKey] == 0 {
 			continue
 		}
-		left[item.MatchKey]--
+		from[item.MatchKey]--
 		if item.Result != AtRisk || !r.Counts(item) || unread.has(item.Locator) || !listed(item.Locator) {
 			continue
 		}

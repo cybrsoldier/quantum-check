@@ -86,7 +86,7 @@ func scanMail(ctx context.Context, domain string, options MailOptions, run *engi
 		run.Profiles = append(run.Profiles, p.name)
 	}
 
-	servers, reason := transport.mailServers(ctx, domain)
+	servers, partly, reason := transport.mailServers(ctx, domain)
 	if reason != "" {
 		run.Coverage.Selected = 1
 		run.Skip(domain, engine.InterruptionReason(ctx, reason))
@@ -97,6 +97,9 @@ func scanMail(ctx context.Context, domain string, options MailOptions, run *engi
 		servers = servers[:options.MaxServers]
 	}
 	run.Coverage.Selected = len(servers)
+	if partly {
+		run.Skip(domain, engine.InterruptionReason(ctx, "some of its mail servers in DNS could not be read, so only the others were checked"))
+	}
 	for i, server := range servers {
 		if ctx.Err() != nil {
 			run.Skip(server, engine.InterruptionReason(ctx, "mail check deadline reached"))
@@ -116,15 +119,15 @@ func scanMail(ctx context.Context, domain string, options MailOptions, run *engi
 
 // mailServers gives the servers of a domain in the order to try them: its MX
 // records, or the domain itself when it has none (RFC 5321, section 5.1). A
-// domain can also say that it takes no mail (RFC 7505).
-func (n network) mailServers(ctx context.Context, domain string) ([]string, string) {
+// domain can also say that it takes no mail (RFC 7505). It says too if some records
+// could not be read.
+func (n network) mailServers(ctx context.Context, domain string) (servers []string, partly bool, reason string) {
 	records, err := n.mail(ctx, domain)
 	var missing *net.DNSError
 	if err != nil && len(records) == 0 && !(errors.As(err, &missing) && missing.IsNotFound) {
-		return nil, "DNS lookup of the mail servers was not complete"
+		return nil, false, "DNS lookup of the mail servers was not complete"
 	}
 	slices.SortStableFunc(records, func(a, b *net.MX) int { return int(a.Pref) - int(b.Pref) })
-	var servers []string
 	null := false
 	for _, record := range records {
 		if record.Host == "." || record.Host == "" {
@@ -138,11 +141,11 @@ func (n network) mailServers(ctx context.Context, domain string) ([]string, stri
 	}
 	switch {
 	case len(servers) != 0:
-		return servers, ""
+		return servers, err != nil, ""
 	case null:
-		return nil, "this domain says in DNS that it receives no mail, so there is no server to check"
+		return nil, false, "this domain says in DNS that it receives no mail, so there is no server to check"
 	}
-	return []string{domain}, ""
+	return []string{domain}, false, ""
 }
 
 // mailServer checks one server and says if anything could be read.
@@ -198,7 +201,9 @@ func (n network) observeMail(ctx context.Context, host string, addresses []netip
 	out := engine.TLSObservation{Profile: p.name, Server: host, PeerStatus: "unknown", Result: engine.Unknown}
 	conn, address, err := n.connect(ctx, addresses, mailPort, options.ConnectTimeout)
 	if err != nil {
-		out.Reason = portBlocked
+		if out.Reason = portBlocked; ctx.Err() != nil {
+			out.Reason = "mail check deadline reached"
+		}
 		return out, mailUnreachable
 	}
 	defer conn.Close()
