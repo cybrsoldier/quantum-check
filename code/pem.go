@@ -194,13 +194,14 @@ func (p *pemReader) blockStart(text bool) (string, string) {
 		}
 		blank := !line.filled
 		private := line.add(c)
-		name, inBlock := strings.CutPrefix(string(line.text[:min(len(line.text), 100)]), pemBegin)
+		start := string(line.text[:min(len(line.text), 100)])
+		name, inBlock := strings.CutPrefix(start, pemBegin)
 		switch {
 		case inBlock && len(name) > len("-----") && strings.HasSuffix(name, "-----"):
 			return strings.TrimSuffix(name, "-----"), ""
 		case inBlock && len(name) > 64:
 			return "", noPEMBlock
-		case private && !inBlock, blank && c == '{', string(line.text) == "PuTTY-User-Key-File":
+		case private && !inBlock, blank && c == '{', start == "PuTTY-User-Key-File":
 			return "", pemUnclear // Keys of other programs, such as a JSON Web Key, or one that is moved in.
 		case !text && !inBlock && line.filled && (len(line.text) > len(pemBegin) || !strings.HasPrefix(pemBegin, string(line.text))):
 			return "", noPEMBlock
