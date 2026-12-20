@@ -136,6 +136,7 @@ func TestCArgumentsInOtherForms(t *testing.T) {
 		"wc_ecc_make_key(&r, 66, &e);":                                                                                           {"ECC 521 key_generation at_risk"},
 		"BCryptOpenAlgorithmProvider(&h, BCRYPT_SHA1_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG | BCRYPT_HASH_REUSABLE_FLAG);": {"SHA-1 mac at_risk"},
 		"HMAC_Init(ctx({" + strings.Repeat("g(1), ", 400) + "}), k[f(1, 2)], (n), EVP_sha1());":                                  {"SHA-1 mac at_risk"},
+		"SSL_CTX_set_tmp_dh(context, dh);":                                                                                       {"DH key_establishment at_risk"},
 		"EVP_SignFinal(c, s, &n, k);":                                                                                            {"signature unknown"},
 	} {
 		run := scanFiles(t, map[string]string{"a.c": c + text + "\n}\n"}, Defaults())

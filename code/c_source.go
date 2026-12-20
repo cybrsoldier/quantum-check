@@ -119,6 +119,7 @@ var cCalls = func() map[string]cCall {
 	openssl("DSA_generate_parameters_ex EVP_PKEY_CTX_set_dsa_paramgen_bits", cDSAKey, "size", 1)
 	openssl("DSA_sign DSA_do_sign DSA_verify DSA_do_verify", cDSASigns, "", 0)
 	openssl("DH_generate_key DH_compute_key DH_compute_key_padded", diffieHellman(0), "", 0)
+	openssl("SSL_CTX_set_tmp_dh SSL_set_tmp_dh", diffieHellman(0), "", 0)
 	openssl("DH_generate_parameters", diffieHellman(0), "size", 0)
 	openssl("DH_generate_parameters_ex EVP_PKEY_CTX_set_dh_paramgen_prime_len", diffieHellman(0), "size", 1)
 	openssl("DH_get_1024_160", diffieHellman(1024), "", 0)
