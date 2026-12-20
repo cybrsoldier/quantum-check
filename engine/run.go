@@ -319,7 +319,7 @@ var (
 	secretEnding = regexp.MustCompile(`(?:^|/)\.env|\.(?:env|pem|key|p12|pfx)s?(?:[^a-z]|$)|\.key(?:store|pair|tab|ring)$|\.npmrc`)
 	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
 	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
-	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go)$`)
+	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php)$`)
 )
 
 // SensitiveName says if a name suggests a secret. Source code that works with

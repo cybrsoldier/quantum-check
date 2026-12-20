@@ -54,7 +54,26 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 		start := i
 		ch := content[i]
 		tail := content[i:]
+		heredoc := 0
+		if language == "php" && ch == '<' {
+			heredoc = phpHeredocEnd(&work, content, i)
+		}
 		switch {
+		case language == "c" && ch == '#' && lineStart(masked, i):
+			kept, end := cDirective(&work, content, i, comment)
+			for ; i < kept && work.more(); i++ {
+				starts[i] = true
+			}
+			start, i = kept, max(end, start+1)
+		case language == "php" && (i == 0 || bytes.HasPrefix(tail, []byte("?>"))):
+			i = phpOpens(&work, content, i)
+		case language == "php" && ch == '#' && !bytes.HasPrefix(tail, []byte("#[")),
+			language == "php" && bytes.HasPrefix(tail, []byte("//")):
+			i = phpLineEnd(&work, content, i)
+			comment(start, i)
+		case language == "c" && bytes.HasPrefix(tail, []byte("//")):
+			i = cLineEnd(&work, content, i)
+			comment(start, i)
 		case language != "python" && bytes.HasPrefix(tail, []byte("/*")):
 			i = blockCommentEnd(&work, content, i+2, language == "rust")
 			comment(start, i)
@@ -83,6 +102,14 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 				i++
 				continue
 			}
+		case heredoc != 0:
+			// It reads as an empty string, so the code after it stays in place.
+			start, i = i+2, heredoc
+			masked[start-2], masked[start-1] = '"', '"'
+		case language == "c" && ch == '`':
+			starts[i] = true
+			i++
+			continue
 		case language == "rust" && (ch == '`' || ch == '\'' && !rustCharacter(content, i)):
 			starts[i] = true // A lifetime or a label, as in 'a.
 			i++
@@ -99,7 +126,12 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 			expression = false
 			continue
 		case sourceWord(ch):
-			for i < len(content) && sourceWord(content[i]) && work.more() {
+			for i < len(content) && work.more() {
+				if language == "c" && cSeparator(content, start, i) {
+					masked[i] = '_' // 2'048 is one number.
+				} else if !sourceWord(content[i]) {
+					break
+				}
 				starts[i] = true
 				i++
 			}
@@ -125,6 +157,9 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 			if masked[j] != '\r' && masked[j] != '\n' {
 				masked[j] = ' '
 			}
+		}
+		if language == "php" && ch == '?' && start < len(masked) {
+			masked[start], starts[start] = ';', true // The end of the code also ends its statement.
 		}
 	}
 	if ctx.Err() != nil {
@@ -172,6 +207,10 @@ func stringEnd(work *parseWork, s []byte, start int, language string) int {
 		return csharpStringEnd(work, s, start)
 	case language == "rust":
 		return rustStringEnd(work, s, start)
+	case language == "c":
+		return cStringEnd(work, s, start)
+	case language == "php":
+		return literalEnd(work, s, start, 1, true)
 	}
 	width := literalWidth(work, s, start, language)
 	return literalEnd(work, s, start, width, s[start] == '`' || width == 3)

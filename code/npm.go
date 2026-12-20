@@ -45,6 +45,7 @@ var newMethodPackages = map[string]bool{
 	"aws-lc-rs": true, "rustls": true, "ml-kem": true, "ml-dsa": true, "slh-dsa": true, "oqs": true,
 	"pqcrypto-mlkem": true, "pqcrypto-kyber": true, "pqcrypto-mldsa": true, "pqcrypto-dilithium": true, "pqcrypto-sphincsplus": true,
 	"github.com/cloudflare/circl": true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
+	"liboqs": true, "wolfssl": true,
 }
 
 var semver = regexp.MustCompile(`^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:-(?:alpha|beta|rc|next|canary|dev|preview)(?:[.-][0-9]{1,8}){0,3})?$`)

@@ -76,6 +76,8 @@ type boundSource struct {
 	started   bool // There was something before this import.
 	again     bool // So what came before has to be read once more.
 	read      uint
+	headers   map[string]bool // In C, the libraries that the file includes.
+	php       phpState
 }
 
 // More libraries than this under one name are too many to tell.
@@ -182,6 +184,14 @@ type place struct {
 // collect reads the source once. It keeps the imports, the names that get
 // another meaning and the calls to judge.
 func (s *boundSource) collect() {
+	switch s.language {
+	case "c":
+		s.collectC()
+		return
+	case "php":
+		s.collectPHP()
+		return
+	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	var file meanings = &javaNames{}
 	switch s.language {
@@ -344,6 +354,12 @@ func (s *boundSource) known(path string) bool {
 // judge gives what the call shows. It is unknown when the name can also stand
 // for something else.
 func (s *boundSource) judge(call sourceCall) []sourceRule {
+	switch s.language {
+	case "c":
+		return s.cRules(call)
+	case "php":
+		return s.phpRules(call)
+	}
 	first, _, _ := strings.Cut(call.name, ".")
 	doubt := s.hidden[first]
 	var arguments []sourceArgument
@@ -442,6 +458,9 @@ func plainOwner(name string) string {
 // cue keeps the matches by text, without knowing what a name stands for. It
 // also gives the text, which can say more, as in AES/GCM/NoPadding.
 func (s *boundSource) cue(call sourceCall) (algorithm, text string) {
+	if s.language == "c" {
+		return s.cCue(call), ""
+	}
 	owner := plainOwner(call.name)
 	if !cueOwners[s.language][owner] {
 		return "", ""
@@ -518,7 +537,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 		source := boundSource{
 			sourceCursor: sourceCursor{text: masked, code: starts, language: syntax, optional: bound && syntax == "typescript",
 				pos: first, work: &parseWork{ctx: ctx}, long: map[int]int{}},
-			names: map[string][]string{}, constants: map[string]javaConstant{}, wanted: wantedCalls[syntax],
+			names: map[string][]string{}, constants: map[string]javaConstant{}, headers: map[string]bool{}, wanted: wantedCalls[syntax],
 		}
 		source.collect()
 		source.read += uint(len(masked))

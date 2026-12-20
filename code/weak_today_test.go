@@ -133,7 +133,7 @@ func TestLibrariesWithNewMethods(t *testing.T) {
 	}
 	for name := range newMethodPackages {
 		_, cargo := cargoPackage(name)
-		if _, nuget := nugetPackage(name); !pythonCrypto[name] && !javaPackages[name] && !goPackages[name] && !nuget && !cargo &&
+		if _, nuget := nugetPackage(name); !pythonCrypto[name] && !javaPackages[name] && !goPackages[name] && !nuget && !cargo && !slices.Contains(vcpkgPackages, name) &&
 			!strings.Contains(strings.Join(cryptoPackages, " "), name) {
 			t.Errorf("%s is never found", name)
 		}

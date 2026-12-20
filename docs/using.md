@@ -2,6 +2,7 @@
 
 Each part stands alone, so open only the one you need. Every option and its default is in [Settings](settings.md). For pull requests, see [GitHub Action](github-action.md).
 
+- [Check C, C++ and PHP code](#check-c-c-and-php-code)
 - [Save an inventory file (CBOM)](#save-an-inventory-file-cbom)
 - [Change what the report found](#change-what-the-report-found)
 - [Use the result in your own scripts (JSON)](#use-the-result-in-your-own-scripts-json)
@@ -12,6 +13,14 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check a very large project](#check-a-very-large-project)
 - [Exit codes, for scripts](#exit-codes-for-scripts)
 - [Check that your download is really ours](#check-that-your-download-is-really-ours)
+
+## Check C, C++ and PHP code
+
+A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. Macros are not followed, so a key size behind a macro is not shown, and code after `#if 0` is left out.
+
+In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, and the tokens of `firebase/php-jwt`. A call on a variable, such as `$rsa->sign($text)`, is not read. `openssl_sign` is often `unknown`, because the key decides the method.
+
+It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
 
 ## Save an inventory file (CBOM)
 
