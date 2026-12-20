@@ -73,7 +73,7 @@ var csharpClasses = []csharpClass{
 	{bouncyCastle + ".Crypto.Engines", "RsaEngine", "", atRisk("RSA", "", "unknown", classicalRSA)},
 	{bouncyCastle + ".Crypto.Engines", "RsaBlindedEngine", "", atRisk("RSA", "", "unknown", classicalRSA)},
 	{bouncyCastle + ".Crypto.Signers", "RsaDigestSigner", "", atRisk("RSA", "", "signature", jsRSASignature)},
-	{bouncyCastle + ".Crypto.Signers", "PssSigner", "", atRisk("RSA", "", "signature", jsRSASignature)},
+	{bouncyCastle + ".Crypto.Signers", "PssSigner", "", atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS)},
 	{bouncyCastle + ".Crypto.Signers", "ECDsaSigner", "", atRisk("ECC", "", "signature", classicalSignature)},
 	{bouncyCastle + ".Crypto.Signers", "DsaSigner", "", atRisk("DSA", "", "signature", classicalSignature)},
 	{bouncyCastle + ".Crypto.Signers", "Ed25519Signer", "", atRisk("Ed25519", "", "signature", classicalSignature)},

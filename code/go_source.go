@@ -20,6 +20,14 @@ var goCrypto = map[string]string{
 	"crypto/tls": "TLS",
 }
 
+// These functions give another hash than the name of their package says.
+var goVariants = map[string]string{
+	"crypto/sha256.New224": "SHA-224", "crypto/sha256.Sum224": "SHA-224",
+	"crypto/sha512.New384": "SHA-384", "crypto/sha512.Sum384": "SHA-384",
+	"crypto/sha512.New512_224": "SHA-512/224", "crypto/sha512.Sum512_224": "SHA-512/224",
+	"crypto/sha512.New512_256": "SHA-512/256", "crypto/sha512.Sum512_256": "SHA-512/256",
+}
+
 // Settings in crypto/tls that name a key exchange with ML-KEM.
 var goGroups = map[string]sourceRule{
 	"X25519MLKEM768":     newMethod("X25519MLKEM768", "", "key_establishment"),
@@ -52,9 +60,10 @@ var goCalls = func() map[string]sourceRule {
 		add("crypto/ecdh", "P"+curve, rule)
 	}
 	add("crypto/rsa", "GenerateKey GenerateMultiPrimeKey", atRisk("RSA", "", "key_generation", jsKeyGeneration))
-	add("crypto/rsa", "SignPKCS1v15 SignPSS VerifyPKCS1v15 VerifyPSS", atRisk("RSA", "", "signature", jsRSASignature))
-	add("crypto/rsa", "EncryptOAEP EncryptPKCS1v15 EncryptOAEPWithOptions DecryptOAEP DecryptPKCS1v15 DecryptPKCS1v15SessionKey",
-		atRisk("RSA", "", "unknown", classicalEncryption))
+	add("crypto/rsa", "SignPKCS1v15 VerifyPKCS1v15", atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1))
+	add("crypto/rsa", "SignPSS VerifyPSS", atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS))
+	add("crypto/rsa", "EncryptOAEP EncryptOAEPWithOptions DecryptOAEP", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP))
+	add("crypto/rsa", "EncryptPKCS1v15 DecryptPKCS1v15 DecryptPKCS1v15SessionKey", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1))
 	add("crypto/ecdsa", "GenerateKey", atRisk("ECC", "", "key_generation", jsKeyGeneration))
 	add("crypto/ecdsa", "Sign SignASN1 Verify VerifyASN1", atRisk("ECC", "", "signature", classicalSignature))
 	add("crypto/elliptic", "GenerateKey", atRisk("ECC", "", "key_generation", jsKeyGeneration))
@@ -188,6 +197,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			item = goKeySize(rule, call, imports).observation("go", line)
 		case goCrypto[path] != "":
 			item = sourceCue("go", goCrypto[path], line)
+			item.Variant = goVariants[path+"."+sel.Sel.Name]
 		default:
 			return true
 		}

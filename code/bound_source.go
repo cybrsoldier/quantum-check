@@ -18,7 +18,7 @@ import (
 const (
 	classicalSignature  = "classical signature in supported source syntax"
 	classicalAgreement  = "classical key agreement in supported source syntax"
-	classicalEncryption = "classical public key encryption in supported source syntax"
+	classicalEncryption = engine.EncryptionReason
 	classicalRSA        = "classical RSA signature or encryption in supported source syntax"
 	classicalWithNew    = engine.HybridReason
 	twoMeanings         = "the file gives this name more than one meaning; confirm which one is used here"
@@ -28,6 +28,19 @@ const (
 type sourceRule struct {
 	algorithm, parameter, purpose, result, reason string
 	bits                                          int
+	variant, mode, padding                        string // When the code says so.
+}
+
+// The names of CycloneDX for the padding of RSA. It has none for PSS.
+const (
+	paddingPKCS1 = "pkcs1v15"
+	paddingOAEP  = "oaep"
+	paddingPSS   = "other"
+)
+
+func (r sourceRule) padded(padding string) sourceRule {
+	r.padding = padding
+	return r
 }
 
 func atRisk(algorithm, parameter, purpose, reason string) sourceRule {
@@ -38,6 +51,7 @@ func (r sourceRule) observation(language string, line int) engine.Observation {
 	return engine.Observation{
 		Source: language + "_source", Kind: "INFERRED", Confidence: "INFERRED", Purpose: r.purpose,
 		Algorithm: r.algorithm, Parameter: r.parameter, Bits: r.bits, Line: line, Result: r.result, Reason: r.reason,
+		Variant: r.variant, Mode: r.mode, Padding: r.padding,
 	}
 }
 
@@ -422,41 +436,39 @@ func plainOwner(name string) string {
 	return name[start:end]
 }
 
-// cue keeps the matches by text, without knowing what a name stands for.
-func (s *boundSource) cue(call sourceCall) string {
+// cue keeps the matches by text, without knowing what a name stands for. It
+// also gives the text, which can say more, as in AES/GCM/NoPadding.
+func (s *boundSource) cue(call sourceCall) (algorithm, text string) {
 	owner := plainOwner(call.name)
 	if !cueOwners[s.language][owner] {
-		return ""
+		return "", ""
 	}
 	method := call.name[1+strings.LastIndexByte(call.name, '.'):]
-	literal := func() string {
-		c := s.lookahead(call.arguments)
-		text, _ := c.literal(c.next())
-		s.read += uint(argumentBytes - c.left)
-		return algorithmName(text)
-	}
 	switch {
 	case s.language == "csharp":
 		if (method == "Create" || method == "HashData") && !s.hidden[owner] { // Not class RSA { } in this file.
-			return csharpCues[owner]
+			return csharpCues[owner], ""
 		}
-		return ""
+		return "", ""
 	case s.language == "rust":
 		if s.hidden[owner] {
-			return "" // struct Rsa; in this file.
+			return "", "" // struct Rsa; in this file.
 		}
-		return rustCues[owner+"."+method]
+		return rustCues[owner+"."+method], ""
 	case owner == "hashlib" && method != "new":
-		return algorithmName(method)
+		return algorithmName(method), ""
 	case owner == "rsa" || owner == "ec":
 		if method == "generate_private_key" {
-			return "asymmetric key"
+			return "asymmetric key", ""
 		}
-		return ""
+		return "", ""
 	case s.language == "typescript" && method != "createHash" && method != "generateKeyPair" && method != "generateKeyPairSync":
-		return ""
+		return "", ""
 	}
-	return literal()
+	c := s.lookahead(call.arguments)
+	text, _ = c.literal(c.next())
+	s.read += uint(argumentBytes - c.left)
+	return algorithmName(text), text
 }
 
 var wantedCalls = map[string]map[string]bool{
@@ -544,8 +556,9 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			if len(rules) != 0 {
 				continue
 			}
-			if algorithm := source.cue(call); algorithm != "" {
+			if algorithm, text := source.cue(call); algorithm != "" {
 				item := sourceCue(language, algorithm, line)
+				item.Mode, item.Padding = javaCipher(text)
 				if language == "python" && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
 				}

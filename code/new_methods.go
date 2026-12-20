@@ -49,7 +49,11 @@ func postQuantumMethod(text string) (sourceRule, bool) {
 		if len(parts) == 4 && parameter != "" {
 			parameter += "-" + parts[2] + strings.ToLower(parts[3])
 		}
-		return newMethod(method.algorithm, parameter, method.purpose), true
+		rule := newMethod(method.algorithm, parameter, method.purpose)
+		if strings.Contains(name, "WITH") {
+			rule.variant = "pre-hash"
+		}
+		return rule, true
 	}
 	return sourceRule{}, false
 }

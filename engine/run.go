@@ -35,6 +35,9 @@ const (
 	HybridReason = "possible hybrid: this file also uses ML-KEM or its draft, and both together is a good step; check that they work together"
 )
 
+// EncryptionReason marks a call that encrypts with a public key, or decrypts.
+const EncryptionReason = "classical public key encryption in supported source syntax"
+
 // NamesNewMethod says if a finding names a new method, so nobody has to find
 // out what it is.
 func NamesNewMethod(item Observation) bool {
@@ -61,29 +64,42 @@ func InterruptionReason(ctx context.Context, fallback string) string {
 }
 
 type Observation struct {
-	ID          string    `json:"id"`
-	Source      string    `json:"source"`
-	Kind        string    `json:"kind"`
-	Confidence  string    `json:"confidence"`
-	Purpose     string    `json:"purpose"`
-	Algorithm   string    `json:"algorithm,omitempty"`
-	Parameter   string    `json:"parameter,omitempty"`
-	Fingerprint string    `json:"fingerprint_sha256,omitempty"`
-	NotBefore   string    `json:"not_before,omitempty"`
-	NotAfter    string    `json:"not_after,omitempty"`
-	Expiry      string    `json:"expiry,omitempty"`
-	Signature   string    `json:"certificate_signature,omitempty"`
-	SelfSigned  bool      `json:"self_signed,omitempty"`
-	Bits        int       `json:"key_bits,omitempty"`
-	Package     string    `json:"package,omitempty"`
-	Version     string    `json:"package_version,omitempty"`
-	Relation    string    `json:"dependency_relation,omitempty"`
-	Locator     string    `json:"locator"`
-	Line        int       `json:"line,omitempty"`
-	ObservedAt  time.Time `json:"observed_at"`
-	Result      string    `json:"result"`
-	Risks       []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
-	Reason      string    `json:"reason"`
+	ID          string `json:"id"`
+	Source      string `json:"source"`
+	Kind        string `json:"kind"`
+	Confidence  string `json:"confidence"`
+	Purpose     string `json:"purpose"`
+	Algorithm   string `json:"algorithm,omitempty"`
+	Parameter   string `json:"parameter,omitempty"`
+	Fingerprint string `json:"fingerprint_sha256,omitempty"`
+	NotBefore   string `json:"not_before,omitempty"`
+	NotAfter    string `json:"not_after,omitempty"`
+	Expiry      string `json:"expiry,omitempty"`
+	Signature   string `json:"certificate_signature,omitempty"`
+	SelfSigned  bool   `json:"self_signed,omitempty"`
+	Bits        int    `json:"key_bits,omitempty"`
+
+	// More about the method, only when the code or the file says it.
+	Variant         string `json:"variant,omitempty"` // Another method than the name alone says, such as SHA-384 or pre-hash.
+	Mode            string `json:"mode,omitempty"`
+	Padding         string `json:"padding,omitempty"` // As CycloneDX names it, so PSS is other.
+	ProtocolVersion string `json:"protocol_version,omitempty"`
+
+	// More about a certificate. The names are there only when asked for.
+	KeyFingerprint string `json:"key_fingerprint_sha256,omitempty"`
+	FileExtension  string `json:"file_extension,omitempty"`
+	Subject        string `json:"certificate_subject,omitempty"`
+	Issuer         string `json:"certificate_issuer,omitempty"`
+
+	Package    string    `json:"package,omitempty"`
+	Version    string    `json:"package_version,omitempty"`
+	Relation   string    `json:"dependency_relation,omitempty"`
+	Locator    string    `json:"locator"`
+	Line       int       `json:"line,omitempty"`
+	ObservedAt time.Time `json:"observed_at"`
+	Result     string    `json:"result"`
+	Risks      []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
+	Reason     string    `json:"reason"`
 
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
@@ -124,6 +140,8 @@ type TLSObservation struct {
 	PublicKeyBits int    `json:"certificate_key_bits,omitempty"`
 	Signature     string `json:"certificate_signature,omitempty"`
 	Fingerprint   string `json:"certificate_sha256,omitempty"`
+	KeyPrint      string `json:"certificate_key_sha256,omitempty"`
+	NotBefore     string `json:"certificate_not_before,omitempty"`
 	NotAfter      string `json:"certificate_not_after,omitempty"`
 	Expiry        string `json:"certificate_expiry,omitempty"`
 	Result        string `json:"key_establishment_result"`

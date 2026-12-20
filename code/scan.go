@@ -25,6 +25,10 @@ type Options struct {
 	MaxFindings       int
 	ShowPaths         bool
 
+	// The names in certificates are left out unless this is set, because they
+	// can show people and the names of internal servers.
+	CertificateNames bool
+
 	// Patterns with wildcards in the ignore file. Zero selects the default.
 	MaxIgnoreWildcards int
 
@@ -473,6 +477,12 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 	}
 	s.run.Coverage.Checked++
 	item.Locator = locator
+	if item.Signature != "" {
+		item.FileExtension = strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
+	}
+	if !s.options.CertificateNames {
+		item.Subject, item.Issuer = "", ""
+	}
 	where := s.facts(name)
 	where.annotate(&item)
 	s.run.Add(item)

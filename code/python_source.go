@@ -25,9 +25,9 @@ var pythonCalls = func() map[string]sourceRule {
 		pythonAsymmetric + "x448.X448PrivateKey.generate":       atRisk("ECC", "x448", "key_generation", jsKeyGeneration),
 		pythonAsymmetric + "ec.ECDSA":                           atRisk("ECC", "", "signature", classicalSignature),
 		pythonAsymmetric + "ec.ECDH":                            atRisk("ECC", "", "key_establishment", classicalAgreement),
-		pythonAsymmetric + "padding.PSS":                        atRisk("RSA", "", "signature", jsRSASignature),
-		pythonAsymmetric + "padding.OAEP":                       atRisk("RSA", "", "unknown", classicalEncryption),
-		pythonAsymmetric + "padding.PKCS1v15":                   atRisk("RSA", "", "unknown", classicalRSA),
+		pythonAsymmetric + "padding.PSS":                        atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS),
+		pythonAsymmetric + "padding.OAEP":                       atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP),
+		pythonAsymmetric + "padding.PKCS1v15":                   atRisk("RSA", "", "unknown", classicalRSA).padded(paddingPKCS1),
 		pythonAsymmetric + "dh.generate_parameters":             diffieHellman(0),
 		pythonAsymmetric + "dh.DHParameterNumbers":              diffieHellman(0),
 		"oqs.KeyEncapsulation":                                  {reason: namedByArgument},
@@ -51,12 +51,12 @@ var pythonCalls = func() map[string]sourceRule {
 		calls[library+"PublicKey.RSA.generate"] = atRisk("RSA", "", "key_generation", jsKeyGeneration)
 		calls[library+"PublicKey.ECC.generate"] = atRisk("ECC", "", "key_generation", jsKeyGeneration)
 		calls[library+"PublicKey.DSA.generate"] = atRisk("DSA", "", "key_generation", jsKeyGeneration)
-		calls[library+"Signature.pkcs1_15.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Signature.pss.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Signature.PKCS1_v1_5.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Signature.PKCS1_PSS.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption)
-		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption)
+		calls[library+"Signature.pkcs1_15.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1)
+		calls[library+"Signature.pss.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS)
+		calls[library+"Signature.PKCS1_v1_5.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1)
+		calls[library+"Signature.PKCS1_PSS.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS)
+		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP)
+		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1)
 	}
 	for name := range calls {
 		wantedCalls["python"][name[1+strings.LastIndexByte(name, '.'):]] = true

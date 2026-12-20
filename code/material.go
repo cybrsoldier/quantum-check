@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -248,8 +249,18 @@ func certificateObservation(der []byte, source string) (engine.Observation, stri
 	item.NotBefore = cert.NotBefore.UTC().Format(engine.CertificateTime)
 	item.NotAfter = cert.NotAfter.UTC().Format(engine.CertificateTime)
 	item.Purpose = "peer_authentication"
+	key := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+	item.KeyFingerprint = hex.EncodeToString(key[:])
+	item.Subject, item.Issuer = distinguishedName(cert.Subject), distinguishedName(cert.Issuer)
 	item.Signature, item.SelfSigned = cert.SignatureAlgorithm.String(), bytes.Equal(cert.RawIssuer, cert.RawSubject)
 	return item, ""
+}
+
+// A longer name is cut. It is read from a file that anybody can have written.
+const longestDistinguishedName = 1000
+
+func distinguishedName(name pkix.Name) string {
+	return printable(name.String(), longestDistinguishedName)
 }
 
 // weakSignature finds a certificate that somebody else signed with MD5 or

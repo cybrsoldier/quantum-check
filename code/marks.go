@@ -306,15 +306,18 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 }
 
 // cleanReason keeps a short, printable reason.
-func cleanReason(text string) string {
+func cleanReason(text string) string { return printable(text, 200) }
+
+// printable leaves out what is no text, and keeps the start of a long one.
+func printable(text string, longest int) string {
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {
 			return r
 		}
 		return -1
 	}, strings.TrimSpace(text))
-	if runes := []rune(text); len(runes) > 200 {
-		text = string(runes[:200])
+	if runes := []rune(text); len(runes) > longest {
+		text = string(runes[:longest])
 	}
 	return strings.TrimSpace(text)
 }

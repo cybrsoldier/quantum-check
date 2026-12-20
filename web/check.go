@@ -246,9 +246,12 @@ func observe(ctx context.Context, transport network, host string, address netip.
 		leaf := state.PeerCertificates[0]
 		out.PublicKey = leaf.PublicKeyAlgorithm.String()
 		out.Signature = leaf.SignatureAlgorithm.String()
+		out.NotBefore = leaf.NotBefore.UTC().Format(engine.CertificateTime)
 		out.NotAfter = leaf.NotAfter.UTC().Format(engine.CertificateTime)
 		digest := sha256.Sum256(leaf.Raw)
 		out.Fingerprint = hex.EncodeToString(digest[:])
+		digest = sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+		out.KeyPrint = hex.EncodeToString(digest[:])
 		switch public := leaf.PublicKey.(type) {
 		case *rsa.PublicKey:
 			out.PublicKeyBits = public.N.BitLen()

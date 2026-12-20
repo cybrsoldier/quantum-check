@@ -184,6 +184,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		registerBudget(flags, stderr, "max-depth", &options.MaxDepth, false, parseIntBudget, "source tree depth budget")
 		registerBudget(flags, stderr, "max-findings", &options.MaxFindings, false, parseIntBudget, "observations budget")
 		registerBudget(flags, stderr, "max-ignore-wildcards", &options.MaxIgnoreWildcards, true, parseIntBudget, "patterns with wildcards used from .quantum-check-ignore")
+		flags.BoolVar(&options.CertificateNames, "certificate-names", false, "include the subject and issuer names of certificates, which can show people and internal server names")
 		flags.BoolVar(&options.ShowPaths, "show-paths", false, "include conventional relative paths in local output")
 		flags.StringVar(&output.sarifPath, "sarif", "", "save the at-risk findings to a new SARIF file for GitHub code scanning; turns on --show-paths")
 		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report; findings already in it do not change the exit code")
@@ -237,7 +238,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	status := 0
+	status, inventory := 0, ""
 	if mode == "web" {
 		err := scanWebsite(ctx, target, timeout, snapshot)
 		if errors.Is(err, web.ErrScope) {
@@ -287,6 +288,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		if err := active.publisher.Save(output.cbomPath, bytes.NewReader(data)); err != nil {
 			return commandError(stderr, 4, "could not publish CBOM; choose a new file in a writable directory")
 		}
+		if fields, err := cbom.CountFields(data); err == nil {
+			inventory = fields.Line()
+		}
 	}
 	if status == 0 && output.sarifPath != "" {
 		data, err := report.SARIF(snapshot, folderFromHere(argument))
@@ -297,7 +301,11 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return commandError(stderr, 4, "could not publish the SARIF file; choose a new file in a writable directory")
 		}
 	}
-	if err := report.Write(stdout, snapshot, output.format); err != nil && status == 0 {
+	err := report.Write(stdout, snapshot, output.format)
+	if err == nil && inventory != "" && output.format == "text" {
+		_, err = fmt.Fprintf(stdout, "\n%s\n", inventory)
+	}
+	if err != nil && status == 0 {
 		return commandError(stderr, 4, "report write failed")
 	}
 	if status != 0 {

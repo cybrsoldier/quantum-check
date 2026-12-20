@@ -162,7 +162,7 @@ func TestNewMethodsInTheReport(t *testing.T) {
 		t.Fatal(text.String())
 	}
 	raw, err := cbom.Build(run)
-	if err != nil || strings.Count(string(raw), `"primitive": "kem"`) != 2 || strings.Count(string(raw), `"primitive": "signature"`) != 1 || !strings.Contains(string(raw), `"value": "partial"`) ||
+	if err != nil || strings.Count(string(raw), `"primitive": "kem"`) != 2 || strings.Count(string(raw), `"primitive": "signature"`) != 2 || !strings.Contains(string(raw), `"value": "partial"`) ||
 		strings.Count(string(raw), `"primitive": "key-agree"`) != 1 || !strings.Contains(string(raw), `"quantum-check:rules"`) {
 		t.Fatalf("%v %s", err, raw)
 	}
