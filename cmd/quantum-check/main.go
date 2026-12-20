@@ -21,6 +21,7 @@ import (
 
 	"github.com/cybrsoldier/quantum-check/cbom"
 	"github.com/cybrsoldier/quantum-check/code"
+	"github.com/cybrsoldier/quantum-check/container"
 	"github.com/cybrsoldier/quantum-check/engine"
 	"github.com/cybrsoldier/quantum-check/fixes"
 	"github.com/cybrsoldier/quantum-check/report"
@@ -128,11 +129,13 @@ func (active *activeRun) tryRemoveTemporaryCBOM(path string, remove func(string)
 
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: quantum-check code [flags] <folder>")
+	fmt.Fprintln(w, "       quantum-check image [flags] <saved image>")
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
 	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
 	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
+	fmt.Fprintln(w, "       quantum-check rules test <file ...>")
 	fmt.Fprintln(w, "       quantum-check version")
 	fmt.Fprintln(w, "Run a command with --help to view its flags.")
 }
@@ -209,13 +212,16 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return printGuides(args[1:], stdout, stderr)
 	case "diff":
 		return compareFiles(args[1:], stdout, stderr)
-	case "code", "web", "ssh", "mail":
+	case "rules":
+		return testRules(ctx, args[1:], stdout, stderr)
+	case "code", "image", "web", "ssh", "mail":
 	default:
 		usage(stderr)
 		return 3
 	}
 
 	mode := args[0]
+	readsFiles := mode == "code" || mode == "image"
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var output outputConfig
@@ -233,12 +239,21 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	jsTimeout := defaultJavaScriptFileTimeout
 	cleanup := defaultInterruptCleanup
 	expiryDays := defaultExpiryDays
+	options, limits := code.Defaults(), container.DefaultLimits()
+	choice := ""
+	var ruleFiles []string
+	if mode == "image" {
+		timeout, options = container.DefaultTimeout, container.Defaults()
+		registerBudget(flags, stderr, "max-image-bytes", &limits.MaxBytes, true, parseInt64Budget, "maximum bytes of all layers after unpacking")
+		registerBudget(flags, stderr, "max-image-entries", &limits.MaxEntries, true, parseIntBudget, "maximum files, folders and links in all layers")
+		flags.StringVar(&choice, "select", "", "the name, tag or platform of the image to check, when the file holds several")
+		flags.BoolVar(&options.TrustStore, "list-authorities", false, "list every certificate authority that the system trusts, and not only their number")
+	}
 	registerBudget(flags, stderr, "expiry-days", &expiryDays, false, parseIntBudget, "note a certificate that ends within this many days")
 	registerBudget(flags, stderr, "timeout", &timeout, false, time.ParseDuration, "overall check duration budget")
 	registerBudget(flags, stderr, "interrupt-cleanup-timeout", &cleanup, false, time.ParseDuration, "maximum duration to try removing an unfinished CBOM on the second interrupt")
 	authorized, includeTests, includeVendored, countNames := false, false, false, false
-	options := code.Defaults()
-	if mode == "code" {
+	if readsFiles {
 		registerBudget(flags, stderr, "max-entries", &options.MaxEntries, false, parseIntBudget, "maximum directory entries examined")
 		registerBudget(flags, stderr, "max-file-bytes", &options.MaxFileBytes, false, parseInt64Budget, "maximum input bytes per selected file")
 		registerBudget(flags, stderr, "max-site-probe-bytes", &options.MaxSiteProbeBytes, true, parseInt64Budget, "maximum bytes searched for a TLS or SSH directive in a site file")
@@ -249,6 +264,10 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		registerBudget(flags, stderr, "max-ignore-wildcards", &options.MaxIgnoreWildcards, true, parseIntBudget, "patterns with wildcards used from .quantum-check-ignore")
 		flags.BoolVar(&options.CertificateNames, "certificate-names", false, "include the subject and issuer names of certificates, which can show people and internal server names")
 		flags.BoolVar(&options.ShowPaths, "show-paths", false, "include conventional relative paths in local output")
+		flags.Func("rules", "a file with rules for more libraries, see docs/rules.md; can be given more than once", func(path string) error {
+			ruleFiles = append(ruleFiles, path)
+			return nil
+		})
 		flags.StringVar(&output.sarifPath, "sarif", "", "save the at-risk findings to a new SARIF file for GitHub code scanning; turns on --show-paths")
 		output.shown = report.DefaultAnnotations
 		flags.StringVar(&output.annotations, "annotations", "", "save the at-risk findings to a new file as warnings for a GitHub Actions log; turns on --show-paths")
@@ -257,7 +276,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report, or a folder with an earlier version of the code; findings already in it do not change the exit code")
 		flags.BoolVar(&includeTests, "include-tests", false, "count findings in test code and example folders")
 		flags.BoolVar(&includeVendored, "include-vendored", false, "count findings in copied library folders, such as vendor")
-		listed.register(flags)
+		if mode == "code" {
+			listed.register(flags)
+		}
 		flags.BoolVar(&countNames, "count-names", false, "count methods that a list or a setting only names, without a call that uses them")
 	} else {
 		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or server, or have authorization for this check")
@@ -282,14 +303,17 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return commandError(stderr, 3, err.Error())
 		}
 	}
+	if flags.NArg() != 1 && mode == "image" {
+		return commandError(stderr, 3, "provide one saved image after the command flags; make one with docker save --output image.tar <name>")
+	}
 	if flags.NArg() != 1 && !listed.arguments {
 		return commandError(stderr, 3, "provide one folder or site after the command flags; use --help for supported flags")
 	}
 	if output.format != "text" && output.format != "json" {
 		return commandError(stderr, 3, "choose --format text or --format json")
 	}
-	if output.revision != "" && (mode != "code" || !revisionPattern.MatchString(output.revision)) {
-		return commandError(stderr, 3, "use --revision only with code and supply a hexadecimal commit ID of 7 to 64 characters")
+	if output.revision != "" && (!readsFiles || !revisionPattern.MatchString(output.revision)) {
+		return commandError(stderr, 3, "use --revision only with code or image and supply a hexadecimal commit ID of 7 to 64 characters")
 	}
 	if output.scopeDigest != "" && !digestPattern.MatchString(output.scopeDigest) {
 		return commandError(stderr, 3, "supply a 64-character hexadecimal SHA-256 digest to --scope-digest")
@@ -301,7 +325,10 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	}
 	options.ShowPaths = options.ShowPaths || output.sarifPath != "" || output.annotations != "" || output.comment != ""
 	target := "local source tree"
-	if mode != "code" {
+	if mode == "image" {
+		target = "container image"
+	}
+	if !readsFiles {
 		parse, kind := web.ParseTarget, "site"
 		if mode != "web" {
 			parse, kind = web.ParseHost, "server"
@@ -319,6 +346,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		target = host
 	}
 	snapshot := engine.NewRun(mode, target, version)
+	options.Rules = readRules(ruleFiles, stderr, snapshot)
 	active.cleanupTimeout.Store(int64(cleanup))
 	snapshot.Budgets["interrupt_cleanup_ms"] = cleanup.Milliseconds()
 	snapshot.SourceRevision, snapshot.ScopeDigest = output.revision, output.scopeDigest
@@ -328,7 +356,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	defer cancel()
 
 	status, inventory := 0, ""
-	if mode != "code" {
+	if !readsFiles {
 		snapshot.CertificateNames = options.CertificateNames
 		var err error
 		switch mode {
@@ -348,7 +376,15 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		}
 	} else {
 		snapshot.Budgets["javascript_file_ms"] = jsTimeout.Milliseconds()
-		if err := active.scanFolder(ctx, executable, argument, options, jsTimeout, snapshot); err != nil {
+		if mode == "image" {
+			notes, err := active.scanImage(ctx, executable, argument, choice, limits, options, jsTimeout, snapshot)
+			if err != nil {
+				return commandError(stderr, 4, err.Error())
+			}
+			for _, note := range notes {
+				fmt.Fprintln(stderr, note)
+			}
+		} else if err := active.scanFolder(ctx, executable, argument, options, jsTimeout, snapshot); err != nil {
 			return commandError(stderr, 4, err.Error()+"; choose a readable directory")
 		}
 	}
@@ -365,8 +401,18 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			ctx, cancel := context.WithTimeout(parent, timeout) // The baseline has as much time as the check itself.
 			defer cancel()
 			earlier := engine.NewRun(mode, target, version)
+			if mode == "image" {
+				_, err := active.scanImage(ctx, executable, folder, choice, limits, options, jsTimeout, earlier)
+				return earlier, err
+			}
 			return earlier, active.scanFolder(ctx, executable, folder, options, jsTimeout, earlier)
 		})
+	}
+	inRepository := func() string {
+		if mode == "image" {
+			return "" // Its files are not those of a repository.
+		}
+		return folderFromHere(argument)
 	}
 	snapshot.MarkExpiry(expiryDays)
 	snapshot.EndedAt = time.Now().UTC()
@@ -380,12 +426,12 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		}
 		if fields, err := cbom.CountFields(data); err == nil {
 			// The line names the option, so only where it would change something.
-			fields.NamesLeftOut = fields.NamesLeftOut && mode == "code" && !options.CertificateNames
+			fields.NamesLeftOut = fields.NamesLeftOut && readsFiles && !options.CertificateNames
 			inventory = fields.Line()
 		}
 	}
 	if status == 0 && output.sarifPath != "" {
-		data, err := report.SARIF(snapshot, folderFromHere(argument))
+		data, err := report.SARIF(snapshot, inRepository())
 		if err == nil {
 			err = active.publisher.Save(output.sarifPath, bytes.NewReader(data))
 		}
@@ -397,8 +443,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		path string
 		data func() []byte
 	}{
-		{output.annotations, func() []byte { return report.Annotations(snapshot, folderFromHere(argument), output.shown) }},
-		{output.comment, func() []byte { return report.Comment(snapshot, folderFromHere(argument)) }},
+		{output.annotations, func() []byte { return report.Annotations(snapshot, inRepository(), output.shown) }},
+		{output.comment, func() []byte { return report.Comment(snapshot, inRepository()) }},
 	} {
 		if status == 0 && extra.path != "" {
 			if err := active.publisher.Save(extra.path, bytes.NewReader(extra.data())); err != nil {
@@ -425,6 +471,17 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 }
 
 func (active *activeRun) scanFolder(ctx context.Context, executable, folder string, options code.Options, jsTimeout time.Duration, run *engine.Run) error {
+	defer active.superviseJavaScript(ctx, executable, &options, jsTimeout)()
+	return code.Scan(ctx, folder, options, run)
+}
+
+func (active *activeRun) scanImage(ctx context.Context, executable, place, choice string, limits container.Limits, options code.Options, jsTimeout time.Duration, run *engine.Run) ([]string, error) {
+	defer active.superviseJavaScript(ctx, executable, &options, jsTimeout)()
+	return container.Scan(ctx, place, choice, limits, options, run)
+}
+
+// superviseJavaScript lets another process read JavaScript, and gives what ends it.
+func (active *activeRun) superviseJavaScript(ctx context.Context, executable string, options *code.Options, jsTimeout time.Duration) func() {
 	worker := code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings)
 	active.worker.Store(worker)
 	options.JavaScriptParser = func(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
@@ -436,10 +493,10 @@ func (active *activeRun) scanFolder(ctx context.Context, executable, folder stri
 		}
 		return items, overflow, reason
 	}
-	err := code.Scan(ctx, folder, options, run)
-	worker.Close()
-	active.worker.Store(nil)
-	return err
+	return func() {
+		worker.Close()
+		active.worker.Store(nil)
+	}
 }
 
 // compareWithBaseline marks the findings that an earlier report has, or an

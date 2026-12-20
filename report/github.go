@@ -69,6 +69,9 @@ func Annotations(run *engine.Run, folder string, most int) []byte {
 		if item.ReplaceWith != "" {
 			message += ". Suggested replacement: " + item.ReplaceWith
 		}
+		if item.RuleSource != "" {
+			message += ". F" + ruleNote(item)[1:]
+		}
 		if !item.Ignored && item.IgnoreUntil != "" {
 			message += ". T" + endedNote(item)[1:]
 		}

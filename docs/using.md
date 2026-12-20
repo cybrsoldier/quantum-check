@@ -218,6 +218,36 @@ Some servers accept only a real name in the greeting. `--mail-name mail.example.
 
 The report has a note when an authority in the chain of a website has a P-256 key. [Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/) and [Firefox](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c) say that they stop trusting such public chains on 15 March 2027. The key of the website itself may stay P-256 for this rule. The note does not change a result or the exit code.
 
+## Check a container image
+
+Save the image to a file, and check that file:
+
+```sh
+docker save --output shop.tar shop:1
+quantum-check image --show-paths shop.tar
+```
+
+It also reads a folder or a tar file in the OCI layout. The image is not started, and nothing of it is written to your disk. The tool joins the layers as the OCI image specification says and then looks for the same things as in a folder: source code, dependency files, server settings, certificates and key files. It also lists cryptographic libraries such as OpenSSL that Debian, Ubuntu or Alpine have installed, with their version.
+
+What to know about the result:
+
+- Findings in folders of the system and of installed packages are listed and do not count. `--include-vendored` counts them.
+- The certificate authorities that the system trusts are one line with their number. `--list-authorities` lists each one.
+- Compiled programs and Java archives (`.jar`) are not opened.
+- Layers packed with zstd and the package database of RPM, as in Red Hat and Fedora, cannot be read. The report names them as gaps.
+- If the file holds several images, the first one is checked. Choose another with `--select linux/arm64` or its name.
+
+A private key that an image holds is reported as a key file without its content. Everybody who has the image has that key.
+
+## Add rules for your own libraries
+
+Quantum Check can look for calls of a library that it does not know. You describe the calls in a small file, with examples, and no programming is needed. [rules.md](rules.md) shows how.
+
+```sh
+quantum-check rules test my-rules.json
+quantum-check code --rules my-rules.json ./my-project
+```
+
 ## Check a very large project
 
 If your project is very large, you can give the tool more time and room:

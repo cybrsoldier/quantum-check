@@ -134,6 +134,10 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 			if item.ReplaceWith != "" && kind != "expiry" {
 				message = strings.TrimSuffix(message, ".") + ". Suggested replacement: " + item.ReplaceWith
 			}
+			if item.RuleSource != "" {
+				note := ruleNote(item)
+				message = strings.TrimSuffix(message, ".") + ". " + strings.ToUpper(note[:1]) + note[1:]
+			}
 			if !item.Ignored && item.IgnoreUntil != "" {
 				ended := endedNote(item)
 				message = strings.TrimSuffix(message, ".") + ". " + strings.ToUpper(ended[:1]) + ended[1:]

@@ -205,6 +205,9 @@ func componentFor(observation engine.Observation) (component, bool) {
 	if len(observation.Risks) != 0 {
 		common = append(common, detail("risks", strings.Join(observation.Risks, ",")))
 	}
+	if observation.RuleSource != "" {
+		common = append(common, detail("ruleSource", observation.RuleSource))
+	}
 	if observation.Fingerprint != "" {
 		common = append(common, detail("fingerprintSha256", observation.Fingerprint))
 	}

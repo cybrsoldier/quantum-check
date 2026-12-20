@@ -38,6 +38,17 @@ type Options struct {
 	// folder or absolute. Nil checks everything, and an empty list nothing.
 	OnlyFiles []string
 
+	// Rules are the rules of other people, from --rules.
+	Rules *Rules
+
+	// System says that the files are a whole installed system, as in a container
+	// image. Folders of the system and of installed packages then count as
+	// copied libraries, and its trusted authorities are counted, not listed.
+	System bool
+
+	// TrustStore lists every authority of a system one by one.
+	TrustStore bool
+
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 }
 
@@ -53,6 +64,7 @@ func (o Options) Valid() bool {
 type scanner struct {
 	ctx       context.Context
 	root      *os.Root
+	files     fs.FS // Takes the place of root when the files are in no folder.
 	run       *engine.Run
 	options   Options
 	work      *sourceScanWork
@@ -64,13 +76,77 @@ type scanner struct {
 	today     string               // The day of the check in UTC, as 2027-06-30.
 	ignore    *ignoreList
 	listed    *listedFiles // Nil without a list.
+	folder    string       // Where root is.
+	probe     *bool        // Only says if a file would be read.
+	system    systemNotes
 }
 
 const fileByteBudgetGap = "file exceeds available byte budget"
 
+// open gives a file of the folder, where a link cannot lead out of it, or of
+// the other files that are checked.
+func (s *scanner) open(name string) (fs.File, error) {
+	if s.files != nil {
+		return s.files.Open(name)
+	}
+	file, err := openInput(s.root, name)
+	if err != nil {
+		return nil, err // A nil *os.File would not be a nil fs.File.
+	}
+	return file, nil
+}
+
 func Scan(ctx context.Context, folder string, options Options, run *engine.Run) error {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		if options.MaxSiteProbeBytes < 0 {
+			return errProbeBudget
+		}
+		return errors.New("could not open the selected source root")
+	}
+	defer root.Close()
+	folderPath, _ := filepath.Abs(folder)
+	return (&scanner{root: root, folder: folder, siteRoot: isSiteSettingsDirectory(filepath.Base(folderPath))}).scan(ctx, options, run)
+}
+
+// ScanFS checks files that are in no folder of this computer, such as those in
+// a container image. Names are paths from the top, without a slash before them.
+func ScanFS(ctx context.Context, files fs.FS, options Options, run *engine.Run) error {
+	return (&scanner{files: files}).scan(ctx, options, run)
+}
+
+// Reads says if a check with these options would read a file with this name.
+func Reads(name string, options Options) bool {
+	reads := false
+	s := scanner{ctx: context.Background(), run: &engine.Run{}, options: options, probe: &reads}
+	if name == IgnoreFile {
+		return true
+	}
+	for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+		if base := path.Base(folder); base == ".git" || base == "node_modules" || engine.SensitiveName(folder) {
+			return false
+		}
+	}
+	if engine.SensitiveName(name) && !isMetadataInput(name) {
+		return false
+	}
+	s.file(name, namedEntry(path.Base(name)))
+	return reads
+}
+
+// A namedEntry is a regular file of which only the name is known.
+type namedEntry string
+
+func (e namedEntry) Name() string             { return string(e) }
+func (namedEntry) IsDir() bool                { return false }
+func (namedEntry) Type() fs.FileMode          { return 0 }
+func (namedEntry) Info() (fs.FileInfo, error) { return nil, fs.ErrNotExist }
+
+var errProbeBudget = errors.New("invalid site settings probe byte budget")
+
+func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) error {
 	if options.MaxSiteProbeBytes < 0 {
-		return errors.New("invalid site settings probe byte budget")
+		return errProbeBudget
 	}
 	if options.MaxSiteProbeBytes == 0 {
 		options.MaxSiteProbeBytes = defaultSiteProbeBytes
@@ -78,11 +154,6 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	if options.MaxIgnoreWildcards <= 0 {
 		options.MaxIgnoreWildcards = defaultIgnoreWildcards
 	}
-	root, err := os.OpenRoot(folder)
-	if err != nil {
-		return errors.New("could not open the selected source root")
-	}
-	defer root.Close()
 
 	run.Budgets["entries"] = int64(options.MaxEntries)
 	run.Budgets["file_bytes"] = options.MaxFileBytes
@@ -101,18 +172,18 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 		"Methods named in a list or a setting are shown apart. A name alone does not prove use.",
 		"Code reachability, computed algorithms and cryptographic behavior at runtime remain unobserved.")
 
-	folderPath, _ := filepath.Abs(folder)
-	siteRoot := isSiteSettingsDirectory(filepath.Base(folderPath))
-	s := scanner{ctx: context.WithValue(ctx, lastMaskKey{}, &lastMask{}), root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx),
-		today: run.StartedAt.UTC().Format(dateFormat)}
+	ctx = context.WithValue(options.Rules.with(ctx), lastMaskKey{}, &lastMask{}) // Both readers of a file share its mask.
+	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
+	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
 	if options.OnlyFiles != nil {
-		s.listFiles(folder)
+		s.listFiles(s.folder)
 	}
 	s.directory(".", 0)
 	if s.work != nil {
 		s.work.fileBytes += uint(s.readBytes)
 	}
+	s.systemReport()
 	if s.listed != nil {
 		s.finishList()
 	} else if run.Coverage.Checked == 0 {
@@ -143,7 +214,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 // readIgnoreFile reads the ignore file at the top of the folder, if there is
 // one. A problem with it becomes a note, and the check goes on without it.
 func (s *scanner) readIgnoreFile() {
-	file, err := openInput(s.root, IgnoreFile)
+	file, err := s.open(IgnoreFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
@@ -184,14 +255,15 @@ func (s *scanner) directory(relative string, depth int) {
 		s.run.Skip(s.locator(relative), "directory depth budget exceeded")
 		return
 	}
-	dir, err := openInput(s.root, relative)
+	opened, err := s.open(relative)
 	if err != nil {
 		s.run.Skip(s.locator(relative), "directory could not be opened within the source root")
 		return
 	}
-	defer dir.Close()
-	info, err := dir.Stat()
-	if err != nil || !info.IsDir() {
+	defer opened.Close()
+	info, err := opened.Stat()
+	dir, listed := opened.(fs.ReadDirFile)
+	if err != nil || !info.IsDir() || !listed {
 		s.run.Skip(s.locator(relative), "directory changed during collection")
 		return
 	}
@@ -248,6 +320,10 @@ func (s *scanner) directory(relative string, depth int) {
 			s.run.Skip(s.locator(name), "symbolic link skipped")
 		case engine.SensitiveName(name) && (entry.IsDir() || !isMetadataInput(name)):
 			s.run.Coverage.Excluded++
+			if s.options.System && inSystemFolder(name) {
+				s.system.secrets++
+				break
+			}
 			s.run.Skip(s.locator(name), "sensitive input name excluded")
 		case entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "node_modules"):
 			s.run.Coverage.Excluded++
@@ -367,6 +443,10 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	if scan == nil && !settings {
 		return
 	}
+	if s.probe != nil {
+		*s.probe = true
+		return
+	}
 	s.run.Coverage.Selected++
 	locator := s.locator(name)
 	if !entry.Type().IsRegular() {
@@ -435,6 +515,11 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	default:
 		s.run.Coverage.Checked++
 	}
+	if !settings && reason != jsEncodingGap && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
+		// The supervised reader of JavaScript knows only the built-in rules.
+		more := s.options.Rules.scan(s.ctx, "javascript", content, findingsLeft-len(observations))
+		observations = append(observations, more...)
+	}
 	where := s.facts(name)
 	where.read(s.ctx, content, settings, append(slices.Clip(observations), named...))
 	for _, observation := range observations {
@@ -463,7 +548,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 }
 
 func (s *scanner) readFile(name string, limit int64, settings, siteDirectory bool) ([]byte, string) {
-	file, err := openInput(s.root, name)
+	file, err := s.open(name)
 	if err != nil {
 		return nil, "file could not be opened within the source root"
 	}
@@ -517,6 +602,10 @@ func (r contextReader) Read(data []byte) (int, error) {
 }
 
 func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
+	if s.probe != nil {
+		*s.probe = true
+		return
+	}
 	s.run.Coverage.Selected++
 	locator := s.locator(name)
 	if !entry.Type().IsRegular() {
@@ -532,7 +621,7 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 		s.stop("observation budget reached")
 		return
 	}
-	file, err := openInput(s.root, name)
+	file, err := s.open(name)
 	if err != nil {
 		s.run.Skip(locator, "metadata file could not be opened within the source root")
 		return
@@ -573,6 +662,9 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 
 // material adds what one block of a file holds.
 func (s *scanner) material(name, locator string, item engine.Observation) {
+	if s.options.System && !s.options.TrustStore && s.system.authority(name, item) {
+		return
+	}
 	item.Locator = locator
 	if item.Signature != "" {
 		item.FileExtension = strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))

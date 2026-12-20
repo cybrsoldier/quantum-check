@@ -163,7 +163,9 @@ func shareOf(run *engine.Run, credit bool) shared {
 		Title: "Cryptography in this code", Scope: "A folder of source code", Date: run.StartedAt.UTC().Format("2 January 2006, 15:04 UTC"),
 		Tool: "Quantum Check " + run.Build, Revision: run.SourceRevision, Limits: run.Limitations, Credit: credit, Mail: run.Mode == "mail",
 	}
-	if run.Mode != "code" {
+	if run.Mode == "image" {
+		out.Title, out.Scope = "Cryptography in this container image", "The files of a container image"
+	} else if run.Mode != "code" {
 		out.Title, out.Scope = "Cryptography of "+run.Target, run.Target
 	}
 	counts, groups := map[string]int{}, map[string][]group{}

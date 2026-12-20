@@ -41,6 +41,9 @@ type QuestionCounts struct {
 }
 
 func officialQuestionCounts(mode string) (QuestionCounts, error) {
+	if mode == "image" {
+		mode = "code" // It reads the same kinds of files.
+	}
 	var file questionList
 	if err := json.Unmarshal(questionFile, &file); err != nil {
 		return QuestionCounts{}, err

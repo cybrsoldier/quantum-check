@@ -32,13 +32,13 @@ func isHelmValues(name string) bool {
 // tells it, because apiVersion is at the top. Other YAML files do not count
 // towards the budgets and are no gap, however large they are.
 func (s *scanner) kubernetesInput(name string, entry os.DirEntry) bool {
-	if isHelmValues(name) {
-		return true
+	if isHelmValues(name) || s.probe != nil {
+		return true // A name alone cannot say more.
 	}
 	if !entry.Type().IsRegular() {
 		return false
 	}
-	file, err := openInput(s.root, name)
+	file, err := s.open(name)
 	if err != nil {
 		return false
 	}

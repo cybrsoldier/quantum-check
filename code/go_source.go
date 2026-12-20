@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -124,6 +125,9 @@ var goCallPackages = func() map[string]bool {
 	return packages
 }()
 
+// goMajor is the last part of the path of a later version, as in /v2.
+var goMajor = regexp.MustCompile(`^v[0-9]+$`)
+
 func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
 	if ctx.Err() != nil {
 		return nil, false, sourceDeadlineGap
@@ -137,6 +141,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return nil, false, gap
 		}
 	}
+	more := rulesFor(ctx, "go")
 	imports := map[string]string{}
 	hybrid := false
 	for _, item := range file.Imports {
@@ -145,10 +150,13 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		}
 		path, err := strconv.Unquote(item.Path.Value)
 		hybrid = hybrid || err == nil && (strings.Contains(path, "mlkem") || goDraft(path))
-		if err != nil || !goCallPackages[path] {
+		if err != nil || !goCallPackages[path] && !more.modules[path] {
 			continue
 		}
 		name := path[strings.LastIndexByte(path, '/')+1:]
+		if folder := strings.TrimSuffix(path, "/"+name); more.modules[path] && goMajor.MatchString(name) {
+			name = folder[strings.LastIndexByte(folder, '/')+1:] // example.com/seal/v2 is seal.
+		}
 		if item.Name != nil {
 			name = item.Name.Name
 		}
@@ -215,6 +223,13 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			item = goKeySize(rule, call, imports).observation("go", line)
 		case path == "crypto/tls" && goNames[sel.Sel.Name]:
 			return true
+		case more.calls[path+"."+sel.Sel.Name].source != "":
+			rule = more.calls[path+"."+sel.Sel.Name]
+			if hidden[pkg.Name] {
+				rule.result, rule.reason = engine.Unknown, twoMeanings
+			}
+			hybrid = hybrid || rule.algorithm == "ML-KEM"
+			item = rule.observation("go", line)
 		case goCrypto[path] != "":
 			item = sourceCue("go", goCrypto[path], line)
 			item.Variant = goVariants[path+"."+sel.Sel.Name]

@@ -376,7 +376,11 @@ type fileFacts struct {
 }
 
 func (s *scanner) facts(name string) fileFacts {
-	return fileFacts{name: name, context: fileContext(name), today: s.today, ignore: s.ignore.match(s.ctx, name)}
+	context := fileContext(name)
+	if context == "" && s.options.System && inSystemFolder(name) {
+		context = "vendored"
+	}
+	return fileFacts{name: name, context: context, today: s.today, ignore: s.ignore.match(s.ctx, name)}
 }
 
 // read adds what the file itself says: its marks and its lines. A finding in

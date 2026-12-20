@@ -56,7 +56,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		writeChain(&output, run, entry, chains)
 	}
 
-	if run.Mode == "code" {
+	if readsFiles(run.Mode) {
 		// What is weak today comes before what a quantum computer could break.
 		// A new method is unknown in the JSON report too, since code cannot show
 		// that it is in use. Here it gets its own part, so it is not taken for a
@@ -106,7 +106,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		writePlainMail(&output, run)
 		writeGaps(&output, run)
 	}
-	if run.Mode == "code" {
+	if readsFiles(run.Mode) {
 		if list := nextSteps(run); len(list) != 0 {
 			fmt.Fprintf(&output, "\nnext steps\n")
 			for i, step := range list {
@@ -125,6 +125,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	_, err := output.WriteTo(w)
 	return err
 }
+
+// readsFiles says if a kind of check reads files and lists findings.
+func readsFiles(mode string) bool { return mode == "code" || mode == "image" }
 
 func writeGaps(output *bytes.Buffer, run *engine.Run) {
 	for _, gap := range run.Coverage.Skipped {
@@ -165,6 +168,9 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	case observation.Result == engine.Unknown && (observation.Algorithm == "MD5" || observation.Algorithm == "SHA-1"):
 		note = " · weak today if it protects something" + note
 	}
+	if observation.RuleSource != "" {
+		note += " · " + ruleNote(observation)
+	}
 	if !observation.Ignored && observation.IgnoreUntil != "" {
 		note += " · " + endedNote(observation)
 	}
@@ -182,6 +188,11 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	if observation.ReplaceWith != "" {
 		fmt.Fprintf(output, "    Suggested replacement: %s\n", observation.ReplaceWith)
 	}
+}
+
+// ruleNote says that a finding is from the rules of somebody else.
+func ruleNote(item engine.Observation) string {
+	return "found by the rule file " + item.RuleSource + ", not by a rule of Quantum Check"
 }
 
 func untilNote(item engine.Observation) string {
