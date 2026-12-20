@@ -119,9 +119,10 @@ CONF
 wait_for 18022
 agreed() {
   ssh -v -p 18022 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -F /dev/null "$@" 127.0.0.1 true 2>&1 |
-    sed -n 's/.*kex: algorithm: //p'
+    tr -d '\r' | sed -n 's/.*kex: algorithm: //p'
 }
-[ "$(agreed)" = mlkem768x25519-sha256 ] || fail "openssh: no post quantum key exchange"
+got=$(agreed) || true
+[ "$got" = mlkem768x25519-sha256 ] || fail "openssh: the key exchange is ${got:-missing}"
 case "$(agreed -o KexAlgorithms=diffie-hellman-group14-sha1)" in
   diffie*) fail "openssh takes a SHA-1 key exchange" ;;
 esac

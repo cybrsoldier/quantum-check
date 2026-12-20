@@ -24,7 +24,7 @@ source=${QUANTUM_CHECK_DOWNLOADS:-https://github.com/cybrsoldier/quantum-check/r
 
 work=$(mktemp -d "$RUNNER_TEMP/quantum-check.XXXXXX") || stopped "no room for temporary files"
 keep= # Only the SARIF file is for later steps.
-# shellcheck disable=SC2329 # It runs at the end.
+# shellcheck disable=SC2317,SC2329 # It runs at the end.
 clean_up() {
   local file
   for file in "$work"/*; do
