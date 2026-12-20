@@ -70,13 +70,23 @@ var goCalls = func() map[string]sourceRule {
 	add("crypto/ecdsa", "GenerateKey", atRisk("ECC", "", "key_generation", jsKeyGeneration))
 	add("crypto/ecdsa", "Sign SignASN1 Verify VerifyASN1", atRisk("ECC", "", "signature", classicalSignature))
 	add("crypto/elliptic", "GenerateKey", atRisk("ECC", "", "key_generation", jsKeyGeneration))
-	add("crypto/ed25519", "GenerateKey NewKeyFromSeed", atRisk("Ed25519", "", "key_generation", jsKeyGeneration))
+	add("crypto/ed25519", "GenerateKey", atRisk("Ed25519", "", "key_generation", jsKeyGeneration))
+	add("crypto/ed25519", "NewKeyFromSeed", atRisk("Ed25519", "", "signature", classicalSignature).loading())
 	add("crypto/ed25519", "Sign Verify VerifyWithOptions", atRisk("Ed25519", "", "signature", classicalSignature))
 	add("crypto/dsa", "GenerateKey", atRisk("DSA", "", "key_generation", jsKeyGeneration))
 	add("crypto/dsa", "Sign Verify", atRisk("DSA", "", "signature", classicalSignature))
 	named := func(path, names, method string) {
 		rule, _ := postQuantumMethod(method)
-		add(path, names, rule)
+		for _, name := range strings.Fields(names) {
+			switch {
+			case strings.HasPrefix(name, "GenerateKey"):
+				add(path, name, rule.making())
+			case strings.HasPrefix(name, "New"):
+				add(path, name, rule.loading())
+			default:
+				add(path, name, rule)
+			}
+		}
 	}
 	for _, size := range []string{"512", "768", "1024"} {
 		named("crypto/mlkem", "GenerateKey"+size+" NewDecapsulationKey"+size+" NewEncapsulationKey"+size, "ML-KEM-"+size)
@@ -150,6 +160,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 	hidden := goDeclared(ctx, file, imports)
 	var found []engine.Observation
 	overflow := false
+	outer := map[ast.Expr]string{} // What the call around a size such as mldsa.MLDSA65() is for.
 	ast.Inspect(file, func(node ast.Node) bool {
 		if overflow || ctx.Err() != nil {
 			return false
@@ -191,7 +202,11 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 					return true
 				}
 			} else if path == "crypto/mldsa" && rule.parameter == "" && goSized(call) {
+				outer[call.Args[0]] = rule.purpose
 				return true // mldsa.GenerateKey(mldsa.MLDSA65()) is one finding, with its size.
+			}
+			if purpose := outer[call]; purpose != "" {
+				rule.purpose = purpose
 			}
 			if hidden[pkg.Name] {
 				rule.result, rule.reason = engine.Unknown, twoMeanings

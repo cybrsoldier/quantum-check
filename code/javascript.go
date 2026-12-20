@@ -264,6 +264,9 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 		}
 		if owner != namespace {
 			if rule, known := postQuantumMethod(owner[len(nobleName):]); known && nobleCalls[method] {
+				if method == "keygen" {
+					rule = rule.making()
+				}
 				r.add(rule.algorithm, rule.parameter, rule.purpose, rule.result, rule.reason, site, 0)
 			}
 			return
@@ -352,7 +355,8 @@ func nodeKeyRule(name string) (sourceRule, bool) {
 	case "dh":
 		return diffieHellman(0), true
 	}
-	return postQuantumMethod(name)
+	method, known := postQuantumMethod(name)
+	return method.making(), known
 }
 
 // nodeHashRules is what a hash name in a hashing, MAC or signing call shows.

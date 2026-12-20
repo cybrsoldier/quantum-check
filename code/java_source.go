@@ -232,10 +232,14 @@ func javaKey(name, purpose, reason string) []sourceRule {
 	case "ED448", "X448":
 		algorithm, parameter = "ECC", strings.ToLower(name)
 	default:
-		if method, known := postQuantumMethod(name); known {
-			return []sourceRule{method}
+		method, known := postQuantumMethod(name)
+		if !known {
+			return nil
 		}
-		return nil
+		if purpose == "key_generation" {
+			method = method.making()
+		}
+		return []sourceRule{method}
 	}
 	return []sourceRule{atRisk(algorithm, parameter, purpose, reason)}
 }

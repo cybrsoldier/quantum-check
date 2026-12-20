@@ -228,7 +228,7 @@ func (r sourceRule) loaded() sourceRule {
 	} else {
 		r.purpose, r.reason = "signature", classicalSignature
 	}
-	return r
+	return r.loading()
 }
 
 // csharpNamed reads the method from the first argument, such as
@@ -257,11 +257,19 @@ func (s *boundSource) csharpNamed(path string, first sourceArgument, arguments [
 	general := map[string]string{"MLKem": "ML-KEM", "MLDsa": "ML-DSA", "SlhDsa": "SLH-DSA", "CompositeMLDsa": "ML-DSA"}[class]
 	if named && !strings.Contains(csharpFormats, " "+method) {
 		if rule, known := postQuantumMethod(csharpMethodName(class, first.text)); known {
-			return []sourceRule{rule}
+			return []sourceRule{made(method, rule)}
 		}
 	}
 	rule, _ := postQuantumMethod(general)
-	return []sourceRule{rule}
+	return []sourceRule{made(method, rule)}
+}
+
+// made says if a call of a new method makes a key or reads one.
+func made(call string, rule sourceRule) sourceRule {
+	if call == "GenerateKey" {
+		return rule.making()
+	}
+	return rule.loading()
 }
 
 // csharpMethodName gives the usual name of a parameter set: MLKem768 is

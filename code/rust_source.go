@@ -485,7 +485,52 @@ func (s *boundSource) rustConstant(value sourceArgument) (string, bool) {
 	return value.text, value.dotted || len(s.names[value.text]) != 0 || strings.ToUpper(value.text) == value.text
 }
 
+// rustMakes are the members that make a key. The ones that read a key start
+// with the words of rustReads.
+var (
+	rustMakes = wordSet("random random_unprefixed random_with_salt_len generate generate_fips generate_pkcs8 generate_deterministic " +
+		"key_gen key_gen_internal slh_keygen_internal keypair")
+	rustReads = []string{"from_", "private_key_from_", "public_key_from_", "read_"}
+)
+
+// rustPurpose tells a call that makes or reads a key from one that uses it. A
+// classical key exchange stays one, since that is all its keys are for.
+func rustPurpose(path string, rules []sourceRule) []sourceRule {
+	owner, member := path[:strings.LastIndexByte(path, '.')], path[strings.LastIndexByte(path, '.')+1:]
+	makes, reads := rustMakes[member], false
+	for _, start := range rustReads {
+		reads = reads || strings.HasPrefix(member, start)
+	}
+	switch owner {
+	case "slh_dsa.SigningKey":
+		makes = makes || member == "new"
+	case "slh_dsa.VerifyingKey", "aws_lc_rs.kem.DecapsulationKey", "aws_lc_rs.kem.EncapsulationKey":
+		reads = reads || member == "new" || member == "try_from"
+	}
+	reads = reads || path == "slh_dsa.SigningKey.new_from_slice"
+	for i, rule := range rules {
+		exchange := rule.purpose == "key_establishment" && !engine.NewMethod(rule.algorithm) && rule.algorithm != "Kyber"
+		switch rule.algorithm {
+		case "", "MD5", "SHA-1", "DH":
+			continue
+		}
+		if exchange {
+			continue
+		}
+		if makes {
+			rules[i] = rule.making()
+		} else if reads {
+			rules[i] = rule.loading()
+		}
+	}
+	return rules
+}
+
 func (s *boundSource) rustRules(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
+	return rustPurpose(path, s.rustFound(path, call, arguments))
+}
+
+func (s *boundSource) rustFound(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
 	item, known := rustCalls[path]
 	if !known {
 		return nil

@@ -45,9 +45,9 @@ var pythonCalls = func() map[string]sourceRule {
 	for module, sizes := range map[string][]string{"mlkem.MLKEM": {"768", "1024"}, "mldsa.MLDSA": {"44", "65", "87"}} {
 		for _, size := range sizes {
 			rule, _ := postQuantumMethod(module[strings.IndexByte(module, '.')+1:] + size)
-			calls[pythonAsymmetric+module+size+"PrivateKey.generate"] = rule
-			calls[pythonAsymmetric+module+size+"PrivateKey.from_seed_bytes"] = rule
-			calls[pythonAsymmetric+module+size+"PublicKey.from_public_bytes"] = rule
+			calls[pythonAsymmetric+module+size+"PrivateKey.generate"] = rule.making()
+			calls[pythonAsymmetric+module+size+"PrivateKey.from_seed_bytes"] = rule.loading()
+			calls[pythonAsymmetric+module+size+"PublicKey.from_public_bytes"] = rule.loading()
 		}
 	}
 	for _, library := range []string{"Crypto.", "Cryptodome."} {

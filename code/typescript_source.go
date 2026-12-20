@@ -301,6 +301,9 @@ func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sour
 		if !known || !nobleCalls[method] {
 			return nil
 		}
+		if method == "keygen" {
+			rule = rule.making()
+		}
 		return []sourceRule{rule}
 	}
 	method := strings.TrimPrefix(path, "crypto.")
