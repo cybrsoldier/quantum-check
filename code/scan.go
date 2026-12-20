@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -54,7 +55,9 @@ type scanner struct {
 	readBytes int64
 	siteRoot  bool
 	stopped   bool
-	today     string // The day of the check in UTC, as 2027-06-30.
+	names     []engine.Observation // Added last, so they never take the room of other findings.
+	namesLeft int                  // Names that had no room in the report.
+	today     string               // The day of the check in UTC, as 2027-06-30.
 	ignore    *ignoreList
 }
 
@@ -90,11 +93,12 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
 		"Binary site files and site files with no supported directive in the initial probe are outside settings coverage.",
 		"Dependency evidence describes declarations or lockfile entries. Runtime loading is unobserved.",
+		"Methods named in a list or a setting are shown apart. A name alone does not prove use.",
 		"Code reachability, computed algorithms and cryptographic behavior at runtime remain unobserved.")
 
 	folderPath, _ := filepath.Abs(folder)
 	siteRoot := isSiteSettingsDirectory(filepath.Base(folderPath))
-	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx),
+	s := scanner{ctx: context.WithValue(ctx, lastMaskKey{}, &lastMask{}), root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx),
 		today: run.StartedAt.UTC().Format(dateFormat)}
 	s.readIgnoreFile()
 	s.directory(".", 0)
@@ -103,6 +107,16 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	}
 	if run.Coverage.Checked == 0 {
 		run.Skip(engine.WholeTree, engine.NothingToCheck)
+	}
+	for i, name := range s.names {
+		if len(run.Observations) >= options.MaxFindings {
+			s.namesLeft += len(s.names) - i
+			break
+		}
+		run.Add(name)
+	}
+	if s.namesLeft != 0 {
+		run.Limitations = append(run.Limitations, fmt.Sprintf("%d methods that are only named were left out, because the observations budget was reached. Set it with --max-findings.", s.namesLeft))
 	}
 	unread := 0
 	for _, item := range run.Observations {
@@ -356,7 +370,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		return
 	}
 
-	var observations []engine.Observation
+	var observations, named []engine.Observation
 	var overflow bool
 	findingsLeft := s.options.MaxFindings - len(s.run.Observations)
 	if settings {
@@ -372,6 +386,14 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		}
 	} else {
 		observations, overflow, reason = scan(content, findingsLeft)
+		if language := sourceLanguage(name); language != "" && !overflow {
+			uses, names := namedMethods(s.ctx, content, language, observations)
+			room := findingsLeft - len(observations)
+			overflow = len(uses) > room
+			observations = append(observations, uses[:min(len(uses), room)]...)
+			named = names
+			sort.SliceStable(observations, func(i, j int) bool { return observations[i].Line < observations[j].Line })
+		}
 	}
 	if s.ctx.Err() != nil && reason == "" {
 		reason = sourceDeadlineGap
@@ -385,7 +407,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		s.run.Coverage.Checked++
 	}
 	where := s.facts(name)
-	where.read(s.ctx, content, settings, observations)
+	where.read(s.ctx, content, settings, append(slices.Clip(observations), named...))
 	for _, observation := range observations {
 		if s.work != nil {
 			s.work.findings++
@@ -393,6 +415,15 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		observation.Locator = locator
 		where.annotate(&observation)
 		s.run.Add(observation)
+	}
+	for _, name := range named {
+		if len(s.names) >= s.options.MaxFindings {
+			s.namesLeft++
+			continue
+		}
+		name.Locator = locator
+		where.annotate(&name)
+		s.names = append(s.names, name)
 	}
 	if overflow {
 		s.stop("observation budget reached")

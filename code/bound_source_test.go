@@ -34,6 +34,9 @@ func found(t *testing.T, file, source string) []string {
 	}
 	list := []string{}
 	for _, item := range run.Observations {
+		if item.Kind == engine.Named {
+			continue // See names_test.go.
+		}
 		detail := strings.TrimSpace(item.Parameter)
 		if detail == "" && item.Bits != 0 {
 			detail = fmt.Sprint(item.Bits)

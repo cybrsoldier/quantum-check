@@ -36,7 +36,7 @@ const (
 func Replacement(item Observation) string {
 	if item.Result != AtRisk && item.Result != Unknown || NamesNewMethod(item) ||
 		item.Reason == DraftReason || item.Reason == HybridReason || NewMethod(item.Algorithm) || item.Purpose == "dependency_inventory" ||
-		item.IgnoredBy == "code" {
+		item.IgnoredBy == "code" || item.Kind == Named {
 		return ""
 	}
 	largest := item.Algorithm == "ECC" && item.Bits >= 512

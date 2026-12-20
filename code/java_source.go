@@ -174,10 +174,30 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 		if owner == "javax.crypto.KeyGenerator" {
 			return nil // Most of these make a key for AES.
 		}
-		// "RSA" + x keeps its name.
+		// "RSA" + x keeps its name, and so does KeyUtils.RSA_ALGORITHM.
+		if !arguments[0].quoted && arguments[0].plain {
+			name = javaConstantMethod(arguments[0].text)
+		}
 		return []sourceRule{{algorithm: algorithmName(name), purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
 	}
 	return rules
+}
+
+// javaConstantMethod is the method in the name of a constant from another file,
+// such as RSA in RSA_ALGORITHM or ALGORITHM_RSA. Any other name gives nothing.
+func javaConstantMethod(name string) string {
+	method := ""
+	for _, part := range strings.Split(strings.ToUpper(name), "_") {
+		switch part {
+		case "ALGORITHM", "ALGO", "ALG", "NAME", "KEY", "TYPE", "DEFAULT", "SIGNATURE", "CIPHER", "KEYPAIR", "GENERATOR":
+			continue
+		}
+		if method != "" {
+			method += "-"
+		}
+		method += part
+	}
+	return method
 }
 
 // javaCipher reads the mode and the padding in a name such as

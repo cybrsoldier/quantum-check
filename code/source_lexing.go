@@ -13,8 +13,28 @@ import (
 // Ordinary source strings cannot mask later physical lines. Keep their bytes
 // available as rule arguments while marking their interiors as non-call sites.
 func sourceMask(ctx context.Context, content []byte, language string) ([]byte, []bool) {
-	return sourceMaskComments(ctx, content, language, func(int, int) {})
+	keep, _ := ctx.Value(lastMaskKey{}).(*lastMask)
+	if keep == nil || len(content) == 0 {
+		return sourceMaskComments(ctx, content, language, func(int, int) {})
+	}
+	if keep.content != &content[0] || keep.size != len(content) || keep.language != language || keep.starts == nil {
+		masked, starts := sourceMaskComments(ctx, content, language, func(int, int) {})
+		*keep = lastMask{&content[0], len(content), language, masked, starts}
+	}
+	return keep.masked, keep.starts
 }
+
+// lastMask keeps the mask of the file that is read now, so that two readers of
+// one file need it only once. Nobody changes it.
+type lastMask struct {
+	content  *byte
+	size     int
+	language string
+	masked   []byte
+	starts   []bool
+}
+
+type lastMaskKey struct{}
 
 // sourceMaskComments is sourceMask that also tells where each comment starts
 // and ends.
