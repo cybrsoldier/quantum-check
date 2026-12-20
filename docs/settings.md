@@ -28,8 +28,21 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | Local code and website checks |
 | `--revision` | Empty | Record the commit that was checked, 7 to 64 hexadecimal characters, in the report. | Local code checks |
 | `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | Local code and website checks |
+| `--html` | Off | Save a report to share as one new HTML file. | Local code and website checks |
+| `--picture` | Off | Save a small summary with counts as a new SVG file. | Local code and website checks |
+| `--no-credit` | Off | Leave out the line about Quantum Check at the end of that report and in the picture. | Users of `--html` and `--picture` |
+| `--allow-unknown` | Off | End with exit code 0 and not 2 when something is unknown or could not be checked. With `--fail-on-risk`, a finding at risk that counts still gives 1. The report stays the same. | Local code and website checks |
+| `--only-files` | Off | Check only the files in this list, one path on each line or NUL separated. `-` reads standard input. The JSON report then has `"listed_files_only": true`. | Local code checks |
+| `--files-as-arguments` | Off | Check only the files named after the flags, in the folder you are in. Put `--` before the names. | pre-commit and scripts |
 | `--authorized` | Off | Say that you own the site or have permission to check it. Without it no connection is made. | Website checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
+
+These belong to `quantum-check diff`:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--format` | `text` | `json` prints the same result for a computer to read. |
+| `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
 
 ## Fixed checks and representation limits
 
@@ -46,6 +59,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | SARIF output | Levels are warning or note, and severities are below 7, so GitHub code scanning does not stop a change with its default settings. The destination must be a new file. | Local callers saving a SARIF file and users of the GitHub Action |
 | Ignore file and marks | `.quantum-check-ignore` is read up to `--max-file-bytes`, and a line of more than 64 KiB ends the reading with a note. A reason is kept up to 200 characters, printable characters only. Patterns starting with `!` are not supported. Of the lines that cannot be used, the first 20 are named in the report and the rest are counted. These keep the report readable and the matching simple. | Local code checks |
 | Small RSA keys | Below 2048 bits, following NIST SP 800-131A. The size of a key is read from certificates and public key files, and from source code where the call gives it as a plain number. | Local code checks on certificate and key inputs |
+| Text in the HTML report, the picture and `diff` | Everything from the checked code, a server or a given file is written as text and never as markup. `diff` leaves out control characters and cuts a text after 300 characters. | Users of `--html`, `--picture` and `diff` |
 | Text in GitHub warnings and comments | Line ends, `%`, `:` and `,` are escaped as GitHub asks, and characters that mean something in Markdown are replaced. A comment ends at about 60,000 characters, because GitHub takes 65,536. This keeps text from the checked code from becoming a command or a link. | Users of `--annotations` and `--comment` |
 
 ## Findings that do not count

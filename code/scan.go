@@ -33,6 +33,10 @@ type Options struct {
 	// Patterns with wildcards in the ignore file. Zero selects the default.
 	MaxIgnoreWildcards int
 
+	// OnlyFiles limits the check to these paths. They are relative to the
+	// folder or absolute. Nil checks everything, and an empty list nothing.
+	OnlyFiles []string
+
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 }
 
@@ -56,6 +60,7 @@ type scanner struct {
 	stopped   bool
 	today     string // The day of the check in UTC, as 2027-06-30.
 	ignore    *ignoreList
+	listed    *listedFiles // Nil without a list.
 }
 
 const fileByteBudgetGap = "file exceeds available byte budget"
@@ -97,11 +102,16 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx),
 		today: run.StartedAt.UTC().Format(dateFormat)}
 	s.readIgnoreFile()
+	if options.OnlyFiles != nil {
+		s.listFiles(folder)
+	}
 	s.directory(".", 0)
 	if s.work != nil {
 		s.work.fileBytes += uint(s.readBytes)
 	}
-	if run.Coverage.Checked == 0 {
+	if s.listed != nil {
+		s.finishList()
+	} else if run.Coverage.Checked == 0 {
 		run.Skip(engine.WholeTree, engine.NothingToCheck)
 	}
 	unread := 0
@@ -174,7 +184,10 @@ func (s *scanner) directory(relative string, depth int) {
 
 	remaining := s.options.MaxEntries - s.run.Coverage.Visited
 	entries := make([]os.DirEntry, 0)
-	for len(entries) <= remaining {
+	if s.listed != nil {
+		entries = s.listedEntries(relative)
+	}
+	for s.listed == nil && len(entries) <= remaining {
 		if s.ctx.Err() != nil {
 			s.stop("scan deadline reached")
 			return

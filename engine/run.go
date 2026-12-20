@@ -203,6 +203,11 @@ type Run struct {
 	// --include-tests and --include-vendored.
 	Counted []string `json:"counted_contexts,omitempty"`
 
+	// ListedOnly says that the check was limited to a list of files, from
+	// --only-files, and Listed has their locators.
+	ListedOnly bool     `json:"listed_files_only,omitempty"`
+	Listed     []string `json:"listed_files,omitempty"`
+
 	// CountNames makes methods that are only named count, from --count-names.
 	CountNames bool `json:"count_names,omitempty"`
 }
@@ -240,14 +245,15 @@ func (r *Run) Status(failOnRisk bool) int {
 			return 2
 		}
 	}
-	if failOnRisk {
-		for _, item := range r.Observations {
-			if item.Result == AtRisk && r.Gates(item) {
-				return 1
-			}
-		}
+	if failOnRisk && r.AtRisk() {
+		return 1
 	}
 	return 0
+}
+
+// AtRisk says if a finding at risk can change the exit code.
+func (r *Run) AtRisk() bool {
+	return slices.ContainsFunc(r.Observations, func(item Observation) bool { return item.Result == AtRisk && r.Gates(item) })
 }
 
 // Counts says if a finding counts as one in the code that is checked: it is

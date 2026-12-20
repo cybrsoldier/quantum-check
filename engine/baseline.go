@@ -98,6 +98,21 @@ func (u unreadPlaces) has(locator string) bool {
 	}
 }
 
+// Unread gives a function that says if a check did not read a file.
+func (c Coverage) Unread() func(locator string) bool { return c.unread().has }
+
+// LooksAt gives a function that says if a file is in the scope of this check.
+func (r *Run) LooksAt() func(locator string) bool {
+	if !r.ListedOnly {
+		return func(string) bool { return true }
+	}
+	names := make(map[string]bool, 2*len(r.Listed))
+	for _, name := range r.Listed {
+		names[name], names[Locator(name, false)] = true, true
+	}
+	return func(locator string) bool { return names[locator] || names[Locator(locator, false)] }
+}
+
 // Empty says that there is nothing to compare with.
 func (b *Baseline) Empty() bool { return len(b.found) == 0 }
 
@@ -138,14 +153,14 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 	if r.Coverage.stopped() {
 		return known, unsure
 	}
-	unread := r.Coverage.unread()
+	unread, listed := r.Coverage.unread(), r.LooksAt()
 	for i := len(baseline.found) - 1; i >= 0; i-- { // Of identical lines, the last ones are gone.
 		item := baseline.found[i]
 		if left[item.MatchKey] == 0 {
 			continue
 		}
 		left[item.MatchKey]--
-		if item.Result != AtRisk || !r.Counts(item) || unread.has(item.Locator) {
+		if item.Result != AtRisk || !r.Counts(item) || unread.has(item.Locator) || !listed(item.Locator) {
 			continue
 		}
 		gone := Gone{Line: max(item.Line, 0), Locator: item.Locator, Algorithm: plainly(item.Algorithm)}

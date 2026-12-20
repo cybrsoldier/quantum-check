@@ -1,0 +1,28 @@
+# Quantum Check in GitLab CI/CD. Copy this job into .gitlab-ci.yml.
+quantum-check:
+  image: debian:trixie-slim
+  variables:
+    QUANTUM_CHECK_VERSION: "0.9.0"
+    # Add --fail-on-risk to stop a pipeline that has something at risk.
+    QUANTUM_CHECK_OPTIONS: "--timeout 5m --allow-unknown"
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl
+    - case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+    - name="quantum-check_${QUANTUM_CHECK_VERSION}_linux_${arch}"
+    - source="${QUANTUM_CHECK_DOWNLOADS:-https://github.com/cybrsoldier/quantum-check/releases/download}/v${QUANTUM_CHECK_VERSION}"
+    - work="$(mktemp -d)"
+    - curl -fsSL --retry 3 -o "$work/$name.tar.gz" "$source/$name.tar.gz"
+    - curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$source/SHA256SUMS"
+    # The job stops here when the download is not the one of the release.
+    - (cd "$work" && grep -F " $name.tar.gz" SHA256SUMS > expected && sha256sum -c expected)
+    - tar -xzf "$work/$name.tar.gz" -C "$work"
+    - rm -f quantum-check-report.html quantum-check.sarif
+    - '"$work/$name/quantum-check" code --show-paths --html quantum-check-report.html --sarif quantum-check.sarif $QUANTUM_CHECK_OPTIONS .'
+  artifacts:
+    when: always
+    paths:
+      - quantum-check-report.html
+      - quantum-check.sarif
+    # With GitLab Ultimate, this also shows the findings on the Security tab:
+    # reports:
+    #   sarif: quantum-check.sarif

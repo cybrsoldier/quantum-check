@@ -1,0 +1,8 @@
+- id: quantum-check
+  name: Quantum Check
+  description: Find RSA, elliptic curves, weak TLS settings and old hashes in the files of a commit.
+  entry: quantum-check code --show-paths --allow-unknown --timeout 2m --files-as-arguments
+  language: golang
+  # The -- keeps a file name that starts with a dash from being read as an option.
+  args: [--fail-on-risk, --]
+  require_serial: true
