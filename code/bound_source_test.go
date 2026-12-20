@@ -324,6 +324,40 @@ func TestBoundSourceStaysQuick(t *testing.T) {
 		"Rust hashes":              {"a.rs", fill(strings.Repeat("#", 300) + "\"")},
 		"Rust characters":          {"a.rs", fill("'a '\\ '\\u{1 ")},
 		"Rust nested comments":     {"a.rs", fill("/*") + fill("*/")},
+		"C calls in calls":         {"a.c", "#include <openssl/rsa.h>\n" + fill("RSA_sign(")},
+		"C calls with places":      {"a.c", "#include <openssl/evp.h>\n" + fill("EVP_MD_fetch(a,")},
+		"C short calls in calls":   {"a.c", "#include <openssl/hmac.h>\n" + fill("HMAC(")},
+		"C late places":            {"a.c", "#include <openssl/hmac.h>\n" + fill("HMAC_Init(")},
+		"C includes":               {"a.c", fill("#include <openssl/rsa.h>\n")},
+		"C open includes":          {"a.c", fill("#include <")},
+		"C one long include":       {"a.c", "#include <openssl/" + fill("a") + ">\n"},
+		"C defines":                {"a.c", fill("#define RSA_sign \\\n")},
+		"C one long define":        {"a.c", "#define A " + fill("a \\\n\"b\" 'c' ")},
+		"C open conditions":        {"a.c", fill("#if 0\n")},
+		"C closed conditions":      {"a.c", fill("#if 0\n#endif\n")},
+		"C conditions with text":   {"a.c", fill("#if 0\n\"a\n#else\n'")},
+		"C raw strings":            {"a.cc", fill("R\"abcdefgh(") + fill(")abcdefgi\"")},
+		"C closed raw strings":     {"a.cc", fill("u8R\"a(b)a\" ")},
+		"C joined lines":           {"a.c", "//" + fill("\\\n") + fill("\"\\\n")},
+		"C numbers":                {"a.c", fill("1'2'3") + " " + fill("1'")},
+		"C declarations":           {"a.c", "#include <openssl/rsa.h>\n" + fill("int RSA_sign(int a);")},
+		"C names":                  {"a.cc", fill("a::b::") + "c();" + fill("::")},
+		"C blanks before signs":    {"a.c", fill("                    #\n")},
+		"PHP pages":                {"a.php", fill("<?php a(); ?> b ")},
+		"PHP page without code":    {"a.php", fill("<?ph ")},
+		"PHP long texts":           {"a.php", "<?php " + fill("<<<A\nb\nA;\n")},
+		"PHP open long texts":      {"a.php", "<?php " + fill("<<<A ") + "\n" + fill("<<<AB\nA ")},
+		"PHP one long text name":   {"a.php", "<?php " + fill("<<<") + fill("A") + "\n" + fill("A\n")},
+		"PHP uses":                 {"a.php", "<?php " + numbered("use phpseclib3\\A%d;", size/24) + strings.Repeat("A1::createKey();", size/32)},
+		"PHP open uses":            {"a.php", "<?php " + fill("use a\\{b, ")},
+		"PHP one long use":         {"a.php", "<?php use phpseclib3" + fill("\\a") + "\\{" + fill("b,") + "};"},
+		"PHP calls in calls":       {"a.php", "<?php " + fill("openssl_sign(")},
+		"PHP hashes in hashes":     {"a.php", "<?php " + fill("hash(")},
+		"PHP options":              {"a.php", "<?php " + fill("openssl_pkey_new(['a'=>[")},
+		"PHP short calls":          {"a.php", "<?php " + fill("md5(")},
+		"PHP classes":              {"a.php", "<?php " + fill("class A{") + fill("}")},
+		"PHP namespaces":           {"a.php", "<?php " + fill("namespace a;use phpseclib3\\Crypt\\RSA;")},
+		"PHP joined texts":         {"a.php", "<?php " + fill("'a'.\"b\".")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			folder := t.TempDir()
@@ -351,13 +385,15 @@ func FuzzBoundSource(f *testing.F) {
 		"import java.security.*; final String A = \"RSA\"; KeyPairGenerator.getInstance(A)", "x = '''\nrsa.generate_private_key(", "\\\n\\", "a?.?.b(",
 		"using System.Security.Cryptography;\n#if A\nvar a = @\"x\"\"\"; var b = \"\"\"\n\"\"\"; RSA.Create(2048);", "using K = System.Security.Cryptography.RSA; K.Create(x)",
 		"use ring::{signature::{self, KeyPair as _}};\n/* /* */ */ let a: &'a str = r#\"\"#; signature::EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)",
+		"#include <openssl/rsa.h>\n#if 0\n'\n#endif\n#define A \\\n1\nint f() { return ::RSA_sign(NID_sha1, R\"x(\n)x\", 1'0, L\"RSA\", f(a)); }",
+		"a <?php use function a\\{b, c as d}; use phpseclib3\\Crypt\\RSA; new \\A(<<<'B'\n x\n B, c: 1); RSA::createKey(1) ?> b <?= openssl_pkey_new(['a' => [1], 'b' => \\C]);",
 		"type H = Hmac<Sha1>; Hmac::<md5::Md5>::new_from_slice(k); RsaPrivateKey::new(&mut rng, 2048usize); b'\\''",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
 		lines := 1 + strings.Count(source, "\n") + strings.Count(source, "\r")
-		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust"} {
+		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust", "c", "php"} {
 			items, _, gap := boundedSource(context.Background(), language)([]byte(source), 50)
 			if gap != "" {
 				t.Fatalf("%s: %s", language, gap)

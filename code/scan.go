@@ -163,7 +163,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	run.Budgets["observations"] = int64(options.MaxFindings)
 	run.Budgets["ignore_wildcards"] = int64(options.MaxIgnoreWildcards)
 	run.Limitations = append(run.Limitations,
-		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust and Go, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
+		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
 		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
@@ -396,6 +396,12 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		scan = s.contextParser(scanCargoManifestContext)
 	case entry.Name() == "Cargo.lock":
 		scan = s.contextParser(scanCargoLockContext)
+	case entry.Name() == "composer.json":
+		scan = s.contextParser(scanComposerContext)
+	case entry.Name() == "composer.lock":
+		scan = s.contextParser(scanComposerLockContext)
+	case entry.Name() == "vcpkg.json":
+		scan = s.contextParser(scanVcpkgContext)
 	case entry.Name() == "go.mod":
 		scan = scanGoManifestContext(s.ctx, "go_mod")
 	case entry.Name() == "go.sum":
@@ -425,6 +431,10 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(s.ctx, "csharp")
 		case ".rs":
 			scan = boundedSource(s.ctx, "rust")
+		case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
+			scan = boundedSource(s.ctx, "c")
+		case ".php":
+			scan = boundedSource(s.ctx, "php")
 		case ".go":
 			scan = s.contextParser(scanGoSource)
 		case ".yaml", ".yml":

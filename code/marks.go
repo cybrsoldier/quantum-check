@@ -65,6 +65,10 @@ func fileContext(name string) string {
 		if context, found := contextFolders[lower]; found {
 			return context
 		}
+		// Projects in C and C++ also keep copied libraries under these names.
+		if sourceLanguage(base) == "c" && (lower == "3rdparty" || lower == "thirdparty") {
+			return "vendored"
+		}
 		// A package of tests, as in shop_integration_tests or nginx-testdata.
 		if slices.ContainsFunc(testEndings, func(end string) bool { return strings.HasSuffix(lower, end) }) {
 			return "test"
@@ -85,6 +89,11 @@ func fileContext(name string) string {
 		}
 	case ".py":
 		if strings.HasPrefix(lower, "test_") || strings.HasSuffix(stem, "_test") {
+			return "test"
+		}
+	case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
+		// As in test_key.c, key_test.cc and key_unittest.cc.
+		if strings.HasPrefix(lower, "test_") || strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, "_unittest") {
 			return "test"
 		}
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
@@ -145,6 +154,10 @@ func sourceLanguage(name string) string {
 		return "terraform"
 	case ".yaml", ".yml":
 		return "kubernetes"
+	case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
+		return "c"
+	case ".php":
+		return "php"
 	}
 	return ""
 }

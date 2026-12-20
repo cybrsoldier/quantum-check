@@ -36,7 +36,7 @@ The first command runs the examples in the file. The second one checks a project
 | --- | --- |
 | `format` | `1` |
 | `name` | The name of the file in reports, up to 80 letters, digits, spaces and `. _ @ / -` |
-| `language` | `python`, `java`, `csharp`, `rust`, `go`, `javascript` or `typescript`. A rule for one of the last two is used for both |
+| `language` | `python`, `java`, `csharp`, `rust`, `go`, `javascript` or `typescript`. A rule for one of the last two is used for both. C, C++ and PHP have no rules from a file yet |
 | `library` | The name that the code imports, such as `acme_seal`, `com.acme.seal`, `Acme.Seal`, `example.com/seal` or `@acme/seal` |
 | `calls` | The whole name of each call. It begins with the library. In Rust, `::` and `.` mean the same. For a call such as `new Signer()`, write the name of the class |
 | `method` | One of the methods below |
