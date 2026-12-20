@@ -501,7 +501,7 @@ It looks for names such as RSA, Diffie-Hellman, elliptic curves, Ed25519, X25519
 
 We would rather say this clearly than have you find out later.
 
-- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
+- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 12 open source projects.
 - **It can point at code nobody uses.** It sees the code, not what runs.
 - **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
