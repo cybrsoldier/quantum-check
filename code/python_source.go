@@ -16,6 +16,8 @@ const namedByArgument = "method named by the first argument"
 // Calls that name a method, by the full name of the call.
 var pythonCalls = func() map[string]sourceRule {
 	calls := map[string]sourceRule{
+		"cryptography.hazmat.primitives.hashes.MD5":             hashRule("MD5"),
+		"cryptography.hazmat.primitives.hashes.SHA1":            hashRule("SHA-1"),
 		pythonAsymmetric + "rsa.generate_private_key":           atRisk("RSA", "", "key_generation", jsKeyGeneration),
 		pythonAsymmetric + "ec.generate_private_key":            atRisk("ECC", "", "key_generation", jsKeyGeneration),
 		pythonAsymmetric + "dsa.generate_private_key":           atRisk("DSA", "", "key_generation", jsKeyGeneration),
@@ -25,17 +27,20 @@ var pythonCalls = func() map[string]sourceRule {
 		pythonAsymmetric + "x448.X448PrivateKey.generate":       atRisk("ECC", "x448", "key_generation", jsKeyGeneration),
 		pythonAsymmetric + "ec.ECDSA":                           atRisk("ECC", "", "signature", classicalSignature),
 		pythonAsymmetric + "ec.ECDH":                            atRisk("ECC", "", "key_establishment", classicalAgreement),
-		pythonAsymmetric + "padding.PSS":                        atRisk("RSA", "", "signature", jsRSASignature),
-		pythonAsymmetric + "padding.OAEP":                       atRisk("RSA", "", "unknown", classicalEncryption),
-		pythonAsymmetric + "padding.PKCS1v15":                   atRisk("RSA", "", "unknown", classicalRSA),
+		pythonAsymmetric + "padding.PSS":                        atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS),
+		pythonAsymmetric + "padding.OAEP":                       atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP),
+		pythonAsymmetric + "padding.PKCS1v15":                   atRisk("RSA", "", "unknown", classicalRSA).padded(paddingPKCS1),
 		pythonAsymmetric + "dh.generate_parameters":             diffieHellman(0),
 		pythonAsymmetric + "dh.DHParameterNumbers":              diffieHellman(0),
-		"oqs.KeyEncapsulation":                                  {reason: namedByArgument},
-		"oqs.Signature":                                         {reason: namedByArgument},
-		"rsa.newkeys":                                           atRisk("RSA", "", "key_generation", jsKeyGeneration),
-		"ecdsa.SigningKey.generate":                             atRisk("ECC", "", "key_generation", jsKeyGeneration),
-		"paramiko.RSAKey.generate":                              atRisk("RSA", "", "key_generation", jsKeyGeneration),
-		"paramiko.ECDSAKey.generate":                            atRisk("ECC", "", "key_generation", jsKeyGeneration),
+		"hmac.new":                   atRisk("", "", "mac", jsLegacyHash),
+		"hmac.HMAC":                  atRisk("", "", "mac", jsLegacyHash),
+		"hmac.digest":                atRisk("", "", "mac", jsLegacyHash),
+		"oqs.KeyEncapsulation":       {reason: namedByArgument},
+		"oqs.Signature":              {reason: namedByArgument},
+		"rsa.newkeys":                atRisk("RSA", "", "key_generation", jsKeyGeneration),
+		"ecdsa.SigningKey.generate":  atRisk("ECC", "", "key_generation", jsKeyGeneration),
+		"paramiko.RSAKey.generate":   atRisk("RSA", "", "key_generation", jsKeyGeneration),
+		"paramiko.ECDSAKey.generate": atRisk("ECC", "", "key_generation", jsKeyGeneration),
 	}
 	for module, sizes := range map[string][]string{"mlkem.MLKEM": {"768", "1024"}, "mldsa.MLDSA": {"44", "65", "87"}} {
 		for _, size := range sizes {
@@ -51,12 +56,12 @@ var pythonCalls = func() map[string]sourceRule {
 		calls[library+"PublicKey.RSA.generate"] = atRisk("RSA", "", "key_generation", jsKeyGeneration)
 		calls[library+"PublicKey.ECC.generate"] = atRisk("ECC", "", "key_generation", jsKeyGeneration)
 		calls[library+"PublicKey.DSA.generate"] = atRisk("DSA", "", "key_generation", jsKeyGeneration)
-		calls[library+"Signature.pkcs1_15.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Signature.pss.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Signature.PKCS1_v1_5.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Signature.PKCS1_PSS.new"] = atRisk("RSA", "", "signature", jsRSASignature)
-		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption)
-		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption)
+		calls[library+"Signature.pkcs1_15.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1)
+		calls[library+"Signature.pss.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS)
+		calls[library+"Signature.PKCS1_v1_5.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1)
+		calls[library+"Signature.PKCS1_PSS.new"] = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS)
+		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP)
+		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1)
 	}
 	for name := range calls {
 		wantedCalls["python"][name[1+strings.LastIndexByte(name, '.'):]] = true
@@ -87,6 +92,19 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 		if rule, known = postQuantumMethod(arguments[0].text); !known {
 			return nil
 		}
+	}
+	if strings.HasPrefix(path, "hmac.") {
+		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one is a finding.
+		name := "digestmod"
+		if path == "hmac.digest" {
+			name = "digest"
+		}
+		text, plain := argument(arguments, name, 2)
+		rule.algorithm = map[string]string{"md5": "MD5", "sha1": "SHA-1", "sha-1": "SHA-1"}[strings.ToLower(text)]
+		if !plain || rule.algorithm == "" {
+			return nil
+		}
+		return []sourceRule{rule}
 	}
 	if strings.HasSuffix(path, ".dh.generate_parameters") {
 		if text, plain := argument(arguments, "key_size", 1); plain {
@@ -286,7 +304,7 @@ func (s *boundSource) pythonImport(word string) bool {
 			if s.acceptWord("as") && s.peek().kind == wordToken {
 				local = s.word(s.next())
 			}
-			s.bind(local, module+"."+name)
+			s.bind(local, within(module, name))
 			if !s.accept(',') {
 				break
 			}

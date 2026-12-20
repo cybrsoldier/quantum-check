@@ -74,14 +74,14 @@ var rustTypes = func() []rustType {
 			"from_pkcs8_encrypted_der from_pkcs8_encrypted_pem read_pkcs1_der_file read_pkcs1_pem_file read_pkcs8_der_file read_pkcs8_pem_file", rustGivenRSA, "", 0},
 		{"rsa.RsaPublicKey", "new new_unchecked new_with_max_size from_pkcs1_der from_pkcs1_pem from_public_key_der from_public_key_pem " +
 			"read_pkcs1_der_file read_pkcs1_pem_file read_public_key_der_file read_public_key_pem_file", rustGivenRSA, "", 0},
-		{"rsa.pkcs1v15.SigningKey", "new new_unprefixed random random_unprefixed", rustRSASignature, "generic", 0},
-		{"rsa.pkcs1v15.VerifyingKey", "new new_unprefixed", rustRSASignature, "generic", 0},
-		{"rsa.pss.SigningKey", "new new_with_salt_len random random_with_salt_len", rustRSASignature, "generic", 0},
-		{"rsa.pss.BlindedSigningKey", "new new_with_salt_len random random_with_salt_len", rustRSASignature, "generic", 0},
-		{"rsa.pss.VerifyingKey", "new new_with_salt_len", rustRSASignature, "generic", 0},
-		{"rsa.Pkcs1v15Sign", "new new_unprefixed", rustRSASignature, "generic", 0},
-		{"rsa.Pss", "new new_with_salt new_blinded new_blinded_with_salt", rustRSASignature, "generic", 0},
-		{"rsa.Oaep", "new new_with_label new_with_mgf_hash", atRisk("RSA", "", "unknown", classicalEncryption), "", 0},
+		{"rsa.pkcs1v15.SigningKey", "new new_unprefixed random random_unprefixed", rustRSASignature.padded(paddingPKCS1), "generic", 0},
+		{"rsa.pkcs1v15.VerifyingKey", "new new_unprefixed", rustRSASignature.padded(paddingPKCS1), "generic", 0},
+		{"rsa.pss.SigningKey", "new new_with_salt_len random random_with_salt_len", rustRSASignature.padded(paddingPSS), "generic", 0},
+		{"rsa.pss.BlindedSigningKey", "new new_with_salt_len random random_with_salt_len", rustRSASignature.padded(paddingPSS), "generic", 0},
+		{"rsa.pss.VerifyingKey", "new new_with_salt_len", rustRSASignature.padded(paddingPSS), "generic", 0},
+		{"rsa.Pkcs1v15Sign", "new new_unprefixed", rustRSASignature.padded(paddingPKCS1), "generic", 0},
+		{"rsa.Pss", "new new_with_salt new_blinded new_blinded_with_salt", rustRSASignature.padded(paddingPSS), "generic", 0},
+		{"rsa.Oaep", "new new_with_label new_with_mgf_hash", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP), "", 0},
 		{"ecdsa.SigningKey", "random", rustKey("ECC", ""), "generic", 0},
 		{"ecdsa.SigningKey", "from_bytes from_slice from_pkcs8_der from_pkcs8_pem from_sec1_der from_sec1_pem", rustSignature("ECC"), "generic", 0},
 		{"ecdsa.VerifyingKey", "from_sec1_bytes from_encoded_point from_affine from_public_key_der from_public_key_pem", rustSignature("ECC"), "generic", 0},
@@ -233,6 +233,17 @@ var rustCalls, rustCrates = func() (map[string]rustType, map[string]bool) {
 	return calls, crates
 }()
 
+// rustModules is every crate, module and type that holds one of the calls.
+var rustModules = func() map[string]bool {
+	modules := map[string]bool{}
+	for path := range rustCalls {
+		for end := strings.LastIndexByte(path, '.'); end > 0; end = strings.LastIndexByte(path[:end], '.') {
+			modules[path[:end]] = true
+		}
+	}
+	return modules
+}()
+
 // The types whose name alone is a cue without a use declaration.
 var rustCues = map[string]string{
 	"Rsa.generate": "RSA", "RsaPrivateKey.new": "RSA",
@@ -266,15 +277,16 @@ const rustUseDepth = 8
 func (s *boundSource) rustUse() bool {
 	look := s.sourceCursor
 	look.pathSeparator() // use ::rsa::RsaPrivateKey;
-	if !s.rustTree(&look, "", 0) || !look.accept(';') {
+	if !s.rustTree(&look, "", "", 0) || !look.accept(';') {
 		return false
 	}
 	s.sourceCursor = look
 	return true
 }
 
-func (s *boundSource) rustTree(c *sourceCursor, prefix string, depth int) bool {
-	path := prefix
+// rustTree reads one branch of the tree. last is the last word of the path so
+// far, which self stands for.
+func (s *boundSource) rustTree(c *sourceCursor, path, last string, depth int) bool {
 	for {
 		token := c.peek()
 		switch token.kind {
@@ -288,7 +300,7 @@ func (s *boundSource) rustTree(c *sourceCursor, prefix string, depth int) bool {
 			}
 			c.next()
 			for !c.accept('}') {
-				if !s.rustTree(c, path, depth+1) {
+				if !s.rustTree(c, path, last, depth+1) {
 					return false
 				}
 				if !c.accept(',') {
@@ -301,13 +313,14 @@ func (s *boundSource) rustTree(c *sourceCursor, prefix string, depth int) bool {
 			word := c.word(token)
 			name := word
 			if word == "self" && path != "" {
-				name = path[strings.LastIndexByte(path, '.')+1:] // use ring::signature::{self};
+				name = last // use ring::signature::{self};
 			} else {
 				if path != "" {
-					path += "."
+					path = within(path, word)
+				} else {
+					path = word
 				}
-				path += word
-				if c.pathSeparator() {
+				if last = word; c.pathSeparator() {
 					continue
 				}
 			}
@@ -566,10 +579,14 @@ func ringMethod(name string) []sourceRule {
 	case name == "ED25519":
 		return []sourceRule{rustSignature("Ed25519")}
 	case strings.HasPrefix(name, "RSA_PKCS1_"), strings.HasPrefix(name, "RSA_PSS_"):
-		if strings.Contains(name, "_SHA1") {
-			return []sourceRule{rustRSASignature, atRisk("SHA-1", "", "signature", jsLegacyHash)}
+		rule := rustRSASignature.padded(paddingPKCS1)
+		if strings.HasPrefix(name, "RSA_PSS_") {
+			rule.padding = paddingPSS
 		}
-		return []sourceRule{rustRSASignature}
+		if strings.Contains(name, "_SHA1") {
+			return []sourceRule{rule, atRisk("SHA-1", "", "signature", jsLegacyHash)}
+		}
+		return []sourceRule{rule}
 	case name == "SHA1_FOR_LEGACY_USE_ONLY":
 		return []sourceRule{hashRule("SHA-1")}
 	case name == "HMAC_SHA1_FOR_LEGACY_USE_ONLY":
@@ -588,8 +605,10 @@ func (s *boundSource) rustToken(first sourceArgument) []sourceRule {
 		return nil
 	}
 	switch name {
-	case "RS256", "RS384", "RS512", "PS256", "PS384", "PS512":
-		return []sourceRule{rustRSASignature}
+	case "RS256", "RS384", "RS512":
+		return []sourceRule{rustRSASignature.padded(paddingPKCS1)}
+	case "PS256", "PS384", "PS512":
+		return []sourceRule{rustRSASignature.padded(paddingPSS)}
 	case "ES256", "ES384":
 		return ringMethod("ECDSA_P" + name[2:])
 	case "EdDSA":

@@ -14,6 +14,15 @@ inputs:
   fail-on-risk:
     description: Set to true to stop the job when something is at risk
     default: "false"
+  annotations:
+    description: Show up to 10 findings at risk as warnings beside the code of a pull request. Set to false to turn them off. They never stop the job
+    default: "true"
+  compare-with-base:
+    description: Set to true to check the version that a pull request starts from as well. Then only findings that the pull request adds count
+    default: "false"
+  comment:
+    description: Set to true to write what a pull request changes in one comment. The job then needs the permission pull-requests write
+    default: "false"
   baseline:
     description: An earlier JSON report of Quantum Check, seen from the root of the repository. Only findings that are not in it stop the job
     default: ""
@@ -22,7 +31,7 @@ inputs:
     default: "--timeout 5m"
   version:
     description: The version of Quantum Check to download
-    default: "0.7.0"
+    default: "0.8.0"
 outputs:
   sarif:
     description: The SARIF file with the findings. Empty when the check could not run
@@ -42,6 +51,11 @@ runs:
         CHECK_OPTIONS: ${{ inputs.options }}
         CHECK_BASELINE: ${{ inputs.baseline }}
         CHECK_VERSION: ${{ inputs.version }}
+        CHECK_ANNOTATIONS: ${{ inputs.annotations }}
+        CHECK_COMPARE: ${{ inputs.compare-with-base }}
+        CHECK_COMMENT: ${{ inputs.comment }}
+        CHECK_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        CHECK_PULL_REQUEST: ${{ github.event.pull_request.number }}
     - if: inputs.code-scanning == 'true' && steps.check.outputs.sarif != ''
       continue-on-error: true
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

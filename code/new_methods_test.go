@@ -155,14 +155,14 @@ func TestNewMethodsInTheReport(t *testing.T) {
 		head, _, _ := strings.Cut(part, "\n")
 		heads = append(heads, head)
 	}
-	if want := []string{"ready", "at_risk", "new_method", "unknown"}; !slices.Equal(heads[1:5], want) ||
+	if want := []string{"ready", "at risk from quantum", "new_method", "unknown"}; !slices.Equal(heads[1:5], want) ||
 		!strings.Contains(parts[2], "· DH ") || !strings.Contains(parts[3], "· ML-KEM ") || !strings.Contains(parts[3], "· SLH-DSA ") ||
 		strings.Contains(parts[3], "Kyber") || strings.Contains(parts[3], "broken.js") || !strings.Contains(parts[4], "· Kyber ") || !strings.Contains(parts[4], "broken.js") ||
 		!strings.Contains(parts[4], "ML-DSA") || strings.Contains(parts[3], "ML-DSA") {
 		t.Fatal(text.String())
 	}
 	raw, err := cbom.Build(run)
-	if err != nil || strings.Count(string(raw), `"primitive": "kem"`) != 2 || strings.Count(string(raw), `"primitive": "signature"`) != 1 || !strings.Contains(string(raw), `"value": "partial"`) ||
+	if err != nil || strings.Count(string(raw), `"primitive": "kem"`) != 2 || strings.Count(string(raw), `"primitive": "signature"`) != 2 || !strings.Contains(string(raw), `"value": "partial"`) ||
 		strings.Count(string(raw), `"primitive": "key-agree"`) != 1 || !strings.Contains(string(raw), `"quantum-check:rules"`) {
 		t.Fatalf("%v %s", err, raw)
 	}

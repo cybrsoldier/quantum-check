@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,7 +19,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.10"
+	RuleVersion = "version-three.11"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -34,6 +35,9 @@ const (
 	DraftReason  = "early draft of a post quantum method found by name; plan to move to the published standard"
 	HybridReason = "possible hybrid: this file also uses ML-KEM or its draft, and both together is a good step; check that they work together"
 )
+
+// EncryptionReason marks a call that encrypts with a public key, or decrypts.
+const EncryptionReason = "classical public key encryption in supported source syntax"
 
 // NamesNewMethod says if a finding names a new method, so nobody has to find
 // out what it is.
@@ -61,36 +65,52 @@ func InterruptionReason(ctx context.Context, fallback string) string {
 }
 
 type Observation struct {
-	ID          string    `json:"id"`
-	Source      string    `json:"source"`
-	Kind        string    `json:"kind"`
-	Confidence  string    `json:"confidence"`
-	Purpose     string    `json:"purpose"`
-	Algorithm   string    `json:"algorithm,omitempty"`
-	Parameter   string    `json:"parameter,omitempty"`
-	Fingerprint string    `json:"fingerprint_sha256,omitempty"`
-	NotBefore   string    `json:"not_before,omitempty"`
-	NotAfter    string    `json:"not_after,omitempty"`
-	Expiry      string    `json:"expiry,omitempty"`
-	Signature   string    `json:"certificate_signature,omitempty"`
-	SelfSigned  bool      `json:"self_signed,omitempty"`
-	Bits        int       `json:"key_bits,omitempty"`
-	Package     string    `json:"package,omitempty"`
-	Version     string    `json:"package_version,omitempty"`
-	Relation    string    `json:"dependency_relation,omitempty"`
-	Locator     string    `json:"locator"`
-	Line        int       `json:"line,omitempty"`
-	ObservedAt  time.Time `json:"observed_at"`
-	Result      string    `json:"result"`
-	Reason      string    `json:"reason"`
+	ID          string `json:"id"`
+	Source      string `json:"source"`
+	Kind        string `json:"kind"`
+	Confidence  string `json:"confidence"`
+	Purpose     string `json:"purpose"`
+	Algorithm   string `json:"algorithm,omitempty"`
+	Parameter   string `json:"parameter,omitempty"`
+	Fingerprint string `json:"fingerprint_sha256,omitempty"`
+	NotBefore   string `json:"not_before,omitempty"`
+	NotAfter    string `json:"not_after,omitempty"`
+	Expiry      string `json:"expiry,omitempty"`
+	Signature   string `json:"certificate_signature,omitempty"`
+	SelfSigned  bool   `json:"self_signed,omitempty"`
+	Bits        int    `json:"key_bits,omitempty"`
+
+	// More about the method, only when the code or the file says it.
+	Variant         string `json:"variant,omitempty"` // Another method than the name alone says, such as SHA-384 or pre-hash.
+	Mode            string `json:"mode,omitempty"`
+	Padding         string `json:"padding,omitempty"` // As CycloneDX names it, so PSS is other.
+	ProtocolVersion string `json:"protocol_version,omitempty"`
+
+	// More about a certificate. The names are there only when asked for.
+	KeyFingerprint string `json:"key_fingerprint_sha256,omitempty"`
+	FileExtension  string `json:"file_extension,omitempty"`
+	Subject        string `json:"certificate_subject,omitempty"`
+	Issuer         string `json:"certificate_issuer,omitempty"`
+
+	Package    string    `json:"package,omitempty"`
+	Version    string    `json:"package_version,omitempty"`
+	Relation   string    `json:"dependency_relation,omitempty"`
+	Locator    string    `json:"locator"`
+	Line       int       `json:"line,omitempty"`
+	ObservedAt time.Time `json:"observed_at"`
+	Result     string    `json:"result"`
+	Risks      []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
+	Reason     string    `json:"reason"`
 
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
 	ReplaceWith  string `json:"replace_with,omitempty"`
+	Fix          string `json:"fix,omitempty"`     // The name for quantum-check fix.
 	Context      string `json:"context,omitempty"` // test, example or vendored
 	Ignored      bool   `json:"ignored,omitempty"`
 	IgnoredBy    string `json:"ignored_by,omitempty"` // comment, file, or code for a call that says so
 	IgnoreReason string `json:"ignore_reason,omitempty"`
+	IgnoreUntil  string `json:"ignore_until,omitempty"` // The last day of the mark. Without ignored it is over.
 	MatchKey     string `json:"match_key,omitempty"`
 	New          *bool  `json:"new,omitempty"` // Set only when a baseline was given.
 }
@@ -102,6 +122,13 @@ type Coverage struct {
 	Excluded int    `json:"excluded"`
 	Skipped  []Skip `json:"skipped,omitempty"`
 }
+
+// WholeTree is the locator of a gap that stopped the whole check of a folder.
+const WholeTree = "source tree"
+
+// NothingToCheck is the reason of that gap when the folder has no file that
+// can be checked.
+const NothingToCheck = "no supported source, manifest, settings or public metadata inputs were checked"
 
 type Skip struct {
 	Locator string `json:"locator"`
@@ -122,6 +149,8 @@ type TLSObservation struct {
 	PublicKeyBits int    `json:"certificate_key_bits,omitempty"`
 	Signature     string `json:"certificate_signature,omitempty"`
 	Fingerprint   string `json:"certificate_sha256,omitempty"`
+	KeyPrint      string `json:"certificate_key_sha256,omitempty"`
+	NotBefore     string `json:"certificate_not_before,omitempty"`
 	NotAfter      string `json:"certificate_not_after,omitempty"`
 	Expiry        string `json:"certificate_expiry,omitempty"`
 	Result        string `json:"key_establishment_result"`
@@ -143,6 +172,7 @@ type Run struct {
 	Profiles       []string         `json:"profiles,omitempty"`
 	Coverage       Coverage         `json:"coverage"`
 	Observations   []Observation    `json:"observations"`
+	Gone           []Gone           `json:"gone,omitempty"` // Set only when a baseline was given.
 	TLS            []TLSObservation `json:"tls,omitempty"`
 	Limitations    []string         `json:"limitations"`
 
@@ -164,6 +194,7 @@ func NewRun(mode, target, build string) *Run {
 func (r *Run) Add(observation Observation) {
 	observation.ID = fmt.Sprintf("observation-%06d", len(r.Observations)+1)
 	observation.ObservedAt = time.Now().UTC()
+	observation.Risks = Risks(observation)
 	r.Observations = append(r.Observations, observation)
 }
 
@@ -217,58 +248,62 @@ func (r *Run) Gates(item Observation) bool {
 	return r.Counts(item) && (item.New == nil || *item.New)
 }
 
+var publicMaterial = map[string]bool{"pem_certificate": true, "der_certificate": true, "pem_public_key": true}
+
 // MatchKey finds the same finding again in a later check, after lines moved
 // or the tool was updated. It is a hash, so it shows no path. content stands
 // for what is found: a digest of the line, or the fingerprint of a
 // certificate or key.
 func MatchKey(item Observation, path, content string) string {
+	algorithm := item.Algorithm
+	if (algorithm == "DSA" || algorithm == "X25519") && publicMaterial[item.Source] {
+		algorithm = "unknown public key algorithm" // The name before 0.8.0, so that old baselines still match.
+	}
 	digest := sha256.New()
-	for _, part := range []string{"quantum-check/v1", item.Source, item.Algorithm, item.Parameter, item.Package, path, content} {
+	for _, part := range []string{"quantum-check/v1", item.Source, algorithm, item.Parameter, item.Package, path, content} {
 		digest.Write([]byte(part))
 		digest.Write([]byte{0})
 	}
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
-// CompareWith marks each finding as new or as one that the baseline has. A
-// key that is there twice matches two findings.
-func (r *Run) CompareWith(baseline map[string]int) (known int) {
-	left := make(map[string]int, len(baseline))
-	for key, count := range baseline {
-		left[key] = count
-	}
-	for i := range r.Observations {
-		item := &r.Observations[i]
-		fresh := true
-		if key := item.MatchKey; key != "" && left[key] > 0 {
-			left[key]--
-			fresh = false
-			known++
-		}
-		item.New = &fresh
-	}
-	return known
-}
-
 var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)
+
+// shownPath says if a path has only characters that are safe in every report.
+func shownPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }
 
 // Locator keeps source names private by default. An explicit local display option
 // exposes only conventional relative paths and still hides known sensitive names.
 func Locator(path string, showPaths bool) string {
-	if showPaths && safePath.MatchString(path) && len(path) <= 240 && !SensitiveName(path) {
+	if showPaths && shownPath(path) && !SensitiveName(path) {
 		return path
 	}
 	digest := sha256.Sum256([]byte(path))
 	return "file-" + hex.EncodeToString(digest[:8])
 }
 
+var hiddenPath = regexp.MustCompile(`^file-[0-9a-f]{16}$`)
+
+// HiddenLocator says if a locator stands for a name that is not shown.
+func HiddenLocator(locator string) bool { return hiddenPath.MatchString(locator) }
+
+// Endings of files that hold secrets, also in .env.local, .envs and key.pem.old
+// but not in Media.Keyframes or App.Environment, and words that say so.
+var (
+	secretEnding = regexp.MustCompile(`(?:^|/)\.env|\.(?:env|pem|key|p12|pfx)s?(?:[^a-z]|$)|\.key(?:store|pair|tab|ring)$|\.npmrc`)
+	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
+	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
+	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go)$`)
+)
+
+// SensitiveName says if a name suggests a secret. Source code that works with
+// secrets, such as SecretKey.java, is code like any other.
 func SensitiveName(path string) bool {
-	for _, part := range strings.Split(strings.ToLower(path), "/") {
-		for _, marker := range []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"} {
-			if strings.Contains(part, marker) {
-				return true
-			}
-		}
+	path = strings.ToLower(path)
+	if !slices.ContainsFunc(secretParts, func(part string) bool { return strings.Contains(path, part) }) {
+		return false // Most names, and quicker than the patterns.
 	}
-	return false
+	folder := path[:strings.LastIndexByte(path, '/')+1]
+	return secretEnding.MatchString(path) || secretWord.MatchString(folder) ||
+		secretWord.MatchString(path) && !sourceEnding.MatchString(path)
 }

@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,17 +15,19 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/cybrsoldier/quantum-check/cbom"
 	"github.com/cybrsoldier/quantum-check/code"
 	"github.com/cybrsoldier/quantum-check/engine"
+	"github.com/cybrsoldier/quantum-check/fixes"
 	"github.com/cybrsoldier/quantum-check/report"
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var version = "0.7.0"
+var version = "0.8.0"
 var revisionPattern = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
@@ -41,6 +42,9 @@ type outputConfig struct {
 	format      string
 	cbomPath    string
 	sarifPath   string
+	annotations string
+	comment     string
+	shown       int
 	failOnRisk  bool
 	revision    string
 	scopeDigest string
@@ -123,8 +127,53 @@ func (active *activeRun) tryRemoveTemporaryCBOM(path string, remove func(string)
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: quantum-check code [flags] <folder>")
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
+	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
 	fmt.Fprintln(w, "       quantum-check version")
 	fmt.Fprintln(w, "Run a command with --help to view its flags.")
+}
+
+// printGuides prints the guides with the given names, or a list of all.
+func printGuides(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("fix", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	forAI := flags.Bool("for-ai", false, "print the guide as a task for an AI coding tool, with the rule to change nothing else")
+	var names []string
+	err := flags.Parse(args)
+	for err == nil && flags.NArg() != 0 { // An option can also come after a name.
+		names = append(names, flags.Arg(0))
+		err = flags.Parse(flags.Args()[1:])
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(stdout, "Usage: quantum-check fix [--for-ai] [name ...]\nPrint how to make a change, test it and undo it. Without a name, list the guides.")
+		flags.SetOutput(stdout)
+		flags.PrintDefaults()
+		return 0
+	} else if err != nil {
+		return commandError(stderr, 3, err.Error()+"; use quantum-check fix --help")
+	}
+	var text strings.Builder
+	for i, name := range names {
+		guide := fixes.Guide(strings.ToLower(name))
+		if guide == "" {
+			return commandError(stderr, 3, fmt.Sprintf("there is no guide with the name %q; choose from: %s", name, strings.Join(fixes.Names(), ", ")))
+		}
+		if i != 0 {
+			text.WriteString("\n")
+		} else if *forAI {
+			text.WriteString(fixes.ForAI)
+		}
+		text.WriteString(guide)
+	}
+	if len(names) == 0 {
+		text.WriteString("Print one with: quantum-check fix <name>\n\n")
+		for _, name := range fixes.Names() {
+			fmt.Fprintf(&text, "  %-12s %s\n", name, fixes.Title(name))
+		}
+	}
+	if _, err := io.WriteString(stdout, text.String()); err != nil {
+		return commandError(stderr, 4, "the guide could not be written")
+	}
+	return 0
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, executable string, active *activeRun) int {
@@ -151,6 +200,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		}
 		fmt.Fprintf(stdout, "quantum-check %s (%s)\n", version, runtime.Version())
 		return 0
+	case "fix":
+		return printGuides(args[1:], stdout, stderr)
 	case "code", "web":
 	default:
 		usage(stderr)
@@ -183,9 +234,15 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		registerBudget(flags, stderr, "javascript-file-timeout", &jsTimeout, true, time.ParseDuration, "per-file duration budget for supervised JavaScript parsing")
 		registerBudget(flags, stderr, "max-depth", &options.MaxDepth, false, parseIntBudget, "source tree depth budget")
 		registerBudget(flags, stderr, "max-findings", &options.MaxFindings, false, parseIntBudget, "observations budget")
+		registerBudget(flags, stderr, "max-ignore-wildcards", &options.MaxIgnoreWildcards, true, parseIntBudget, "patterns with wildcards used from .quantum-check-ignore")
+		flags.BoolVar(&options.CertificateNames, "certificate-names", false, "include the subject and issuer names of certificates, which can show people and internal server names")
 		flags.BoolVar(&options.ShowPaths, "show-paths", false, "include conventional relative paths in local output")
 		flags.StringVar(&output.sarifPath, "sarif", "", "save the at-risk findings to a new SARIF file for GitHub code scanning; turns on --show-paths")
-		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report; findings already in it do not change the exit code")
+		output.shown = report.DefaultAnnotations
+		flags.StringVar(&output.annotations, "annotations", "", "save the at-risk findings to a new file as warnings for a GitHub Actions log; turns on --show-paths")
+		registerBudget(flags, stderr, "max-annotations", &output.shown, true, parseIntBudget, "warnings in the --annotations file; GitHub shows 10 for each step")
+		flags.StringVar(&output.comment, "comment", "", "save the at-risk findings to a new file as a comment for a pull request; turns on --show-paths")
+		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report, or a folder with an earlier version of the code; findings already in it do not change the exit code")
 		flags.BoolVar(&includeTests, "include-tests", false, "count findings in test code and example folders")
 		flags.BoolVar(&includeVendored, "include-vendored", false, "count findings in copied library folders, such as vendor")
 	} else {
@@ -216,7 +273,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	}
 
 	argument := flags.Arg(0)
-	options.ShowPaths = options.ShowPaths || output.sarifPath != ""
+	options.ShowPaths = options.ShowPaths || output.sarifPath != "" || output.annotations != "" || output.comment != ""
 	target := "local source tree"
 	if mode == "web" {
 		host, err := web.ParseTarget(argument)
@@ -233,10 +290,11 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	snapshot.Budgets["interrupt_cleanup_ms"] = cleanup.Milliseconds()
 	snapshot.SourceRevision, snapshot.ScopeDigest = output.revision, output.scopeDigest
 	snapshot.Budgets["deadline_ms"] = timeout.Milliseconds()
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	status := 0
+	status, inventory := 0, ""
 	if mode == "web" {
 		err := scanWebsite(ctx, target, timeout, snapshot)
 		if errors.Is(err, web.ErrScope) {
@@ -247,22 +305,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return commandError(stderr, 4, "website check could not be initialized; verify the website target and check settings")
 		}
 	} else {
-		worker := code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings)
-		active.worker.Store(worker)
 		snapshot.Budgets["javascript_file_ms"] = jsTimeout.Milliseconds()
-		options.JavaScriptParser = func(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
-			fileCtx, cancelFile := context.WithTimeout(ctx, jsTimeout)
-			defer cancelFile()
-			items, overflow, reason := worker.Parse(fileCtx, content, limit)
-			if errors.Is(fileCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-				return nil, false, "JavaScript per-file time limit reached"
-			}
-			return items, overflow, reason
-		}
-		err := code.Scan(ctx, argument, options, snapshot)
-		worker.Close()
-		active.worker.Store(nil)
-		if err != nil {
+		if err := active.scanFolder(ctx, executable, argument, options, jsTimeout, snapshot); err != nil {
 			return commandError(stderr, 4, err.Error()+"; choose a readable directory")
 		}
 	}
@@ -274,7 +318,12 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		snapshot.Counted = append(snapshot.Counted, "vendored")
 	}
 	if output.baseline != "" {
-		compareWithBaseline(snapshot, output.baseline, stderr)
+		compareWithBaseline(snapshot, output.baseline, stderr, func(folder string) (*engine.Run, error) {
+			ctx, cancel := context.WithTimeout(parent, timeout) // The baseline has as much time as the check itself.
+			defer cancel()
+			earlier := engine.NewRun(mode, target, version)
+			return earlier, active.scanFolder(ctx, executable, folder, options, jsTimeout, earlier)
+		})
 	}
 	snapshot.MarkExpiry(expiryDays)
 	snapshot.EndedAt = time.Now().UTC()
@@ -286,6 +335,11 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		if err := active.publisher.Save(output.cbomPath, bytes.NewReader(data)); err != nil {
 			return commandError(stderr, 4, "could not publish CBOM; choose a new file in a writable directory")
 		}
+		if fields, err := cbom.CountFields(data); err == nil {
+			// The line names the option, so only where it would change something.
+			fields.NamesLeftOut = fields.NamesLeftOut && mode == "code" && !options.CertificateNames
+			inventory = fields.Line()
+		}
 	}
 	if status == 0 && output.sarifPath != "" {
 		data, err := report.SARIF(snapshot, folderFromHere(argument))
@@ -296,7 +350,24 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return commandError(stderr, 4, "could not publish the SARIF file; choose a new file in a writable directory")
 		}
 	}
-	if err := report.Write(stdout, snapshot, output.format); err != nil && status == 0 {
+	for _, extra := range []struct {
+		path string
+		data func() []byte
+	}{
+		{output.annotations, func() []byte { return report.Annotations(snapshot, folderFromHere(argument), output.shown) }},
+		{output.comment, func() []byte { return report.Comment(snapshot, folderFromHere(argument)) }},
+	} {
+		if status == 0 && extra.path != "" {
+			if err := active.publisher.Save(extra.path, bytes.NewReader(extra.data())); err != nil {
+				return commandError(stderr, 4, "could not publish the file for GitHub; choose a new file in a writable directory")
+			}
+		}
+	}
+	err := report.Write(stdout, snapshot, output.format)
+	if err == nil && inventory != "" && output.format == "text" {
+		_, err = fmt.Fprintf(stdout, "\n%s\n", inventory)
+	}
+	if err != nil && status == 0 {
 		return commandError(stderr, 4, "report write failed")
 	}
 	if status != 0 {
@@ -305,43 +376,70 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	return snapshot.Status(output.failOnRisk)
 }
 
-// compareWithBaseline marks the findings that an earlier report has. A
+func (active *activeRun) scanFolder(ctx context.Context, executable, folder string, options code.Options, jsTimeout time.Duration, run *engine.Run) error {
+	worker := code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings)
+	active.worker.Store(worker)
+	options.JavaScriptParser = func(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
+		fileCtx, cancelFile := context.WithTimeout(ctx, jsTimeout)
+		defer cancelFile()
+		items, overflow, reason := worker.Parse(fileCtx, content, limit)
+		if errors.Is(fileCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil, false, "JavaScript per-file time limit reached"
+		}
+		return items, overflow, reason
+	}
+	err := code.Scan(ctx, folder, options, run)
+	worker.Close()
+	active.worker.Store(nil)
+	return err
+}
+
+// compareWithBaseline marks the findings that an earlier report has, or an
+// earlier version of the folder, which is then checked in the same way. A
 // baseline that cannot be used gives a warning, and then every finding counts,
 // as it would without one.
-func compareWithBaseline(run *engine.Run, file string, stderr io.Writer) {
+func compareWithBaseline(run *engine.Run, place string, stderr io.Writer, check func(folder string) (*engine.Run, error)) {
 	warn := func(why string) {
 		message := "The baseline " + why + ", so every finding counts."
 		fmt.Fprintln(stderr, message)
 		run.Limitations = append(run.Limitations, message)
 	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		warn("could not be read")
-		return
-	}
-	var earlier struct {
-		Observations *[]struct {
-			MatchKey string `json:"match_key"`
-		} `json:"observations"`
-	}
-	if err := json.Unmarshal(data, &earlier); err != nil || earlier.Observations == nil {
-		warn("is not a JSON report of Quantum Check")
-		return
-	}
-	keys := map[string]int{}
-	for _, item := range *earlier.Observations {
-		if item.MatchKey != "" {
-			keys[item.MatchKey]++
+	var baseline *engine.Baseline
+	if info, err := os.Stat(place); err == nil && info.IsDir() {
+		earlier, err := check(place)
+		if err != nil {
+			warn("could not be checked")
+			return
+		}
+		baseline = engine.BaselineOf(earlier.Observations, earlier.Coverage)
+	} else {
+		data, err := os.ReadFile(place)
+		if err != nil {
+			warn("could not be read")
+			return
+		}
+		if baseline, err = engine.ReadBaseline(data); err != nil {
+			warn(err.Error())
+			return
 		}
 	}
-	if len(keys) == 0 && len(*earlier.Observations) != 0 {
-		warn("has no match keys; make it again with version 0.7.0 or later")
-		return
+	known, unsure := run.CompareWith(baseline)
+	compared := fmt.Sprintf("Compared with a baseline: %d of %d findings were already in it.", known, len(run.Observations))
+	if len(run.Gone) != 0 {
+		compared += fmt.Sprintf(" At risk there and gone now: %d.", len(run.Gone))
 	}
-	known := run.CompareWith(keys)
-	run.Limitations = append(run.Limitations,
-		fmt.Sprintf("Compared with a baseline: %d of %d findings were already in it.", known, len(run.Observations)))
-	if known == 0 && len(keys) != 0 && len(run.Observations) != 0 {
+	run.Limitations = append(run.Limitations, compared)
+	if baseline.Partial {
+		message := "The check that made the baseline stopped early, so an old finding can count as new."
+		fmt.Fprintln(stderr, message)
+		run.Limitations = append(run.Limitations, message)
+	}
+	if unsure != 0 {
+		message := fmt.Sprintf("The baseline did not read the files of %d findings that count as new, so they can be old.", unsure)
+		fmt.Fprintln(stderr, message)
+		run.Limitations = append(run.Limitations, message)
+	}
+	if known == 0 && !baseline.Empty() && len(run.Observations) != 0 {
 		message := "No finding of the baseline was found again. If it was made from another folder, make it again from this one."
 		fmt.Fprintln(stderr, message)
 		run.Limitations = append(run.Limitations, message)

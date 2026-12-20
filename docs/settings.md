@@ -12,12 +12,23 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--max-depth` | 40 | Maximum directory depth below the selected root. | Local code checks |
 | `--max-findings` | 10,000 | Observations retained across a scan. It also bounds findings per JavaScript worker response. | Local code checks |
 | `--javascript-file-timeout` | 5 seconds | Time allowed per supervised JavaScript file within the overall scan deadline. Zero selects the default. | Local code checks with JavaScript input |
+| `--max-ignore-wildcards` | 10,000 | Patterns with a wildcard that are used from `.quantum-check-ignore`. Each one is tried on every file, so a very long list takes time. Patterns without a wildcard are not limited. Further ones are left out with a note. Zero selects the default. | Local code checks with an ignore file |
 | `--show-paths` | Off | Include eligible relative source paths in local reports and CBOM exports. | Local code checks |
 | `--expiry-days` | 30 | A certificate that ends within this many days is noted in the report. The result of the finding does not change. | Local code and website checks |
+| `--cbom` | Off | Save the inventory to a new CycloneDX 1.7 file. In a text report, the last line counts the filled fields of the CERT-In list. | Local code and website checks |
+| `--certificate-names` | Off | Add the subject and the issuer of each certificate to the JSON report and the inventory, up to 1,000 printable characters each. They can show people and internal server names. | Local code checks with certificates |
 | `--sarif` | Off | Save the at-risk findings and the noted certificates to a new SARIF 2.1.0 file. Turns on `--show-paths`, because the format needs file names. | Local code checks |
-| `--baseline` | Off | An earlier JSON report. Findings whose `match_key` is in it are marked `"new": false` and do not change the exit code. A baseline that cannot be read gives a warning, and then every finding counts. | Local code checks |
+| `--annotations` | Off | Save the at-risk findings that count to a new file, as warnings for the log of a GitHub Actions job. Turns on `--show-paths`. | Local code checks and the GitHub Action |
+| `--max-annotations` | 10 | Warnings in that file, the most urgent first. One more line says how many are left out. GitHub shows 10 for each step of a job. Zero selects the default. | Users of `--annotations` |
+| `--comment` | Off | Save the at-risk findings that count to a new Markdown file for a comment in a pull request, with what is gone since the baseline. Turns on `--show-paths`. | Local code checks and the GitHub Action |
+| `--baseline` | Off | An earlier JSON report, or a folder with an earlier version of the code, which is then checked with the same settings and its own `--timeout`. Findings whose `match_key` is in it are marked `"new": false` and do not change the exit code. The JSON field `gone` lists its `at_risk` findings that are no longer there. What is in a file or folder that could not be read is never listed as gone, and the report says how many new findings can be old because the earlier check did not read their files. A baseline that cannot be read gives a warning, and then every finding counts. | Local code checks |
 | `--include-tests` | Off | Count findings in test code and example folders, which are otherwise listed under not counted. | Local code checks |
 | `--include-vendored` | Off | Count findings in copied library folders, such as `vendor` and `third_party`. | Local code checks |
+| `--format` | `text` | `json` prints the same result for a computer to read. | Local code and website checks |
+| `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | Local code and website checks |
+| `--revision` | Empty | Record the commit that was checked, 7 to 64 hexadecimal characters, in the report. | Local code checks |
+| `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | Local code and website checks |
+| `--authorized` | Off | Say that you own the site or have permission to check it. Without it no connection is made. | Website checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
 
 ## Fixed checks and representation limits
@@ -25,7 +36,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | Control | Bound and reason | Who it affects |
 | --- | --- | --- |
 | Private JavaScript worker frame | The request uses the configured source byte and findings budgets. The response has 256 bytes for the envelope and 512 bytes per possible finding, with an integer overflow check. This bounds allocation from an untrusted worker and validates a fixed evidence format. Configuring source or findings budgets already scales the allowed response. | Local code CLI and internal worker |
-| PEM and OpenSSH label inspection | Inspection of the first marker or label is bounded at 64 bytes before deciding whether the scanner can consume the remaining public data. All recognized labels fit. Reading a longer unrecognized header could consume data outside the supported metadata scope. | Local code checks on certificate and key inputs |
+| PEM and OpenSSH label inspection | A PEM file can have text before and between its blocks, and every certificate and public key in it is listed. Reading stops at the first line of a private key and at a block that is not known to be public, so no such body is read. The report says so when a file was left there, except when a private key comes first, as in most key files. A file that ends in `.key` can hold a bare secret, so reading stops at the first character that does not belong to a PEM block. A `.pem` or `.crt` file without any block is read as text, and nothing of its text is reported. An OpenSSH label is bounded at 64 bytes, and all recognized labels fit. | Local code checks on certificate and key inputs |
 | DER length representation | The reader supports up to four bytes of extended length for supported containers, a range larger than the default input budget. Changing the accepted representation requires a review of the parser. | Local code checks on DER and PKCS#12 inputs |
 | Public hostname grammar and destination | The 63 character label and 253 character full name bounds follow the supported DNS representation. Explicit authorization, public DNS answers, pinned address, HTTPS and port 443 keep the check to the site you named. | Website checks and programs that use the website engine |
 | TLS evidence profiles | Two handshakes at one pinned address test the named hybrid and classical comparison profiles. The profiles have fixed meanings in reports. The embedded public trust store, hostname verification and TLS versions define what can count as verified. | Website checks and programs that use the website engine |
@@ -33,8 +44,9 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | Declared dependency versions | Up to 70 bytes of bounded numeric versions, approved prerelease markers and version ranges can appear as declaration evidence. This keeps export limited to structured metadata. Registry tags, remote references, paths and build metadata stay out of reports. | Local code checks and consumers of their evidence |
 | CBOM output | CycloneDX 1.7 validation and local schemas keep the evidence interoperable and offline. The destination must be a new file to protect existing evidence. | Local callers exporting a CBOM |
 | SARIF output | Levels are warning or note, and severities are below 7, so GitHub code scanning does not stop a change with its default settings. The destination must be a new file. | Local callers saving a SARIF file and users of the GitHub Action |
-| Ignore file and marks | `.quantum-check-ignore` is read up to `--max-file-bytes`, and a line of more than 64 KiB ends the reading with a note. A reason is kept up to 200 characters, printable characters only. Patterns starting with `!` are not supported. These keep the report readable and the matching simple. | Local code checks |
+| Ignore file and marks | `.quantum-check-ignore` is read up to `--max-file-bytes`, and a line of more than 64 KiB ends the reading with a note. A reason is kept up to 200 characters, printable characters only. Patterns starting with `!` are not supported. Of the lines that cannot be used, the first 20 are named in the report and the rest are counted. These keep the report readable and the matching simple. | Local code checks |
 | Small RSA keys | Below 2048 bits, following NIST SP 800-131A. The size of a key is read from certificates and public key files, and from source code where the call gives it as a plain number. | Local code checks on certificate and key inputs |
+| Text in GitHub warnings and comments | Line ends, `%`, `:` and `,` are escaped as GitHub asks, and characters that mean something in Markdown are replaced. A comment ends at about 60,000 characters, because GitHub takes 65,536. This keeps text from the checked code from becoming a command or a link. | Users of `--annotations` and `--comment` |
 
 ## Findings that do not count
 
@@ -42,14 +54,34 @@ A finding that does not count stays in the text and JSON reports, which say why.
 
 | Kind | How it is found | JSON fields | In SARIF |
 | --- | --- | --- | --- |
-| Test code | A folder named `test`, `tests`, `__tests__`, `testdata`, `fixtures` or `spec` at any depth, a .NET test project folder such as `MyApp.Tests` or `MyApp.UnitTests`, or a file such as `keys_test.go`, `test_keys.py`, `keys_test.py`, `login.test.ts` or `login.spec.js` | `"context": "test"` | Suppressed, kind `external` |
+| Test code | A folder named `test`, `tests`, `__tests__`, `testdata`, `fixtures` or `spec` at any depth, or one whose name ends in `integration_tests`, `unit_tests` or `_testdata`, also with a `-`, a .NET test project folder such as `MyApp.Tests` or `MyApp.UnitTests`, or a file such as `keys_test.go`, `test_keys.py`, `keys_test.py`, `login.test.ts` or `login.spec.js` | `"context": "test"` | Suppressed, kind `external` |
 | Examples | A folder named `examples`, `example` or `samples` | `"context": "example"` | Suppressed, kind `external` |
 | Copied libraries | A folder named `vendor`, `third_party` or `third-party` | `"context": "vendored"` | Suppressed, kind `external` |
 | Marked in the code | `quantum-check: ignore` in a comment on the line, or on a line with only a comment just above it, in source code and server settings. Text after a further colon is the reason. Comments inside JSX are not read, and findings in dependency files have no line to mark, so use the ignore file there | `"ignored": true`, `"ignored_by": "comment"`, `"ignore_reason"` | Suppressed, kind `inSource` |
+| Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. A date that cannot be read gives a note, and the mark goes on without an end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"` | Suppressed until that day |
 | Marked by the code | A Python `hashlib` call with `usedforsecurity=False`. The result stays `unknown` | `"ignored": true`, `"ignored_by": "code"`, `"ignore_reason"` | Not in it, because the result is `unknown` |
 | Listed in `.quantum-check-ignore` | A pattern in that file at the top of the checked folder | `"ignored": true`, `"ignored_by": "file"`, `"ignore_reason"` | Suppressed, kind `external` |
 
 The first folder from the top decides, so `vendor/x/tests` is a copied library. Folder names below `src/main` say nothing, because that is the product. In Java, Kotlin, Scala and Groovy files, neither do the folders after `com`, `org`, `net` or `io`, which are package names as in `com/example/app`. Files in these languages are test code in `src/test`, and in other sets of test sources such as `src/testFixtures/java` and `src/androidTest/kotlin`. The folder you check is not part of the path, so checking `examples/shop` itself counts everything in it.
+
+A finding that is in the baseline stays "already in the baseline" when its mark ends.
+
+## Fields of a finding
+
+These fields are in the JSON report when the file shows them. The inventory carries them in the fields of CycloneDX 1.7, and as properties whose names begin with `quantum-check:`.
+
+| Field | Meaning |
+| --- | --- |
+| `result` | `ready`, `at_risk` or `unknown` |
+| `risks` | For `at_risk`: `weak_today`, `quantum` or both |
+| `variant` | A close relative of the named method, such as `SHA-384` for SHA-512 code, or `pre-hash` for that form of ML-DSA |
+| `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
+| `protocol_version` | Such as `1.2` or `SSL 3.0` |
+| `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
+| `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
+| `fix` | The name of a guide for `quantum-check fix` |
+
+In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.
 
 Each finding of a code check also has a `match_key`, a SHA-256 hash of its file path, its method and the words of its line, or of its package name in a dependency file, and a `replace_with` suggestion when there is one. SARIF results carry the key as the partial fingerprint `quantumCheck/v1`, followed by the kind of finding and by `:1`, `:2` and so on, which tell identical lines of one file apart, a `baselineState` of `new` or `unchanged` when a baseline was given, and the run property `quantum-check/at-risk`, which counts the results that can stop a job.
 

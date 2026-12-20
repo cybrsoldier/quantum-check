@@ -91,3 +91,34 @@ func Replacement(item Observation) string {
 	}
 	return first + agreement + " if it encrypts or exchanges keys, or " + signature + " if it signs"
 }
+
+// languageFixes are the guides for the source of a finding.
+var languageFixes = map[string]string{"go_source": "go", "java_source": "java", "javascript": "node", "javascript_source": "node", "typescript_source": "node", "python_source": "python"}
+
+// FixFor gives the name of the guide that says how to make the suggested
+// change, or nothing when there is no change or no guide for it.
+func FixFor(item Observation) string {
+	if item.ReplaceWith == "" {
+		return ""
+	}
+	switch {
+	case item.Source == "server_settings":
+		return item.Fix // The directive says which server it is.
+	case item.Source == "certificate_signature", item.Purpose == "peer_authentication":
+		return "signatures"
+	case WeakKey(item):
+		return "small-keys"
+	}
+	switch item.Algorithm {
+	case "MD5", "SHA-1", "HMAC-SHA-1":
+		return "old-hashes"
+	case "DES", "DESEDE", "3DES", "RC4":
+		return "old-ciphers"
+	case "DSA", "Ed25519":
+		return "signatures"
+	}
+	if item.Purpose == "signature" {
+		return "signatures"
+	}
+	return languageFixes[item.Source]
+}

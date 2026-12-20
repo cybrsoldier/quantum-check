@@ -163,7 +163,8 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 		}
 	case "javax.crypto.Cipher":
 		if plain && name == "RSA" || (plain || arguments[0].quoted) && strings.HasPrefix(name, "RSA/") {
-			return []sourceRule{atRisk("RSA", "", "unknown", classicalEncryption)}
+			_, padding := javaCipher(name)
+			return []sourceRule{atRisk("RSA", "", "unknown", classicalEncryption).padded(padding)}
 		}
 		return nil
 	default:
@@ -177,6 +178,35 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 		return []sourceRule{{algorithm: algorithmName(name), purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
 	}
 	return rules
+}
+
+// javaCipher reads the mode and the padding in a name such as
+// AES/GCM/NoPadding. RSA has no mode, so its ECB means nothing.
+func javaCipher(text string) (mode, padding string) {
+	parts := strings.Split(strings.ToUpper(text), "/")
+	if len(parts) != 3 {
+		return "", ""
+	}
+	rsa := parts[0] == "RSA"
+	switch parts[1] {
+	case "CBC", "ECB", "CCM", "GCM", "CFB", "OFB", "CTR":
+		if !rsa {
+			mode = strings.ToLower(parts[1])
+		}
+	}
+	switch name := parts[2]; {
+	case rsa && name == "PKCS1PADDING":
+		padding = paddingPKCS1
+	case rsa && strings.HasPrefix(name, "OAEP"):
+		padding = paddingOAEP
+	case rsa && name == "NOPADDING":
+		padding = "raw"
+	case !rsa && name == "PKCS5PADDING":
+		padding = "pkcs5"
+	case !rsa && name == "PKCS7PADDING":
+		padding = "pkcs7"
+	}
+	return mode, padding
 }
 
 func javaKey(name, purpose, reason string) []sourceRule {

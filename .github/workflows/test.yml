@@ -34,10 +34,31 @@ jobs:
           go-version: "1.27.5"
       - name: Formatting
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Scripts
+        run: shellcheck scripts/*.sh
+      - name: The SARIF file follows the official schema
+        env:
+          SOURCE: https://raw.githubusercontent.com/oasis-tcs/sarif-spec/a560296ca8c921f3bdb8d4a8db57ab83dae968a7/sarif-2.1/schema/sarif-schema-2.1.0.json
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/sarif.json" "$SOURCE"
+          SARIF_SCHEMA=$RUNNER_TEMP/sarif.json go test ./report -run TestSARIFSchema -count=1 -v | tee schema.txt
+          grep -q -e '--- PASS: TestSARIFSchema' schema.txt
       - name: Races
         run: go test -race ./...
       - name: Known problems in dependencies
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  fixes:
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+    steps:
+      - name: Servers to try the guides on
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ca-certificates git nginx apache2 openssh-server openssh-client openssl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/test-fixes.sh
   downloads:
     runs-on: ubuntu-24.04
     steps:
@@ -115,3 +136,17 @@ jobs:
           test "$COUNT" = 0
           grep -q '"baselineState": "unchanged"' "$SARIF"
           if grep -q '"baselineState": "new"' "$SARIF"; then exit 1; fi
+      # A pull request does not change the example, so nothing in it is new. The
+      # comment needs a right that this job does not have: it must go on.
+      - id: base
+        uses: ./
+        with:
+          path: examples/pebble-books
+          compare-with-base: true
+          comment: true
+      - name: Compared with the base of a pull request, nothing is new
+        shell: bash
+        env:
+          COUNT: ${{ steps.base.outputs.at-risk }}
+          EXPECTED: ${{ github.event_name == 'pull_request' && '0' || '3' }}
+        run: test "$COUNT" = "$EXPECTED"

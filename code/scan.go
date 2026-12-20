@@ -5,6 +5,7 @@ package code
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -25,16 +26,23 @@ type Options struct {
 	MaxFindings       int
 	ShowPaths         bool
 
+	// The names in certificates are left out unless this is set, because they
+	// can show people and the names of internal servers.
+	CertificateNames bool
+
+	// Patterns with wildcards in the ignore file. Zero selects the default.
+	MaxIgnoreWildcards int
+
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 }
 
 func Defaults() Options {
 	return Options{MaxEntries: 20000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20, MaxSiteProbeBytes: defaultSiteProbeBytes,
-		MaxDepth: 40, MaxFindings: 10000}
+		MaxDepth: 40, MaxFindings: 10000, MaxIgnoreWildcards: defaultIgnoreWildcards}
 }
 
 func (o Options) Valid() bool {
-	return o.MaxEntries > 0 && o.MaxFileBytes > 0 && o.MaxTotalBytes > 0 && o.MaxSiteProbeBytes >= 0 && o.MaxDepth > 0 && o.MaxFindings > 0
+	return o.MaxEntries > 0 && o.MaxFileBytes > 0 && o.MaxTotalBytes > 0 && o.MaxSiteProbeBytes >= 0 && o.MaxDepth > 0 && o.MaxFindings > 0 && o.MaxIgnoreWildcards >= 0
 }
 
 type scanner struct {
@@ -46,7 +54,8 @@ type scanner struct {
 	readBytes int64
 	siteRoot  bool
 	stopped   bool
-	ignore    []ignorePattern
+	today     string // The day of the check in UTC, as 2027-06-30.
+	ignore    *ignoreList
 }
 
 const fileByteBudgetGap = "file exceeds available byte budget"
@@ -57,6 +66,9 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	}
 	if options.MaxSiteProbeBytes == 0 {
 		options.MaxSiteProbeBytes = defaultSiteProbeBytes
+	}
+	if options.MaxIgnoreWildcards <= 0 {
+		options.MaxIgnoreWildcards = defaultIgnoreWildcards
 	}
 	root, err := os.OpenRoot(folder)
 	if err != nil {
@@ -70,6 +82,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	run.Budgets["site_probe_bytes"] = options.MaxSiteProbeBytes
 	run.Budgets["depth"] = int64(options.MaxDepth)
 	run.Budgets["observations"] = int64(options.MaxFindings)
+	run.Budgets["ignore_wildcards"] = int64(options.MaxIgnoreWildcards)
 	run.Limitations = append(run.Limitations,
 		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust and Go, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
@@ -81,14 +94,24 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 
 	folderPath, _ := filepath.Abs(folder)
 	siteRoot := isSiteSettingsDirectory(filepath.Base(folderPath))
-	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx)}
+	s := scanner{ctx: ctx, root: root, run: run, options: options, siteRoot: siteRoot, work: sourceWork(ctx),
+		today: run.StartedAt.UTC().Format(dateFormat)}
 	s.readIgnoreFile()
 	s.directory(".", 0)
 	if s.work != nil {
 		s.work.fileBytes += uint(s.readBytes)
 	}
 	if run.Coverage.Checked == 0 {
-		run.Skip("source tree", "no supported source, manifest, settings or public metadata inputs were checked")
+		run.Skip(engine.WholeTree, engine.NothingToCheck)
+	}
+	unread := 0
+	for _, item := range run.Observations {
+		if item.IgnoredBy == "comment" && strings.HasSuffix(item.IgnoreReason, unreadDate) {
+			unread++
+		}
+	}
+	if unread != 0 {
+		run.Limitations = append(run.Limitations, fmt.Sprintf("%d findings are ignored without an end, because the date in the comment could not be read. Write it as 2027-06-30.", unread))
 	}
 	return nil
 }
@@ -109,8 +132,8 @@ func (s *scanner) readIgnoreFile() {
 		s.run.Limitations = append(s.run.Limitations, IgnoreFile+" is not a regular file, so it was not used.")
 		return
 	}
-	patterns, notes := readIgnoreFile(io.LimitReader(file, s.options.MaxFileBytes))
-	s.ignore = patterns
+	list, notes := readIgnoreFile(file, s.options.MaxFileBytes, s.options.MaxIgnoreWildcards, s.today)
+	s.ignore = list
 	s.run.Limitations = append(s.run.Limitations, notes...)
 }
 
@@ -120,7 +143,7 @@ func (s *scanner) locator(name string) string {
 
 func (s *scanner) stop(reason string) {
 	if !s.stopped {
-		s.run.Skip("source tree", engine.InterruptionReason(s.ctx, reason))
+		s.run.Skip(engine.WholeTree, engine.InterruptionReason(s.ctx, reason))
 	}
 	s.stopped = true
 }
@@ -420,6 +443,19 @@ func (s *scanner) readFile(name string, limit int64, settings, siteDirectory boo
 	return content, ""
 }
 
+// contextReader stops at the deadline of the scan.
+type contextReader struct {
+	ctx   context.Context
+	input io.Reader
+}
+
+func (r contextReader) Read(data []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.input.Read(data)
+}
+
 func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 	s.run.Coverage.Selected++
 	locator := s.locator(name)
@@ -447,23 +483,43 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 		s.run.Skip(locator, "metadata file is unavailable or exceeds the read budget")
 		return
 	}
-	reader := &io.LimitedReader{R: file, N: before.Size()}
-	item, reason := scanMaterial(reader, kind, before.Size())
+	reader := &io.LimitedReader{R: contextReader{s.ctx, file}, N: before.Size()}
+	items, gaps := readMaterial(reader, kind, before.Size(), s.options.MaxFindings-len(s.run.Observations))
+	if s.ctx.Err() != nil {
+		gaps = append(gaps, blocksLeft)
+	}
 	s.readBytes += before.Size() - reader.N
 	after, err := file.Stat()
 	if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
 		s.run.Skip(locator, "metadata file changed during collection")
 		return
 	}
-	if reason != "" {
-		s.run.Skip(locator, reason)
+	for _, gap := range gaps {
+		s.run.Skip(locator, gap)
+	}
+	if len(items) == 0 {
 		return
 	}
-	if (kind == "pem" || kind == "certificate") && item.Reason != "private key present; only the format marker was inspected" && reader.N != 0 {
-		s.run.Skip(locator, "only the first public block was inspected")
-	}
 	s.run.Coverage.Checked++
+	for _, item := range items {
+		// A certificate with an old signature takes the place of two.
+		if len(s.run.Observations) >= s.options.MaxFindings {
+			s.stop("observation budget reached")
+			return
+		}
+		s.material(name, locator, item)
+	}
+}
+
+// material adds what one block of a file holds.
+func (s *scanner) material(name, locator string, item engine.Observation) {
 	item.Locator = locator
+	if item.Signature != "" {
+		item.FileExtension = strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
+	}
+	if !s.options.CertificateNames {
+		item.Subject, item.Issuer = "", ""
+	}
 	where := s.facts(name)
 	where.annotate(&item)
 	s.run.Add(item)

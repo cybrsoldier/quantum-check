@@ -63,8 +63,8 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int) ([]en
 					reason += "; build support, effective policy and runtime use remain unobserved"
 				}
 				items = append(items, engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Confidence: "CONFIRMED",
-					Purpose: purpose, Algorithm: f.algorithm, Result: f.result, Line: lineNumber,
-					Reason: reason})
+					Purpose: purpose, Algorithm: f.algorithm, ProtocolVersion: f.version, Result: f.result, Line: lineNumber,
+					Reason: reason, Fix: settingsOf(directive)})
 			}
 		}
 	}
@@ -112,11 +112,29 @@ func settingsDirectives(work *parseWork, line string) func(func(string) bool) {
 	}
 }
 
+// settingsOf says which guide is about the program that reads a directive.
+func settingsOf(directive string) string {
+	key := strings.ToLower(strings.TrimSpace(directive))
+	switch {
+	case strings.HasPrefix(key, "ssl_"):
+		return "nginx"
+	case strings.HasPrefix(key, "ssl"):
+		return "apache"
+	}
+	for _, name := range []string{"kexalgorithms", "hostkeyalgorithms", "pubkeyaccepted", "hostbasedaccepted", "casignature", "ciphers ", "ciphers\t", "macs"} {
+		if strings.HasPrefix(key, name) {
+			return "openssh"
+		}
+	}
+	return ""
+}
+
 type serverFinding struct {
 	algorithm string
 	result    string
 	reason    string
 	purpose   string
+	version   string
 }
 
 func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) {
@@ -226,11 +244,11 @@ func protocolFindings(work *parseWork, value string, apache bool) []serverFindin
 	}
 	var found []serverFinding
 	for _, option := range [...]struct {
-		bit  protocols
-		name string
+		bit           protocols
+		name, version string
 	}{
-		{ssl2, "SSLv2"}, {ssl3, "SSLv3"}, {tls10, "TLS 1.0"},
-		{tls11, "TLS 1.1"}, {tls12, "TLS 1.2"}, {tls13, "TLS 1.3"},
+		{ssl2, "SSLv2", "SSL 2.0"}, {ssl3, "SSLv3", "SSL 3.0"}, {tls10, "TLS 1.0", "1.0"},
+		{tls11, "TLS 1.1", "1.1"}, {tls12, "TLS 1.2", "1.2"}, {tls13, "TLS 1.3", "1.3"},
 	} {
 		if wanted&option.bit == 0 {
 			continue
@@ -246,7 +264,7 @@ func protocolFindings(work *parseWork, value string, apache bool) []serverFindin
 				result, reason = engine.Unknown, apacheImplicitSSLv2Reason
 			}
 		}
-		found = append(found, serverFinding{algorithm: algorithm, result: result, reason: reason})
+		found = append(found, serverFinding{algorithm: algorithm, version: option.version, result: result, reason: reason})
 	}
 	return found
 }

@@ -35,7 +35,7 @@ func TestNotCountedText(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := text.String()
-	risk, notCounted := strings.Index(output, "\nat_risk\n"), strings.Index(output, "\nnot counted\n")
+	risk, notCounted := strings.Index(output, "\nat risk from quantum\n"), strings.Index(output, "\nnot counted\n")
 	if risk < 0 || notCounted < risk || strings.Index(output, "\nunknown\n") > notCounted {
 		t.Fatalf("parts out of order:\n%s", output)
 	}

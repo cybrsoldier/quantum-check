@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,34 +47,33 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	}
 
 	if run.Mode == "code" {
+		// What is weak today comes before what a quantum computer could break.
 		// A new method is unknown in the JSON report too, since code cannot show
 		// that it is in use. Here it gets its own part, so it is not taken for a
 		// risk. What could not be read follows the unknown part. What does not
 		// count comes last.
-		const newMethod, notCounted = "new_method", "not counted"
+		const weakToday, quantum, newMethod, notCounted = "weak today", "at risk from quantum", "new_method", "not counted"
 		part := func(observation engine.Observation) string {
 			switch {
 			case !run.Counts(observation):
 				return notCounted
 			case engine.NamesNewMethod(observation):
 				return newMethod
+			case slices.Contains(observation.Risks, engine.WeakToday):
+				return weakToday
+			case observation.Result == engine.AtRisk:
+				return quantum
 			}
 			return observation.Result
 		}
-		verdicts := []string{engine.Ready, engine.AtRisk, engine.Unknown}
+		used := map[string]bool{engine.Ready: true, quantum: true, engine.Unknown: true} // Shown when empty, too.
 		for _, observation := range run.Observations {
-			if part(observation) == newMethod {
-				verdicts = []string{engine.Ready, engine.AtRisk, newMethod, engine.Unknown}
-				break
-			}
+			used[part(observation)] = true
 		}
-		for _, observation := range run.Observations {
-			if part(observation) == notCounted {
-				verdicts = append(verdicts, notCounted)
-				break
+		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, notCounted} {
+			if !used[verdict] {
+				continue
 			}
-		}
-		for _, verdict := range verdicts {
 			fmt.Fprintf(&output, "\n%s\n", verdict)
 			if verdict == notCounted {
 				fmt.Fprintf(&output, "  These are listed but do not change the exit code. %s\n", countAgain(run))
@@ -95,6 +95,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			fmt.Fprintf(&output, "\nnext steps\n")
 			for i, step := range list {
 				fmt.Fprintf(&output, "  %d. %s\n", i+1, step)
+			}
+			if names := guides(run); len(names) != 0 {
+				fmt.Fprintf(&output, "  How to change these, test it and undo it: quantum-check fix %s\n", strings.Join(names, " "))
 			}
 			fmt.Fprintln(&output)
 		}
@@ -127,11 +130,21 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	note := ""
 	switch {
 	case observation.Ignored:
-		note = " · " + observation.Result + ", ignored: " + observation.IgnoreReason
+		note = " · " + observation.Result + ", ignored" + untilNote(observation) + ": " + observation.IgnoreReason
 	case !run.Counts(observation):
 		note = " · " + observation.Result + ", " + contextNote[observation.Context]
 	case observation.New != nil && !*observation.New:
 		note = " · already in the baseline"
+	}
+	switch {
+	case !run.Counts(observation):
+	case len(observation.Risks) > 1:
+		note = " · also at risk from quantum" + note
+	case observation.Result == engine.Unknown && (observation.Algorithm == "MD5" || observation.Algorithm == "SHA-1"):
+		note = " · weak today if it protects something" + note
+	}
+	if !observation.Ignored && observation.IgnoreUntil != "" {
+		note += " · " + endedNote(observation)
 	}
 	fmt.Fprintf(output, "  %s%s · %s %s %s %s · %s%s\n", observation.Locator, line,
 		observation.Algorithm, observation.Package, observation.Version, purpose, observation.Reason, note)
@@ -147,6 +160,17 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	if observation.ReplaceWith != "" {
 		fmt.Fprintf(output, "    Suggested replacement: %s\n", observation.ReplaceWith)
 	}
+}
+
+func untilNote(item engine.Observation) string {
+	if item.IgnoreUntil == "" {
+		return ""
+	}
+	return " until " + item.IgnoreUntil
+}
+
+func endedNote(item engine.Observation) string {
+	return "the ignore mark ended on " + item.IgnoreUntil
 }
 
 // contextNote says why a finding in a folder does not count.

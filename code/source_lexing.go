@@ -226,7 +226,7 @@ func lineStart(s []byte, at int) bool {
 			return true
 		case ' ', '\t':
 		default:
-			return false
+			return i == 2 && bytes.HasPrefix(s, []byte("\xef\xbb\xbf")) // The mark that some editors put first.
 		}
 	}
 	return true

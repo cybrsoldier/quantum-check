@@ -68,8 +68,14 @@ func TestFileContext(t *testing.T) {
 	}
 }
 
+func readPatterns(text string) (*ignoreList, []string) {
+	return readIgnoreFile(strings.NewReader(text), 8<<20, defaultIgnoreWildcards, "2026-12-20")
+}
+
+func (r ignoreRules) size() int { return len(r.plain) + len(r.globs) }
+
 func TestIgnoreFile(t *testing.T) {
-	patterns, notes := readIgnoreFile(strings.NewReader(strings.Join([]string{
+	patterns, notes := readPatterns(strings.Join([]string{
 		"# generated",
 		"gen/",
 		"*.min.js",
@@ -81,9 +87,9 @@ func TestIgnoreFile(t *testing.T) {
 		"/",
 		"../up",
 		"  ",
-	}, "\n")))
-	if len(patterns) != 5 || len(notes) != 4 || !strings.Contains(notes[0], "Line 7 of .quantum-check-ignore") {
-		t.Fatalf("%d patterns, notes %q", len(patterns), notes)
+	}, "\n"))
+	if patterns.active.size() != 5 || len(notes) != 4 || !strings.Contains(notes[0], "Line 7 of .quantum-check-ignore") {
+		t.Fatalf("%d patterns, notes %q", patterns.active.size(), notes)
 	}
 	for name, want := range map[string]int{
 		"gen/a.go":            2,
@@ -99,28 +105,28 @@ func TestIgnoreFile(t *testing.T) {
 		"a/b/legacy.py":       6,
 		"keep.js":             0,
 	} {
-		if got := ignoredBy(context.Background(), patterns, name); got != want {
+		if got := int(patterns.active.match(context.Background(), name)); got != want {
 			t.Errorf("%s: got line %d, want %d", name, got, want)
 		}
 	}
 
 	// Many ** in a row, against a deep path, must not take long.
 	deep := strings.Repeat("a/", 60) + "b.py"
-	slow, _ := readIgnoreFile(strings.NewReader(strings.Repeat("**/", 40) + "zzz\n" + strings.Repeat("*/**/", 30) + "c/**/zzz\na/**/a/**/b.py\n"))
-	if len(slow) != 3 || len(slow[0].parts) != 2 {
+	slow, _ := readPatterns(strings.Repeat("**/", 40) + "z?z\n" + strings.Repeat("*/**/", 30) + "c/**/zzz\na/**/a/**/b.py\n")
+	if slow.active.size() != 3 || len(slow.active.globs[0].parts) != 2 {
 		t.Fatalf("%+v", slow)
 	}
-	if got := ignoredBy(context.Background(), slow, deep); got != 3 {
+	if got := slow.active.match(context.Background(), deep); got != 3 {
 		t.Errorf("deep path: got line %d", got)
 	}
 	stopped, cancel := context.WithCancel(context.Background())
 	cancel()
-	if got := ignoredBy(stopped, patterns, "gen/a.go"); got != 0 {
+	if got := patterns.active.match(stopped, "web/app.min.js"); got != 0 {
 		t.Error("after the deadline nothing is ignored, so every finding counts")
 	}
 	long := strings.Repeat("a", 70<<10)
-	if patterns, notes := readIgnoreFile(strings.NewReader("one\n" + long + "\ntwo\n")); len(patterns) != 1 || len(notes) != 1 {
-		t.Fatalf("a long line: %d patterns, %q", len(patterns), notes)
+	if patterns, notes := readPatterns("one\n" + long + "\ntwo\n"); patterns.active.size() != 1 || len(notes) != 1 {
+		t.Fatalf("a long line: %d patterns, %q", patterns.active.size(), notes)
 	}
 }
 
@@ -178,7 +184,7 @@ func TestCommentMarks(t *testing.T) {
 			continue
 		}
 		for line, reason := range tc.want {
-			if got[line] != reason {
+			if got[line].reason != reason || got[line].until != "" {
 				t.Errorf("%s: line %d is %q, want %q", tc.name, line, got[line], reason)
 			}
 		}
@@ -202,16 +208,16 @@ func TestMarksStayQuick(t *testing.T) {
 		"many lines":       {"python", strings.Repeat("a()  # quantum-check: ignore\n", size/29)},
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if marks := commentMarks(ctx, []byte(tc[1]), tc[0]); len(marks) == 0 || marks[1] != markerReason {
+		if marks := commentMarks(ctx, []byte(tc[1]), tc[0]); len(marks) == 0 || marks[1].reason != markerReason {
 			t.Errorf("%s: %d marks", name, len(marks))
 		}
 		cancel()
 	}
-	patterns, _ := readIgnoreFile(strings.NewReader(strings.Repeat("gen/a/*.py\n", 200)))
+	patterns, _ := readPatterns(strings.Repeat("gen/a/*.py\n", 200))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for range 20000 {
-		ignoredBy(ctx, patterns, "src/app/module/file.py")
+		patterns.match(ctx, "src/app/module/file.py")
 	}
 	if ctx.Err() != nil {
 		t.Error("200 patterns and 20,000 files took more than 10 seconds")

@@ -98,8 +98,12 @@ func TestCompareWith(t *testing.T) {
 	for _, key := range []string{"a", "a", "b", "c", ""} {
 		run.Add(Observation{MatchKey: key, Result: AtRisk})
 	}
-	baseline := map[string]int{"a": 1, "c": 3, "z": 1}
-	if known := run.CompareWith(baseline); known != 2 {
+	var earlier []Observation
+	for _, key := range []string{"a", "c", "c", "c", "z"} {
+		earlier = append(earlier, Observation{MatchKey: key})
+	}
+	baseline := BaselineOf(earlier, Coverage{})
+	if known, _ := run.CompareWith(baseline); known != 2 {
 		t.Errorf("%d known", known)
 	}
 	var got []bool
@@ -109,7 +113,9 @@ func TestCompareWith(t *testing.T) {
 	if want := []bool{false, true, true, false, true}; !equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	if baseline["a"] != 1 {
+	again := NewRun("code", "synthetic", "test")
+	again.Add(Observation{MatchKey: "a"})
+	if known, _ := again.CompareWith(baseline); known != 1 || len(baseline.found) != 5 {
 		t.Error("the baseline itself must not change")
 	}
 }
