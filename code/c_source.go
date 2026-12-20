@@ -184,7 +184,9 @@ var cCalls = func() map[string]cCall {
 		cCurveAgrees, "", 0)
 	mbed("mbedtls_dhm_make_params mbedtls_dhm_make_public mbedtls_dhm_calc_secret", diffieHellman(0), "", 0)
 	mbed("mbedtls_pk_info_from_type", cFromArguments, "key", 0)
-	mbed("mbedtls_pk_sign mbedtls_pk_sign_ext mbedtls_pk_verify", cKeySigns, "signing", 1)
+	mbed("mbedtls_pk_sign mbedtls_pk_verify", cKeySigns, "signing", 1)
+	mbed("mbedtls_pk_sign_ext", cKeySigns, "kindly", 2)
+	mbed("mbedtls_pk_verify_ext", cKeySigns, "kindly", 3)
 	mbed("mbedtls_md5 mbedtls_md5_ret mbedtls_md5_starts mbedtls_md5_starts_ret", hashRule("MD5"), "", 0)
 	mbed("mbedtls_sha1 mbedtls_sha1_ret mbedtls_sha1_starts mbedtls_sha1_starts_ret", hashRule("SHA-1"), "", 0)
 	mbed("mbedtls_md_info_from_type mbedtls_md_info_from_string mbedtls_md", cFromArguments, "hash", 0)
@@ -198,7 +200,6 @@ var cCalls = func() map[string]cCall {
 	mbed("psa_raw_key_agreement psa_hash_compute", cFromArguments, "psa", 0)
 	mbed("psa_mac_sign_setup psa_mac_verify_setup", cFromArguments, "psa", 2)
 	mbed("psa_key_derivation_key_agreement", cKeyAgrees, "", 0)
-	mbed("mbedtls_pk_verify_ext", cFromArguments, "key", 0)
 
 	wolf := func(names string, rule sourceRule, read string, place int) {
 		add("wolfcrypt", names, rule, read, place)
@@ -653,14 +654,41 @@ func (s *boundSource) cShown(call sourceCall, known cCall) []sourceRule {
 		case "keygen", "keyed":
 			last++
 		case "cng":
-			last += 2
+			last += 3 // So the flags before it are read to their end.
 		}
 		if oldMbedRSA(call.name, known) {
 			last = 4
 		}
-		rules = known.rules(call.name, s.values(call.arguments, last))
+		arguments := s.values(call.arguments, last)
+		if known.read == "psa" && known.place < len(arguments) {
+			arguments[known.place] = s.innerPSA(arguments[known.place])
+		}
+		rules = known.rules(call.name, arguments)
 	}
 	return rules
+}
+
+// innerPSA gives the algorithm that another one is made of, as in
+// PSA_ALG_KEY_AGREEMENT(PSA_ALG_ECDH, PSA_ALG_HKDF(PSA_ALG_SHA_256)).
+func (s *boundSource) innerPSA(value sourceArgument) sourceArgument {
+	for range 3 {
+		switch value.text {
+		case "PSA_ALG_KEY_AGREEMENT", "PSA_ALG_TRUNCATED_MAC", "PSA_ALG_AT_LEAST_THIS_LENGTH_MAC":
+		default:
+			return value
+		}
+		look := s.lookahead(value.start)
+		look.next()
+		if !look.accept('(') {
+			return value
+		}
+		inner := s.values(look.pos, 0)
+		if len(inner) == 0 {
+			return value
+		}
+		value = inner[0]
+	}
+	return value
 }
 
 // cCue names the method of a call to a library that the file does not include,
@@ -678,6 +706,14 @@ func (s *boundSource) cCue(call sourceCall) string {
 		}
 	}
 	return ""
+}
+
+// arguments0 is the first argument, when it is one name.
+func arguments0(arguments []sourceArgument) string {
+	if len(arguments) == 0 || !arguments[0].plain {
+		return ""
+	}
+	return arguments[0].text
 }
 
 // oldMbedRSA says if a call can have the form of mbedTLS 2, where the mode
@@ -742,6 +778,18 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 			}
 		}
 		return rules
+	case "kindly":
+		// The kind of the key comes first, as in MBEDTLS_PK_RSASSA_PSS.
+		rules := cCall{rule: rule, read: "signing", place: known.place}.rules("", arguments)
+		switch kind := arguments0(arguments); {
+		case kind == "MBEDTLS_PK_RSA":
+			rules[0] = cRSASigns.padded(paddingPKCS1)
+		case kind == "MBEDTLS_PK_RSASSA_PSS":
+			rules[0] = cRSASigns.padded(paddingPSS)
+		case kind == "MBEDTLS_PK_ECKEY" || kind == "MBEDTLS_PK_ECDSA":
+			rules[0] = cCurveSigns
+		}
+		return rules
 	case "hash", "keyed", "signing":
 		if oldMbedRSA(function, known) {
 			for _, other := range arguments[min(known.place, len(arguments)):] {
@@ -791,8 +839,7 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 			return nil
 		}
 	case "cng":
-		// The flag can stand together with another one.
-		keyed := known.place+2 < len(arguments) && arguments[known.place+2].text == "BCRYPT_ALG_HANDLE_HMAC_FLAG"
+		keyed := known.place+2 < len(arguments) && arguments[known.place+2].keyed
 		purpose := rule.purpose
 		if function == "BCryptGenerateKeyPair" {
 			purpose = "key_generation"

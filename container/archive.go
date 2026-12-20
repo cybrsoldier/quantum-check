@@ -337,11 +337,11 @@ func pictures(ctx context.Context, from box) (found []picture, missing, changed 
 			Layers    []descriptor `json:"layers"`
 		}
 		other, err := readList(ctx, from, list, &index)
-		if err != nil {
-			return err
-		}
 		if other {
 			changed++
+		}
+		if err != nil {
+			return err
 		}
 		if len(index.Layers) != 0 {
 			image := picture{names: names}
@@ -367,8 +367,8 @@ func pictures(ctx context.Context, from box) (found []picture, missing, changed 
 					names = plain([]string{next.Annotations[key]})
 				}
 			}
-			before := len(found)
-			if walk(name, names, depth+1) != nil {
+			before, intact := len(found), changed
+			if walk(name, names, depth+1) != nil && changed == intact {
 				missing++
 			}
 			if next.Platform != nil && len(found) == before+1 && found[before].platform == "" {

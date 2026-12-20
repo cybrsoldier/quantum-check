@@ -91,7 +91,7 @@ func (l *fileList) read(flags *flag.FlagSet, options *code.Options, input io.Rea
 		if err != nil {
 			return errors.New("the list of files for --only-files could not be read")
 		}
-		options.OnlyFiles = code.FileList(string(data))
+		options.OnlyFiles = code.FileList(string(engine.UTF8(data)))
 	}
 	return nil
 }

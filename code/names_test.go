@@ -246,3 +246,16 @@ func TestDefaultsAreUses(t *testing.T) {
 			[]string{"3 RSA signature", "4 ECC P-256 signature"}},
 	})
 }
+
+// TypeScript needs no semicolon after a type, and a type can have more parts.
+func TestTypesWithoutSemicolon(t *testing.T) {
+	const jwt = "import jwt from 'jsonwebtoken'\n"
+	checkNames(t, "a.ts", []boundCase{
+		{"a call after a type", jwt + "type Payload = string\n\njwt.sign(data, key, { algorithm: 'RS256' })\n", []string{"4 RSA signature"}},
+		{"a type that is imported", jwt + "import type Foo from './foo'\nmodule.exports = (p) => jwt.sign(p, key, { algorithm: 'ES256' })\n", []string{"3 ECC P-256 signature"}},
+		{"a type over lines", jwt + "type Mode =\n  string\ntype Other = A |\n  { algorithm: 'RS256' }\n", []string{"5 named RSA signature"}},
+		{"a union", jwt + "type Options = { kind: 'mac' } | { kind: 'key', algorithm: 'RS256' };\n", []string{"2 named RSA signature"}},
+		{"a name for a method", jwt + "type SignAlgorithm = 'RS256';\n", []string{"2 named RSA signature"}},
+		{"an interface over lines", jwt + "interface A\n  extends B { algorithm: 'RS256' }\n", []string{"3 named RSA signature"}},
+	})
+}

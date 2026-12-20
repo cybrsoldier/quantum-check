@@ -126,7 +126,7 @@ func TestCCommentsAndNames(t *testing.T) {
 
 // What the arguments say in less common forms.
 func TestCArgumentsInOtherForms(t *testing.T) {
-	const c = "#include <openssl/evp.h>\n#include <mbedtls/rsa.h>\n#include <wolfssl/wolfcrypt/ecc.h>\n#include <bcrypt.h>\nvoid f(void) {\n"
+	const c = "#include <openssl/evp.h>\n#include <mbedtls/pk.h>\n#include <psa/crypto.h>\n#include <wolfssl/wolfcrypt/ecc.h>\n#include <bcrypt.h>\nvoid f(void) {\n"
 	for text, want := range map[string][]string{
 		"HMAC(old ? EVP_sha1() : EVP_sha256(), k, n, d, l, o, NULL);":                                                            {"SHA-1 unknown unknown"},
 		"HMAC(EVP_sha1(), k, n, d, l, o, NULL);":                                                                                 {"SHA-1 mac at_risk"},
@@ -137,6 +137,12 @@ func TestCArgumentsInOtherForms(t *testing.T) {
 		"BCryptOpenAlgorithmProvider(&h, BCRYPT_SHA1_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG | BCRYPT_HASH_REUSABLE_FLAG);": {"SHA-1 mac at_risk"},
 		"HMAC_Init(ctx({" + strings.Repeat("g(1), ", 400) + "}), k[f(1, 2)], (n), EVP_sha1());":                                  {"SHA-1 mac at_risk"},
 		"SSL_CTX_set_tmp_dh(context, dh);":                                                                                       {"DH key_establishment at_risk"},
+		"mbedtls_pk_sign_ext(MBEDTLS_PK_RSASSA_PSS, &pk, MBEDTLS_MD_SHA1, h, n, s, z, &l, r, p);":                                {"RSA signature at_risk", "SHA-1 signature at_risk"},
+		"mbedtls_pk_verify_ext(type, o, &pk, MBEDTLS_MD_SHA1, h, n, s, z);":                                                      {"signature unknown", "SHA-1 signature at_risk"},
+		"psa_set_key_algorithm(&a, PSA_ALG_KEY_AGREEMENT(PSA_ALG_ECDH, PSA_ALG_HKDF(PSA_ALG_SHA_256)));":                         {"ECC key_establishment at_risk"},
+		"psa_set_key_algorithm(&a, PSA_ALG_TRUNCATED_MAC(PSA_ALG_HMAC(PSA_ALG_SHA_1), 10));":                                     {"SHA-1 mac at_risk"},
+		"BCryptOpenAlgorithmProvider(&h, BCRYPT_SHA1_ALGORITHM, NULL, BCRYPT_HASH_REUSABLE_FLAG | BCRYPT_ALG_HANDLE_HMAC_FLAG);": {"SHA-1 mac at_risk"},
+		"HMAC((void *)(const EVP_MD *)EVP_sha1(), k, n, d, l, o, NULL);":                                                         {"SHA-1 mac at_risk"},
 		"EVP_SignFinal(c, s, &n, k);":                                                                                            {"signature unknown"},
 	} {
 		run := scanFiles(t, map[string]string{"a.c": c + text + "\n}\n"}, Defaults())
@@ -175,12 +181,14 @@ func TestCWithOwnHeader(t *testing.T) {
 
 func TestPHPKeysOfOtherKinds(t *testing.T) {
 	for text, want := range map[string]string{
-		"openssl_pkey_new(['ed25519' => ['priv_key' => $k]]);":      "Ed25519 key_loading at_risk",
-		"openssl_pkey_new(['x25519' => ['priv_key' => $k]]);":       "X25519 key_loading at_risk",
-		"openssl_pkey_new([...$more, 'private_key_bits' => 2048]);": " key_generation unknown",
-		"openssl_pkey_new(['private_key_bits' => 2048]);":           "RSA key_generation at_risk",
-		"\\phpseclib3\\Crypt\\PublicKeyLoader::load($pem);":         " key_loading unknown",
-		"\\Firebase\\JWT\\JWT::encode($p, $k, self::ALG);":          " signature unknown",
+		"openssl_pkey_new(['ed25519' => ['priv_key' => $k]]);":              "Ed25519 key_loading at_risk",
+		"openssl_pkey_new(['x25519' => ['priv_key' => $k]]);":               "X25519 key_loading at_risk",
+		"openssl_pkey_new([...$more, 'private_key_bits' => 2048]);":         " key_generation unknown",
+		"openssl_pkey_new(['private_key_bits' => 2048]);":                   "RSA key_generation at_risk",
+		"\\phpseclib3\\Crypt\\PublicKeyLoader::load($pem);":                 " key_loading unknown",
+		"\\Firebase\\JWT\\JWT::encode(payload: $p, key: $k, alg: 'RS256');": "RSA signature at_risk",
+		"new \\Firebase\\JWT\\Key(keyMaterial: $k, algorithm: 'RS256');":    "RSA signature at_risk",
+		"\\Firebase\\JWT\\JWT::encode($p, $k, self::ALG);":                  " signature unknown",
 	} {
 		run := scanFiles(t, map[string]string{"a.php": "<?php\n" + text + "\n"}, Defaults())
 		if len(run.Observations) != 1 {

@@ -41,6 +41,20 @@ func TestListsSummariesAndDiff(t *testing.T) {
 	check(0, "code", "--fail-on-risk", "--allow-unknown", "--only-files", list, root)
 	write(list, "a.py\x00")
 	check(1, "code", "--fail-on-risk", "--only-files", list, root)
+	// PowerShell can write the list in UTF-16.
+	wide := []byte{0xff, 0xfe}
+	names, err := os.ReadFile(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, letter := range names {
+		wide = append(wide, letter, 0)
+	}
+	other := filepath.Join(out, "wide.txt")
+	if err := os.WriteFile(other, wide, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(1, "code", "--fail-on-risk", "--only-files", other, root)
 	check(3, "code", "--only-files", filepath.Join(out, "none"), root)
 	check(3, "code", "--only-files", list, "--files-as-arguments", "a.py")
 	t.Chdir(root)

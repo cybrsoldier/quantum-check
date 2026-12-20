@@ -58,12 +58,13 @@ func Compare(old, fresh *Side) *Result {
 	out := &Result{SchemaVersion: "1", Old: *old, New: *fresh, Added: []Finding{}, Changed: []Change{}, Gone: []Finding{}}
 	nameless := 0
 	if (old.Format == "report") != (fresh.Format == "report") {
-		// An inventory has no entry for a finding without a method.
+		// An inventory has no entry for a finding without a method, or for a
+		// method that is only named.
 		both := []*Side{old, fresh}
 		for i, side := range both {
 			if side.Format == "report" {
 				named := *side
-				named.found = slices.DeleteFunc(slices.Clone(side.found), func(f Finding) bool { return f.Method == "" && f.Package == "" })
+				named.found = slices.DeleteFunc(slices.Clone(side.found), func(f Finding) bool { return f.unlisted })
 				nameless, both[i] = len(side.found)-len(named.found), &named
 			}
 		}
@@ -176,7 +177,7 @@ func Compare(old, fresh *Side) *Result {
 		note("At least one check looked only at a list of files.")
 	}
 	if nameless != 0 {
-		note("%d findings of the report name no method. An inventory leaves these out, so they are not compared.", nameless)
+		note("%d findings of the report have no method, or are only a name in a list. An inventory leaves these out, so they are not compared.", nameless)
 	}
 	if unread != 0 {
 		note("%d new findings are in files that the old check did not read, so they can be old.", unread)

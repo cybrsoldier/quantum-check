@@ -240,6 +240,7 @@ type sourceArgument struct {
 	typed  bool   // It has a type, so this is a declaration and not a call.
 	inner  string // In C and PHP, the one name in its brackets, as in f(NAME).
 	start  int    // In C and PHP, where it starts.
+	keyed  bool   // In C, one of its flags makes a hash a MAC.
 }
 
 // This much of the arguments is read, not counting comments and blanks, so
@@ -349,6 +350,10 @@ func (c *sourceCursor) cast() bool {
 		case token.kind == '*' && words != 0:
 		case token.kind == ')' && words != 0:
 			next := c.peek().kind
+			if next == '(' { // (void *)(size_t)2048
+				c.next()
+				return c.cast()
+			}
 			return next == wordToken || next == stringToken
 		default:
 			return false
@@ -409,6 +414,7 @@ func (s *boundSource) values(position, last int) []sourceArgument {
 			return append(list, value)
 		}
 		for {
+			value.keyed = value.keyed || token.kind == wordToken && c.language == "c" && c.word(token) == "BCRYPT_ALG_HANDLE_HMAC_FLAG"
 			if strings.IndexByte("([{", token.kind) >= 0 {
 				end, closed := s.closes[token.end]
 				if !closed {

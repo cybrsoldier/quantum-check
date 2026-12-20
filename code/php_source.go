@@ -91,7 +91,8 @@ var phpArguments = map[string]string{
 	"openssl_digest": "digest_algo", "openssl_pbkdf2": "digest_algo", "openssl_sign": "algorithm", "openssl_verify": "algorithm",
 	"openssl_public_encrypt": "padding", "openssl_private_decrypt": "padding", "openssl_private_encrypt": "padding",
 	"openssl_public_decrypt": "padding", "openssl_encrypt": "cipher_algo", "openssl_decrypt": "cipher_algo",
-	"openssl_pkey_new": "options",
+	"openssl_pkey_new":       "options",
+	phpTokens + "jwt.encode": "alg", phpTokens + "jwt.sign": "alg", "new " + phpTokens + "key": "algorithm",
 }
 
 // collectPHP reads the source once, and keeps what use imports, the functions

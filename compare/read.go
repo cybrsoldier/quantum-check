@@ -35,6 +35,7 @@ type Finding struct {
 	Counts    bool     `json:"counts"`
 
 	key, place, kind string
+	unlisted         bool // An inventory of the same check has no entry for it.
 }
 
 // A Side is one of the two files.
@@ -126,6 +127,7 @@ func readReport(data []byte) (*Side, error) {
 			Package: item.Package, Version: item.Version, Purpose: item.Purpose, Result: item.Result, Risks: item.Risks,
 			NotAfter: item.NotAfter, Counts: run.Counts(item),
 			key: item.MatchKey, place: placeOf(item.Locator), kind: item.Source,
+			unlisted: item.Algorithm == "" && item.Package == "" || item.Kind == engine.Named && !run.CountNames,
 		})
 	}
 	for i, entry := range run.TLS {

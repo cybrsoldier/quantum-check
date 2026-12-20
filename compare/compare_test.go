@@ -193,13 +193,14 @@ func TestReadOtherForms(t *testing.T) {
 
 // An inventory has no entry for a finding without a method.
 func TestCompareWithoutAMethod(t *testing.T) {
-	run := runWith(rsa("a.py", 3, 2048, "k1"), engine.Observation{Source: "c_source", Kind: "INFERRED", Purpose: "signature", Locator: "b.c", Line: 4, Result: engine.Unknown, Reason: "x", MatchKey: "k2"})
+	run := runWith(rsa("a.py", 3, 2048, "k1"), engine.Observation{Source: "c_source", Kind: "INFERRED", Purpose: "signature", Locator: "b.c", Line: 4, Result: engine.Unknown, Reason: "x", MatchKey: "k2"},
+		engine.Observation{Source: "go_source", Kind: engine.Named, Algorithm: "RSA", Purpose: "signature", Locator: "c.go", Line: 5, Result: engine.Unknown, Reason: "x", MatchKey: "k3"})
 	for _, sides := range [][2]*Side{{report(t, run), inventory(t, run)}, {inventory(t, run), report(t, run)}} {
 		result := Compare(sides[0], sides[1])
 		expect(t, result, 0, 0, 0, 1, 0)
-		if !strings.Contains(strings.Join(result.Notes, " "), "1 findings of the report name no method") {
+		if !strings.Contains(strings.Join(result.Notes, " "), "2 findings of the report have no method") {
 			t.Errorf("notes are %q", result.Notes)
 		}
 	}
-	expect(t, Compare(report(t, run), report(t, run)), 0, 0, 0, 2, 0)
+	expect(t, Compare(report(t, run), report(t, run)), 0, 0, 0, 3, 0)
 }

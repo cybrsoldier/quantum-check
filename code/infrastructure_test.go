@@ -295,3 +295,28 @@ func TestForwardSecrecyPolicies(t *testing.T) {
 		}
 	}
 }
+
+// What is cut off in a certificate is a gap, and no RSA key is assumed.
+func TestCutSettingsAreGaps(t *testing.T) {
+	for name, text := range map[string]string{
+		"certificate": "apiVersion: cert-manager.io/v1\nkind: Certificate\nspec:\n  privateKey:\n    rotationPolicy: \"Always\n    algorithm: ECDSA\n    size: 256\n",
+		"curves":      "apiVersion: traefik.io/v1alpha1\nkind: TLSOption\nspec:\n  curvePreferences:\n  - \"CurveP521\n  - CurveP256\n",
+	} {
+		run := scanFiles(t, map[string]string{"a.yaml": text}, Defaults())
+		if len(run.Observations) != 0 || len(run.Coverage.Skipped) == 0 || run.Coverage.Skipped[0].Reason != kubernetesGap {
+			t.Errorf("%s: %+v, gaps %+v", name, run.Observations, run.Coverage.Skipped)
+		}
+	}
+	label := "apiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata:\n  labels:\n    <<: *common\nspec:\n  secretName: a\n"
+	if run := scanFiles(t, map[string]string{"a.yaml": label}, Defaults()); len(run.Observations) != 1 || run.Observations[0].Algorithm != "RSA" {
+		t.Errorf("labels: %+v", run.Observations)
+	}
+}
+
+func TestOpenTemplatesStayQuick(t *testing.T) {
+	started := time.Now()
+	run := scanFiles(t, map[string]string{"a.yaml": "apiVersion: v1\nkind: ConfigMap\ndata:\n  a: x\n" + strings.Repeat("    \"{{\n", 500_000)}, Defaults())
+	if spent := time.Since(started); spent > 5*time.Second {
+		t.Errorf("took %s with the gaps %+v", spent, run.Coverage.Skipped)
+	}
+}

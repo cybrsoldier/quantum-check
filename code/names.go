@@ -294,6 +294,17 @@ type nameBracket struct {
 // bracket is over.
 var startsStatement = wordSet("const let var export function class return import if for while")
 
+// typeEnded says if a word starts a new statement after a type that has no
+// semicolon, as TypeScript allows: the word is on a new line, and the type did
+// not stop at a sign that needs more.
+func typeEnded(text []byte, previous, token sourceToken, name string) bool {
+	if name == "extends" || name == "implements" || !bytes.Contains(text[previous.end:token.start], []byte("\n")) {
+		return false
+	}
+	arrow := previous.kind == '>' && previous.start > 0 && text[previous.start-1] == '='
+	return !arrow && strings.IndexByte("=|&:,<?(", previous.kind) < 0
+}
+
 // More brackets than this in each other are not followed.
 const nameBrackets = 1 << 10
 
@@ -356,7 +367,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			if language == "typescript" && previous.kind == wordToken && (last == "interface" || last == "type") && name != "of" && name != "in" {
 				declares = true // Up to its bracket.
 			}
-			declares = declares && !startsStatement[name]
+			declares = declares && !startsStatement[name] && !typeEnded(c.text, previous, token, name)
 			if here.web && here.key == "modulusLength" {
 				here.bits = keySize(end)
 				applyWeb(found, here)
@@ -412,7 +423,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			}
 			if rule, is := plainName(text); is {
 				use := false
-				if method, jwt := jwtMethod(text); jwt && !choice && (!here.types || here.given) {
+				if method, jwt := jwtMethod(text); jwt && !choice && !declares && (!here.types || here.given) {
 					use = here.call != "" && !here.web || methodKey(here.key)
 					rule = method
 					switch {
@@ -456,6 +467,9 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			} else if len(open) > 1 {
 				inner := open[len(open)-1]
 				open = open[:len(open)-1]
+				if next := c.peek().kind; inner.types && token.kind == '}' && (next == '|' || next == '&') {
+					declares = language == "typescript" // The next part of the same type.
+				}
 				if outer := &open[len(open)-1]; inner.web && outer.web && outer.first == 0 {
 					outer.first, outer.curve, outer.bits = inner.first, inner.curve, inner.bits
 				}

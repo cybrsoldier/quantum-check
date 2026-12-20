@@ -79,6 +79,7 @@ type yamlObject struct {
 	kind      string
 	line      int  // Where the kind is.
 	templated bool // A template can add more settings.
+	cut       bool // The rest of it could not be read.
 	settings  []yamlSetting
 }
 
@@ -178,7 +179,7 @@ func (o *yamlObject) findings(work *parseWork, helm bool, add func([]configuredF
 		add(o.judge(work, helm, certificate, setting, sizes), setting.line)
 		named = named || setting.key == "algorithm" && setting.parent == "privateKey"
 	}
-	if !certificate || named {
+	if !certificate || named || o.cut {
 		return
 	}
 	if o.templated {
@@ -320,10 +321,10 @@ func newYAMLReader(ctx context.Context, content []byte) *yamlReader {
 	return reader
 }
 
-// fail gives up on the rest of the file. The line where it starts can have the
-// name of the setting.
+// fail gives up on the rest of the file.
 func (r *yamlReader) fail(start int) {
-	r.broken, r.brokenAt = true, bytes.LastIndexByte(r.text[:start], '\n')+1
+	r.broken, r.brokenAt = true, start
+	r.current().cut = true
 	r.pos = len(r.text)
 }
 
@@ -331,9 +332,14 @@ func (r *yamlReader) fail(start int) {
 var yamlHints = [][]byte{[]byte("ssl-"), []byte("tls"), []byte("TLS"), []byte("minVersion"), []byte("minProtocolVersion"), []byte("ipherSuites"), []byte("private-key"),
 	[]byte("privateKey"), []byte("curvePreferences"), []byte("cert-manager.io")}
 
-// lost says if the part that could not be read can hold a setting.
+// lost says if the part that could not be read can hold a setting. What its
+// document says above that place, such as privateKey, can belong to it.
 func (r *yamlReader) lost() bool {
-	return r.broken && slices.ContainsFunc(yamlHints, func(hint []byte) bool { return bytes.Contains(r.text[r.brokenAt:], hint) })
+	if !r.broken {
+		return false
+	}
+	rest := r.text[max(0, bytes.LastIndex(r.text[:r.brokenAt], []byte("\n---"))):]
+	return slices.ContainsFunc(yamlHints, func(hint []byte) bool { return bytes.Contains(rest, hint) })
 }
 
 func (r *yamlReader) newObject() *yamlObject {
@@ -599,7 +605,8 @@ func (r *yamlReader) save(text string, computed bool, line int) {
 			level.object.version = true
 		}
 	}
-	if level.key == "<<" || computed && (level.key == "privateKey" || level.key == "spec") {
+	inside := !top && (r.levels[at-1].key == "spec" || r.levels[at-1].key == "privateKey")
+	if level.key == "<<" && (top || inside) || computed && (level.key == "privateKey" || level.key == "spec") {
 		level.object.templated = true // Settings come from another place.
 	}
 	if !yamlWanted(level.key) {
@@ -685,10 +692,13 @@ func (r *yamlReader) more(text string, parent int) string {
 // named says if a line starts with a name and a colon. In plain text of more
 // lines that is an error, so it is read as a setting.
 func (r *yamlReader) named() bool {
-	pos, line := r.pos, r.line
-	broken, at := r.broken, r.brokenAt
+	before, cut := *r, r.current().cut
+	if end := bytes.IndexByte(r.text[r.pos:], '\n'); end >= 0 {
+		r.text = r.text[:r.pos+end] // Nothing after the line is read for it.
+	}
 	_, found := r.key()
-	r.pos, r.line, r.broken, r.brokenAt = pos, line, broken, at
+	*r = before
+	r.current().cut = cut
 	return found
 }
 

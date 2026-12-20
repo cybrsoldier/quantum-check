@@ -534,3 +534,14 @@ func TestNamesOfAnImage(t *testing.T) {
 		}
 	}
 }
+
+// A damaged list of one platform is a gap, and not an image that is absent.
+func TestDamagedListOfTheImage(t *testing.T) {
+	box := newLayout(t)
+	broken, good := box.manifest(pack(t, file("a.py", weak))), box.manifest(pack(t, file("b.py", weak)))
+	write(t, filepath.Join(box.folder, "blobs", "sha256", strings.TrimPrefix(broken, "sha256:")), []byte("{"))
+	box.index(map[string]any{"digest": broken}, map[string]any{"digest": good})
+	if text := gaps(check(t, box.folder, nil)); !strings.Contains(text, "1 lists of the image") {
+		t.Errorf("gaps are %s", text)
+	}
+}
