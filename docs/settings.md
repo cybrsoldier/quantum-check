@@ -4,7 +4,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 
 | Setting | Default | What it controls | Who it affects |
 | --- | --- | --- | --- |
-| `--timeout` | 15 seconds | Overall scan time. In web mode the same budget applies to DNS and both handshakes. | Local code and website checks |
+| `--timeout` | 15 seconds, and 2 minutes for `mail` | Overall scan time. For a site or server the same budget applies to DNS and every connection. | All checks |
 | `--max-entries` | 20,000 | Directory entries examined. A directory can be skipped when its contents cannot be enumerated within the budget. | Local code checks |
 | `--max-file-bytes` | 8 MiB | Maximum bytes for one selected input. It also bounds JavaScript worker requests. | Local code checks |
 | `--max-total-bytes` | 128 MiB | Maximum bytes read across the source check. | Local code checks |
@@ -14,9 +14,9 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--javascript-file-timeout` | 5 seconds | Time allowed per supervised JavaScript file within the overall scan deadline. Zero selects the default. | Local code checks with JavaScript input |
 | `--max-ignore-wildcards` | 10,000 | Patterns with a wildcard that are used from `.quantum-check-ignore`. Each one is tried on every file, so a very long list takes time. Patterns without a wildcard are not limited. Further ones are left out with a note. Zero selects the default. | Local code checks with an ignore file |
 | `--show-paths` | Off | Include eligible relative source paths in local reports and CBOM exports. | Local code checks |
-| `--expiry-days` | 30 | A certificate that ends within this many days is noted in the report. The result of the finding does not change. | Local code and website checks |
-| `--cbom` | Off | Save the inventory to a new CycloneDX 1.7 file. In a text report, the last line counts the filled fields of the CERT-In list. | Local code and website checks |
-| `--certificate-names` | Off | Add the subject and the issuer of each certificate to the JSON report and the inventory, up to 1,000 printable characters each. They can show people and internal server names. | Local code checks with certificates |
+| `--expiry-days` | 30 | A certificate that ends within this many days is noted in the report. The result of the finding does not change. | All checks |
+| `--cbom` | Off | Save the inventory to a new CycloneDX 1.7 file. In a text report, the last line counts the filled fields of the CERT-In list. | All checks |
+| `--certificate-names` | Off | Add the subject and the issuer of each certificate to the JSON report and the inventory, up to 1,000 printable characters each. They can show people and internal server names. For a site or mail server, the certificates are those of the connection. | Local code checks with certificates, website and mail checks |
 | `--sarif` | Off | Save the at-risk findings and the noted certificates to a new SARIF 2.1.0 file. Turns on `--show-paths`, because the format needs file names. | Local code checks |
 | `--annotations` | Off | Save the at-risk findings that count to a new file, as warnings for the log of a GitHub Actions job. Turns on `--show-paths`. | Local code checks and the GitHub Action |
 | `--max-annotations` | 10 | Warnings in that file, the most urgent first. One more line says how many are left out. GitHub shows 10 for each step of a job. Zero selects the default. | Users of `--annotations` |
@@ -25,11 +25,16 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--include-tests` | Off | Count findings in test code and example folders, which are otherwise listed under not counted. | Local code checks |
 | `--include-vendored` | Off | Count findings in copied library folders, such as `vendor` and `third_party`. | Local code checks |
 | `--count-names` | Off | Count methods that a list or a setting only names, such as `ssh-rsa` in a list of allowed keys. Their result is `unknown`, so with this option they give exit code 2. | Local code checks |
-| `--format` | `text` | `json` prints the same result for a computer to read. | Local code and website checks |
-| `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | Local code and website checks |
+| `--format` | `text` | `json` prints the same result for a computer to read. | All checks |
+| `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | All checks |
 | `--revision` | Empty | Record the commit that was checked, 7 to 64 hexadecimal characters, in the report. | Local code checks |
-| `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | Local code and website checks |
-| `--authorized` | Off | Say that you own the site or have permission to check it. Without it no connection is made. | Website checks |
+| `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | All checks |
+| `--authorized` | Off | Say that you own the site or server, or have permission to check it. Without it no connection is made. | Website, SSH and mail checks |
+| `--port` | 22 | The port of the SSH server. | SSH checks |
+| `--connect-timeout` | 5 seconds | Time to reach one address of a server. Zero selects the default. | SSH and mail checks |
+| `--answer-timeout` | 15 seconds | Time for what the server then says on one connection. Some mail servers wait several seconds before they greet. Zero selects the default. | SSH and mail checks |
+| `--max-mail-servers` | 10 | Servers of one domain that are checked, in the order of DNS. Further ones are a gap in the report. Zero selects the default. | Mail checks |
+| `--mail-name` | `quantum-check.invalid` | The name that the check gives to the mail servers. | Mail checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
 
 ## Fixed checks and representation limits
@@ -48,6 +53,13 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | Ignore file and marks | `.quantum-check-ignore` is read up to `--max-file-bytes`, and a line of more than 64 KiB ends the reading with a note. A reason is kept up to 200 characters, printable characters only. Patterns starting with `!` are not supported. Of the lines that cannot be used, the first 20 are named in the report and the rest are counted. These keep the report readable and the matching simple. | Local code checks |
 | Small RSA keys | Below 2048 bits, following NIST SP 800-131A. The size of a key is read from certificates and public key files, and from source code where the call gives it as a plain number. | Local code checks on certificate and key inputs |
 | Text in GitHub warnings and comments | Line ends, `%`, `:` and `,` are escaped as GitHub asks, and characters that mean something in Markdown are replaced. A comment ends at about 60,000 characters, because GitHub takes 65,536. This keeps text from the checked code from becoming a command or a link. | Users of `--annotations` and `--comment` |
+
+Two more bounds belong to the checks of SSH and mail servers:
+
+| Control | Bound and reason | Who it affects |
+| --- | --- | --- |
+| SSH answer | A line has up to 255 characters, a packet up to 35,000 bytes and a method name up to 64 characters, as in RFC 4251 and RFC 4253. Up to 64 lines can come before the version and 8 messages before the list. This bounds what an untrusted server can make the check read. | SSH checks |
+| Mail answer | A line has up to 4,096 bytes and a reply up to 100 lines, which is more than RFC 5321 asks for. Text that comes after the server agreed to start encryption, and before it starts, ends the check, because anybody on the way could have added it. Port 25 only. | Mail checks |
 
 ## Findings that do not count
 
@@ -81,6 +93,7 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
 | `protocol_version` | Such as `1.2` or `SSL 3.0` |
 | `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
+| `offered_names` | The names of the method in the list of an SSH server |
 | `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
 | `fix` | The name of a guide for `quantum-check fix` |
 

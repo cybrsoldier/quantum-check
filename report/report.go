@@ -30,12 +30,21 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	fmt.Fprintf(&output, "Coverage: %d checked / %d selected · %d entries visited · %d excluded\n",
 		run.Coverage.Checked, run.Coverage.Selected, run.Coverage.Visited, run.Coverage.Excluded)
 
+	writeSSH(&output, run)
+	server, chains := "", map[string]bool{}
 	for _, entry := range run.TLS {
+		if entry.Server != server {
+			server = entry.Server
+			fmt.Fprintf(&output, "\nMail server: %s\n", server)
+		}
 		fmt.Fprintf(&output, "\nTLS profile: %s\n", entry.Profile)
 		fmt.Fprintf(&output, "  Key establishment: %s · %s · %s\n", entry.Result, entry.Group, entry.Reason)
 		fmt.Fprintf(&output, "  Peer authentication: %s", entry.PeerStatus)
 		if entry.PublicKey != "" {
 			fmt.Fprintf(&output, " · %s · %d bits · certificate signature %s", entry.PublicKey, entry.PublicKeyBits, entry.Signature)
+		}
+		if entry.PeerReason != "" {
+			fmt.Fprintf(&output, " · %s", entry.PeerReason)
 		}
 		fmt.Fprintln(&output)
 		if entry.Expiry != "" {
@@ -44,6 +53,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		if entry.Version != "" {
 			fmt.Fprintf(&output, "  Connection: %s · %s · %s\n", entry.Version, entry.Cipher, entry.AddressFamily)
 		}
+		writeChain(&output, run, entry, chains)
 	}
 
 	if run.Mode == "code" {
@@ -93,6 +103,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			}
 		}
 	} else {
+		writePlainMail(&output, run)
 		writeGaps(&output, run)
 	}
 	if run.Mode == "code" {

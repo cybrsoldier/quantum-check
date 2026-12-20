@@ -36,6 +36,7 @@ const (
 	defaultJavaScriptFileTimeout = 5 * time.Second
 	defaultInterruptCleanup      = 50 * time.Millisecond
 	defaultExpiryDays            = 30
+	defaultMailTimeout           = 2 * time.Minute // A domain can have many servers, and some are slow to answer.
 )
 
 type outputConfig struct {
@@ -127,6 +128,8 @@ func (active *activeRun) tryRemoveTemporaryCBOM(path string, remove func(string)
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: quantum-check code [flags] <folder>")
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
+	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
+	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
 	fmt.Fprintln(w, "       quantum-check version")
 	fmt.Fprintln(w, "Run a command with --help to view its flags.")
@@ -202,7 +205,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return 0
 	case "fix":
 		return printGuides(args[1:], stdout, stderr)
-	case "code", "web":
+	case "code", "web", "ssh", "mail":
 	default:
 		usage(stderr)
 		return 3
@@ -218,6 +221,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	flags.StringVar(&output.scopeDigest, "scope-digest", "", "record the approved scope SHA-256 digest")
 	flags.BoolVar(&output.failOnRisk, "fail-on-risk", false, "exit 1 when the completed check has at-risk findings")
 	timeout := defaultTimeout
+	if mode == "mail" {
+		timeout = defaultMailTimeout
+	}
 	jsTimeout := defaultJavaScriptFileTimeout
 	cleanup := defaultInterruptCleanup
 	expiryDays := defaultExpiryDays
@@ -247,8 +253,12 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		flags.BoolVar(&includeVendored, "include-vendored", false, "count findings in copied library folders, such as vendor")
 		flags.BoolVar(&countNames, "count-names", false, "count methods that a list or a setting only names, without a call that uses them")
 	} else {
-		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or have authorization for this TLS check")
+		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or server, or have authorization for this check")
+		if mode != "ssh" {
+			flags.BoolVar(&options.CertificateNames, "certificate-names", false, "include the subject and issuer names of certificates")
+		}
 	}
+	server := registerServerFlags(flags, stderr, mode)
 
 	parseErr := flags.Parse(args[1:])
 	if errors.Is(parseErr, flag.ErrHelp) {
@@ -276,13 +286,20 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	argument := flags.Arg(0)
 	options.ShowPaths = options.ShowPaths || output.sarifPath != "" || output.annotations != "" || output.comment != ""
 	target := "local source tree"
-	if mode == "web" {
-		host, err := web.ParseTarget(argument)
+	if mode != "code" {
+		parse, kind := web.ParseTarget, "site"
+		if mode != "web" {
+			parse, kind = web.ParseHost, "server"
+		}
+		host, err := parse(argument)
+		if err == nil {
+			err = server.valid()
+		}
 		if err != nil {
 			return commandError(stderr, 3, err.Error())
 		}
 		if !authorized {
-			return commandError(stderr, 5, "if you own the site or have permission to check it, rerun with --authorized")
+			return commandError(stderr, 5, "if you own the "+kind+" or have permission to check it, rerun with --authorized")
 		}
 		target = host
 	}
@@ -296,14 +313,23 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	defer cancel()
 
 	status, inventory := 0, ""
-	if mode == "web" {
-		err := scanWebsite(ctx, target, timeout, snapshot)
+	if mode != "code" {
+		snapshot.CertificateNames = options.CertificateNames
+		var err error
+		switch mode {
+		case "web":
+			err = scanWebsite(ctx, target, timeout, snapshot)
+		case "ssh":
+			err = web.ScanSSH(ctx, target, server.ssh, snapshot)
+		case "mail":
+			err = web.ScanMail(ctx, target, server.mail, snapshot)
+		}
 		if errors.Is(err, web.ErrScope) {
 			status = commandError(stderr, 5, err.Error())
 		} else if errors.Is(err, web.ErrTrustStore) {
-			return commandError(stderr, 4, "website check could not verify its certificate trust store; use an intact build of quantum-check")
+			return commandError(stderr, 4, checkName[mode]+" check could not verify its certificate trust store; use an intact build of quantum-check")
 		} else if err != nil {
-			return commandError(stderr, 4, "website check could not be initialized; verify the website target and check settings")
+			return commandError(stderr, 4, checkName[mode]+" check could not be initialized; verify the target and check settings")
 		}
 	} else {
 		snapshot.Budgets["javascript_file_ms"] = jsTimeout.Milliseconds()

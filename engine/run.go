@@ -115,6 +115,9 @@ type Observation struct {
 	Subject        string `json:"certificate_subject,omitempty"`
 	Issuer         string `json:"certificate_issuer,omitempty"`
 
+	// How the server writes the methods, when a connection showed them.
+	OfferedNames []string `json:"offered_names,omitempty"`
+
 	Package    string    `json:"package,omitempty"`
 	Version    string    `json:"package_version,omitempty"`
 	Relation   string    `json:"dependency_relation,omitempty"`
@@ -178,6 +181,47 @@ type TLSObservation struct {
 	Expiry        string `json:"certificate_expiry,omitempty"`
 	Result        string `json:"key_establishment_result"`
 	Reason        string `json:"reason"`
+
+	// A mail check looks at more than one server, and reports the key exchange
+	// of one that could not prove its name, with the reason.
+	Server     string `json:"server,omitempty"`
+	PeerReason string `json:"peer_reason,omitempty"`
+
+	// The certificates as the server sent them, its own first, and the chain
+	// from it to a trusted root that this check could build.
+	ServedChain   []CertificateLink `json:"certificate_chain_served,omitempty"`
+	VerifiedChain []CertificateLink `json:"certificate_chain_verified,omitempty"`
+	ChainNote     string            `json:"certificate_chain_note,omitempty"`
+}
+
+// CertificateLink is one certificate of a chain. The names are there only
+// when asked for.
+type CertificateLink struct {
+	Authority   bool   `json:"authority,omitempty"` // It may sign other certificates.
+	Key         string `json:"key"`
+	Parameter   string `json:"parameter,omitempty"` // The curve.
+	Bits        int    `json:"key_bits,omitempty"`
+	Signature   string `json:"signature"`
+	NotBefore   string `json:"not_before"`
+	NotAfter    string `json:"not_after"`
+	Fingerprint string `json:"sha256"`
+	KeyPrint    string `json:"key_sha256"`
+	Subject     string `json:"subject,omitempty"`
+	Issuer      string `json:"issuer,omitempty"`
+}
+
+// SSHObservation is what an SSH server offers before anything is encrypted
+// and before anyone signs in. The lists are in the order of the server.
+type SSHObservation struct {
+	Server       string   `json:"server"`
+	Address      string   `json:"address,omitempty"`
+	Software     string   `json:"software"`
+	KeyExchanges []string `json:"key_exchanges"`
+	HostKeys     []string `json:"host_keys"`
+	Ciphers      []string `json:"ciphers"`
+	MACs         []string `json:"macs"`
+	Result       string   `json:"key_establishment_result"`
+	Reason       string   `json:"reason"`
 }
 
 type Run struct {
@@ -197,6 +241,7 @@ type Run struct {
 	Observations   []Observation    `json:"observations"`
 	Gone           []Gone           `json:"gone,omitempty"` // Set only when a baseline was given.
 	TLS            []TLSObservation `json:"tls,omitempty"`
+	SSH            *SSHObservation  `json:"ssh,omitempty"`
 	Limitations    []string         `json:"limitations"`
 
 	// Counted holds the contexts that count as ordinary code, from
@@ -205,6 +250,10 @@ type Run struct {
 
 	// CountNames makes methods that are only named count, from --count-names.
 	CountNames bool `json:"count_names,omitempty"`
+
+	// CertificateNames asks a check of a server to keep the names in
+	// certificates, from --certificate-names.
+	CertificateNames bool `json:"-"`
 }
 
 func NewRun(mode, target, build string) *Run {

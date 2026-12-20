@@ -9,6 +9,9 @@ const (
 	Quantum   = "quantum"    // A large quantum computer could break it.
 )
 
+// NoEncryption is the name of a finding where nothing is encrypted.
+const NoEncryption = "no encryption"
+
 // WeakKey says if the finding is a key that is too small today: below 2048
 // bits for RSA, DSA and Diffie-Hellman and below 224 bits for an elliptic
 // curve, as in NIST SP 800-131A Rev. 2, tables 2 and 4.
@@ -29,7 +32,7 @@ func Risks(item Observation) []string {
 		return nil
 	}
 	switch item.Algorithm {
-	case "MD5", "SHA-1", "HMAC-SHA-1", "DES", "DESEDE", "3DES", "RC4", "legacy TLS":
+	case "MD5", "SHA-1", "HMAC-SHA-1", "DES", "DESEDE", "3DES", "RC4", "legacy TLS", NoEncryption:
 		return []string{WeakToday}
 	}
 	if WeakKey(item) {
