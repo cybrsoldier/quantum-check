@@ -130,9 +130,12 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 	case strings.HasSuffix(path, ".dsa.generate_private_key"):
 		name = "key_size"
 	case strings.HasSuffix(path, ".RSAKey.generate_key"):
-		name = "key_size"
+		if text, plain := given(arguments, "key_size", "2048"); plain {
+			rule.bits = keySize(text)
+		}
+		return []sourceRule{rule}
 	case strings.HasSuffix(path, ".ECKey.generate_key"):
-		if text, plain := argument(arguments, "crv", 0); plain {
+		if text, plain := given(arguments, "crv", "P-256"); plain {
 			rule.parameter, rule.bits = pythonCurve(text)
 		}
 		return []sourceRule{rule}
@@ -155,15 +158,21 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 	return []sourceRule{rule}
 }
 
-// pythonEdwardsKey reads what OKPKey.generate_key makes: Ed25519, unless the
-// call names another curve.
-func pythonEdwardsKey(arguments []sourceArgument) []sourceRule {
-	text, plain := argument(arguments, "crv", 0)
-	if len(arguments) == 0 {
-		text, plain = "Ed25519", true
+// given is the argument of this name or place, and what the library takes when
+// the call does not have it.
+func given(arguments []sourceArgument, name, otherwise string) (string, bool) {
+	for i, value := range arguments {
+		if value.name == name || value.name == "" && i == 0 {
+			return value.text, value.plain
+		}
 	}
-	if plain {
-		if rule, known := webMethod("generateKey", text, 0); known && (strings.HasPrefix(text, "Ed") || strings.HasPrefix(text, "X")) {
+	return otherwise, true
+}
+
+// pythonEdwardsKey reads what OKPKey.generate_key makes.
+func pythonEdwardsKey(arguments []sourceArgument) []sourceRule {
+	if text, plain := given(arguments, "crv", "Ed25519"); plain && (strings.HasPrefix(text, "Ed") || strings.HasPrefix(text, "X")) {
+		if rule, known := webMethod("generateKey", text, 0); known {
 			return []sourceRule{rule}
 		}
 	}

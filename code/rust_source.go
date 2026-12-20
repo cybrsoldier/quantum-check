@@ -83,10 +83,10 @@ var rustTypes = func() []rustType {
 		{"rsa.Pss", "new new_with_salt new_blinded new_blinded_with_salt", rustRSASignature.padded(paddingPSS), "generic", 0},
 		{"rsa.Oaep", "new new_with_label new_with_mgf_hash", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP), "", 0},
 		{"ecdsa.SigningKey", "random", rustKey("ECC", ""), "generic", 0},
-		{"elliptic_curve.ecdh.EphemeralSecret", "random generate_from_rng try_generate_from_rng", rustAgreement("ECC"), "", 0},
+		{"elliptic_curve.ecdh.EphemeralSecret", "random generate_from_rng try_generate_from_rng", rustAgreement("ECC"), "generic", 0},
 		{"ssh_key.private.RsaKeypair", "random", rustRSAKey, "size", 1},
 		{"ssh_key.private.Ed25519Keypair", "random", rustKey("Ed25519", ""), "", 0},
-		{"ssh_key.private.EcdsaKeypair", "random", rustKey("ECC", ""), "", 0},
+		{"ssh_key.private.EcdsaKeypair", "random", rustKey("ECC", ""), "sshCurve", 1},
 		{"ecdsa.SigningKey", "from_bytes from_slice from_pkcs8_der from_pkcs8_pem from_sec1_der from_sec1_pem", rustSignature("ECC"), "generic", 0},
 		{"ecdsa.VerifyingKey", "from_sec1_bytes from_encoded_point from_affine from_public_key_der from_public_key_pem", rustSignature("ECC"), "generic", 0},
 		{"ed25519_dalek.SigningKey", "generate", rustKey("Ed25519", ""), "", 0},
@@ -569,6 +569,10 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 			rule.bits = keySize(size)
 		} else if method == "generate_params" && first.plain {
 			rule.bits = rustNumber(first.text)
+		}
+	case "sshCurve":
+		if item.place < len(arguments) && arguments[item.place].plain {
+			rule.parameter, rule.bits = sshKeyCurve("EcdsaCurve", arguments[item.place].text)
 		}
 	case "ring":
 		return s.ringRules(path, rule, first)

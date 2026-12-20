@@ -215,7 +215,7 @@ var (
 
 // The names that a size and a curve have in practice.
 var (
-	csharpSize  = regexp.MustCompile(`(?i)(?:size|bits|length)(?:inbits)?$`)
+	csharpSize  = regexp.MustCompile(`(?i)(?:size|bits|length)$`)
 	csharpCurve = regexp.MustCompile(`(?i)curve$`)
 )
 

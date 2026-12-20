@@ -72,7 +72,7 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. Macros are not followed, so a key size behind a macro is not shown, and code after `#if 0` is left out.
+A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. Calls that start with `mbedtls_` need no header, because no other library has such names. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. Macros are not followed, so a key size behind a macro is not shown, and code after `#if 0` is left out.
 
 In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, and the tokens of `firebase/php-jwt`. A call on a variable, such as `$rsa->sign($text)`, is not read. `openssl_sign` is often `unknown`, because the key decides the method.
 

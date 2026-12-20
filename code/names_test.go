@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -275,7 +276,8 @@ func TestNamesThatAreOnlyCompared(t *testing.T) {
 	})
 	checkNames(t, "a.rs", []boundCase{
 		{"match", "use jsonwebtoken::Algorithm;\nfn a() { match x { Algorithm::RS256 | Algorithm::PS256 => 1,\n Alg::E => Algorithm::ES256, }; }\n",
-			[]string{"2 named RSA signature", "2 named RSA signature", "3 named ECC P-256 signature"}},
+			[]string{"3 ECC P-256 signature", "2 named RSA signature", "2 named RSA signature"}},
+		{"another name for the same", "use jsonwebtoken::Algorithm;\nfn a() { match x { \"RS256\" => Algorithm::RS256, _ => b }; }\n", []string{"2 named RSA signature"}},
 		{"a closure", "use jsonwebtoken::{Algorithm, Header};\nfn a() { b(|| Header::new(Algorithm::RS256)); }\n", []string{"2 RSA signature"}},
 	})
 	checkNames(t, "a.py", []boundCase{
@@ -301,7 +303,7 @@ func TestUsesThatLookLikeNames(t *testing.T) {
 	})
 	checkNames(t, "A.java", []boundCase{
 		{"XML", "import javax.xml.crypto.dsig.*;\nclass A { void a() { f.newSignatureMethod(\"http://www.w3.org/2000/09/xmldsig#rsa-sha1\", null);\n f.newSignatureMethod(SignatureMethod.DSA_SHA1, null);\n f.newSignatureMethod(SignatureMethod.ECDSA_SHA256, null);\n f.newSignatureMethod(SignatureMethod.HMAC_SHA1, null);\n f.newSignatureMethod(SignatureMethod.SHA256_RSA_MGF1, null); } }\n",
-			[]string{"2 RSA signature", "3 DSA signature", "4 ECC signature", "6 RSA signature"}},
+			[]string{"2 RSA signature", "2 SHA-1 signature", "3 DSA signature", "3 SHA-1 signature", "4 ECC signature", "6 RSA signature"}},
 	})
 	checkNames(t, "a.py", []boundCase{
 		{"authlib", "from authlib.jose import OKPKey, ECKey, RSAKey\nOKPKey.generate_key(\"X25519\", is_private=True)\nOKPKey.generate_key()\nECKey.generate_key('P-384')\nRSAKey.generate_key(key_size=3072)\nOKPKey.generate_key(crv)\n",
@@ -328,4 +330,58 @@ func TestCallsFoundInTheSecondCheck(t *testing.T) {
 		{"key exchange", "use p256::{ecdh::EphemeralSecret, NistP256};\nfn a() { EphemeralSecret::<NistP256>::generate_from_rng(&mut rng);\n elliptic_curve::ecdh::EphemeralSecret::<C>::generate_from_rng(&mut rng);\n ssh_key::private::RsaKeypair::random(&mut rng, 2048); }\n",
 			[]string{"2 ECC P-256 key_establishment", "3 ECC key_establishment", "4 RSA 2048 key_generation"}},
 	})
+}
+
+func TestUsesThatStayUses(t *testing.T) {
+	const tokens = "using Microsoft.IdentityModel.Tokens;\n"
+	checkNames(t, "a.rs", []boundCase{
+		{"closures", "use jsonwebtoken::{Algorithm, Header};\nfn a() { let a = c.unwrap_or_else(|| Algorithm::RS256);\n let b = c.map(|_| Algorithm::ES256); }\n", []string{"2 RSA signature", "3 ECC P-256 signature"}},
+		{"a match that chooses", "use jsonwebtoken::{Algorithm, Header};\nfn a() { Header::new(match k { Kind::Rsa => Algorithm::RS256, Kind::Ec => { Algorithm::ES256 } Kind::C if x => Algorithm::PS256 }); }\n",
+			[]string{"2 RSA signature", "2 ECC P-256 signature", "2 RSA signature"}},
+		{"assertions", "use jsonwebtoken::{decode, Algorithm, Validation};\nfn a() { assert_eq!(h.alg, Algorithm::RS256);\n let a = matches!(b, Algorithm::ES256 | Algorithm::ES384);\n assert!(decode(&Validation::new(Algorithm::PS256)).is_ok()); }\n",
+			[]string{"4 RSA signature", "2 named RSA signature", "3 named ECC P-256 signature", "3 named ECC P-384 signature"}},
+		{"tuple", "use jsonwebtoken::Algorithm;\nfn a() { match x { (Algorithm::RS256, _) => 1, _ => 2 } }\n", []string{"2 named RSA signature"}},
+	})
+	checkNames(t, "A.cs", []boundCase{
+		{"lambdas", tokens + "services.AddSigner(o => SecurityAlgorithms.RsaSha256, key);\nvar m = new D { [\"a\"] = () => SecurityAlgorithms.EcdsaSha384 };\n", []string{"2 RSA signature", "3 ECC P-384 signature"}},
+		{"a switch that chooses", tokens + "var a = new SigningCredentials(key, kind switch {\n K.Rsa => SecurityAlgorithms.RsaSha256,\n K.Ec => SecurityAlgorithms.EcdsaSha256 });\nstring A(K k) => k switch { K.A => SecurityAlgorithms.RsaSha384, _ => null };\n",
+			[]string{"3 RSA signature", "4 ECC P-256 signature", "5 RSA signature"}},
+		{"a call in an assertion", tokens + "using Jose;\nAssert.Equal(p, JWT.Decode(t, key, JwsAlgorithm.RS256));\nAssert.AreEqual(JwsAlgorithm.ES256, head);\n", []string{"3 RSA signature", "4 named ECC P-256 signature"}},
+		{"a key and its signature", tokens + "using System.Security.Cryptography;\nvar a = new SigningCredentials(new RsaSecurityKey(RSA.Create(2048)), SecurityAlgorithms.RsaSha256);\n", []string{"3 RSA 2048 key_generation", "3 RSA signature"}},
+		{"case and return", tokens + "switch (k) { case K.A: return SecurityAlgorithms.EcdsaSha256; }\n", []string{"2 ECC P-256 signature"}},
+	})
+	checkNames(t, "A.java", []boundCase{
+		{"a key and its signature", "import io.jsonwebtoken.*;\nimport java.security.KeyFactory;\nclass A { Object a = Jwts.builder().signWith(KeyFactory.getInstance(\"RSA\").generatePrivate(spec), SignatureAlgorithm.RS256); }\n", []string{"3 RSA key_loading", "3 RSA signature"}},
+		{"a call in an assertion", "import com.auth0.jwt.algorithms.Algorithm;\nclass A { void a() { assertEquals(\"u\", JWT.require(Algorithm.RSA256(pub, null)).build()); } }\n", []string{"2 RSA signature"}},
+		{"two values of a case", "import io.jsonwebtoken.*;\nclass A { int a() { return switch (b) { case SignatureAlgorithm.RS256, SignatureAlgorithm.ES256 -> 1; case C -> f(SignatureAlgorithm.PS256); }; } }\n", []string{"2 RSA signature", "2 named ECC P-256 signature"}},
+		{"addresses of XML", "class A { void a() { f.newSignatureMethod(\"http://www.w3.org/2000/09/xmldsig#dsa-sha1\", null);\n f.newSignatureMethod(\"http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1\", null);\n f.newSignatureMethod(\"http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519\", null);\n f.newSignatureMethod(RSA_SHA256, null); } }\n",
+			[]string{"1 DSA signature", "1 SHA-1 signature", "2 RSA signature", "3 Ed25519 signature", "4 RSA signature"}},
+	})
+	checkNames(t, "a.py", []boundCase{
+		{"assert", "from jose import jwt\nassert jwt.decode(t, key, algorithms=[ALGORITHMS.RS256])\nassert KEY\n\n@requires(key=KEY, algorithms=['ES256'])\ndef a(): pass\n", []string{"2 RSA signature", "5 ECC P-256 signature"}},
+		{"in and is", "from jose import jwt\nif alg in (ALGORITHMS.RS256, ALGORITHMS.RS384): pass\nif alg is ALGORITHMS.ES256: pass\nalgorithm_ok = head['alg'] == 'PS256'\nmatch alg:\n  case ALGORITHMS.ES384 | ALGORITHMS.ES512: pass\n",
+			[]string{"2 named RSA signature", "2 named RSA signature", "3 named ECC P-256 signature", "4 named RSA signature", "6 named ECC P-384 signature", "6 named ECC P-521 signature"}},
+		{"defaults", "from joserfc.jwk import OKPKey, ECKey, RSAKey\nOKPKey.generate_key(is_private=True)\nECKey.generate_key()\nRSAKey.generate_key()\nECKey.generate_key(curve)\n", []string{"2 Ed25519 key_generation", "3 ECC P-256 key_generation", "4 RSA 2048 key_generation", "5 ECC key_generation"}},
+	})
+	checkNames(t, "a.js", []boundCase{
+		{"compared texts", "import jwt from 'jsonwebtoken';\nconst algorithmOk = head.alg === 'RS256';\njwt.sign(p, kind === 'ES256' ? a : b, c);\n", []string{"2 named RSA signature", "3 named ECC P-256 signature"}},
+		{"a call in expect", "import { Strategy } from 'passport-jwt';\nexpect(() => new Strategy({ algorithms: ['RS256'] })).not.toThrow();\nexpect(issue(user, { algorithm: 'ES256' })).toBeDefined();\n", []string{"2 RSA signature", "3 ECC P-256 signature"}},
+	})
+	checkNames(t, "a.go", []boundCase{
+		{"two values of a case", "package a\nimport \"github.com/golang-jwt/jwt/v5\"\nfunc a() { switch b { case x, jwt.SigningMethodES256: c = jwt.SigningMethodRS256 } }\n", []string{"3 RSA signature", "3 named ECC P-256 signature"}},
+	})
+	checkNames(t, "b.rs", []boundCase{
+		{"curves of ssh-key", "use ssh_key::{Algorithm, EcdsaCurve, PrivateKey};\nfn a() { PrivateKey::random(&mut rng, Algorithm::Ecdsa { curve: EcdsaCurve::NistP384 });\n ssh_key::private::EcdsaKeypair::random(&mut rng, EcdsaCurve::NistP256); }\n", []string{"2 ECC P-384 key_generation", "3 ECC P-256 key_generation"}},
+		{"DSA alone", "use ssh_key::{Algorithm, PrivateKey};\nfn a() { PrivateKey::random(&mut rng, Algorithm::Dsa); }\n", []string{"2 DSA key_generation"}},
+	})
+}
+
+// Many equal calls once took minutes, because each was compared with all others.
+func TestManyUsesAreQuick(t *testing.T) {
+	source := "import io.jsonwebtoken.*;\nclass A { void a() {\n" + strings.Repeat("f.newSignatureMethod(SignatureMethod.RSA_X); x = SignatureAlgorithm.RS256;\n", 100_000) + "} }\n"
+	start := time.Now()
+	namedMethods(context.Background(), []byte(source), "java", nil)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("took %v", took)
+	}
 }

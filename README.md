@@ -163,7 +163,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | 🔴 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
 | 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA or SLH-DSA | Check on the running system that it is really in use |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
-| `named, not seen in use` | A list or a setting names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
+| `named, not seen in use` | A list, a setting or a comparison names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
 | `not counted` | Findings in tests, examples and copied libraries, and those you marked as checked | Nothing, unless one is used for real |
 
 **Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. RSA in certificates and key files is listed under `unknown`, and so is an MD5 or SHA-1 hash in code, because a checksum is not a weakness.

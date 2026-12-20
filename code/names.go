@@ -5,7 +5,6 @@ package code
 import (
 	"bytes"
 	"context"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -112,9 +111,11 @@ var (
 		"signWith ParseSigned setAlgorithmHeaderValue")
 	// The calls that only ask about a method or compare it.
 	askCalls = wordSet("IsSupportedAlgorithm Contains contains includes Equal equal Equals equals assertEqual assertEquals assertIn " +
-		"InlineData DataRow TestCase expect toBe toEqual toContain")
-	jwtMakes = wordSet("generateKeyPair generateKey")
-	jwtReads = wordSet("importPKCS8 importSPKI importX509 importJWK")
+		"InlineData DataRow TestCase expect toBe toEqual toStrictEqual toContain strictEqual deepEqual isEqualTo EqualTo AreEqual AreNotEqual " +
+		"NotEqual assertNotEqual assertNotEquals Be assert_eq assert_ne debug_assert_eq matches")
+	listCalls = wordSet("of asList listOf Array from") // Set.of(X) is a list and no use by itself.
+	jwtMakes  = wordSet("generateKeyPair generateKey")
+	jwtReads  = wordSet("importPKCS8 importSPKI importX509 importJWK")
 
 	// The packages, by what their name starts with.
 	jwtScripts  = wordSet("jsonwebtoken jose fast-jwt express-jwt koa-jwt jws passport-jwt jwks-rsa @nestjs/jwt @fastify/jwt fastify-jwt jose-node-cjs-runtime")
@@ -240,8 +241,11 @@ var plainNames = func() map[string]sourceRule {
 	for _, hash := range []string{"md5", "sha1", "sha224", "sha256", "sha384", "sha512"} {
 		add("RSA", "", "signature", 0, hash+"withrsa "+hash+"withrsaencryption rsa-"+hash+" "+hash+"withrsaandmgf1")
 		add("ECC", "", "signature", 0, hash+"withecdsa ecdsa-with-"+hash+" ecdsa-"+hash)
-		add("DSA", "", "signature", 0, hash+"withdsa dsa-with-"+hash)
+		add("DSA", "", "signature", 0, hash+"withdsa dsa-with-"+hash+" dsa-"+hash)
+		add("RSA", "", "signature", 0, hash+"-rsa-mgf1")
 	}
+	add("Ed25519", "", "signature", 0, "eddsa-ed25519")
+	add("ECC", "ed448", "signature", 0, "eddsa-ed448")
 	add("RSA", "", "signature", 0, "rsassa-pss rsassa-pkcs1-v1_5 rsa-pss")
 	add("RSA", "", "unknown", 0, "rsa-oaep rsa-oaep-mgf1p rsa1_5 rsa/ecb/pkcs1padding")
 	// The MACs of JSON Web Tokens. No quantum computer is known to break them.
@@ -291,6 +295,10 @@ type nameBracket struct {
 	bits     int
 	mac      bool // The call of Web Crypto makes a MAC.
 	asks     bool // It is in a call that only asks about a method.
+	choosing bool // In a switch of C# or a match of Rust, from this word to its bracket.
+	arms     bool // This bracket holds the arms, as in X => Y.
+	pattern  bool // What an arm is for comes before its =>, and the values of a case before its colon.
+	maps     bool // The pattern of this arm names a method, so the arm only gives it another name.
 	makes    bool // PrivateKey::random of the crate ssh-key makes a key.
 	signs    bool // newSignatureMethod of Java's XML signatures.
 	hash     int  // The SHA-1 in it, plus one.
@@ -311,39 +319,42 @@ func typeEnded(text []byte, previous, token sourceToken, name string) bool {
 	return !arrow && strings.IndexByte("=|&:,<?(", previous.kind) < 0
 }
 
-// compares says if a constant is only compared with something, so that it is
-// no use: case X, x == X, x is X or Y, and X => in a switch or a match. What
-// such an arm gives, as in name => X, is one of several choices.
+// compares says if a name is only compared with something, so that it is no
+// use: x == X, and x is X or Y in C#. A case and an arm of a switch are
+// followed by their brackets.
 func (c *sourceCursor) compares(previous sourceToken, last string) bool {
-	patterns := c.language == "csharp" || c.language == "rust"
-	if previous.kind == wordToken && (last == "case" || c.language == "csharp" && (last == "is" || last == "or" || last == "and" || last == "not")) {
+	if previous.kind == wordToken && (c.language == "csharp" && csharpPatterns[last] || c.language == "python" && (last == "is" || last == "in")) {
 		return true
 	}
-	if before := previous.start - 1; before >= 0 {
-		switch sign := c.text[before]; {
-		case previous.kind == '=' && (sign == '=' || sign == '!'):
-			return true
-		case previous.kind == '>' && sign == '=' && patterns && (c.peek().kind == ',' || c.peek().kind == '}'):
-			return true
-		}
-	}
-	if c.language == "rust" && previous.kind == '|' {
+	if before := previous.start - 1; before >= 0 && previous.kind == '=' && (c.text[before] == '=' || c.text[before] == '!') {
 		return true
 	}
 	look := *c
 	next := look.next()
 	switch next.kind {
-	case '=':
-		return look.follows(next, '=') || patterns && look.follows(next, '>')
-	case '!':
+	case '=', '!':
 		return look.follows(next, '=')
-	case '|':
-		return c.language == "rust" && !look.follows(next, '|')
 	case wordToken:
-		word := look.word(next)
-		return c.language == "csharp" && (word == "or" || word == "and")
+		return c.language == "csharp" && csharpPatterns[look.word(next)]
 	}
 	return false
+}
+
+var csharpPatterns = wordSet("is or and not")
+
+// only says if a name at this place is one that something is compared with, or
+// one that an arm of a switch gives for the same method in another form.
+func (b *nameBracket) only() bool {
+	return b.asks || b.pattern || b.arms && b.maps && b.call == ""
+}
+
+// sshKeyCurve reads the curve in Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 }.
+func sshKeyCurve(owner, name string) (string, int) {
+	curve := map[string]rustCurve{"NistP256": {"P-256", 256}, "NistP384": {"P-384", 384}, "NistP521": {"P-521", 521}}[name]
+	if owner != "EcdsaCurve" {
+		return "", 0
+	}
+	return curve.name, curve.bits
 }
 
 // sshKeyMethod reads what PrivateKey::random of the crate ssh-key is given.
@@ -377,6 +388,22 @@ func xmlSignature(text string) (sourceRule, bool) {
 	return use, true
 }
 
+// appendXMLSignature adds what newSignatureMethod is given. An old hash in it
+// is a finding of its own, as in SHA1withRSA.
+func appendXMLSignature(found []namedMethod, start int, text string) []namedMethod {
+	rule, known := xmlSignature(text)
+	if !known {
+		return found
+	}
+	found = append(found, namedMethod{start: start, text: text, rule: rule, used: true})
+	for part, hash := range map[string]string{"SHA1": "SHA-1", "MD5": "MD5"} {
+		if strings.Contains(strings.ToUpper(text), part) {
+			found = append(found, namedMethod{start: start, text: text, rule: atRisk(hash, "", "signature", jsLegacyHash), used: true})
+		}
+	}
+	return found
+}
+
 // More brackets than this in each other are not followed.
 const nameBrackets = 1 << 10
 
@@ -392,7 +419,7 @@ func methodKey(key string) bool {
 
 // Every name above has one of these parts.
 var nameParts = func() (parts [][]byte) {
-	for _, part := range strings.Fields("256 384 512 224 25519 448 sha1 SHA1 sha-1 SHA-1 md5 MD5 dsa DSA rsa RSA kem KEM Kem yber YBER ilithium ILITHIUM phincs PHINCS ecdh ECDH dss diffie sntrup OAEP Rsa") {
+	for _, part := range strings.Fields("256 384 512 224 25519 448 sha1 SHA1 sha-1 SHA-1 md5 MD5 dsa DSA Dsa rsa RSA kem KEM Kem yber YBER ilithium ILITHIUM phincs PHINCS ecdh ECDH dss diffie sntrup OAEP Rsa") {
 		parts = append(parts, []byte(part))
 	}
 	return parts
@@ -419,7 +446,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 	open := []nameBracket{{}}
 	more := 0
 	last, lastWhole, before := "", "", ""
-	importing, declares, asserting := false, false, false
+	importing, declares, looping := false, false, false
 	sshKeys := language == "rust" && (bytes.Contains(content, []byte("ssh_key")) || bytes.Contains(content, []byte("russh")))
 	previous := sourceToken{kind: lineToken}
 	for {
@@ -433,8 +460,15 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			return finishNames(ctx, content, source, found, library, known)
 		case wordToken:
 			name, end, _ := c.dotted(token)
-			if language == "python" && previous.kind == lineToken && len(open) == 1 {
-				asserting = name == "assert"
+			switch {
+			case name == "assert" && language == "python" && len(open) == 1:
+				here.asks = true // Up to the end of the line.
+			case name == "for" && language == "python":
+				looping = true
+			case name == "case" && language != "rust":
+				here.pattern = true
+			case name == "match" && language == "rust" || name == "switch" && language == "csharp" && c.peek().kind == '{':
+				here.choosing = true
 			}
 			afterImport := last == "import" || last == "from" || last == "using" || last == "use"
 			if importing = afterImport || importing && previous.kind != lineToken; !library && (afterImport || importing && previous.kind == ',') {
@@ -455,13 +489,17 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				if made, is := sshKeyMethod(owner, end); is && here.makes {
 					found = append(found, namedMethod{start: token.start, text: end, rule: made, used: true})
 				} else if rule, is := jwtConstant(owner, end); is {
-					use := !here.asks && !asserting && !c.compares(previous, last)
+					here.maps = here.maps || here.arms && here.pattern
+					use := !here.only() && !c.compares(previous, last)
 					found = append(found, namedMethod{start: token.start, text: end, rule: rule, token: use})
-				} else if rule, is := xmlSignature(end); is && here.signs {
-					found = append(found, namedMethod{start: token.start, text: end, rule: rule, used: true})
+				} else if parameter, bits := sshKeyCurve(owner, end); here.makes && parameter != "" && len(found) != 0 && found[len(found)-1].rule.algorithm == "ECC" {
+					found[len(found)-1].rule.parameter, found[len(found)-1].rule.bits = parameter, bits
 				} else if rule, is := postQuantumMethod(end); is && language == "go" && owner == "mldsa" {
 					found = append(found, namedMethod{start: token.start, text: end, rule: rule}) // case mldsa.MLDSA65():
 				}
+			}
+			if here.signs {
+				found = appendXMLSignature(found, token.start, end)
 			}
 			before, last, lastWhole = last, end, name
 			previous = token
@@ -504,12 +542,13 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 					continue
 				}
 			}
-			if rule, is := xmlSignature(text); is && here.signs {
-				found = append(found, namedMethod{start: token.start, text: text, rule: rule, used: true})
+			if here.signs {
+				found = appendXMLSignature(found, token.start, text)
 			} else if rule, is := plainName(text); is {
 				use := false
 				if method, jwt := jwtMethod(text); jwt && !choice && !declares && (!here.types || here.given) {
-					use = (here.call != "" && !here.web || methodKey(here.key)) && !here.asks && (!asserting || here.call != "")
+					use = (here.call != "" && !here.web || methodKey(here.key)) &&
+						!here.only() && !c.compares(previous, last)
 					rule = method
 					switch {
 					case jwtMakes[here.call]:
@@ -518,6 +557,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 						rule = rule.loading()
 					}
 				}
+				here.maps = here.maps || here.arms && here.pattern
 				found = append(found, namedMethod{start: token.start, text: text, rule: rule, token: use})
 			}
 			last, previous = text, token
@@ -527,15 +567,23 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				more++
 				break
 			}
-			next := nameBracket{call: here.call, web: here.web, argument: here.argument, types: here.types && !here.given || declares && token.kind == '{', asks: here.asks, makes: here.makes}
+			next := nameBracket{call: here.call, web: here.web, argument: here.argument, types: here.types && !here.given || declares && token.kind == '{', asks: here.asks || here.pattern, makes: here.makes}
+			if here.choosing && token.kind == '{' {
+				next.arms, next.pattern, next.asks = true, true, false
+				here.choosing = false
+			}
 			declares = declares && token.kind != '{'
 			if token.kind != '{' || previous.kind == ']' { // new[] { "RS256" }
 				next.key = here.key
 			}
+			macro := language == "rust" && previous.kind == '!'
+			if macro {
+				next.asks = askCalls[last]
+			}
 			if token.kind == '(' && previous.kind == wordToken {
 				next.key, next.argument = "", 0
 				next.types = language == "typescript" && (last == "function" || before == "function")
-				next.asks = !jwtCalls[last] && (here.asks || askCalls[last])
+				next.asks = askCalls[last] || listCalls[last] && here.asks
 				next.makes = sshKeys && last == "random" && plainOwner(lastWhole) == "PrivateKey"
 				next.signs = language == "java" && last == "newSignatureMethod"
 				switch {
@@ -547,6 +595,10 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 					next.key = here.key // algorithms = List.of("RS256")
 				}
 			}
+			if language == "python" && previous.kind == wordToken && last == "in" {
+				next.asks = next.asks || !looping // if alg in ("RS256", "ES256")
+				looping = false
+			}
 			next.list = next.key
 			open = append(open, next)
 		case ')', ']', '}':
@@ -555,6 +607,9 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			} else if len(open) > 1 {
 				inner := open[len(open)-1]
 				open = open[:len(open)-1]
+				if outer := &open[len(open)-1]; outer.arms && token.kind == '}' && language == "rust" && c.peek().kind != '.' {
+					outer.pattern, outer.maps = true, false // An arm that is a block needs no comma.
+				}
 				if next := c.peek().kind; inner.types && token.kind == '}' && (next == '|' || next == '&') {
 					declares = language == "typescript" // The next part of the same type.
 				}
@@ -570,11 +625,26 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			if token.kind == ';' {
 				declares = false
 			}
+			if token.kind == ',' && here.arms {
+				here.pattern, here.maps = true, false
+			} else if token.kind != ',' {
+				here.pattern = false
+			}
+			if token.kind == lineToken && len(open) == 1 {
+				here.asks, looping = false, false
+			}
 		case '?':
 			if next := c.peek().kind; previous.kind != '?' && strings.IndexByte("?.:),=;", next) < 0 {
 				here.choices++
 			}
+		case '-':
+			if c.follows(token, '>') {
+				here.pattern = false // case X -> Y;
+			}
 		case ':', '=':
+			if !here.arms || c.follows(token, '>') {
+				here.pattern = false
+			}
 			if token.kind == '=' && !c.assigns(token) {
 				break
 			}
@@ -616,23 +686,33 @@ func finishNames(ctx context.Context, content []byte, language string, found []n
 		line      int
 		algorithm string
 	}
-	seen := map[method]bool{}
+	// A line can read a key and sign with it, so these are kept apart.
+	seen, keys := map[method]bool{}, map[method]bool{}
 	for _, item := range known {
-		seen[method{item.Line, item.Algorithm}] = true
+		if item.Purpose == engine.KeyLoading || item.Purpose == "key_generation" {
+			keys[method{item.Line, item.Algorithm}] = true
+		} else {
+			seen[method{item.Line, item.Algorithm}] = true
+		}
 	}
+	type usedMethod struct {
+		line int
+		rule sourceRule
+	}
+	listed := map[usedMethod]bool{} // Two of one kind on a line are one finding.
 	breaks := sourceLineBreaks(ctx, content)
-	for _, item := range found {
+	for i, item := range found {
+		if i%1024 == 0 && ctx.Err() != nil {
+			return uses, nil
+		}
 		if item.used || item.token && library {
 			line := 1 + sort.SearchInts(breaks, item.start)
-			if seen[method{line, item.rule.algorithm}] || item.text == "EdDSA" && seen[method{line, "Ed25519"}] {
+			if seen[method{line, item.rule.algorithm}] || item.rule.purpose != "signature" && keys[method{line, item.rule.algorithm}] || item.text == "EdDSA" && seen[method{line, "Ed25519"}] {
 				continue
 			}
-			use := item.rule.observation(language, line)
-			if !slices.ContainsFunc(uses, func(other engine.Observation) bool {
-				other.ID = use.ID
-				return reflect.DeepEqual(other, use)
-			}) {
-				uses = append(uses, use) // Two of one kind on a line are one finding.
+			if use := (usedMethod{line, item.rule}); !listed[use] {
+				listed[use] = true
+				uses = append(uses, item.rule.observation(language, line))
 			}
 		}
 	}
