@@ -58,6 +58,22 @@ func postQuantumMethod(text string) (sourceRule, bool) {
 	return sourceRule{}, false
 }
 
+// making is the rule for a call that makes a key.
+func (r sourceRule) making() sourceRule {
+	r.purpose = "key_generation"
+	return r
+}
+
+// loading is the rule for a call that reads a key and makes none. Of a key
+// that is only for signatures, the reason still says so.
+func (r sourceRule) loading() sourceRule {
+	if r.purpose == "signature" && r.result == engine.AtRisk {
+		r.reason = engine.SigningKeyReason
+	}
+	r.purpose = engine.KeyLoading
+	return r
+}
+
 func newMethod(algorithm, parameter, purpose string) sourceRule {
 	reason := draftNamed
 	if engine.NewMethod(algorithm) {

@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -70,13 +71,23 @@ var goCalls = func() map[string]sourceRule {
 	add("crypto/ecdsa", "GenerateKey", atRisk("ECC", "", "key_generation", jsKeyGeneration))
 	add("crypto/ecdsa", "Sign SignASN1 Verify VerifyASN1", atRisk("ECC", "", "signature", classicalSignature))
 	add("crypto/elliptic", "GenerateKey", atRisk("ECC", "", "key_generation", jsKeyGeneration))
-	add("crypto/ed25519", "GenerateKey NewKeyFromSeed", atRisk("Ed25519", "", "key_generation", jsKeyGeneration))
+	add("crypto/ed25519", "GenerateKey", atRisk("Ed25519", "", "key_generation", jsKeyGeneration))
+	add("crypto/ed25519", "NewKeyFromSeed", atRisk("Ed25519", "", "signature", classicalSignature).loading())
 	add("crypto/ed25519", "Sign Verify VerifyWithOptions", atRisk("Ed25519", "", "signature", classicalSignature))
 	add("crypto/dsa", "GenerateKey", atRisk("DSA", "", "key_generation", jsKeyGeneration))
 	add("crypto/dsa", "Sign Verify", atRisk("DSA", "", "signature", classicalSignature))
 	named := func(path, names, method string) {
 		rule, _ := postQuantumMethod(method)
-		add(path, names, rule)
+		for _, name := range strings.Fields(names) {
+			switch {
+			case strings.HasPrefix(name, "GenerateKey"):
+				add(path, name, rule.making())
+			case strings.HasPrefix(name, "New"):
+				add(path, name, rule.loading())
+			default:
+				add(path, name, rule)
+			}
+		}
 	}
 	for _, size := range []string{"512", "768", "1024"} {
 		named("crypto/mlkem", "GenerateKey"+size+" NewDecapsulationKey"+size+" NewEncapsulationKey"+size, "ML-KEM-"+size)
@@ -108,11 +119,15 @@ var goCallPackages = func() map[string]bool {
 	for path := range goCrypto {
 		packages[path] = true
 	}
+	packages["crypto/hmac"] = true
 	for call := range goCalls {
 		packages[call[:strings.LastIndexByte(call, '.')]] = true
 	}
 	return packages
 }()
+
+// goMajor is the last part of the path of a later version, as in /v2.
+var goMajor = regexp.MustCompile(`^v[0-9]+$`)
 
 func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
 	if ctx.Err() != nil {
@@ -127,6 +142,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return nil, false, gap
 		}
 	}
+	more := rulesFor(ctx, "go")
 	imports := map[string]string{}
 	hybrid := false
 	for _, item := range file.Imports {
@@ -135,10 +151,13 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		}
 		path, err := strconv.Unquote(item.Path.Value)
 		hybrid = hybrid || err == nil && (strings.Contains(path, "mlkem") || goDraft(path))
-		if err != nil || !goCallPackages[path] {
+		if err != nil || !goCallPackages[path] && !more.modules[path] {
 			continue
 		}
 		name := path[strings.LastIndexByte(path, '/')+1:]
+		if folder := strings.TrimSuffix(path, "/"+name); more.modules[path] && goMajor.MatchString(name) {
+			name = folder[strings.LastIndexByte(folder, '/')+1:] // example.com/seal/v2 is seal.
+		}
 		if item.Name != nil {
 			name = item.Name.Name
 		}
@@ -150,6 +169,8 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 	hidden := goDeclared(ctx, file, imports)
 	var found []engine.Observation
 	overflow := false
+	outer := map[ast.Expr]string{}  // What the call around a size such as mldsa.MLDSA65() is for.
+	compared := map[ast.Expr]bool{} // A size after case or beside == is only a name.
 	ast.Inspect(file, func(node ast.Node) bool {
 		if overflow || ctx.Err() != nil {
 			return false
@@ -168,6 +189,16 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 				found = append(found, rule.observation("go", fset.PositionFor(name.Pos(), false).Line))
 			}
 			return true
+		}
+		switch outside := node.(type) {
+		case *ast.CaseClause:
+			for _, value := range outside.List {
+				compared[value] = true
+			}
+		case *ast.BinaryExpr:
+			if outside.Op == token.EQL || outside.Op == token.NEQ {
+				compared[outside.X], compared[outside.Y] = true, true
+			}
 		}
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
@@ -191,15 +222,38 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 					return true
 				}
 			} else if path == "crypto/mldsa" && rule.parameter == "" && goSized(call) {
+				outer[call.Args[0]] = rule.purpose
 				return true // mldsa.GenerateKey(mldsa.MLDSA65()) is one finding, with its size.
+			} else if path == "crypto/mldsa" && rule.parameter != "" && compared[call] {
+				return true
+			}
+			if purpose := outer[call]; purpose != "" {
+				rule.purpose = purpose
 			}
 			if hidden[pkg.Name] {
 				rule.result, rule.reason = engine.Unknown, twoMeanings
 			}
 			hybrid = hybrid || rule.algorithm == "ML-KEM" && rule.reason == newMethodNamed
 			item = goKeySize(rule, call, imports).observation("go", line)
+		case path == "crypto/hmac":
+			hash := goMACHash(call, imports, hidden)
+			if sel.Sel.Name != "New" || hash == "" {
+				return true
+			}
+			rule = atRisk(hash, "", "mac", jsLegacyHash)
+			if hidden[pkg.Name] {
+				rule.result, rule.reason = engine.Unknown, twoMeanings
+			}
+			item = rule.observation("go", line)
 		case path == "crypto/tls" && goNames[sel.Sel.Name]:
 			return true
+		case more.calls[path+"."+sel.Sel.Name].source != "":
+			rule = more.calls[path+"."+sel.Sel.Name]
+			if hidden[pkg.Name] {
+				rule.result, rule.reason = engine.Unknown, twoMeanings
+			}
+			hybrid = hybrid || rule.algorithm == "ML-KEM"
+			item = rule.observation("go", line)
 		case goCrypto[path] != "":
 			item = sourceCue("go", goCrypto[path], line)
 			item.Variant = goVariants[path+"."+sel.Sel.Name]
@@ -242,6 +296,22 @@ func goNamed(call *ast.CallExpr) (sourceRule, bool) {
 		return rule, true
 	}
 	return postQuantumMethod(name)
+}
+
+// goMACHash is the old hash in hmac.New(sha1.New, key).
+func goMACHash(call *ast.CallExpr, imports map[string]string, hidden map[string]bool) string {
+	if len(call.Args) == 0 {
+		return ""
+	}
+	hash, ok := call.Args[0].(*ast.SelectorExpr)
+	if !ok || hash.Sel.Name != "New" {
+		return ""
+	}
+	pkg, ok := hash.X.(*ast.Ident)
+	if !ok || hidden[pkg.Name] {
+		return ""
+	}
+	return map[string]string{"crypto/md5": "MD5", "crypto/sha1": "SHA-1"}[imports[pkg.Name]]
 }
 
 // goSized says if the first argument is a call such as mldsa.MLDSA65().

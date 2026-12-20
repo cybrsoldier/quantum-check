@@ -65,6 +65,10 @@ func fileContext(name string) string {
 		if context, found := contextFolders[lower]; found {
 			return context
 		}
+		// Projects in C and C++ also keep copied libraries under these names.
+		if sourceLanguage(base) == "c" && (lower == "3rdparty" || lower == "thirdparty") {
+			return "vendored"
+		}
 		// A package of tests, as in shop_integration_tests or nginx-testdata.
 		if slices.ContainsFunc(testEndings, func(end string) bool { return strings.HasSuffix(lower, end) }) {
 			return "test"
@@ -85,6 +89,11 @@ func fileContext(name string) string {
 		}
 	case ".py":
 		if strings.HasPrefix(lower, "test_") || strings.HasSuffix(stem, "_test") {
+			return "test"
+		}
+	case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
+		// As in test_key.c, key_test.cc and key_unittest.cc.
+		if strings.HasPrefix(lower, "test_") || strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, "_unittest") {
 			return "test"
 		}
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
@@ -141,14 +150,22 @@ func sourceLanguage(name string) string {
 		return "rust"
 	case ".go":
 		return "go"
+	case ".tf", ".tofu":
+		return "terraform"
+	case ".yaml", ".yml":
+		return "kubernetes"
+	case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
+		return "c"
+	case ".php":
+		return "php"
 	}
 	return ""
 }
 
 // loneReturns says if a carriage return alone ends a line for the scanner of
-// this language. It does not in Go and in server settings.
+// this language. It does not in Go, in infrastructure files and in settings.
 func loneReturns(language string) bool {
-	return language != "" && language != "go"
+	return language != "" && language != "go" && language != "terraform" && language != "kubernetes"
 }
 
 // commentSpans finds where the comments are. It gives false when time ran out.
@@ -163,6 +180,10 @@ func commentSpans(ctx context.Context, content []byte, language string, lines []
 				spans = append(spans, [2]int{line[0] + at, line[1]})
 			}
 		}
+	case "terraform":
+		return terraformComments(ctx, content)
+	case "kubernetes":
+		return yamlComments(ctx, content)
 	case "go":
 		var source goscanner.Scanner
 		file := token.NewFileSet().AddFile("", -1, len(content))
@@ -368,7 +389,11 @@ type fileFacts struct {
 }
 
 func (s *scanner) facts(name string) fileFacts {
-	return fileFacts{name: name, context: fileContext(name), today: s.today, ignore: s.ignore.match(s.ctx, name)}
+	context := fileContext(name)
+	if context == "" && s.options.System && inSystemFolder(name) {
+		context = "vendored"
+	}
+	return fileFacts{name: name, context: context, today: s.today, ignore: s.ignore.match(s.ctx, name)}
 }
 
 // read adds what the file itself says: its marks and its lines. A finding in

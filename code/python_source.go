@@ -42,12 +42,17 @@ var pythonCalls = func() map[string]sourceRule {
 		"paramiko.RSAKey.generate":   atRisk("RSA", "", "key_generation", jsKeyGeneration),
 		"paramiko.ECDSAKey.generate": atRisk("ECC", "", "key_generation", jsKeyGeneration),
 	}
+	for _, module := range []string{"authlib.jose.", "authlib.jose.jwk.", "joserfc.jwk."} {
+		calls[module+"RSAKey.generate_key"] = atRisk("RSA", "", "key_generation", jsKeyGeneration)
+		calls[module+"ECKey.generate_key"] = atRisk("ECC", "", "key_generation", jsKeyGeneration)
+		calls[module+"OKPKey.generate_key"] = sourceRule{purpose: "key_generation", reason: namedByArgument}
+	}
 	for module, sizes := range map[string][]string{"mlkem.MLKEM": {"768", "1024"}, "mldsa.MLDSA": {"44", "65", "87"}} {
 		for _, size := range sizes {
 			rule, _ := postQuantumMethod(module[strings.IndexByte(module, '.')+1:] + size)
-			calls[pythonAsymmetric+module+size+"PrivateKey.generate"] = rule
-			calls[pythonAsymmetric+module+size+"PrivateKey.from_seed_bytes"] = rule
-			calls[pythonAsymmetric+module+size+"PublicKey.from_public_bytes"] = rule
+			calls[pythonAsymmetric+module+size+"PrivateKey.generate"] = rule.making()
+			calls[pythonAsymmetric+module+size+"PrivateKey.from_seed_bytes"] = rule.loading()
+			calls[pythonAsymmetric+module+size+"PublicKey.from_public_bytes"] = rule.loading()
 		}
 	}
 	for _, library := range []string{"Crypto.", "Cryptodome."} {
@@ -85,6 +90,9 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 	if !known {
 		return nil
 	}
+	if strings.HasSuffix(path, ".OKPKey.generate_key") {
+		return pythonEdwardsKey(arguments)
+	}
 	if rule.reason == namedByArgument {
 		if len(arguments) == 0 || !arguments[0].quoted || !arguments[0].plain {
 			return []sourceRule{{purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
@@ -121,6 +129,16 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 		name, place = "key_size", 1
 	case strings.HasSuffix(path, ".dsa.generate_private_key"):
 		name = "key_size"
+	case strings.HasSuffix(path, ".RSAKey.generate_key"):
+		if text, plain := given(arguments, "key_size", "2048"); plain {
+			rule.bits = keySize(text)
+		}
+		return []sourceRule{rule}
+	case strings.HasSuffix(path, ".ECKey.generate_key"):
+		if text, plain := given(arguments, "crv", "P-256"); plain {
+			rule.parameter, rule.bits = pythonCurve(text)
+		}
+		return []sourceRule{rule}
 	case strings.HasPrefix(path, "rsa."):
 		name = "nbits"
 	case rule.algorithm == "RSA" || rule.algorithm == "DSA":
@@ -138,6 +156,27 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 		}
 	}
 	return []sourceRule{rule}
+}
+
+// given is the argument of this name or place, and what the library takes when
+// the call does not have it.
+func given(arguments []sourceArgument, name, otherwise string) (string, bool) {
+	for i, value := range arguments {
+		if value.name == name || value.name == "" && i == 0 {
+			return value.text, value.plain
+		}
+	}
+	return otherwise, true
+}
+
+// pythonEdwardsKey reads what OKPKey.generate_key makes.
+func pythonEdwardsKey(arguments []sourceArgument) []sourceRule {
+	if text, plain := given(arguments, "crv", "Ed25519"); plain && (strings.HasPrefix(text, "Ed") || strings.HasPrefix(text, "X")) {
+		if rule, known := webMethod("generateKey", text, 0); known {
+			return []sourceRule{rule}
+		}
+	}
+	return []sourceRule{{purpose: "key_generation", result: engine.Unknown, reason: jsArgumentComputed}}
 }
 
 // pythonCurve reads the names that the Python libraries use for a curve.

@@ -4,19 +4,20 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 
 | Setting | Default | What it controls | Who it affects |
 | --- | --- | --- | --- |
-| `--timeout` | 15 seconds | Overall scan time. In web mode the same budget applies to DNS and both handshakes. | Local code and website checks |
+| `--timeout` | 1 minute for `code`, 2 minutes for `mail`, 15 seconds for a website or an SSH server | Overall scan time. For a site or server the same budget applies to DNS and every connection. | All checks |
 | `--max-entries` | 20,000 | Directory entries examined. A directory can be skipped when its contents cannot be enumerated within the budget. | Local code checks |
-| `--max-file-bytes` | 8 MiB | Maximum bytes for one selected input. It also bounds JavaScript worker requests. | Local code checks |
-| `--max-total-bytes` | 128 MiB | Maximum bytes read across the source check. | Local code checks |
-| `--max-site-probe-bytes` | 64 KiB | Initial search for a supported TLS or SSH directive in a site file. Zero selects the default. | Local code checks covering site configuration |
+| `--max-file-bytes` | 32 MiB | Maximum bytes for one selected input. It also bounds JavaScript worker requests. | Local code checks |
+| `--max-total-bytes` | 512 MiB | Maximum bytes read across the source check. C, C++, PHP, Terraform and Kubernetes files are read last, so they never take the room of the others. | Local code checks |
+| `--max-site-probe-bytes` | 64 KiB | Initial search for a supported TLS or SSH directive in a site file, and for `apiVersion` in a YAML file. Zero selects the default. | Local code checks covering site configuration and Kubernetes files |
 | `--max-depth` | 40 | Maximum directory depth below the selected root. | Local code checks |
 | `--max-findings` | 10,000 | Observations retained across a scan. It also bounds findings per JavaScript worker response. | Local code checks |
 | `--javascript-file-timeout` | 5 seconds | Time allowed per supervised JavaScript file within the overall scan deadline. Zero selects the default. | Local code checks with JavaScript input |
 | `--max-ignore-wildcards` | 10,000 | Patterns with a wildcard that are used from `.quantum-check-ignore`. Each one is tried on every file, so a very long list takes time. Patterns without a wildcard are not limited. Further ones are left out with a note. Zero selects the default. | Local code checks with an ignore file |
 | `--show-paths` | Off | Include eligible relative source paths in local reports and CBOM exports. | Local code checks |
-| `--expiry-days` | 30 | A certificate that ends within this many days is noted in the report. The result of the finding does not change. | Local code and website checks |
-| `--cbom` | Off | Save the inventory to a new CycloneDX 1.7 file. In a text report, the last line counts the filled fields of the CERT-In list. | Local code and website checks |
-| `--certificate-names` | Off | Add the subject and the issuer of each certificate to the JSON report and the inventory, up to 1,000 printable characters each. They can show people and internal server names. | Local code checks with certificates |
+| `--rules` | None | A file with rules for more libraries, see [rules.md](rules.md). Can be given more than once. A file that cannot be used gives a warning, and the check goes on without it. | Code and image checks |
+| `--expiry-days` | 30 | A certificate that ends within this many days is noted in the report. The result of the finding does not change. | All checks |
+| `--cbom` | Off | Save the inventory to a new CycloneDX 1.7 file. In a text report, the last line counts the filled fields of the CERT-In list. | All checks |
+| `--certificate-names` | Off | Add the subject and the issuer of each certificate to the JSON report and the inventory, up to 1,000 printable characters each. They can show people and internal server names. For a site or mail server, the certificates are those of the connection. | Local code checks with certificates, website and mail checks |
 | `--sarif` | Off | Save the at-risk findings and the noted certificates to a new SARIF 2.1.0 file. Turns on `--show-paths`, because the format needs file names. | Local code checks |
 | `--annotations` | Off | Save the at-risk findings that count to a new file, as warnings for the log of a GitHub Actions job. Turns on `--show-paths`. | Local code checks and the GitHub Action |
 | `--max-annotations` | 10 | Warnings in that file, the most urgent first. One more line says how many are left out. GitHub shows 10 for each step of a job. Zero selects the default. | Users of `--annotations` |
@@ -24,12 +25,47 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--baseline` | Off | An earlier JSON report, or a folder with an earlier version of the code, which is then checked with the same settings and its own `--timeout`. Findings whose `match_key` is in it are marked `"new": false` and do not change the exit code. The JSON field `gone` lists its `at_risk` findings that are no longer there. What is in a file or folder that could not be read is never listed as gone, and the report says how many new findings can be old because the earlier check did not read their files. A baseline that cannot be read gives a warning, and then every finding counts. | Local code checks |
 | `--include-tests` | Off | Count findings in test code and example folders, which are otherwise listed under not counted. | Local code checks |
 | `--include-vendored` | Off | Count findings in copied library folders, such as `vendor` and `third_party`. | Local code checks |
-| `--format` | `text` | `json` prints the same result for a computer to read. | Local code and website checks |
-| `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | Local code and website checks |
+| `--count-names` | Off | Count methods that a list, a setting or a comparison only names, such as `ssh-rsa` in a list of allowed keys. Their result is `unknown`, so with this option they give exit code 2. | Local code checks |
+| `--format` | `text` | `json` prints the same result for a computer to read. | All checks |
+| `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | All checks |
 | `--revision` | Empty | Record the commit that was checked, 7 to 64 hexadecimal characters, in the report. | Local code checks |
-| `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | Local code and website checks |
-| `--authorized` | Off | Say that you own the site or have permission to check it. Without it no connection is made. | Website checks |
+| `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | All checks |
+| `--html` | Off | Save a report to share as one new HTML file. | All checks |
+| `--picture` | Off | Save a small summary with counts as a new SVG file. | All checks |
+| `--no-credit` | Off | Leave out the line about Quantum Check at the end of that report and in the picture. | Users of `--html` and `--picture` |
+| `--allow-unknown` | Off | End with exit code 0 and not 2 when something is unknown or could not be checked. With `--fail-on-risk`, a finding at risk that counts still gives 1. The report stays the same. | All checks |
+| `--only-files` | Off | Check only the files in this list, one path on each line or NUL separated. `-` reads standard input. The JSON report then has `"listed_files_only": true`. | Local code checks |
+| `--files-as-arguments` | Off | Check only the files named after the flags, in the folder you are in. Put `--` before the names. | pre-commit and scripts |
+| `--authorized` | Off | Say that you own the site or server, or have permission to check it. Without it no connection is made. | Website, SSH and mail checks |
+| `--port` | 22 | The port of the SSH server. | SSH checks |
+| `--connect-timeout` | 5 seconds | Time to reach one address of a server. Zero selects the default. | SSH and mail checks |
+| `--answer-timeout` | 15 seconds | Time for what the server then says on one connection. Some mail servers wait several seconds before they greet. Zero selects the default. | SSH and mail checks |
+| `--max-mail-servers` | 10 | Servers of one domain that are checked, in the order of DNS. Further ones are a gap in the report. Zero selects the default. | Mail checks |
+| `--mail-name` | `quantum-check.invalid` | The name that the check gives to the mail servers. | Mail checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
+
+These belong to `quantum-check diff`:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--format` | `text` | `json` prints the same result for a computer to read. |
+| `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
+
+## Image checks
+
+`quantum-check image` takes the settings of a local code check, and these. Some defaults are larger, because an image holds a whole system. Reaching a limit leaves a gap in the report, and the check goes on with what was read.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--max-image-bytes` | 64 GiB | Bytes of all layers after unpacking, which also ends a layer that unpacks without end. Zero selects the default. |
+| `--max-image-entries` | 1,000,000 | Files, folders and links in all layers together. Zero selects the default. |
+| `--select` | The first image | The name, tag or platform of the image to check, such as `shop:1` or `linux/arm64`, when the file holds several. |
+| `--list-authorities` | Off | List every certificate authority that the system trusts. Without it the report gives only their number and methods. |
+| `--timeout` | 10 minutes | Overall time of the check. Layers are read twice. |
+| `--max-entries` | 1,000,000 | Entries examined in the joined image. |
+| `--max-total-bytes` | 512 MiB | Bytes of all files that are kept in memory to be checked. Files that nothing is looked for in are not kept. |
+| `--max-depth` | 100 | Folder depth in the image. |
+| `--max-findings` | 100,000 | Observations kept in the report. |
 
 ## Fixed checks and representation limits
 
@@ -45,8 +81,21 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | CBOM output | CycloneDX 1.7 validation and local schemas keep the evidence interoperable and offline. The destination must be a new file to protect existing evidence. | Local callers exporting a CBOM |
 | SARIF output | Levels are warning or note, and severities are below 7, so GitHub code scanning does not stop a change with its default settings. The destination must be a new file. | Local callers saving a SARIF file and users of the GitHub Action |
 | Ignore file and marks | `.quantum-check-ignore` is read up to `--max-file-bytes`, and a line of more than 64 KiB ends the reading with a note. A reason is kept up to 200 characters, printable characters only. Patterns starting with `!` are not supported. Of the lines that cannot be used, the first 20 are named in the report and the rest are counted. These keep the report readable and the matching simple. | Local code checks |
-| Small RSA keys | Below 2048 bits, following NIST SP 800-131A. The size of a key is read from certificates and public key files, and from source code where the call gives it as a plain number. | Local code checks on certificate and key inputs |
+| Small RSA keys | Below 2048 bits, following NIST SP 800-131A. The size of a key is read from certificates and public key files, and from source code, Terraform and Kubernetes files where it is given as a plain number. | Local code checks on certificate and key inputs |
+| Text in the HTML report, the picture and `diff` | Everything from the checked code, a server or a given file is written as text and never as markup. `diff` leaves out control characters and cuts a text after 300 characters. | Users of `--html`, `--picture` and `diff` |
+| Names in an image | A name of more than 4,096 bytes, one with `..` in it and one that leads through more than 40 links are left out, as Linux would refuse them. The names of all files together can take 512 MiB, and one list of layers 16 MiB. The report says when one of these is reached. This keeps an image from pointing outside itself or filling the memory. | Image checks |
 | Text in GitHub warnings and comments | Line ends, `%`, `:` and `,` are escaped as GitHub asks, and characters that mean something in Markdown are replaced. A comment ends at about 60,000 characters, because GitHub takes 65,536. This keeps text from the checked code from becoming a command or a link. | Users of `--annotations` and `--comment` |
+
+Two more bounds belong to the checks of SSH and mail servers:
+
+| Control | Bound and reason | Who it affects |
+| --- | --- | --- |
+| SSH answer | A line has up to 255 characters, a packet up to 35,000 bytes and a method name up to 64 characters, as in RFC 4251 and RFC 4253. Up to 64 lines can come before the version and 8 messages before the list. This bounds what an untrusted server can make the check read. | SSH checks |
+| Mail answer | A line has up to 4,096 bytes and a reply up to 100 lines, which is more than RFC 5321 asks for. Text that comes after the server agreed to start encryption, and before it starts, ends the check, because anybody on the way could have added it. Port 25 only. | Mail checks |
+
+## Terraform, Kubernetes and Helm files
+
+In `.tf`, `.tofu` and `.tf.json` files the tool reads the keys, certificates and TLS settings of the AWS, Azure, Google Cloud and `tls` providers. In YAML files with `apiVersion` and `kind` it reads TLS settings of ingresses, gateways and controllers, and the keys of cert-manager certificates. It reads the same settings in the `values.yaml` files of Helm. A value from a variable or a template is `unknown`, and so is a policy name that this version does not know. A Kubernetes `Secret` and `.tfvars` files are not read. Other YAML files are left out and are not a gap.
 
 ## Findings that do not count
 
@@ -57,9 +106,11 @@ A finding that does not count stays in the text and JSON reports, which say why.
 | Test code | A folder named `test`, `tests`, `__tests__`, `testdata`, `fixtures` or `spec` at any depth, or one whose name ends in `integration_tests`, `unit_tests` or `_testdata`, also with a `-`, a .NET test project folder such as `MyApp.Tests` or `MyApp.UnitTests`, or a file such as `keys_test.go`, `test_keys.py`, `keys_test.py`, `login.test.ts` or `login.spec.js` | `"context": "test"` | Suppressed, kind `external` |
 | Examples | A folder named `examples`, `example` or `samples` | `"context": "example"` | Suppressed, kind `external` |
 | Copied libraries | A folder named `vendor`, `third_party` or `third-party` | `"context": "vendored"` | Suppressed, kind `external` |
-| Marked in the code | `quantum-check: ignore` in a comment on the line, or on a line with only a comment just above it, in source code and server settings. Text after a further colon is the reason. Comments inside JSX are not read, and findings in dependency files have no line to mark, so use the ignore file there | `"ignored": true`, `"ignored_by": "comment"`, `"ignore_reason"` | Suppressed, kind `inSource` |
+| System folders of an image | Only in `quantum-check image`: folders that the system or a package manager fills, such as `usr/lib`, `usr/share`, `site-packages` and `.m2/repository` | `"context": "vendored"` | Suppressed, kind `external` |
+| Marked in the code | `quantum-check: ignore` in a comment on the line, or on a line with only a comment just above it, in source code, server settings, Terraform and YAML files. Text after a further colon is the reason. Comments inside JSX are not read, and findings in dependency files have no line to mark, so use the ignore file there | `"ignored": true`, `"ignored_by": "comment"`, `"ignore_reason"` | Suppressed, kind `inSource` |
 | Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. A date that cannot be read gives a note, and the mark goes on without an end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"` | Suppressed until that day |
 | Marked by the code | A Python `hashlib` call with `usedforsecurity=False`. The result stays `unknown` | `"ignored": true`, `"ignored_by": "code"`, `"ignore_reason"` | Not in it, because the result is `unknown` |
+| Named only | A clear name such as `RS256`, `ssh-rsa` or `SHA256withRSA` in quotes, or a constant such as `SecurityAlgorithms.RsaSha256`, that is only listed, compared or asked about, without a call that uses it. Each name is listed once for each file. Short words such as `RSA` are not read. `--count-names` counts them | `"kind": "NAMED"` | Not in it, because the result is `unknown` |
 | Listed in `.quantum-check-ignore` | A pattern in that file at the top of the checked folder | `"ignored": true`, `"ignored_by": "file"`, `"ignore_reason"` | Suppressed, kind `external` |
 
 The first folder from the top decides, so `vendor/x/tests` is a copied library. Folder names below `src/main` say nothing, because that is the product. In Java, Kotlin, Scala and Groovy files, neither do the folders after `com`, `org`, `net` or `io`, which are package names as in `com/example/app`. Files in these languages are test code in `src/test`, and in other sets of test sources such as `src/testFixtures/java` and `src/androidTest/kotlin`. The folder you check is not part of the path, so checking `examples/shop` itself counts everything in it.
@@ -73,13 +124,19 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | Field | Meaning |
 | --- | --- |
 | `result` | `ready`, `at_risk` or `unknown` |
+| `purpose` | What the call does: `key_generation`, `key_loading` (it reads a key and makes none), `signature`, `key_establishment`, `mac`, or `unknown` |
 | `risks` | For `at_risk`: `weak_today`, `quantum` or both |
 | `variant` | A close relative of the named method, such as `SHA-384` for SHA-512 code, or `pre-hash` for that form of ML-DSA |
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
 | `protocol_version` | Such as `1.2` or `SSL 3.0` |
 | `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
+| `offered_names` | The names of the method in the list of an SSH server |
 | `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
+| `rule_source` | The name of the rule file that found it, when it was found by `--rules` and not by a rule of Quantum Check |
+| `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed` |
 | `fix` | The name of a guide for `quantum-check fix` |
+
+The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it.
 
 In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.
 

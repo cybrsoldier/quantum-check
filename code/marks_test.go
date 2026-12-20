@@ -61,6 +61,17 @@ func TestFileContext(t *testing.T) {
 		"third_party/x/a.c":                                   "vendored",
 		"vendor/x/tests/a_test.go":                            "vendored",
 		"Tests/a.py":                                          "test",
+		"src/key_test.c":                                      "test",
+		"src/test_key.cpp":                                    "test",
+		"src/key_unittest.cc":                                 "test",
+		"src/latest.h":                                        "",
+		"src/contest.c":                                       "",
+		"src/3rdparty/x/a.c":                                  "vendored",
+		"src/thirdparty/x/a.hpp":                              "vendored",
+		"src/thirdparty/x/a.js":                               "",
+		"src/SpeedTest.php":                                   "",
+		"tests/KeyTest.php":                                   "test",
+		"vendor/acme/keys/src/Key.php":                        "vendored",
 	} {
 		if got := fileContext(name); got != want {
 			t.Errorf("%s: got %q, want %q", name, got, want)

@@ -246,6 +246,9 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 	var site []byte
 	if dot, ok := call.X.(*js.DotExpr); ok {
 		owner := r.binding(dot.X)
+		if isNodeCrypto(directRequire(dot.X)) {
+			owner = namespace // require('crypto').createHash('sha256')
+		}
 		if inner, ok := dot.X.(*js.DotExpr); ok {
 			// kem.ml_kem768.keygen()
 			if module, found := strings.CutPrefix(r.binding(inner.X), nobleModule); found {
@@ -264,6 +267,9 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 		}
 		if owner != namespace {
 			if rule, known := postQuantumMethod(owner[len(nobleName):]); known && nobleCalls[method] {
+				if method == "keygen" {
+					rule = rule.making()
+				}
 				r.add(rule.algorithm, rule.parameter, rule.purpose, rule.result, rule.reason, site, 0)
 			}
 			return
@@ -297,6 +303,10 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 		site = literal.Data
 	}
 	if !ok || literal.TokenType != js.StringToken || quoted(literal.Data) == "" {
+		if rule, known := nodeStartRule(method, firstString(call.Args.List[0].Value)); known {
+			r.add(rule.algorithm, "", rule.purpose, rule.result, rule.reason, r.callLocation(call, site), 0)
+			return
+		}
 		r.add("", "", "unknown", engine.Unknown, jsArgumentComputed, r.callLocation(call, site), 0)
 		return
 	}
@@ -352,7 +362,36 @@ func nodeKeyRule(name string) (sourceRule, bool) {
 	case "dh":
 		return diffieHellman(0), true
 	}
-	return postQuantumMethod(name)
+	method, known := postQuantumMethod(name)
+	return method.making(), known
+}
+
+// nodeStartRule reads the start of a name that is put together, as in
+// createSign('RSA-' + hash). It says RSA, and leaves the hash open.
+func nodeStartRule(method, start string) (sourceRule, bool) {
+	signs := method == "createSign" || method == "createVerify"
+	return sourceRule{algorithm: "RSA", purpose: "signature", result: engine.Unknown, reason: jsArgumentComputed}, signs && strings.HasPrefix(strings.ToLower(start), "rsa-")
+}
+
+// firstString is the plain string that a sum of strings starts with.
+func firstString(value js.IExpr) string {
+	for range nameBrackets {
+		switch part := value.(type) {
+		case *js.BinaryExpr:
+			if part.Op != js.AddToken {
+				return ""
+			}
+			value = part.X
+		case *js.LiteralExpr:
+			if part.TokenType == js.StringToken {
+				return quoted(part.Data)
+			}
+			return ""
+		default:
+			return ""
+		}
+	}
+	return ""
 }
 
 // nodeHashRules is what a hash name in a hashing, MAC or signing call shows.

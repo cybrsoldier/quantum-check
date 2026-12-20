@@ -1,0 +1,72 @@
+{
+  "name": "quantum-check",
+  "displayName": "Quantum Check",
+  "description": "Shows RSA, elliptic curves, weak TLS settings and old hashes in your code, with the quantum-check program on your computer.",
+  "version": "0.1.0",
+  "publisher": "cybrsoldier",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cybrsoldier/quantum-check.git",
+    "directory": "editors/vscode"
+  },
+  "categories": ["Linters"],
+  "keywords": ["cryptography", "post quantum", "security", "tls"],
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Quantum Check starts a program that reads the files of the folder."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "The program can only read files on this computer."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "quantumCheck.checkFolder",
+        "title": "check this folder",
+        "category": "Quantum Check"
+      }
+    ],
+    "configuration": {
+      "title": "Quantum Check",
+      "properties": {
+        "quantumCheck.program": {
+          "type": "string",
+          "default": "quantum-check",
+          "scope": "machine",
+          "description": "The quantum-check program: its name when it is in your PATH, or its full path."
+        },
+        "quantumCheck.arguments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "machine",
+          "description": "More arguments for quantum-check code, one in each entry, such as --timeout and 5m."
+        },
+        "quantumCheck.checkOnSave": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Check a file each time you save it. Needs version 0.9.0 or later of the program."
+        },
+        "quantumCheck.showUnknown": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Also show what the check cannot judge, as information."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

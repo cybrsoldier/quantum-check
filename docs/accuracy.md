@@ -1,14 +1,46 @@
 # How accurate is Quantum Check?
 
-We ran Quantum Check on 12 well known open source projects and compared the results with the code.
+We ran Quantum Check on well known open source projects and compared the results with the code. We did this twice, each time with 12 projects that were new to the tool. The second check was for version 0.9.0.
 
-- **The method it names is almost always right.** In a random sample of 150 findings, 1 was not cryptography in use.
-- **What the method is used for is wrong now and then.** In the same sample this was 1 to 7 findings, depending on how strictly you read.
-- **It misses a lot.** Of 395 places that have to do with cryptography, it reported 25.
+- **The method it names was right every time in the second check.** None of 1,346 findings named a wrong method or curve.
+- **It mixed up "used" and "only named" in 1 of 5 findings.** Telling the two apart is new in 0.9.0. Most of these are corrected in the release.
+- **It misses a lot.** Of 1,457 places that have to do with cryptography, it showed 159, or 11%. In the first check this was 6%.
 
 Use it as a fast first look, not as proof that nothing is left.
 
-## What it reports
+## Second check, version 0.9.0
+
+A version just before the release reported 1,346 findings, 662 of them in tests and examples.
+
+| Answer | Findings |
+| --- | --- |
+| Correct | 1,029 |
+| The method is right, but "used" and "only named" are mixed up | 273 |
+| The method is right, but the purpose is wrong | 5 |
+| The tool cannot name the method, or the code does not settle the answer | 39 |
+
+- 209 of the 273 were only a name, and the tool called them a use. 172 of these are in one project that compares method names in many places. The other 64 were a use that the tool called a name.
+- A second reader judged a random sample of 150 findings without seeing the first answers. 149 answers were the same.
+
+### What it missed
+
+Up to 20 source files of each project were read, 216 in all, chosen before the first run. That gave 1,457 places. 838 of them are in one SSH library.
+
+| Kind of place | Places | Shown |
+| --- | --- | --- |
+| A direct call of a cryptographic library | 325 | 22 |
+| A method chosen or named in a list or constant | 689 | 133 |
+| A call of the project's own function that uses cryptography elsewhere | 443 | 4 |
+
+Many of the direct calls are further steps with an object that is already reported, or calls of system libraries the tool does not know.
+
+### After the corrections
+
+We corrected the tool with what we learned and ran it again on the same projects. 240 of the 278 mistakes are gone and no correct finding was lost. Of 433 new findings, 4 have a wrong purpose and 1 is unclear. It now shows 192 of the 1,457 places, and 54 of the 325 direct calls.
+
+This is no fair measure, because the tool has now seen these projects. The first figures are the ones to trust.
+
+## First check, version 0.8.0
 
 A version just before 0.8.0 reported 881 findings, 606 of them in tests and examples. This is our own reading of all of them.
 
@@ -31,7 +63,7 @@ Then two more reviewers judged the 150 findings of the random sample, without be
 - All three call the same 2 findings wrong.
 - The third calls 6 more wrong because of the purpose. The method is right, but the line makes or loads a key, or chooses its size, and the tool says "signature" or "key exchange". This is still so in 0.8.0.
 
-## What it misses
+### What it missed
 
 In the same projects up to 20 source files each were read, chosen before the first run. That gave a list of 395 places that have to do with cryptography. The tool reported 25 of them, and 0.8.0 reports 31.
 
@@ -41,15 +73,33 @@ In the same projects up to 20 source files each were read, chosen before the fir
 
 ## How we checked
 
-- The projects, their versions and the files to read were fixed before the first run: two projects for each of six languages.
-- Keys and certificates were compared with OpenSSL, packages with their files, and code by reading it.
-- **AI models did the reading, not people.** The first reading was our own, so it is not independent. The first two readings used models of the same maker, the third a model of another maker.
+- The projects, their versions and the files to read were fixed before the first run.
+- Keys and certificates were compared with OpenSSL and `ssh-keygen`, packages with their files, and code by reading it.
+- **AI models did the reading, not people.** In the second check all readers were models of one maker. In the first check the third reader was a model of another maker.
 - **No independent cryptographer has checked the answers yet.** If you are one and would like to, please open an issue.
-- We corrected the tool with what we learned from these projects, so a new result on them says nothing fair about 0.8.0. The next check needs other projects.
+- Many of these projects are SSH, login token and certificate software, so other code may give a different picture.
+- The next check needs other projects again.
 
 Using RSA or an elliptic curve is normal today. Nothing here says that one of these projects is unsafe.
 
-## The projects
+## The projects of the second check
+
+| Language | Project | Version | Commit |
+| --- | --- | --- | --- |
+| TypeScript | [nextauthjs/next-auth](https://github.com/nextauthjs/next-auth) | next-auth@4.24.15 | `d857eec560fb` |
+| Python | [authlib/authlib](https://github.com/authlib/authlib) | v1.9.12 | `6251be8d86fa` |
+| Java | [apache/santuario-xml-security-java](https://github.com/apache/santuario-xml-security-java) | xmlsec-4.0.4 | `bec6484bbb17` |
+| C# | [openiddict/openiddict-core](https://github.com/openiddict/openiddict-core) | 7.10.1 | `101aeb482264` |
+| Go | [go-acme/lego](https://github.com/go-acme/lego) | v5.10.3 | `5a36ab2498a8` |
+| Rust | [Eugeny/russh](https://github.com/Eugeny/russh) | v0.66.2 | `783e717f416b` |
+| C | [libssh2/libssh2](https://github.com/libssh2/libssh2) | libssh2-1.11.1 | `a312b43325e3` |
+| C | [eclipse-mosquitto/mosquitto](https://github.com/eclipse-mosquitto/mosquitto) | v2.1.4 | `d69b6b757d05` |
+| PHP | [lcobucci/jwt](https://github.com/lcobucci/jwt) | 5.7.0 | `d7e47accd18c` |
+| PHP | [simplesamlphp/saml2](https://github.com/simplesamlphp/saml2) | v6.0.0 | `11a1c44f248a` |
+| Terraform | [terraform-aws-modules/terraform-aws-alb](https://github.com/terraform-aws-modules/terraform-aws-alb) | v10.5.1 | `6c6e48c10d45` |
+| Helm | [hashicorp/vault-helm](https://github.com/hashicorp/vault-helm) | v0.35.0 | `8b0e2d168de4` |
+
+## The projects of the first check
 
 | Language | Project | Version | Commit |
 | --- | --- | --- | --- |

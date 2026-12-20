@@ -30,12 +30,21 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	fmt.Fprintf(&output, "Coverage: %d checked / %d selected · %d entries visited · %d excluded\n",
 		run.Coverage.Checked, run.Coverage.Selected, run.Coverage.Visited, run.Coverage.Excluded)
 
+	writeSSH(&output, run)
+	server, chains := "", map[string]bool{}
 	for _, entry := range run.TLS {
+		if entry.Server != server {
+			server = entry.Server
+			fmt.Fprintf(&output, "\nMail server: %s\n", server)
+		}
 		fmt.Fprintf(&output, "\nTLS profile: %s\n", entry.Profile)
 		fmt.Fprintf(&output, "  Key establishment: %s · %s · %s\n", entry.Result, entry.Group, entry.Reason)
 		fmt.Fprintf(&output, "  Peer authentication: %s", entry.PeerStatus)
 		if entry.PublicKey != "" {
 			fmt.Fprintf(&output, " · %s · %d bits · certificate signature %s", entry.PublicKey, entry.PublicKeyBits, entry.Signature)
+		}
+		if entry.PeerReason != "" {
+			fmt.Fprintf(&output, " · %s", entry.PeerReason)
 		}
 		fmt.Fprintln(&output)
 		if entry.Expiry != "" {
@@ -44,17 +53,20 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		if entry.Version != "" {
 			fmt.Fprintf(&output, "  Connection: %s · %s · %s\n", entry.Version, entry.Cipher, entry.AddressFamily)
 		}
+		writeChain(&output, run, entry, chains)
 	}
 
-	if run.Mode == "code" {
+	if readsFiles(run.Mode) {
 		// What is weak today comes before what a quantum computer could break.
 		// A new method is unknown in the JSON report too, since code cannot show
 		// that it is in use. Here it gets its own part, so it is not taken for a
 		// risk. What could not be read follows the unknown part. What does not
 		// count comes last.
-		const weakToday, quantum, newMethod, notCounted = "weak today", "at risk from quantum", "new_method", "not counted"
+		const weakToday, quantum, newMethod, named, notCounted = "weak today", "at risk from quantum", "new_method", "named, not seen in use", "not counted"
 		part := func(observation engine.Observation) string {
 			switch {
+			case observation.Kind == engine.Named && !observation.Ignored && observation.Context == "" && !run.CountNames:
+				return named
 			case !run.Counts(observation):
 				return notCounted
 			case engine.NamesNewMethod(observation):
@@ -70,13 +82,16 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		for _, observation := range run.Observations {
 			used[part(observation)] = true
 		}
-		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, notCounted} {
+		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, named, notCounted} {
 			if !used[verdict] {
 				continue
 			}
 			fmt.Fprintf(&output, "\n%s\n", verdict)
 			if verdict == notCounted {
 				fmt.Fprintf(&output, "  These are listed but do not change the exit code. %s\n", countAgain(run))
+			}
+			if verdict == named {
+				fmt.Fprintf(&output, "  A name in a list or a setting does not prove use, so these do not change the exit code. --count-names counts them.\n")
 			}
 			for _, observation := range run.Observations {
 				if part(observation) == verdict {
@@ -88,9 +103,10 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			}
 		}
 	} else {
+		writePlainMail(&output, run)
 		writeGaps(&output, run)
 	}
-	if run.Mode == "code" {
+	if readsFiles(run.Mode) {
 		if list := nextSteps(run); len(list) != 0 {
 			fmt.Fprintf(&output, "\nnext steps\n")
 			for i, step := range list {
@@ -109,6 +125,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	_, err := output.WriteTo(w)
 	return err
 }
+
+// readsFiles says if a kind of check reads files and lists findings.
+func readsFiles(mode string) bool { return mode == "code" || mode == "image" }
 
 func writeGaps(output *bytes.Buffer, run *engine.Run) {
 	for _, gap := range run.Coverage.Skipped {
@@ -136,12 +155,21 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	case observation.New != nil && !*observation.New:
 		note = " · already in the baseline"
 	}
+	if observation.Kind == engine.Named && observation.Context == "" && !observation.Ignored {
+		note = ""
+		if observation.New != nil && !*observation.New {
+			note = " · already in the baseline"
+		}
+	}
 	switch {
 	case !run.Counts(observation):
 	case len(observation.Risks) > 1:
 		note = " · also at risk from quantum" + note
 	case observation.Result == engine.Unknown && (observation.Algorithm == "MD5" || observation.Algorithm == "SHA-1"):
 		note = " · weak today if it protects something" + note
+	}
+	if observation.RuleSource != "" {
+		note += " · " + ruleNote(observation)
 	}
 	if !observation.Ignored && observation.IgnoreUntil != "" {
 		note += " · " + endedNote(observation)
@@ -160,6 +188,11 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	if observation.ReplaceWith != "" {
 		fmt.Fprintf(output, "    Suggested replacement: %s\n", observation.ReplaceWith)
 	}
+}
+
+// ruleNote says that a finding is from the rules of somebody else.
+func ruleNote(item engine.Observation) string {
+	return "found by the rule file " + item.RuleSource + ", not by a rule of Quantum Check"
 }
 
 func untilNote(item engine.Observation) string {

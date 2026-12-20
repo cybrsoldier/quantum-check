@@ -83,6 +83,10 @@ var rustTypes = func() []rustType {
 		{"rsa.Pss", "new new_with_salt new_blinded new_blinded_with_salt", rustRSASignature.padded(paddingPSS), "generic", 0},
 		{"rsa.Oaep", "new new_with_label new_with_mgf_hash", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP), "", 0},
 		{"ecdsa.SigningKey", "random", rustKey("ECC", ""), "generic", 0},
+		{"elliptic_curve.ecdh.EphemeralSecret", "random generate_from_rng try_generate_from_rng", rustAgreement("ECC"), "generic", 0},
+		{"ssh_key.private.RsaKeypair", "random", rustRSAKey, "size", 1},
+		{"ssh_key.private.Ed25519Keypair", "random", rustKey("Ed25519", ""), "", 0},
+		{"ssh_key.private.EcdsaKeypair", "random", rustKey("ECC", ""), "sshCurve", 1},
 		{"ecdsa.SigningKey", "from_bytes from_slice from_pkcs8_der from_pkcs8_pem from_sec1_der from_sec1_pem", rustSignature("ECC"), "generic", 0},
 		{"ecdsa.VerifyingKey", "from_sec1_bytes from_encoded_point from_affine from_public_key_der from_public_key_pem", rustSignature("ECC"), "generic", 0},
 		{"ed25519_dalek.SigningKey", "generate", rustKey("Ed25519", ""), "", 0},
@@ -169,7 +173,7 @@ var rustTypes = func() []rustType {
 			rustType{crate + ".SecretKey", "random", key(rustKey("ECC", "")), "", 0},
 			rustType{crate + ".SecretKey", "from_bytes from_slice from_sec1_der from_sec1_pem from_pkcs8_der from_pkcs8_pem from_jwk_str", key(atRisk("ECC", "", "unknown", classicalCurve)), "", 0},
 			rustType{crate + ".PublicKey", "from_sec1_bytes from_encoded_point from_affine from_public_key_der from_public_key_pem from_jwk_str", key(atRisk("ECC", "", "unknown", classicalCurve)), "", 0},
-			rustType{crate + ".ecdh.EphemeralSecret", "random", key(rustAgreement("ECC")), "", 0},
+			rustType{crate + ".ecdh.EphemeralSecret", "random generate_from_rng try_generate_from_rng", key(rustAgreement("ECC")), "", 0},
 			rustType{crate + ".ecdh.diffie_hellman", "", key(rustAgreement("ECC")), "", 0},
 		)
 	}
@@ -257,13 +261,16 @@ func rustLibrary(path string) bool {
 	return rustCrates[crate]
 }
 
+// crate says if a name is a crate that a rule is about.
+func (s *boundSource) crate(name string) bool { return rustCrates[name] || s.more.roots[name] }
+
 // rustBind keeps a name from a use declaration. A name of a crate, or of a
 // cue, that stands for something else gives the file a second meaning.
 func (s *boundSource) rustBind(name, path string) {
 	if name == "_" {
 		return // use sha1::Digest as _;
 	}
-	if !rustLibrary(path) && (rustCrates[name] || cueOwners["rust"][name]) {
+	if !s.library(path) && (s.crate(name) || cueOwners["rust"][name]) {
 		s.hidden[name] = true
 	}
 	s.bind(name, path)
@@ -403,7 +410,7 @@ func (rustNames) see(s *boundSource, token sourceToken, at place) {
 	}
 	switch at.last {
 	case "mod", "struct", "enum", "union", "trait", "type", "fn", "const", "static":
-		if s.imported(at.word) || rustCrates[at.word] || cueOwners["rust"][at.word] {
+		if s.imported(at.word) || s.crate(at.word) || cueOwners["rust"][at.word] {
 			s.hidden[at.word] = true
 		}
 	}
@@ -485,7 +492,52 @@ func (s *boundSource) rustConstant(value sourceArgument) (string, bool) {
 	return value.text, value.dotted || len(s.names[value.text]) != 0 || strings.ToUpper(value.text) == value.text
 }
 
+// rustMakes are the members that make a key. The ones that read a key start
+// with the words of rustReads.
+var (
+	rustMakes = wordSet("random random_unprefixed random_with_salt_len generate generate_fips generate_pkcs8 generate_deterministic " +
+		"key_gen key_gen_internal slh_keygen_internal keypair")
+	rustReads = []string{"from_", "private_key_from_", "public_key_from_", "read_"}
+)
+
+// rustPurpose tells a call that makes or reads a key from one that uses it. A
+// classical key exchange stays one, since that is all its keys are for.
+func rustPurpose(path string, rules []sourceRule) []sourceRule {
+	owner, member := path[:strings.LastIndexByte(path, '.')], path[strings.LastIndexByte(path, '.')+1:]
+	makes, reads := rustMakes[member], false
+	for _, start := range rustReads {
+		reads = reads || strings.HasPrefix(member, start)
+	}
+	switch owner {
+	case "slh_dsa.SigningKey":
+		makes = makes || member == "new"
+	case "slh_dsa.VerifyingKey", "aws_lc_rs.kem.DecapsulationKey", "aws_lc_rs.kem.EncapsulationKey":
+		reads = reads || member == "new" || member == "try_from"
+	}
+	reads = reads || path == "slh_dsa.SigningKey.new_from_slice"
+	for i, rule := range rules {
+		exchange := rule.purpose == "key_establishment" && !engine.NewMethod(rule.algorithm) && rule.algorithm != "Kyber"
+		switch rule.algorithm {
+		case "", "MD5", "SHA-1", "DH":
+			continue
+		}
+		if exchange {
+			continue
+		}
+		if makes {
+			rules[i] = rule.making()
+		} else if reads {
+			rules[i] = rule.loading()
+		}
+	}
+	return rules
+}
+
 func (s *boundSource) rustRules(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
+	return rustPurpose(path, s.rustFound(path, call, arguments))
+}
+
+func (s *boundSource) rustFound(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
 	item, known := rustCalls[path]
 	if !known {
 		return nil
@@ -517,6 +569,10 @@ func (s *boundSource) rustRules(path string, call sourceCall, arguments []source
 			rule.bits = keySize(size)
 		} else if method == "generate_params" && first.plain {
 			rule.bits = rustNumber(first.text)
+		}
+	case "sshCurve":
+		if item.place < len(arguments) && arguments[item.place].plain {
+			rule.parameter, rule.bits = sshKeyCurve("EcdsaCurve", arguments[item.place].text)
 		}
 	case "ring":
 		return s.ringRules(path, rule, first)

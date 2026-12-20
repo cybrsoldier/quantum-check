@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 {{.Height}}" width="720" height="{{.Height}}" role="img" aria-labelledby="t d">
+<title id="t">{{.Title}}</title>
+<desc id="d">{{.Headline}} {{.Partial}}</desc>
+<style>
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;fill:#0f2233}
+.soft{fill:#51616f}.weak{fill:#b3261e}.quantum{fill:#8a5200}.new{fill:#0b6e69}.unknown{fill:#51616f}.back{fill:#fff;stroke:#d5dde3}
+@media(prefers-color-scheme:dark){text{fill:#e8eef2}.soft{fill:#a3b2bd}.weak{fill:#ff9a90}.quantum{fill:#f0b660}.new{fill:#63d0c8}.unknown{fill:#a3b2bd}.back{fill:#0d1720;stroke:#2b3b47}}
+</style>
+<rect class="back" x=".5" y=".5" width="719" height="{{.End}}" rx="10"/>
+<text x="28" y="44" font-size="22" font-weight="700">{{.Title}}</text>
+<text class="soft" x="28" y="70" font-size="14">{{.Date}}</text>
+{{range .Figures}}<g transform="translate(0 {{.Y}})">
+<text x="28" y="0" font-size="16">{{.Name}}</text>{{if $.Sections}}
+<text class="{{.Kind}}" x="340" y="2" font-size="24" font-weight="700" text-anchor="end">{{.Count}}</text>
+<rect class="{{.Kind}}" x="360" y="-12" width="{{.Width}}" height="14" rx="2"/>{{else if $.Connections}}
+<text class="soft" x="240" y="0" font-size="15">{{.Text}}</text>{{else}}
+<text class="{{.Kind}}" x="340" y="2" font-size="24" font-weight="700" text-anchor="end">{{.Count}}</text>{{end}}
+</g>
+{{end}}<text class="soft" x="28" y="{{.Foot}}" font-size="13">{{.Partial}}</text>{{if .Credit}}
+<text class="soft" x="692" y="{{.Foot}}" font-size="13" text-anchor="end">Quantum Check</text>{{end}}
+</svg>

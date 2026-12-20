@@ -1,7 +1,12 @@
 # Using Quantum Check
 
-Each part stands alone, so open only the one you need. Every option and its default is in [Settings](settings.md). For pull requests, see [GitHub Action](github-action.md).
+Each part stands alone, so open only the one you need. Every option and its default is in [Settings](settings.md). For pull requests, see [GitHub Action](github-action.md) and [GitLab and Azure Pipelines](other-pipelines.md).
 
+- [Make a report to share](#make-a-report-to-share)
+- [See what changed between two checks](#see-what-changed-between-two-checks)
+- [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
+- [See findings in your editor](#see-findings-in-your-editor)
+- [Check C, C++ and PHP code](#check-c-c-and-php-code)
 - [Save an inventory file (CBOM)](#save-an-inventory-file-cbom)
 - [Change what the report found](#change-what-the-report-found)
 - [Use the result in your own scripts (JSON)](#use-the-result-in-your-own-scripts-json)
@@ -9,9 +14,69 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Stop only on new problems (baseline)](#stop-only-on-new-problems-baseline)
 - [Mark a finding you have checked](#mark-a-finding-you-have-checked)
 - [Use it with Docker](#use-it-with-docker)
+- [Check an SSH server](#check-an-ssh-server)
+- [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
+- [Read the certificate chain](#read-the-certificate-chain)
 - [Check a very large project](#check-a-very-large-project)
 - [Exit codes, for scripts](#exit-codes-for-scripts)
 - [Check that your download is really ours](#check-that-your-download-is-really-ours)
+
+## Make a report to share
+
+```sh
+quantum-check code --html report.html --picture summary.svg ./my-project
+quantum-check web --authorized --html website.html example.com
+```
+
+The HTML file is for people who do not read code. It says what was checked and what was not, what is weak today, what a large quantum computer could break, which new methods are named, and what to do next. It is one file. It runs no script, loads nothing from the internet, and can be printed or read on a phone. The picture is a small summary with the same counts.
+
+Neither of them gives a grade, because a check of files says nothing certain about the whole system. File names are hidden unless you add `--show-paths`. The subject of a certificate is shown only with `--certificate-names`. A small line at the end names Quantum Check, and `--no-credit` leaves it out.
+
+## See what changed between two checks
+
+```sh
+quantum-check diff last-month.json today.json
+```
+
+Give it two JSON reports, or two CycloneDX inventories. It lists what is new, changed and gone. `--fail-on-new-risk` ends with exit code 1 when the new file has something at risk that the old one has not, and `--format json` gives the result to a script.
+
+- Two JSON reports give the most exact result. An inventory does not say which findings count, so all of them do.
+- A newer version of Quantum Check finds more, so part of what is new can be old code. The result says when the versions differ.
+- What the new check could not read is not listed as gone.
+- Inventories of other tools work too, by place and method only. Two tools can name one method in two ways, and then it is listed as gone and as new.
+- Moving a finding to another file gives one that is gone and one that is new.
+
+## Check only some files, or before each commit
+
+```sh
+git diff --relative --name-only -z HEAD | quantum-check code --only-files - .
+```
+
+`--only-files` takes a file with one path on each line, or `-` for standard input. Paths are relative to the checked folder. The same rules hold as in a check of the whole folder, with the same ignore file. A file that was deleted is no problem, and a path outside the folder is left out with a note. With a baseline, files that are not in the list are not called gone. Quantum Check itself never runs git.
+
+For [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/cybrsoldier/quantum-check
+    rev: v0.9.0
+    hooks:
+      - id: quantum-check
+```
+
+A commit then stops when one of its files has a finding at risk that counts. That includes old findings in a file you change. To only see them, set `args: [--]` and `verbose: true`. If you set `args` yourself, keep `--` as the last one, so that no file name is read as an option. pre-commit builds the program from source, for which it needs Go.
+
+## See findings in your editor
+
+The folder [editors/vscode](../editors/vscode) has an extension for Visual Studio Code. It shows the findings at risk next to the line, with the program you installed. It is not in the marketplace yet.
+
+## Check C, C++ and PHP code
+
+A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. Calls that start with `mbedtls_` need no header, because no other library has such names. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. Macros are not followed, so a key size behind a macro is not shown, and code after `#if 0` is left out.
+
+In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, and the tokens of `firebase/php-jwt`. A call on a variable, such as `$rsa->sign($text)`, is not read. `openssl_sign` is often `unknown`, because the key decides the method.
+
+It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
 
 ## Save an inventory file (CBOM)
 
@@ -71,6 +136,8 @@ quantum-check code --baseline quantum-check-baseline.json --fail-on-risk ./my-pr
 
 Each finding has a `match_key`, which stays the same when lines move or spaces change. When the line itself changes, the finding counts as new. A library in a dependency file keeps its key when only its version changes. If the baseline has none of the findings of this folder, the report says so, in case it was made from another folder. Findings from the baseline are still in the report, with the words "already in the baseline". If the baseline cannot be read, the tool says so, and every finding counts. Make the file with version 0.7.0 or later.
 
+A new version of Quantum Check can find more in the same code. A finding that the older version did not know counts as new, so make the baseline again after you move to a new version, or give the earlier code as a folder, which is then checked with the same version.
+
 The baseline can also be a folder with an earlier version of the code. Then it is checked first, in the same way:
 
 ```sh
@@ -88,7 +155,7 @@ Write this in a comment on the line, or on its own line just above it:
 key = rsa.generate_private_key(65537, 2048)  # quantum-check: ignore: only signs test data
 ```
 
-The words after the second colon are your reason, and the report shows them. The mark works in the comments of every language the tool reads and in server settings. A mark inside a string does not count.
+The words after the second colon are your reason, and the report shows them. The mark works in the comments of every language the tool reads, in server settings, and in Terraform and Kubernetes files. A mark inside a string does not count.
 
 A mark can have an end date. After that day (UTC) the finding counts again, and the report says that the mark has ended:
 
@@ -126,7 +193,72 @@ A website check needs the network and no folder:
 docker run --rm ghcr.io/cybrsoldier/quantum-check web --authorized example.com
 ```
 
-The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.8.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
+The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.9.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
+
+## Check an SSH server
+
+Use this only for a server you own or may check. It must have a public address:
+
+```sh
+quantum-check ssh --authorized server.example.com
+```
+
+The check asks the server which methods it offers and then closes the connection. It agrees no key and does not sign in. The server can write the connection to its log. `--port 2222` checks another port.
+
+`ready` means that the server offers a post quantum key exchange. A connection uses it only when the client knows it too. Older key exchanges that are offered beside it are listed as `at_risk`, because older clients still get them. The same goes for host keys, which are all classical on most servers today. So `--fail-on-risk` ends with 1 for nearly every server.
+
+The list does not say how large the host key is, and the check does not verify whose server it is.
+
+## Check the mail servers of a domain
+
+```sh
+quantum-check mail --authorized example.com
+```
+
+This looks up the servers that receive mail for the domain, connects to each one on port 25 and asks for an encrypted connection (STARTTLS). It then does the same two TLS checks as for a website. It sends no mail and does not sign in.
+
+- **Many home and office networks block port 25.** The report then says that the servers could not be checked. Try again from a server that may send mail.
+- **`unverified` beside the certificate is common.** Mail servers usually send to each other even when a certificate cannot be verified. The key exchange is reported either way.
+- A server that offers no encryption at all is `at_risk` and weak today.
+
+Some servers accept only a real name in the greeting. `--mail-name mail.example.com` sets one. The default, `quantum-check.invalid`, says nothing about you.
+
+## Read the certificate chain
+
+`web` and `mail` list the certificates up to the trusted root, with the method, the size and the days left of each one. The names in them are left out. `--certificate-names` adds them.
+
+The report has a note when an authority in the chain of a website has a P-256 key. [Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/) and [Firefox](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c) say that they stop trusting such public chains on 15 March 2027. The key of the website itself may stay P-256 for this rule. The note does not change a result or the exit code.
+
+## Check a container image
+
+Save the image to a file, and check that file:
+
+```sh
+docker save --output shop.tar shop:1
+quantum-check image --show-paths shop.tar
+```
+
+It also reads a folder or a tar file in the OCI layout. The image is not started, and nothing of it is written to your disk. The tool joins the layers as the OCI image specification says and then looks for the same things as in a folder: source code, dependency files, server settings, certificates and key files. It also lists cryptographic libraries such as OpenSSL that Debian, Ubuntu or Alpine have installed, with their version.
+
+What to know about the result:
+
+- Findings in folders of the system and of installed packages are listed and do not count. `--include-vendored` counts them.
+- The certificate authorities that the system trusts are one line with their number. `--list-authorities` lists each one.
+- A `.quantum-check-ignore` file inside the image is not used, because the image can come from somebody else.
+- Compiled programs and Java archives (`.jar`) are not opened.
+- Layers packed with zstd and the package database of RPM, as in Red Hat and Fedora, cannot be read. The report names them as gaps.
+- If the file holds several images, the first one is checked. Choose another with `--select linux/arm64` or its name.
+
+A private key that an image holds is reported as a key file without its content. Everybody who has the image has that key.
+
+## Add rules for your own libraries
+
+Quantum Check can look for calls of a library that it does not know. You describe the calls in a small file, with examples, and no programming is needed. [rules.md](rules.md) shows how.
+
+```sh
+quantum-check rules test my-rules.json
+quantum-check code --rules my-rules.json ./my-project
+```
 
 ## Check a very large project
 
@@ -147,10 +279,12 @@ If the tool reaches a limit, it says what it could not check.
 | 2 | Finished, but a result is `unknown` or part of it could not be checked. A `new_method` alone does not count |
 | 3 | A wrong option or input |
 | 4 | It could not run or save the report |
-| 5 | You did not confirm permission, or the site is not public |
+| 5 | You did not confirm permission, or the site or server is not public |
 | 130 | Stopped by pressing Ctrl C twice |
 
 Only findings that count change the code. Findings under **not counted**, and findings that are already in the baseline, do not.
+
+`--allow-unknown` gives 0 in place of 2, for a pipeline that should go on. `quantum-check diff` uses 0, 3 and 4, and 1 with `--fail-on-new-risk`.
 
 Code 2 comes before code 1. A project with both `unknown` and `at_risk` results gives 2, so read the report, or its JSON form, and do not rely on code 1 alone.
 
@@ -159,13 +293,13 @@ Code 2 comes before code 1. A project with both `unknown` and `at_risk` results 
 Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
-gh attestation verify quantum-check_0.8.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
+gh attestation verify quantum-check_0.9.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
 For the Docker image:
 
 ```sh
-gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.8.0 --repo cybrsoldier/quantum-check
+gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.9.0 --repo cybrsoldier/quantum-check
 ```
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Homebrew builds the tool on your own computer, which avoids that.

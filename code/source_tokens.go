@@ -164,12 +164,19 @@ func (c *sourceCursor) read() sourceToken {
 			return sourceToken{lineToken, start, c.pos}
 		case ':':
 			// A path in Rust: rsa::RsaPrivateKey reads as rsa.RsaPrivateKey.
-			if c.language == "rust" && c.pos < len(c.text) && c.text[c.pos] == ':' && c.code[c.pos] {
+			if (c.language == "rust" || c.language == "c" || c.language == "php") && c.pos < len(c.text) && c.text[c.pos] == ':' && c.code[c.pos] {
 				c.pos++
 				c.left--
 				return sourceToken{'.', start, c.pos}
 			}
+		case '.':
+			if c.language == "php" {
+				ch = '~' // It joins two strings.
+			}
 		case '\\':
+			if c.language == "php" {
+				return sourceToken{'.', start, c.pos} // phpseclib3\Crypt\RSA reads as phpseclib3.Crypt.RSA.
+			}
 			for c.pos < len(c.text) && (c.text[c.pos] == '\r' || c.text[c.pos] == '\n') && c.work.more() {
 				c.pos++
 			}
@@ -209,11 +216,15 @@ func (c *sourceCursor) dotted(first sourceToken) (string, string, int) {
 }
 
 // pathSeparator moves past the sign between the parts of a name. In Rust that
-// is ::, and a single dot calls a method on a value.
+// is ::, and a single dot calls a method on a value. In PHP it is :: or a
+// backslash right after a word.
 func (c *sourceCursor) pathSeparator() bool {
 	token := c.peek()
 	if token.kind != '.' || c.language == "rust" && token.end-token.start != 2 {
 		return false
+	}
+	if c.language == "php" && c.text[token.start] == '\\' && (token.start == 0 || !c.code[token.start-1] || !sourceWord(c.text[token.start-1])) {
+		return false // return \md5($x) starts a new name.
 	}
 	c.next()
 	return true
@@ -227,6 +238,9 @@ type sourceArgument struct {
 	quoted bool   // The text was an ordinary string.
 	plain  bool   // Nothing else belongs to the value.
 	typed  bool   // It has a type, so this is a declaration and not a call.
+	inner  string // In C and PHP, the one name in its brackets, as in f(NAME).
+	start  int    // In C and PHP, where it starts.
+	keyed  bool   // In C, one of its flags makes a hash a MAC.
 }
 
 // This much of the arguments is read, not counting comments and blanks, so
@@ -260,6 +274,10 @@ func (s *boundSource) callArguments(position int, all bool) []sourceArgument {
 				c = look
 				token = c.next()
 			}
+		}
+		if look := c; token.kind == wordToken && c.language == "csharp" && look.accept(':') && look.peek().kind != ':' {
+			c = look // RSA.Create(keySizeInBits: 4096)
+			token = c.next()
 		}
 		switch token.kind {
 		case wordToken:
@@ -300,6 +318,121 @@ func (s *boundSource) callArguments(position int, all bool) []sourceArgument {
 		}
 		list = append(list, value)
 		if !all || !c.accept(',') {
+			break
+		}
+	}
+	return list
+}
+
+type openBracket struct {
+	end  int
+	call bool // It opens the arguments of a call to judge.
+}
+
+// bracket keeps where each bracket in the arguments of a call ends, so values
+// never reads the same calls inside calls again.
+func (s *boundSource) bracket(token sourceToken) {
+	switch token.kind {
+	case '(', '[', '{':
+		last := len(s.calls) - 1
+		s.open = append(s.open, openBracket{token.end, last >= 0 && s.calls[last].arguments == token.end})
+	case ')', ']', '}':
+		last := len(s.open) - 1
+		if last > 0 && s.open[last-1].call {
+			s.closes[s.open[last].end] = token.end
+		}
+		s.open = s.open[:max(0, last)]
+	}
+}
+
+// cast goes past the rest of a cast in C, as in (size_t)2048. It says if there
+// was one right before a name, a number or a text.
+func (c *sourceCursor) cast() bool {
+	for words := 0; words < 8; words++ {
+		switch token := c.next(); {
+		case token.kind == wordToken:
+		case token.kind == '*' && words != 0:
+		case token.kind == ')' && words != 0:
+			next := c.peek().kind
+			if next == '(' { // (void *)(size_t)2048
+				c.next()
+				return c.cast()
+			}
+			return next == wordToken || next == stringToken
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// values reads the arguments of a call in C or PHP up to the one at last. Of
+// that one only the start is read, so calls inside calls stay cheap.
+func (s *boundSource) values(position, last int) []sourceArgument {
+	c := s.lookahead(position)
+	defer func() { s.read += uint(argumentBytes - c.left) }()
+	var list []sourceArgument
+	for c.peek().kind != 0 && c.peek().kind != ')' {
+		token := c.next()
+		value := sourceArgument{start: token.start}
+		if look := c; c.language == "php" && token.kind == wordToken && look.accept(':') {
+			value.name = c.word(token) // padding: OPENSSL_PKCS1_OAEP_PADDING
+			c = look
+			token = c.next()
+			value.start = token.start
+		}
+		if c.language == "php" && token.kind == '.' && c.peek().kind == wordToken {
+			token = c.next() // \OPENSSL_ALGO_SHA1
+		}
+		if c.language == "c" && token.kind == '(' {
+			if look := c; look.cast() {
+				c = look
+				token = c.next()
+				value.start = token.start
+			}
+		}
+		if next := c.peek(); c.language == "c" && token.kind == wordToken && next.kind == stringToken && next.start == token.end {
+			token = c.next() // L"RSA"
+		}
+		switch token.kind {
+		case wordToken:
+			var name string
+			name, value.text, _ = c.dotted(token)
+			value.dotted = name != value.text
+			if look := c; look.accept('(') {
+				if look.accept(')') {
+					c = look // EVP_sha1()
+				} else if word := look.next(); word.kind == wordToken {
+					_, inner, _ := look.dotted(word)
+					if look.accept(')') && (look.peek().kind == ',' || look.peek().kind == ')') {
+						value.inner = inner
+					}
+				}
+			}
+		case stringToken:
+			value.text, value.quoted = c.literal(token)
+		}
+		ending := c.peek().kind
+		value.plain = value.text != "" && (ending == ',' || ending == ')')
+		if len(list) == last {
+			return append(list, value)
+		}
+		for {
+			value.keyed = value.keyed || token.kind == wordToken && c.language == "c" && c.word(token) == "BCRYPT_ALG_HANDLE_HMAC_FLAG"
+			if strings.IndexByte("([{", token.kind) >= 0 {
+				end, closed := s.closes[token.end]
+				if !closed {
+					end = len(c.text)
+				}
+				c.pos, c.peeked = end, false
+			}
+			if kind := c.peek().kind; kind == 0 || kind == ',' || kind == ')' {
+				break
+			}
+			token = c.next()
+		}
+		list = append(list, value)
+		if !c.accept(',') {
 			break
 		}
 	}

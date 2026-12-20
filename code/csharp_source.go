@@ -195,6 +195,9 @@ func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sou
 	case rule.purpose != "key_generation":
 	case rule.algorithm != "ECC" && first.plain && !first.quoted && keySize(first.text) != 0:
 		rule.bits = keySize(first.text) // RSA.Create(2048)
+	case rule.algorithm != "ECC" && csharpSize.MatchString(first.text) && first.plain && !first.quoted,
+		rule.algorithm == "ECC" && csharpCurve.MatchString(first.text) && first.plain && !first.quoted:
+		// RSA.Create(keySize) and ECDsa.Create(curve) make a key.
 	default:
 		// Given a key, its parameters or a size we cannot read: it may be used and not made.
 		rule = rule.loaded()
@@ -208,6 +211,12 @@ func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sou
 var (
 	csharpFilled   = regexp.MustCompile(`^\s*\)\s*[;)]\s*\{?\s*([\w.]{1,200})\??\.(?:Import(?:Parameters|FromPem|FromEncryptedPem|CspBlob|\w{1,60}Key|\w{1,60}KeyInfo)|FromXmlString)\s*\(`)
 	csharpAssigned = regexp.MustCompile(`(?:^|[^\w.])([\w.]{1,200})\s*(?:\?\?)?=\s*(?:new\s+)?(?:[\w.]{1,100}\.)?$`)
+)
+
+// The names that a size and a curve have in practice.
+var (
+	csharpSize  = regexp.MustCompile(`(?i)(?:size|bits|length)$`)
+	csharpCurve = regexp.MustCompile(`(?i)curve$`)
 )
 
 // filled says if the object that a call without arguments makes is given a key
@@ -228,7 +237,7 @@ func (r sourceRule) loaded() sourceRule {
 	} else {
 		r.purpose, r.reason = "signature", classicalSignature
 	}
-	return r
+	return r.loading()
 }
 
 // csharpNamed reads the method from the first argument, such as
@@ -257,11 +266,19 @@ func (s *boundSource) csharpNamed(path string, first sourceArgument, arguments [
 	general := map[string]string{"MLKem": "ML-KEM", "MLDsa": "ML-DSA", "SlhDsa": "SLH-DSA", "CompositeMLDsa": "ML-DSA"}[class]
 	if named && !strings.Contains(csharpFormats, " "+method) {
 		if rule, known := postQuantumMethod(csharpMethodName(class, first.text)); known {
-			return []sourceRule{rule}
+			return []sourceRule{made(method, rule)}
 		}
 	}
 	rule, _ := postQuantumMethod(general)
-	return []sourceRule{rule}
+	return []sourceRule{made(method, rule)}
+}
+
+// made says if a call of a new method makes a key or reads one.
+func made(call string, rule sourceRule) sourceRule {
+	if call == "GenerateKey" {
+		return rule.making()
+	}
+	return rule.loading()
 }
 
 // csharpMethodName gives the usual name of a parameter set: MLKem768 is

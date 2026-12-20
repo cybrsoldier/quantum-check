@@ -34,6 +34,9 @@ func found(t *testing.T, file, source string) []string {
 	}
 	list := []string{}
 	for _, item := range run.Observations {
+		if item.Kind == engine.Named {
+			continue // See names_test.go.
+		}
 		detail := strings.TrimSpace(item.Parameter)
 		if detail == "" && item.Bits != 0 {
 			detail = fmt.Sprint(item.Bits)
@@ -149,7 +152,7 @@ func TestJavaImportedLibraries(t *testing.T) {
 		{"a constant used as a value", "import java.security.*;\nclass Keys { public static final String K = \"RSA\";\n Object a = f(() -> K); int b = c > K.length() ? 1 : g(K);\n String d(Kind k) { return switch (k) { case A -> K; case B -> KeyPairGenerator.getInstance(K).x(); }; } }\n", []string{"4 RSA key_generation at_risk"}},
 		{"a constant with two meanings", "import java.security.KeyPairGenerator;\nclass A { static final String K = \"RSA\"; }\nclass B { static final String K = \"EC\"; Object a = KeyPairGenerator.getInstance(K); }\n", []string{"3 unknown unknown"}},
 		{"a method that is not known", "import java.security.KeyPairGenerator;\nclass A { Object k(String kind) { return KeyPairGenerator.getInstance(kind); }\n Object a = KeyPairGenerator.getInstance(\"R\" + \"SA\"); }\n", []string{"2 unknown unknown", "3 unknown unknown"}},
-		{"new methods", "import java.security.*;\nclass A { Object a = KeyPairGenerator.getInstance(\"ML-KEM\"); Object b = Signature.getInstance(\"ML-DSA\"); }\n", []string{"2 ML-KEM key_establishment unknown", "2 ML-DSA signature unknown"}},
+		{"new methods", "import java.security.*;\nclass A { Object a = KeyPairGenerator.getInstance(\"ML-KEM\"); Object b = Signature.getInstance(\"ML-DSA\"); }\n", []string{"2 ML-KEM key_generation unknown", "2 ML-DSA signature unknown"}},
 		{"no import", "class A { Object a = KeyPairGenerator.getInstance(\"RSA\"); }\n", []string{"1 RSA unknown unknown"}},
 		{"another class", "import com.company.KeyPairGenerator;\nclass A { Object a = KeyPairGenerator.getInstance(\"RSA\"); }\n", []string{"2 RSA unknown unknown"}},
 		{"its own class", "import java.security.*;\nclass KeyPairGenerator {}\nclass A { Object a = KeyPairGenerator.getInstance(\"RSA\"); }\n", []string{"3 RSA key_generation unknown"}},
@@ -230,7 +233,7 @@ func TestGoImportedLibraries(t *testing.T) {
 		{"curve", file(`"crypto/ecdsa"; "crypto/elliptic"`, "ecdsa.GenerateKey(elliptic.P384(), nil)"), []string{"4 ECC P-384 key_generation at_risk"}},
 		{"Ed25519 and DSA", file(`"crypto/ed25519"; "crypto/dsa"`, "ed25519.Sign(key, m); dsa.GenerateKey(k, nil)"), []string{"4 Ed25519 signature at_risk", "4 DSA key_generation at_risk"}},
 		{"agreement", file(`"crypto/ecdh"`, "ecdh.X25519().GenerateKey(nil); ecdh.P256()"), []string{"4 X25519 key_establishment at_risk", "4 ECC P-256 key_establishment at_risk"}},
-		{"together with ML-KEM", file(`"crypto/ecdh"; "crypto/mlkem"; "crypto/rsa"`, "ecdh.X25519(); mlkem.GenerateKey768(); rsa.GenerateKey(nil, size)"), []string{"4 X25519 key_establishment unknown", "4 ML-KEM 768 key_establishment unknown", "4 RSA key_generation at_risk"}},
+		{"together with ML-KEM", file(`"crypto/ecdh"; "crypto/mlkem"; "crypto/rsa"`, "ecdh.X25519(); mlkem.GenerateKey768(); rsa.GenerateKey(nil, size)"), []string{"4 X25519 key_establishment unknown", "4 ML-KEM 768 key_generation unknown", "4 RSA key_generation at_risk"}},
 		{"not a method", file(`"crypto/rsa"; "crypto/tls"; "crypto/sha256"`, "rsa.Other(); tls.Dial(n, a, c); sha256.New()"), []string{"4 RSA unknown unknown", "4 TLS unknown unknown", "4 SHA-256 unknown unknown"}},
 		{"another package", file(`"company/crypto/rsa"`, "rsa.GenerateKey(nil, 2048)"), nil},
 		{"name used again", file(`"crypto/rsa"`, "rsa := fake(); rsa.GenerateKey(nil, 2048)"), []string{"4 RSA 2048 key_generation unknown"}},
@@ -321,6 +324,43 @@ func TestBoundSourceStaysQuick(t *testing.T) {
 		"Rust hashes":              {"a.rs", fill(strings.Repeat("#", 300) + "\"")},
 		"Rust characters":          {"a.rs", fill("'a '\\ '\\u{1 ")},
 		"Rust nested comments":     {"a.rs", fill("/*") + fill("*/")},
+		"C calls in calls":         {"a.c", "#include <openssl/rsa.h>\n" + fill("RSA_sign(")},
+		"C calls with places":      {"a.c", "#include <openssl/evp.h>\n" + fill("EVP_MD_fetch(a,")},
+		"C short calls in calls":   {"a.c", "#include <openssl/hmac.h>\n" + fill("HMAC(")},
+		"C late places":            {"a.c", "#include <openssl/hmac.h>\n" + fill("HMAC_Init(")},
+		"C includes":               {"a.c", fill("#include <openssl/rsa.h>\n")},
+		"C open includes":          {"a.c", fill("#include <")},
+		"C one long include":       {"a.c", "#include <openssl/" + fill("a") + ">\n"},
+		"C defines":                {"a.c", fill("#define RSA_sign \\\n")},
+		"C one long define":        {"a.c", "#define A " + fill("a \\\n\"b\" 'c' ")},
+		"C open conditions":        {"a.c", fill("#if 0\n")},
+		"C closed conditions":      {"a.c", fill("#if 0\n#endif\n")},
+		"C conditions with text":   {"a.c", fill("#if 0\n\"a\n#else\n'")},
+		"C raw strings":            {"a.cc", fill("R\"abcdefgh(") + fill(")abcdefgi\"")},
+		"C closed raw strings":     {"a.cc", fill("u8R\"a(b)a\" ")},
+		"C joined lines":           {"a.c", "//" + fill("\\\n") + fill("\"\\\n")},
+		"C numbers":                {"a.c", fill("1'2'3") + " " + fill("1'")},
+		"C declarations":           {"a.c", "#include <openssl/rsa.h>\n" + fill("int RSA_sign(int a);")},
+		"C names":                  {"a.cc", fill("a::b::") + "c();" + fill("::")},
+		"C blanks before signs":    {"a.c", fill("                    #\n")},
+		"PHP pages":                {"a.php", fill("<?php a(); ?> b ")},
+		"PHP page without code":    {"a.php", fill("<?ph ")},
+		"PHP long texts":           {"a.php", "<?php " + fill("<<<A\nb\nA;\n")},
+		"PHP open long texts":      {"a.php", "<?php " + fill("<<<A ") + "\n" + fill("<<<AB\nA ")},
+		"PHP one long text name":   {"a.php", "<?php " + fill("<<<") + fill("A") + "\n" + fill("A\n")},
+		"PHP uses":                 {"a.php", "<?php " + numbered("use phpseclib3\\A%d;", size/24) + strings.Repeat("A1::createKey();", size/32)},
+		"PHP open uses":            {"a.php", "<?php " + fill("use a\\{b, ")},
+		"PHP one long use":         {"a.php", "<?php use phpseclib3" + fill("\\a") + "\\{" + fill("b,") + "};"},
+		"PHP calls in calls":       {"a.php", "<?php " + fill("openssl_sign(")},
+		"PHP hashes in hashes":     {"a.php", "<?php " + fill("hash(")},
+		"PHP late places":          {"a.php", "<?php use Firebase\\JWT\\JWT; " + fill("JWT::encode(")},
+		"PHP closed late places":   {"a.php", "<?php use Firebase\\JWT\\JWT; " + fill("JWT::encode(") + fill(")")},
+		"C closed late places":     {"a.c", "#include <openssl/hmac.h>\n" + fill("HMAC_Init(") + fill(")")},
+		"PHP options":              {"a.php", "<?php " + fill("openssl_pkey_new(['a'=>[")},
+		"PHP short calls":          {"a.php", "<?php " + fill("md5(")},
+		"PHP classes":              {"a.php", "<?php " + fill("class A{") + fill("}")},
+		"PHP namespaces":           {"a.php", "<?php " + fill("namespace a;use phpseclib3\\Crypt\\RSA;")},
+		"PHP joined texts":         {"a.php", "<?php " + fill("'a'.\"b\".")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			folder := t.TempDir()
@@ -348,13 +388,15 @@ func FuzzBoundSource(f *testing.F) {
 		"import java.security.*; final String A = \"RSA\"; KeyPairGenerator.getInstance(A)", "x = '''\nrsa.generate_private_key(", "\\\n\\", "a?.?.b(",
 		"using System.Security.Cryptography;\n#if A\nvar a = @\"x\"\"\"; var b = \"\"\"\n\"\"\"; RSA.Create(2048);", "using K = System.Security.Cryptography.RSA; K.Create(x)",
 		"use ring::{signature::{self, KeyPair as _}};\n/* /* */ */ let a: &'a str = r#\"\"#; signature::EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)",
+		"#include <openssl/rsa.h>\n#if 0\n'\n#endif\n#define A \\\n1\nint f() { return ::RSA_sign(NID_sha1, R\"x(\n)x\", 1'0, L\"RSA\", f(a)); }",
+		"a <?php use function a\\{b, c as d}; use phpseclib3\\Crypt\\RSA; new \\A(<<<'B'\n x\n B, c: 1); RSA::createKey(1) ?> b <?= openssl_pkey_new(['a' => [1], 'b' => \\C]);",
 		"type H = Hmac<Sha1>; Hmac::<md5::Md5>::new_from_slice(k); RsaPrivateKey::new(&mut rng, 2048usize); b'\\''",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
 		lines := 1 + strings.Count(source, "\n") + strings.Count(source, "\r")
-		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust"} {
+		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust", "c", "php"} {
 			items, _, gap := boundedSource(context.Background(), language)([]byte(source), 50)
 			if gap != "" {
 				t.Fatalf("%s: %s", language, gap)

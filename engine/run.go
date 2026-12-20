@@ -19,7 +19,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.11"
+	RuleVersion = "version-three.12"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -38,6 +38,29 @@ const (
 
 // EncryptionReason marks a call that encrypts with a public key, or decrypts.
 const EncryptionReason = "classical public key encryption in supported source syntax"
+
+// SigningKeyReason marks a call that reads a key which is only for signatures.
+const SigningKeyReason = "classical signing key loaded in supported source syntax"
+
+// KeyLoading is the purpose of a call that reads a key and makes none.
+const KeyLoading = "key_loading"
+
+// Named is the kind of a method that a file names, as in a list of allowed
+// methods, without a call that uses it. It is shown, and counts only when
+// asked for.
+const Named = "NAMED"
+
+// NamedReason is the reason of such a finding.
+const NamedReason = "method named here and not seen in use; check if it is allowed or chosen at runtime"
+
+// Signs says if a finding is about signatures only.
+func Signs(item Observation) bool {
+	switch item.Parameter {
+	case "rsa-pss", "ed25519", "ed448":
+		return true
+	}
+	return item.Purpose == "signature" || item.Reason == SigningKeyReason
+}
 
 // NamesNewMethod says if a finding names a new method, so nobody has to find
 // out what it is.
@@ -92,6 +115,9 @@ type Observation struct {
 	Subject        string `json:"certificate_subject,omitempty"`
 	Issuer         string `json:"certificate_issuer,omitempty"`
 
+	// How the server writes the methods, when a connection showed them.
+	OfferedNames []string `json:"offered_names,omitempty"`
+
 	Package    string    `json:"package,omitempty"`
 	Version    string    `json:"package_version,omitempty"`
 	Relation   string    `json:"dependency_relation,omitempty"`
@@ -101,6 +127,13 @@ type Observation struct {
 	Result     string    `json:"result"`
 	Risks      []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
 	Reason     string    `json:"reason"`
+
+	// RuleSource names the rule file of a finding that no rule of Quantum Check
+	// made, from --rules.
+	RuleSource string `json:"rule_source,omitempty"`
+
+	// Authority says that a certificate is for a certificate authority.
+	Authority bool `json:"-"`
 
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
@@ -155,6 +188,47 @@ type TLSObservation struct {
 	Expiry        string `json:"certificate_expiry,omitempty"`
 	Result        string `json:"key_establishment_result"`
 	Reason        string `json:"reason"`
+
+	// A mail check looks at more than one server, and reports the key exchange
+	// of one that could not prove its name, with the reason.
+	Server     string `json:"server,omitempty"`
+	PeerReason string `json:"peer_reason,omitempty"`
+
+	// The certificates as the server sent them, its own first, and the chain
+	// from it to a trusted root that this check could build.
+	ServedChain   []CertificateLink `json:"certificate_chain_served,omitempty"`
+	VerifiedChain []CertificateLink `json:"certificate_chain_verified,omitempty"`
+	ChainNote     string            `json:"certificate_chain_note,omitempty"`
+}
+
+// CertificateLink is one certificate of a chain. The names are there only
+// when asked for.
+type CertificateLink struct {
+	Authority   bool   `json:"authority,omitempty"` // It may sign other certificates.
+	Key         string `json:"key"`
+	Parameter   string `json:"parameter,omitempty"` // The curve.
+	Bits        int    `json:"key_bits,omitempty"`
+	Signature   string `json:"signature"`
+	NotBefore   string `json:"not_before"`
+	NotAfter    string `json:"not_after"`
+	Fingerprint string `json:"sha256"`
+	KeyPrint    string `json:"key_sha256"`
+	Subject     string `json:"subject,omitempty"`
+	Issuer      string `json:"issuer,omitempty"`
+}
+
+// SSHObservation is what an SSH server offers before anything is encrypted
+// and before anyone signs in. The lists are in the order of the server.
+type SSHObservation struct {
+	Server       string   `json:"server"`
+	Address      string   `json:"address,omitempty"`
+	Software     string   `json:"software"`
+	KeyExchanges []string `json:"key_exchanges"`
+	HostKeys     []string `json:"host_keys"`
+	Ciphers      []string `json:"ciphers"`
+	MACs         []string `json:"macs"`
+	Result       string   `json:"key_establishment_result"`
+	Reason       string   `json:"reason"`
 }
 
 type Run struct {
@@ -174,11 +248,24 @@ type Run struct {
 	Observations   []Observation    `json:"observations"`
 	Gone           []Gone           `json:"gone,omitempty"` // Set only when a baseline was given.
 	TLS            []TLSObservation `json:"tls,omitempty"`
+	SSH            *SSHObservation  `json:"ssh,omitempty"`
 	Limitations    []string         `json:"limitations"`
 
 	// Counted holds the contexts that count as ordinary code, from
 	// --include-tests and --include-vendored.
 	Counted []string `json:"counted_contexts,omitempty"`
+
+	// ListedOnly says that the check was limited to a list of files, from
+	// --only-files, and Listed has their locators.
+	ListedOnly bool     `json:"listed_files_only,omitempty"`
+	Listed     []string `json:"listed_files,omitempty"`
+
+	// CountNames makes methods that are only named count, from --count-names.
+	CountNames bool `json:"count_names,omitempty"`
+
+	// CertificateNames asks a check of a server to keep the names in
+	// certificates, from --certificate-names.
+	CertificateNames bool `json:"-"`
 }
 
 func NewRun(mode, target, build string) *Run {
@@ -214,21 +301,22 @@ func (r *Run) Status(failOnRisk bool) int {
 			return 2
 		}
 	}
-	if failOnRisk {
-		for _, item := range r.Observations {
-			if item.Result == AtRisk && r.Gates(item) {
-				return 1
-			}
-		}
+	if failOnRisk && r.AtRisk() {
+		return 1
 	}
 	return 0
 }
 
+// AtRisk says if a finding at risk can change the exit code.
+func (r *Run) AtRisk() bool {
+	return slices.ContainsFunc(r.Observations, func(item Observation) bool { return item.Result == AtRisk && r.Gates(item) })
+}
+
 // Counts says if a finding counts as one in the code that is checked: it is
-// not ignored, and not in a test, example or copied library folder, unless
+// not ignored, not a name alone, and not in a test, example or copied library folder, unless
 // those were asked for.
 func (r *Run) Counts(item Observation) bool {
-	if item.Ignored {
+	if item.Ignored || item.Kind == Named && !r.CountNames {
 		return false
 	}
 	if item.Context == "" {
@@ -293,7 +381,7 @@ var (
 	secretEnding = regexp.MustCompile(`(?:^|/)\.env|\.(?:env|pem|key|p12|pfx)s?(?:[^a-z]|$)|\.key(?:store|pair|tab|ring)$|\.npmrc`)
 	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
 	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
-	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go)$`)
+	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php)$`)
 )
 
 // SensitiveName says if a name suggests a secret. Source code that works with

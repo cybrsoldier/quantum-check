@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#0f2233;--soft:#51616f;--line:#d5dde3;--band:#eef3f5;--weak:#b3261e;--quantum:#8a5200;--new:#0b6e69;--unknown:#51616f}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1720;--ink:#e8eef2;--soft:#a3b2bd;--line:#2b3b47;--band:#14222d;--weak:#ff9a90;--quantum:#f0b660;--new:#63d0c8;--unknown:#a3b2bd}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif}
+main,header>div{max-width:960px;margin:auto;padding:0 max(5vw,18px)}
+header{background:var(--band);border-bottom:1px solid var(--line);padding:36px 0 30px}
+h1{font-size:clamp(25px,4.2vw,38px);line-height:1.15;margin:0 0 14px;letter-spacing:-.015em;text-wrap:balance}
+h2{font-size:22px;line-height:1.25;margin:44px 0 6px}
+h3{font-size:17px;margin:0}
+p{margin:0 0 10px;max-width:68ch}
+.facts,.soft{color:var(--soft)}
+.facts{font-size:15px;margin:0}
+.name{font-weight:600;margin:0 0 14px;color:var(--soft)}
+.partial{border-left:4px solid var(--quantum);padding-left:12px;margin-top:16px}
+.figures{margin:26px 0 0;padding:0;list-style:none}
+.figures li{display:grid;grid-template-columns:minmax(0,15em) 3.2em minmax(0,1fr);gap:4px 14px;align-items:center;padding:7px 0}
+.figures b{font-size:25px;line-height:1;text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:14px;background:currentColor;border-radius:2px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.weak{color:var(--weak)}.quantum{color:var(--quantum)}.new{color:var(--new)}.unknown{color:var(--unknown)}
+.group{border-top:1px solid var(--line);padding:14px 0;break-inside:avoid-page}
+.group p{margin:4px 0 0}
+.group h3 span{font-weight:400;color:var(--soft)}
+.places{font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:var(--soft);max-width:none}
+.places span{margin-right:1.4em}
+dl{margin:10px 0 0}dl div{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr);gap:2px 16px;overflow-wrap:anywhere}
+dt{font-weight:600}dd{margin:0}
+ol,ul{padding-left:1.3em;margin:8px 0}li{margin:5px 0;max-width:72ch}
+a{color:inherit;text-underline-offset:2px}
+footer{margin:48px 0 36px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--soft)}
+@media(max-width:600px){.figures li{grid-template-columns:minmax(0,1fr) auto}.figures .bar{grid-column:1/-1;height:8px}dl div{grid-template-columns:1fr}}
+@media print{:root{color-scheme:light;--bg:#fff;--ink:#000;--soft:#444;--line:#bbb;--band:#fff;--weak:#9b1c15;--quantum:#774600;--new:#095c58;--unknown:#444}body{font-size:11pt}header{padding-top:0}h2{break-after:avoid}}
+</style>
+</head>
+<body>
+<header><div>
+<p class="name">{{.Title}}</p>
+<h1>{{.Headline}}</h1>
+<p class="facts">{{.Scope}} · {{.Date}} · {{.Tool}}{{if .Revision}} · version {{.Revision}}{{end}}</p>
+{{if .Partial}}<p class="partial">{{.Partial}}</p>{{end}}
+{{if .Figures}}<ul class="figures">{{range .Figures}}
+<li class="{{.Kind}}"><span>{{.Name}}</span><b>{{.Count}}</b><div class="bar" style="width:{{.Width}}%"></div></li>{{end}}
+</ul>{{end}}
+</div></header>
+<main>
+{{if .Connections}}<h2>What {{if .Mail}}the servers{{else}}the server{{end}} did</h2>
+<dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}</dl>{{end}}
+{{if or .Steps .Guides}}<h2>What to do next</h2>
+{{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
+{{if .Guides}}<p class="soft">Guides for the people who make the changes: {{range $i, $one := .Guides}}{{if $i}}, {{end}}<a href="{{$one.Link}}">{{$one.Name}}</a>{{end}}.</p>{{end}}{{end}}
+{{range .Sections}}<h2 class="{{.Kind}}">{{.Name}}</h2>
+<p class="soft">{{.Text}}</p>
+{{range .Groups}}<div class="group"><h3>{{.Method}}{{if .Use}} <span>· {{.Use}}</span>{{end}}</h3>
+<p class="soft">{{.Why}}.</p>{{if .Replace}}
+<p>Suggested replacement: {{.Replace}}</p>{{end}}
+<p class="places">{{range .Places}}<span>{{.}}</span> {{end}}</p></div>
+{{end}}{{end}}
+{{if .Dates}}<h2>Certificates and their end dates</h2>
+<dl>{{range .Dates}}<div><dt>{{.Until}}</dt><dd>{{.Where}}{{if .Who}}<br><bdi>{{.Who}}</bdi>{{end}}{{if .Note}}<br>{{.Note}}{{end}}</dd></div>{{end}}</dl>{{end}}
+<h2>What was checked, and what was not</h2>
+<ul>{{range .Checked}}<li>{{.}}</li>{{end}}{{range .NotCounted}}<li>Listed elsewhere and not counted here: {{.}}</li>{{end}}</ul>
+{{if .Gaps}}<p>These parts could not be checked:</p>
+<dl>{{range .Gaps}}<div><dt>{{.Count}} × {{.Reason}}</dt><dd class="places">{{range .Places}}<span>{{.}}</span> {{end}}</dd></div>{{end}}</dl>{{end}}
+<h2>How far this check can see</h2>
+<p class="soft">It reads what is written in files, or what a server answers in one connection. It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
+<ul class="soft">{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
+{{if .Credit}}<footer>Made with <a href="https://github.com/cybrsoldier/quantum-check">Quantum Check</a>, a free and open source tool from the makers of <a href="https://cybrsoldier.com/quantum/">Cyber Soldier Quantum</a>.</footer>{{end}}
+</main>
+</body>
+</html>

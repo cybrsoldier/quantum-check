@@ -21,8 +21,8 @@ func TestRustImportedLibraries(t *testing.T) {
 		{"small RSA key", "use rsa::RsaPrivateKey;\n" + rng + "let key = RsaPrivateKey::new(&mut OsRng, 1_024usize).unwrap(); }\n", []string{"3 RSA 1024 key_generation at_risk"}},
 		{"size in a variable", "use rsa::RsaPrivateKey;\n" + rng + "let key = RsaPrivateKey::new(&mut rng, bits)?; }\n", []string{"3 RSA key_generation at_risk"}},
 		{"crate by its name", rng + "let key = rsa::RsaPrivateKey::new(&mut rng, 2048)?;\nlet other = ::rsa::RsaPublicKey::from_public_key_pem(pem)?; }\n",
-			[]string{"2 RSA 2048 key_generation at_risk", "3 RSA unknown at_risk"}},
-		{"given a key", "use rsa::{RsaPublicKey, pkcs8::DecodePublicKey};\n" + rng + "let key = RsaPublicKey::from_public_key_pem(pem)?; }\n", []string{"3 RSA unknown at_risk"}},
+			[]string{"2 RSA 2048 key_generation at_risk", "3 RSA key_loading at_risk"}},
+		{"given a key", "use rsa::{RsaPublicKey, pkcs8::DecodePublicKey};\n" + rng + "let key = RsaPublicKey::from_public_key_pem(pem)?; }\n", []string{"3 RSA key_loading at_risk"}},
 		{"use trees", "use ring::{rand, signature::{self, KeyPair as _}, agreement as ag};\n" + rng +
 			"let a = signature::Ed25519KeyPair::generate_pkcs8(&rng)?;\nlet b = ag::EphemeralPrivateKey::generate(&ag::ECDH_P256, &rng)?; }\n",
 			[]string{"3 Ed25519 key_generation at_risk", "4 ECC P-256 key_establishment at_risk"}},
@@ -37,10 +37,10 @@ func TestRustImportedLibraries(t *testing.T) {
 			[]string{"3 SHA-1 unknown unknown", "4 SHA-1 mac at_risk"}},
 		{"aws-lc-rs", "use aws_lc_rs::{kem, rsa::{KeyPair, KeySize}, unstable::signature::{PqdsaKeyPair, ML_DSA_65_SIGNING}};\n" + rng +
 			"let a = kem::DecapsulationKey::generate(&kem::ML_KEM_1024)?;\nlet b = KeyPair::generate(KeySize::Rsa3072)?;\nlet c = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)?; }\n",
-			[]string{"3 ML-KEM 1024 key_establishment unknown", "4 RSA 3072 key_generation at_risk", "5 ML-DSA 65 signature unknown"}},
+			[]string{"3 ML-KEM 1024 key_generation unknown", "4 RSA 3072 key_generation at_risk", "5 ML-DSA 65 key_generation unknown"}},
 		{"curves", "use p384::ecdsa::SigningKey;\nuse k256::SecretKey;\n" + rng +
 			"let a = SigningKey::random(&mut OsRng);\nlet b = SecretKey::from_slice(bytes)?;\nlet c = p256::ecdh::EphemeralSecret::random(&mut OsRng); }\n",
-			[]string{"4 ECC P-384 key_generation at_risk", "5 ECC secp256k1 unknown at_risk", "6 ECC P-256 key_establishment at_risk"}},
+			[]string{"4 ECC P-384 key_generation at_risk", "5 ECC secp256k1 key_loading at_risk", "6 ECC P-256 key_establishment at_risk"}},
 		{"ecdsa with a curve", "use ecdsa::SigningKey;\nuse p521::NistP521;\n" + rng + "let a = SigningKey::<NistP521>::random(&mut OsRng); }\n",
 			[]string{"4 ECC P-521 key_generation at_risk"}},
 		{"dalek", "use ed25519_dalek::SigningKey;\nuse x25519_dalek::{EphemeralSecret, PublicKey};\n" + rng +
@@ -62,14 +62,14 @@ func TestRustImportedLibraries(t *testing.T) {
 			"let a = MlKem1024::generate(&mut rng);\nlet b = ml_dsa::MlDsa44::key_gen(&mut rng);\nlet c = SigningKey::<Shake128f>::new(&mut rng);\n" +
 			"let d = slh_dsa::SigningKey::<Sha2_256s>::new(&mut rng);\nlet e = Kem::new(Algorithm::MlKem512)?;\nlet f = oqs::sig::Sig::new(oqs::sig::Algorithm::SphincsSha2128fSimple)?;\n" +
 			"let g = pqcrypto_kyber::kyber768::keypair();\nlet h = pqcrypto::sign::sphincsshake256ssimple::keypair();\nlet i = Kem::new(chosen)?; }\n",
-			[]string{"5 ML-KEM 1024 key_establishment unknown", "6 ML-DSA 44 signature unknown", "7 SLH-DSA SHAKE-128f signature unknown",
-				"8 SLH-DSA SHA2-256s signature unknown", "9 ML-KEM 512 key_establishment unknown", "10 SPHINCS+ SHA2-128f signature unknown",
-				"11 Kyber 768 key_establishment unknown", "12 SPHINCS+ SHAKE-256s signature unknown", "13 unknown unknown"}},
+			[]string{"5 ML-KEM 1024 key_generation unknown", "6 ML-DSA 44 key_generation unknown", "7 SLH-DSA SHAKE-128f key_generation unknown",
+				"8 SLH-DSA SHA2-256s key_generation unknown", "9 ML-KEM 512 key_establishment unknown", "10 SPHINCS+ SHA2-128f signature unknown",
+				"11 Kyber 768 key_generation unknown", "12 SPHINCS+ SHAKE-256s key_generation unknown", "13 unknown unknown"}},
 		{"beside ML-KEM", "use x25519_dalek::StaticSecret;\n" + rng + "let a = StaticSecret::random_from_rng(OsRng);\nlet b = ml_kem::MlKem768::generate(&mut rng);\nlet c = k256::ecdh::EphemeralSecret::random(&mut rng); }\n",
-			[]string{"3 X25519 key_establishment unknown", "4 ML-KEM 768 key_establishment unknown", "5 ECC secp256k1 key_establishment at_risk"}},
+			[]string{"3 X25519 key_establishment unknown", "4 ML-KEM 768 key_generation unknown", "5 ECC secp256k1 key_establishment at_risk"}},
 		{"JSON Web Tokens", "use jsonwebtoken::{encode, Algorithm, EncodingKey, Header, Validation};\n" + rng +
 			"let a = Header::new(Algorithm::PS256);\nlet b = EncodingKey::from_ec_pem(pem)?;\nlet c = Validation::new(Algorithm::HS256);\nlet d = Validation::new(Algorithm::EdDSA); }\n",
-			[]string{"3 RSA signature at_risk", "4 ECC signature at_risk", "6 Ed25519 signature at_risk"}},
+			[]string{"3 RSA signature at_risk", "4 ECC key_loading at_risk", "6 Ed25519 signature at_risk"}},
 		{"DSA crate", "use dsa::{Components, KeySize, SigningKey};\n" + rng + "let c = Components::generate(&mut rng, KeySize::DSA_1024_160);\nlet k = SigningKey::generate(&mut rng, c); }\n",
 			[]string{"3 DSA 1024 key_generation at_risk", "4 DSA key_generation at_risk"}},
 		{"use after the code", rng + "let a = Rsa::generate(2048)?; }\nuse openssl::rsa::Rsa;\n", []string{"2 RSA 2048 key_generation at_risk"}},
@@ -86,7 +86,7 @@ func TestRustImportedLibraries(t *testing.T) {
 		{"its own module", "mod rsa;\n" + rng + "let a = rsa::RsaPrivateKey::new(&mut rng, 2048)?; }\n", []string{"3 RSA 2048 key_generation unknown"}},
 		{"a module of the project", "use crate::keys::Rsa;\nuse self::rsa::RsaPrivateKey;\n" + rng + "let a = Rsa::generate(2048)?;\nlet b = RsaPrivateKey::new(&mut rng, 2048)?; }\n", nil},
 		{"two crates, one name", "use rsa::pkcs1v15::SigningKey;\nuse p256::ecdsa::SigningKey;\n" + rng + "let a = SigningKey::random(&mut rng, 2048)?; }\n",
-			[]string{"4 RSA signature unknown", "4 ECC P-256 key_generation unknown"}},
+			[]string{"4 RSA key_generation unknown", "4 ECC P-256 key_generation unknown"}},
 		{"methods on values", "use openssl::rsa::Rsa;\n" + rng + "let rsa = load();\nlet a = rsa.generate(2048);\nlet b = self.rsa::new();\nlet c = keys.md5::compute(data); }\n", nil},
 		{"a function of its own", "use md5::compute;\nfn compute(data: &[u8]) -> u32 { 0 }\n" + rng + "let a = compute(data); }\n",
 			[]string{"4 MD5 unknown unknown"}},

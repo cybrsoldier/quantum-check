@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h1 align="center">Post quantum cryptography scanner for code and websites</h1>
+<h1 align="center">Post quantum cryptography scanner for code, containers and servers</h1>
 
 <p align="center">
   <a href="https://github.com/cybrsoldier/quantum-check/actions/workflows/test.yml"><img src="https://github.com/cybrsoldier/quantum-check/actions/workflows/test.yml/badge.svg?branch=main" alt="Automatic tests"></a>
@@ -21,18 +21,18 @@
   <a href="#questions-people-ask">Questions</a>
 </p>
 
-**Quantum Check finds the cryptography in your code and on your website that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. It is free and open source, and your code never leaves your computer.
+**Quantum Check finds the cryptography in your code, container images and servers that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. It is free and open source, and your code never leaves your computer.
 
 ```sh
 quantum-check code ./my-project
 ```
 
-- **Reads your code** in JavaScript, TypeScript, Python, Java, C#, Rust and Go
-- **Reads what is around it:** dependency files, certificates, keys and server settings
-- **Checks your website** for post quantum key exchange with ML-KEM
+- **Reads your code** in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP
+- **Reads what is around it:** dependency files, certificates, keys, server settings, Terraform, Kubernetes and Helm files, and container images
+- **Checks your website, SSH server and mail servers** for post quantum key exchange with ML-KEM
 - **Gives the file, the line and a next step** for what it finds, with guides for common changes
-- **Writes a CBOM** (cryptography bill of materials) in the CycloneDX 1.7 format, and SARIF and JSON reports
-- **Runs on pull requests** with a GitHub Action, and can warn only about what is new
+- **Writes a CBOM** (cryptography bill of materials) in the CycloneDX 1.7 format, SARIF and JSON reports, and one HTML report to share
+- **Runs where you work:** GitHub Action, GitLab, Azure Pipelines, pre-commit and Visual Studio Code. It can warn only about what is new
 
 ## What it is, in one minute
 
@@ -80,7 +80,14 @@ quantum-check code --show-paths ./my-project
 quantum-check web --authorized example.com
 ```
 
-That is all. There is no account, no key and nothing to set up. Put any options before the folder or the site.
+**4. Check your SSH or mail server.** Again, only one you own or may check:
+
+```sh
+quantum-check ssh --authorized server.example.com
+quantum-check mail --authorized example.com
+```
+
+That is all. There is no account, no key and nothing to set up. Put any options before the folder or the name.
 
 Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/check) on the Cyber Soldier site does the website check in your browser. Our server makes the connections there, not your computer.
 
@@ -118,7 +125,7 @@ go run ./cmd/quantum-check code --show-paths ./examples/pebble-books
 This is the result for [Pebble Books](examples/pebble-books), a small made up bookshop. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.8.0 · code
+Quantum Check 0.9.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 
 ready
@@ -151,11 +158,12 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 
 | Word | What it means | What to do |
 | --- | --- | --- |
-| 🟢 `ready` | A website connection used a method made to resist quantum computers. Only website checks give this, so it is empty for code | Nothing today. Check again after changes |
+| 🟢 `ready` | A server used or offered a method made to resist quantum computers. Only checks of servers give this, so it is empty for code | Nothing today. Check again after changes |
 | 🟠 `weak today` | It can be broken without a quantum computer, such as TLS 1.1 or an RSA key below 2048 bits | Change it soon |
 | 🔴 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
 | 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA or SLH-DSA | Check on the running system that it is really in use |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
+| `named, not seen in use` | A list, a setting or a comparison names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
 | `not counted` | Findings in tests, examples and copied libraries, and those you marked as checked | Nothing, unless one is used for real |
 
 **Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. RSA in certificates and key files is listed under `unknown`, and so is an MD5 or SHA-1 hash in code, because a checksum is not a weakness.
@@ -191,11 +199,15 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 
 | Area | What it reads |
 | --- | --- |
-| **Code** | JavaScript, TypeScript, Python, Java, C#, Rust and Go |
-| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle`, `go.mod`, `.csproj`, `packages.lock.json`, `Cargo.toml` and `Cargo.lock`. It says which libraries offer post quantum methods |
+| **Code** | JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP, with login tokens (JWT) and Web Crypto |
+| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle`, `go.mod`, `.csproj`, `packages.lock.json`, `Cargo.toml`, `Cargo.lock` and `composer.json`. It says which libraries offer post quantum methods |
 | **Certificates and keys** | Certificates and public keys: small RSA keys, SHA-1 signatures and dates that have passed or end within 30 days. For a private key it only notes that the file is there |
 | **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |
-| **Websites** | Key exchange, TLS version and certificate with its last day, on port 443 |
+| **Cloud and Kubernetes** | Keys and TLS settings in Terraform, Kubernetes and Helm files. A value that comes from a variable is `unknown` |
+| **Container images** | The files inside an image that you saved with `docker save`. Nothing in it is run |
+| **Websites** | Key exchange, TLS version, and the certificate with its chain and last day, on port 443 |
+| **SSH servers** | The key exchanges, host keys and old ciphers that the server offers. The check ends before any sign in |
+| **Mail servers** | The encryption of every server that receives mail for a domain. No mail is sent |
 
 | Kind of method | Names it looks for |
 | --- | --- |
@@ -211,6 +223,12 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | **Answer a customer** who asks if you are ready | Check your code and your site, then say what you use, what you will change first and what you do not know yet |
 | **Plan your move** to post quantum cryptography | Start with `weak today`, go on with `at risk from quantum`, then sort the `unknown` list with your team |
 | **Make a change** that the report suggests | Run `quantum-check fix nginx`, or the name the report gives you. [All guides](fixes) |
+| **Show the result** to someone who does not read code | Save one page to share: `quantum-check code --html report.html ./my-project`. [More](docs/using.md#make-a-report-to-share) |
+| **See what changed** since last month | Compare two reports: `quantum-check diff old.json new.json`. [More](docs/using.md#see-what-changed-between-two-checks) |
+| **Check each commit** before it is made | [Use it with pre-commit](docs/using.md#check-only-some-files-or-before-each-commit) |
+| **Run it in GitLab or Azure** | [Copy a template](docs/other-pipelines.md) |
+| **See it in your editor** | [Try the extension for Visual Studio Code](editors/vscode) |
+| **Find your own methods and libraries** | [Write a rule](docs/rules.md). It is a small text file, and no Go is needed |
 | **Keep an inventory** for security or audit people | Save a CBOM: `quantum-check code --cbom inventory.cdx.json ./my-project`. [More](docs/using.md#save-an-inventory-file-cbom) |
 | **See findings beside your code** | [Save a SARIF file](docs/using.md#save-a-sarif-file-for-other-tools), or turn on code scanning in the [GitHub Action](docs/github-action.md) |
 | **Stop only on new problems** in a project with known ones | [Give an earlier report as a baseline](docs/using.md#stop-only-on-new-problems-baseline) |
@@ -235,7 +253,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.8.0
+      - uses: cybrsoldier/quantum-check@v0.9.0
 ```
 
 The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that. It can also show only what a pull request adds, or write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)
@@ -295,17 +313,17 @@ The tool knocks on the front door of your site two times.
 
 A well prepared site often answers yes to both. So you can see `ready` and `at_risk` in the same report, and that is normal. The second answer tells you that older visitors can still come in the old way.
 
-It also shows the TLS version and the certificate. It does not open your pages, log in or try passwords.
+It also shows the TLS version and the certificate. It does not open your pages, log in or try passwords. An SSH server is only asked for its list of methods, and a mail server only for an encrypted connection.
 
 Want to see the parts inside? [How it is built](docs/how-it-is-built.md)
 
 ## How accurate is it?
 
-We checked it on 12 well known open source projects. The method it names is almost always right, but it misses a lot: names in lists and calls through a project's own functions are mostly not found. AI models did the checking, and no independent cryptographer has yet. [Read the results, mistakes included](docs/accuracy.md)
+We checked it on 24 well known open source projects, 12 of them for version 0.9.0. The method it names is almost always right. It misses a lot: in the last check it showed 11% of the places that have to do with cryptography, and calls through a project's own functions are mostly not found. AI models did the checking, and no independent cryptographer has yet. [Read the results, mistakes included](docs/accuracy.md)
 
 We would rather say clearly what it cannot tell you than have you find out later:
 
-- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 12 open source projects.
+- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 24 open source projects.
 - **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
@@ -326,7 +344,7 @@ We would rather say clearly what it cannot tell you than have you find out later
 ## Your code and your data
 
 - A code check stays on your computer. Nothing is sent to us, and there is no tracking.
-- A website check connects to the site you name and looks up its address. It contacts nobody else.
+- A check of a website or an SSH server connects to the one you name and looks up its address. A mail check does this for the mail servers of your domain. They contact nobody else, and never an address inside a private network.
 - File names are hidden in reports unless you add `--show-paths`. The `match_key` of a finding is a hash, so it does not show the file name or the line either. Someone who could guess a whole line could test the guess against it, which is one more reason to keep reports private.
 - Keep saved reports private. They describe your systems.
 
@@ -368,9 +386,9 @@ No. It only looks and never changes your files. `quantum-check fix` prints a gui
 </details>
 
 <details>
-<summary><b>May I check any website?</b></summary>
+<summary><b>May I check any website or server?</b></summary>
 
-Please check only sites you own or have permission to check. That is why the command asks for `--authorized`.
+Please check only those you own or have permission to check. That is why the command asks for `--authorized`.
 
 </details>
 

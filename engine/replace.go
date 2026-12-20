@@ -36,7 +36,7 @@ const (
 func Replacement(item Observation) string {
 	if item.Result != AtRisk && item.Result != Unknown || NamesNewMethod(item) ||
 		item.Reason == DraftReason || item.Reason == HybridReason || NewMethod(item.Algorithm) || item.Purpose == "dependency_inventory" ||
-		item.IgnoredBy == "code" {
+		item.IgnoredBy == "code" || item.Kind == Named {
 		return ""
 	}
 	largest := item.Algorithm == "ECC" && item.Bits >= 512
@@ -48,7 +48,7 @@ func Replacement(item Observation) string {
 	if largest {
 		agreement, signature, exchange = kem1024, dsa87, kem1024
 	}
-	if item.Source == "server_settings" {
+	if item.Source == "server_settings" || item.Source == "ssh_server" {
 		// These options are changed in the list of the directive.
 		switch {
 		case item.Purpose == "mac":
@@ -86,7 +86,7 @@ func Replacement(item Observation) string {
 	switch parameter := strings.ToLower(item.Parameter); {
 	case item.Purpose == "key_establishment" || parameter == "x25519" || parameter == "x448":
 		return first + exchange
-	case item.Purpose == "signature" || parameter == "rsa-pss" || parameter == "ed25519" || parameter == "ed448":
+	case Signs(item) || parameter == "ed25519" || parameter == "ed448":
 		return first + signature
 	}
 	return first + agreement + " if it encrypts or exchanges keys, or " + signature + " if it signs"
@@ -117,7 +117,7 @@ func FixFor(item Observation) string {
 	case "DSA", "Ed25519":
 		return "signatures"
 	}
-	if item.Purpose == "signature" {
+	if item.Purpose == "signature" || item.Reason == SigningKeyReason {
 		return "signatures"
 	}
 	return languageFixes[item.Source]

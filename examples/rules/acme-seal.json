@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "name": "acme-seal",
+  "rules": [
+    {
+      "language": "python",
+      "library": "acme_seal",
+      "calls": ["acme_seal.keys.new_rsa"],
+      "method": "RSA",
+      "purpose": "key_generation",
+      "result": "at_risk",
+      "finds": ["from acme_seal import keys\nkey = keys.new_rsa(3072)\n"],
+      "ignores": ["from other_seal import keys\nkey = keys.new_rsa(3072)\n"]
+    },
+    {
+      "language": "javascript",
+      "library": "@acme/seal",
+      "calls": ["@acme/seal.sign", "@acme/seal.verify"],
+      "method": "ECC P-256",
+      "purpose": "signature",
+      "result": "at_risk",
+      "finds": ["import { sign } from '@acme/seal';\nsign(order);\n", "const seal = require('@acme/seal');\nseal.verify(order, stamp);\n"],
+      "ignores": ["import { sign } from './paper';\nsign(order);\n"]
+    },
+    {
+      "language": "java",
+      "library": "com.acme.seal",
+      "calls": ["com.acme.seal.Exchange.start"],
+      "method": "ML-KEM-768",
+      "purpose": "key_establishment",
+      "result": "unknown",
+      "finds": ["import com.acme.seal.Exchange;\nclass Shop { void open() { Exchange.start(peer); } }\n"],
+      "ignores": ["class Exchange { static void start(Object peer) {} void open() { Exchange.start(null); } }\n"]
+    }
+  ]
+}

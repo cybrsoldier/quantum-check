@@ -37,7 +37,7 @@ func ReadBaseline(data []byte) (*Baseline, error) {
 		Coverage     Coverage       `json:"coverage"`
 		Observations *[]Observation `json:"observations"`
 	}
-	if err := json.Unmarshal(data, &earlier); err != nil || earlier.Observations == nil {
+	if err := json.Unmarshal(UTF8(data), &earlier); err != nil || earlier.Observations == nil {
 		return nil, ErrNoReport
 	}
 	out := BaselineOf(*earlier.Observations, earlier.Coverage)
@@ -98,6 +98,21 @@ func (u unreadPlaces) has(locator string) bool {
 	}
 }
 
+// Unread gives a function that says if a check did not read a file.
+func (c Coverage) Unread() func(locator string) bool { return c.unread().has }
+
+// LooksAt gives a function that says if a file is in the scope of this check.
+func (r *Run) LooksAt() func(locator string) bool {
+	if !r.ListedOnly {
+		return func(string) bool { return true }
+	}
+	names := make(map[string]bool, 2*len(r.Listed))
+	for _, name := range r.Listed {
+		names[name], names[Locator(name, false)] = true, true
+	}
+	return func(locator string) bool { return names[locator] || names[Locator(locator, false)] }
+}
+
 // Empty says that there is nothing to compare with.
 func (b *Baseline) Empty() bool { return len(b.found) == 0 }
 
@@ -118,15 +133,23 @@ func plainly(text string) string {
 // It returns how many findings the baseline has, and how many count as new
 // although the check that made the baseline did not read their file.
 func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
-	left := make(map[string]int, len(baseline.found))
+	left, named := make(map[string]int, len(baseline.found)), map[string]int{}
 	for _, item := range baseline.found {
-		left[item.MatchKey]++
+		if item.Kind == Named {
+			named[item.MatchKey]++ // A name that gets a real use is something new.
+		} else {
+			left[item.MatchKey]++
+		}
 	}
 	for i := range r.Observations {
 		item := &r.Observations[i]
 		fresh := true
-		if key := item.MatchKey; key != "" && left[key] > 0 {
-			left[key]--
+		from := left
+		if item.Kind == Named && named[item.MatchKey] > 0 {
+			from = named
+		}
+		if key := item.MatchKey; key != "" && from[key] > 0 {
+			from[key]--
 			fresh = false
 			known++
 		}
@@ -138,14 +161,17 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 	if r.Coverage.stopped() {
 		return known, unsure
 	}
-	unread := r.Coverage.unread()
+	unread, listed := r.Coverage.unread(), r.LooksAt()
 	for i := len(baseline.found) - 1; i >= 0; i-- { // Of identical lines, the last ones are gone.
-		item := baseline.found[i]
-		if left[item.MatchKey] == 0 {
+		item, from := baseline.found[i], left
+		if item.Kind == Named {
+			from = named
+		}
+		if from[item.MatchKey] == 0 {
 			continue
 		}
-		left[item.MatchKey]--
-		if item.Result != AtRisk || !r.Counts(item) || unread.has(item.Locator) {
+		from[item.MatchKey]--
+		if item.Result != AtRisk || !r.Counts(item) || unread.has(item.Locator) || !listed(item.Locator) {
 			continue
 		}
 		gone := Gone{Line: max(item.Line, 0), Locator: item.Locator, Algorithm: plainly(item.Algorithm)}

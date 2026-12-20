@@ -1,0 +1,37 @@
+# Quantum Check in Azure Pipelines. Copy the steps into azure-pipelines.yml.
+trigger:
+  - main
+pool:
+  vmImage: ubuntu-latest
+variables:
+  quantumCheckVersion: "0.9.0"
+  # Add --fail-on-risk to stop a run that has something at risk.
+  quantumCheckOptions: "--timeout 5m --allow-unknown"
+steps:
+  - bash: |
+      set -euo pipefail
+      case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+      name="quantum-check_${VERSION}_linux_${arch}"
+      source="${QUANTUM_CHECK_DOWNLOADS:-https://github.com/cybrsoldier/quantum-check/releases/download}/v${VERSION}"
+      work="$(mktemp -d)"
+      mkdir -p "$REPORTS"
+      rm -f "$REPORTS/report.html" "$REPORTS/quantum-check.sarif"
+      curl -fsSL --retry 3 -o "$work/$name.tar.gz" "$source/$name.tar.gz"
+      curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$source/SHA256SUMS"
+      # The step stops here when the download is not the one of the release.
+      (cd "$work" && grep -F " $name.tar.gz" SHA256SUMS > expected && sha256sum -c expected)
+      tar -xzf "$work/$name.tar.gz" -C "$work"
+      # Azure reads ##vso[ and ##[ in the output as commands. The space that
+      # sed adds keeps text of the checked code from being one.
+      # shellcheck disable=SC2086 # The options are separate words.
+      "$work/$name/quantum-check" code --show-paths --html "$REPORTS/report.html" --sarif "$REPORTS/quantum-check.sarif" $OPTIONS . \
+        | sed -e 's/##vso\[/## vso[/g' -e 's/##\[/## [/g'
+    displayName: Quantum Check
+    env:
+      VERSION: $(quantumCheckVersion)
+      OPTIONS: $(quantumCheckOptions)
+      REPORTS: $(Build.ArtifactStagingDirectory)/quantum-check
+  - publish: $(Build.ArtifactStagingDirectory)/quantum-check
+    artifact: quantum-check
+    displayName: Keep the report
+    condition: succeededOrFailed()

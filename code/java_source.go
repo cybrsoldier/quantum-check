@@ -8,7 +8,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
-var javaClasses = wordSet("java.security.KeyPairGenerator java.security.Signature javax.crypto.KeyAgreement javax.crypto.KEM javax.crypto.KeyGenerator javax.crypto.Cipher")
+var javaClasses = wordSet("java.security.KeyPairGenerator java.security.KeyFactory java.security.Signature javax.crypto.KeyAgreement javax.crypto.KEM javax.crypto.KeyGenerator javax.crypto.Cipher")
 
 func (s *boundSource) javaImport() bool {
 	if s.acceptWord("static") || s.peek().kind != wordToken {
@@ -119,6 +119,21 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 	switch owner {
 	case "java.security.KeyPairGenerator":
 		rules = javaKey(name, "key_generation", jsKeyGeneration)
+	case "java.security.KeyFactory": // It reads a key. One chosen while the program runs says nothing.
+		if !plain {
+			return nil
+		}
+		purpose, reason := "unknown", classicalCurve
+		switch {
+		case strings.HasPrefix(name, "RSA"):
+			reason = classicalRSA
+		case name == "DSA" || strings.HasPrefix(name, "ED") || name == "ECDSA":
+			purpose, reason = "signature", classicalSignature
+		}
+		rules = javaKey(name, purpose, reason)
+		for i, rule := range rules {
+			rules[i] = rule.loading()
+		}
 	case "java.security.Signature":
 		digest, key, with := strings.Cut(name, "WITH")
 		switch {
@@ -174,10 +189,30 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 		if owner == "javax.crypto.KeyGenerator" {
 			return nil // Most of these make a key for AES.
 		}
-		// "RSA" + x keeps its name.
+		// "RSA" + x keeps its name, and so does KeyUtils.RSA_ALGORITHM.
+		if !arguments[0].quoted && arguments[0].plain {
+			name = javaConstantMethod(arguments[0].text)
+		}
 		return []sourceRule{{algorithm: algorithmName(name), purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
 	}
 	return rules
+}
+
+// javaConstantMethod is the method in the name of a constant from another file,
+// such as RSA in RSA_ALGORITHM or ALGORITHM_RSA. Any other name gives nothing.
+func javaConstantMethod(name string) string {
+	method := ""
+	for _, part := range strings.Split(strings.ToUpper(name), "_") {
+		switch part {
+		case "ALGORITHM", "ALGO", "ALG", "NAME", "KEY", "TYPE", "DEFAULT", "SIGNATURE", "CIPHER", "KEYPAIR", "GENERATOR":
+			continue
+		}
+		if method != "" {
+			method += "-"
+		}
+		method += part
+	}
+	return method
 }
 
 // javaCipher reads the mode and the padding in a name such as
@@ -232,10 +267,14 @@ func javaKey(name, purpose, reason string) []sourceRule {
 	case "ED448", "X448":
 		algorithm, parameter = "ECC", strings.ToLower(name)
 	default:
-		if method, known := postQuantumMethod(name); known {
-			return []sourceRule{method}
+		method, known := postQuantumMethod(name)
+		if !known {
+			return nil
 		}
-		return nil
+		if purpose == "key_generation" {
+			method = method.making()
+		}
+		return []sourceRule{method}
 	}
 	return []sourceRule{atRisk(algorithm, parameter, purpose, reason)}
 }
