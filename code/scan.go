@@ -92,7 +92,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	run.Budgets["observations"] = int64(options.MaxFindings)
 	run.Budgets["ignore_wildcards"] = int64(options.MaxIgnoreWildcards)
 	run.Limitations = append(run.Limitations,
-		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust and Go, and supported text manifests only.",
+		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust and Go, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
 		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
@@ -286,7 +286,12 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	extension := path.Ext(name)
 	settings := namedSettings || strings.EqualFold(extension, ".conf") ||
 		siteDirectory && (extension == "" || domainSiteSettingsName(entry.Name()))
+	terraform, terraformInJSON := terraformInput(name)
 	switch {
+	case terraformInJSON:
+		scan = s.contextParser(scanTerraformJSONContext)
+	case terraform:
+		scan = s.contextParser(scanTerraformContext)
 	case entry.Name() == "package.json":
 		scan = scanManifest
 	case entry.Name() == "package-lock.json":
@@ -346,6 +351,12 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(s.ctx, "rust")
 		case ".go":
 			scan = s.contextParser(scanGoSource)
+		case ".yaml", ".yml":
+			if !s.kubernetesInput(name, entry) {
+				s.run.Coverage.Excluded++
+				return
+			}
+			scan = s.contextParser(scanKubernetesContext(isHelmValues(name)))
 		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock", ".svelte", ".vue":
 			s.run.Skip(s.locator(name), "source or archive type is outside the selected parser scope")
 		default:
@@ -399,7 +410,12 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		}
 	} else {
 		observations, overflow, reason = scan(content, findingsLeft)
-		if language := sourceLanguage(name); language != "" && !overflow {
+		if reason == notKubernetes {
+			s.run.Coverage.Selected--
+			s.run.Coverage.Excluded++
+			return
+		}
+		if language := sourceLanguage(name); language != "" && !infrastructure(language) && !overflow {
 			uses, names := namedMethods(s.ctx, content, language, observations)
 			room := findingsLeft - len(observations)
 			overflow = len(uses) > room
