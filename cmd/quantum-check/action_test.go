@@ -4,6 +4,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,7 +20,7 @@ func TestActionScript(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the tests of the action on GitHub cover Windows")
 	}
-	for _, name := range []string{"bash", "git", "tar", "curl"} {
+	for _, name := range []string{"bash", "git", "tar", "curl", "jq"} {
 		if _, err := exec.LookPath(name); err != nil {
 			t.Skipf("%s is not here", name)
 		}
@@ -59,29 +60,46 @@ func TestActionScript(t *testing.T) {
 	if system[0] == "" || arch[0] == "" {
 		t.Skip("there is no download for this system")
 	}
-	name := "quantum-check_" + version + "_" + system[0] + "_" + arch[0]
-	release := filepath.Join(base, "v"+version)
-	must(os.MkdirAll(filepath.Join(release, name), 0o700))
-	command(".", "go", "build", "-o", filepath.Join(release, name, "quantum-check"), ".")
-	command(release, "tar", "-czf", name+".tar.gz", name)
-	archive, err := os.ReadFile(filepath.Join(release, name+".tar.gz"))
-	must(err)
-	write(filepath.Join(release, "SHA256SUMS"), fmt.Sprintf("%x  %s.tar.gz\n", sha256.Sum256(archive), name), 0o600)
+	download := func(version string, program func(path string)) {
+		name := "quantum-check_" + version + "_" + system[0] + "_" + arch[0]
+		release := filepath.Join(base, "v"+version)
+		must(os.MkdirAll(filepath.Join(release, name), 0o700))
+		program(filepath.Join(release, name, "quantum-check"))
+		command(release, "tar", "-czf", name+".tar.gz", name)
+		archive, err := os.ReadFile(filepath.Join(release, name+".tar.gz"))
+		must(err)
+		write(filepath.Join(release, "SHA256SUMS"), fmt.Sprintf("%x  %s.tar.gz\n", sha256.Sum256(archive), name), 0o600)
+	}
+	download(version, func(path string) { command(".", "go", "build", "-o", path, ".") })
+	// An earlier version: it knows no folder as a baseline and no comment.
+	download("0.7.0", func(path string) {
+		write(path, `#!/usr/bin/env bash
+if [ "$2" = --help ]; then printf '  -baseline string\n    \tan earlier JSON report\n  -sarif string\n'; exit 0; fi
+printf 'called with: %s\n' "$*"
+printf '{\n  "quantum-check/at-risk": 4\n}\n' > "$3"
+`, 0o700)
+	})
 
 	// A repository with a main branch that moved on, and a pull request.
 	const key = "from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 2048)\n"
-	server := filepath.Join(base, "server", "owner", "shop")
-	must(os.MkdirAll(server, 0o700))
-	command(server, "git", "init", "--quiet", "--initial-branch=main")
-	command(server, "git", "config", "uploadpack.allowAnySHA1InWant", "true")
+	repository := func(name string) string {
+		folder := filepath.Join(base, "server", "owner", name)
+		must(os.MkdirAll(folder, 0o700))
+		command(folder, "git", "init", "--quiet", "--initial-branch=main")
+		command(folder, "git", "config", "uploadpack.allowAnySHA1InWant", "true")
+		command(folder, "git", "config", "uploadpack.allowFilter", "true")
+		return folder
+	}
+	server := repository("shop")
 	write(filepath.Join(server, "src/old.py"), key, 0o600)
 	write(filepath.Join(server, "src/gone.py"), key, 0o600)
 	write(filepath.Join(server, "src/shop.js"), "const crypto = require('crypto');\ncrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });\n", 0o600)
-	commit := func(message string) string {
-		command(server, "git", "add", "--all")
-		command(server, "git", "commit", "--quiet", "--message", message)
-		return command(server, "git", "rev-parse", "HEAD")
+	commitIn := func(folder, message string) string {
+		command(folder, "git", "add", "--all")
+		command(folder, "git", "commit", "--quiet", "--message", message)
+		return command(folder, "git", "rev-parse", "HEAD")
 	}
+	commit := func(message string) string { return commitIn(server, message) }
 	start := commit("start")
 	command(server, "git", "switch", "--quiet", "--create", "change")
 	write(filepath.Join(server, "src/new.py"), "import hashlib\n"+key+"# quantum-check: ignore: ::error::not a command\nother = rsa.generate_private_key(65537, 2048)\n", 0o600)
@@ -96,30 +114,68 @@ func TestActionScript(t *testing.T) {
 	command(server, "git", "reset", "--quiet", "--hard", main)
 	command(server, "git", "update-ref", "refs/pull/7/merge", merge)
 
+	// One with a submodule, a folder beside the code and a new folder in the
+	// change. The change adds nothing at risk.
+	parts := repository("parts")
+	write(filepath.Join(parts, "part.py"), key, 0o600)
+	partOne := commitIn(parts, "one")
+	write(filepath.Join(parts, "more.py"), "# more\n", 0o600)
+	partTwo := commitIn(parts, "two")
+	large := repository("large")
+	write(filepath.Join(large, "src/old.py"), key, 0o600)
+	write(filepath.Join(large, "other/old.py"), key, 0o600)
+	command(large, "git", "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", "file://"+parts, "libs/part")
+	command(filepath.Join(large, "libs/part"), "git", "checkout", "--quiet", partOne)
+	largeBase := commitIn(large, "start")
+	write(filepath.Join(large, "readme.txt"), "more\n", 0o600)
+	write(filepath.Join(large, "fresh/a.txt"), "more\n", 0o600)
+	largeHead := commitIn(large, "change")
+	command(filepath.Join(large, "libs/part"), "git", "checkout", "--quiet", partTwo)
+	largeMoved := commitIn(large, "another version of the submodule")
+	// Two names that differ only in case. The index can hold them on any system.
+	blob := command(large, "git", "rev-parse", largeBase+":src/old.py")
+	command(large, "git", "update-index", "--add", "--cacheinfo", "100644,"+blob+",src/case.py", "--cacheinfo", "100644,"+blob+",src/CASE.py")
+	command(large, "git", "commit", "--quiet", "--message", "two names")
+	largeCase := command(large, "git", "rev-parse", "HEAD")
+
 	tools := filepath.Join(base, "tools")
 	write(filepath.Join(tools, "gh"), `#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_LOG"
+printf '%s %s\n' "$GH_HOST" "$GH_ENTERPRISE_TOKEN" >> "$GH_LOG.host"
 case "$*" in
   *compare*) echo "$GH_COMMON" ;;
-  *per_page*) [ -z "$GH_EARLIER" ] || echo "$GH_EARLIER" ;;
-  *body=@-*) if [ -n "$GH_REFUSED" ]; then echo "HTTP 403" >&2; exit 1; fi; cat > "$GH_LOG.body" ;;
+  *per_page*) printf '%s' "${GH_COMMENTS:-[]}" | jq -r "${!#}" ;;
+  *body=@-*) if [ -n "$GH_REFUSED" ]; then echo "$GH_REFUSED" >&2; exit 1; fi; cat > "$GH_LOG.body" ;;
 esac
 `, 0o700)
+	realGit, err := exec.LookPath("git")
+	must(err)
+	write(filepath.Join(tools, "git"), `#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_LOG.git"
+case "$*" in
+  *" fetch "*) printf '%s|%s|%s|%s\n' "$GIT_CONFIG_KEY_0" "$GIT_CONFIG_VALUE_0" "$GIT_CONFIG_KEY_1" "$GIT_CONFIG_VALUE_1" >> "$GH_LOG.header" ;;
+  *" checkout-index "*) printf '%s\n' "$GIT_LFS_SKIP_SMUDGE" >> "$GH_LOG.lfs" ;;
+esac
+exec "`+realGit+`" "$@"
+`, 0o700)
 
-	type result struct{ output, summary, values, calls, body string }
-	check := func(t *testing.T, commit string, extra ...string) result {
+	type result struct{ output, summary, values, calls, body, hosts, git, header, lfs string }
+	// The job has the repository in clone and runs the script in folder.
+	checkIn := func(t *testing.T, work, clone, folder string, extra ...string) result {
 		t.Helper()
-		work := t.TempDir()
-		clone := filepath.Join(work, "clone")
-		must(os.MkdirAll(clone, 0o700))
-		command(clone, "git", "init", "--quiet")
-		command(clone, "git", "fetch", "--quiet", "--depth=1", "file://"+server, commit)
-		command(clone, "git", "checkout", "--quiet", "--detach", commit)
-		before := command(clone, "git", "for-each-ref") + command(clone, "git", "count-objects")
+		read := func(path string) string {
+			data, _ := os.ReadFile(path)
+			return string(data)
+		}
+		state := func() string {
+			return command(clone, "git", "for-each-ref") + command(clone, "git", "count-objects", "-v") +
+				fmt.Sprintf("%x", sha256.Sum256([]byte(read(filepath.Join(clone, ".git/index")))))
+		}
+		before := state()
 		call := exec.Command("bash", script)
-		call.Dir = clone
+		call.Dir = folder
 		call.Env = append(append([]string{}, plain...), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_OS="+system[1], "RUNNER_ARCH="+arch[1],
-			"RUNNER_TEMP="+work, "GITHUB_STEP_SUMMARY="+work+"/summary", "GITHUB_OUTPUT="+work+"/values", "GITHUB_SHA="+merge,
+			"RUNNER_TEMP="+work, "GITHUB_STEP_SUMMARY="+work+"/summary", "GITHUB_OUTPUT="+work+"/values", "GITHUB_SHA="+merge, "GITHUB_EVENT_NAME=pull_request",
 			"GITHUB_SERVER_URL=file://"+base+"/server", "GITHUB_REPOSITORY=owner/shop", "GH_TOKEN=synthetic", "GH_LOG="+work+"/calls",
 			"QUANTUM_CHECK_DOWNLOADS=file://"+base, "CHECK_VERSION="+version, "CHECK_PATH=src", "CHECK_OPTIONS=--timeout 1m",
 			"CHECK_ANNOTATIONS=true", "CHECK_BASE_SHA="+start, "CHECK_PULL_REQUEST=7")
@@ -128,14 +184,39 @@ esac
 		if err != nil {
 			t.Fatalf("the script must not stop a job: %v\n%s", err, output)
 		}
-		if after := command(clone, "git", "for-each-ref") + command(clone, "git", "count-objects"); after != before || command(clone, "git", "status", "--porcelain") != "" {
+		if after := state(); after != before || command(clone, "git", "status", "--porcelain", "--ignore-submodules") != "" {
 			t.Errorf("the repository of the job changed: %s, was %s", after, before)
 		}
-		read := func(name string) string {
-			data, _ := os.ReadFile(filepath.Join(work, name))
-			return string(data)
+		if left, _ := filepath.Glob(filepath.Join(work, "quantum-check.*", "*")); len(left) != 1 || filepath.Base(left[0]) != "quantum-check.sarif" {
+			t.Errorf("left behind: %v", left)
 		}
-		return result{string(output), read("summary"), read("values"), read("calls"), read("calls.body")}
+		return result{string(output), read(work + "/summary"), read(work + "/values"), read(work + "/calls"), read(work + "/calls.body"),
+			read(work + "/calls.host"), read(work + "/calls.git"), read(work + "/calls.header"), read(work + "/calls.lfs")}
+	}
+	// As actions/checkout does it by default: one version and no history.
+	check := func(t *testing.T, commit string, extra ...string) result {
+		t.Helper()
+		work := t.TempDir()
+		clone := filepath.Join(work, "clone")
+		must(os.MkdirAll(clone, 0o700))
+		command(clone, "git", "init", "--quiet")
+		command(clone, "git", "fetch", "--quiet", "--depth=1", "file://"+server, commit)
+		command(clone, "git", "checkout", "--quiet", "--detach", commit)
+		return checkIn(t, work, clone, clone, extra...)
+	}
+	// With the whole history, and as the test wants it.
+	whole := func(t *testing.T, name, commit string, args ...string) (work, clone string) {
+		t.Helper()
+		work = t.TempDir()
+		clone = filepath.Join(work, "job", "clone")
+		must(os.MkdirAll(filepath.Dir(clone), 0o700))
+		command(work, "git", append(append([]string{"clone", "--quiet", "--no-checkout"}, args...), "file://"+filepath.Join(base, "server", "owner", name), clone)...)
+		command(clone, "git", "checkout", "--quiet", "--detach", commit)
+		return work, clone
+	}
+	withParts := func(t *testing.T, clone string, args ...string) {
+		t.Helper()
+		command(clone, "git", append([]string{"-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init"}, args...)...)
 	}
 	// Lines that GitHub would obey: not between the two lines that stop it.
 	commands := func(output string) (list []string) {
@@ -169,14 +250,18 @@ esac
 			}
 		}
 	}
+	folder := sha256.Sum256([]byte("src"))
+	mark := fmt.Sprintf("<!-- quantum-check %x -->", folder[:8])
 	const title = "title=At risk from quantum%3A RSA::"
 	const odd = "::warning " + title
 
 	t.Run("warnings", func(t *testing.T) {
+		t.Parallel()
 		expect(t, check(t, merge), 5, "::warning file=src/main.py,line=2,"+title, "::warning file=src/new.py,line=3,"+title, odd,
 			"::warning file=src/old.py,line=2,"+title, "::warning file=src/shop.js,line=2,"+title)
 	})
 	t.Run("no warnings", func(t *testing.T) {
+		t.Parallel()
 		got := check(t, merge, "CHECK_ANNOTATIONS=false")
 		expect(t, got, 5)
 		if got.calls != "" {
@@ -184,6 +269,7 @@ esac
 		}
 	})
 	t.Run("compared with the base", func(t *testing.T) {
+		t.Parallel()
 		// src/main.py came to main after the pull request began, so it is not new.
 		got := check(t, merge, "CHECK_COMPARE=true")
 		expect(t, got, 2, "::warning file=src/new.py,line=3,"+title, odd)
@@ -192,6 +278,7 @@ esac
 		}
 	})
 	t.Run("the branch itself", func(t *testing.T) {
+		t.Parallel()
 		got := check(t, change, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+main, "GH_COMMON="+start)
 		expect(t, got, 2, "::warning file=src/new.py,line=3,"+title, odd)
 		if !strings.Contains(got.calls, "compare/"+main+"..."+change) || !strings.Contains(got.output, "At risk there and gone now: 1.") {
@@ -199,10 +286,12 @@ esac
 		}
 	})
 	t.Run("no base to read", func(t *testing.T) {
+		t.Parallel()
 		got := check(t, change, "CHECK_COMPARE=true", "CHECK_ANNOTATIONS=false", "CHECK_BASE_SHA="+strings.Repeat("1", 40))
 		expect(t, got, 4, "::warning::Quantum Check could not read the base version")
 	})
 	t.Run("no pull request", func(t *testing.T) {
+		t.Parallel()
 		got := check(t, merge, "CHECK_COMPARE=true", "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "CHECK_BASE_SHA=", "CHECK_PULL_REQUEST=")
 		expect(t, got, 5)
 		if got.calls != "" || !strings.Contains(got.output, "no base version to compare with") {
@@ -210,6 +299,7 @@ esac
 		}
 	})
 	t.Run("first comment", func(t *testing.T) {
+		t.Parallel()
 		got := check(t, merge, "CHECK_COMPARE=true", "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false")
 		expect(t, got, 2)
 		if !strings.Contains(got.calls, "api --silent repos/owner/shop/issues/7/comments --field body=@-") || strings.Contains(got.calls, "PATCH") ||
@@ -218,13 +308,15 @@ esac
 		}
 	})
 	t.Run("later comment", func(t *testing.T) {
-		got := check(t, main, "CHECK_COMPARE=true", "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "CHECK_BASE_SHA="+main, "GH_EARLIER=55")
+		t.Parallel()
+		got := check(t, main, "CHECK_COMPARE=true", "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "CHECK_BASE_SHA="+main, `GH_COMMENTS=[{"id":54,"user":{"login":"someone"},"body":"`+mark+`"},{"id":55,"user":{"login":"github-actions[bot]"},"body":"`+mark+`"}]`)
 		expect(t, got, 0)
 		if !strings.Contains(got.calls, "--method PATCH repos/owner/shop/issues/comments/55 ") || !strings.Contains(got.body, "This change adds nothing at risk.") {
 			t.Errorf("%s\n%s", got.calls, got.body)
 		}
 	})
 	t.Run("nothing to say", func(t *testing.T) {
+		t.Parallel()
 		got := check(t, main, "CHECK_COMPARE=true", "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "CHECK_BASE_SHA="+main)
 		expect(t, got, 0)
 		if strings.Contains(got.calls, "body=") {
@@ -232,6 +324,140 @@ esac
 		}
 	})
 	t.Run("from a fork", func(t *testing.T) {
-		expect(t, check(t, merge, "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "GH_REFUSED=yes"), 5, "::notice::Quantum Check could not write its comment.")
+		t.Parallel()
+		expect(t, check(t, merge, "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "GH_REFUSED=HTTP 403"), 5, "::notice::Quantum Check could not write its comment.")
+	})
+	t.Run("a comment of someone else", func(t *testing.T) {
+		t.Parallel()
+		got := check(t, merge, "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", `GH_COMMENTS=[{"id":54,"user":{"login":"someone"},"body":"`+mark+`"},{"id":55,"user":{"login":"github-actions[bot]"},"body":"other"}]`)
+		expect(t, got, 5)
+		if strings.Contains(got.calls, "PATCH") || !strings.Contains(got.calls, "issues/7/comments --field") {
+			t.Error(got.calls)
+		}
+	})
+	t.Run("another reason for no comment", func(t *testing.T) {
+		t.Parallel()
+		got := check(t, merge, "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "GH_REFUSED=::error::no network")
+		expect(t, got, 5, "::notice::Quantum Check could not write its comment. The lines above say why.")
+		if !strings.Contains(got.output, "\n::error::no network\n") {
+			t.Error(got.output)
+		}
+	})
+	t.Run("the token", func(t *testing.T) {
+		t.Parallel()
+		got := check(t, merge, "CHECK_COMPARE=true", "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false")
+		secret := base64.StdEncoding.EncodeToString([]byte("x-access-token:synthetic"))
+		key := "http.file://" + base + "/server/.extraheader"
+		if got.header != key+"||"+key+"|AUTHORIZATION: basic "+secret+"\n" {
+			t.Error(got.header)
+		}
+		if all := got.git + got.calls + got.output + got.summary; strings.Contains(all, "synthetic") || strings.Contains(all, secret) {
+			t.Error("the token is in a command line or in the output")
+		}
+		if got.lfs != "1\n" {
+			t.Errorf("large files: %q", got.lfs)
+		}
+	})
+	t.Run("an enterprise server", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "shop", change)
+		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_COMMENT=true", "CHECK_ANNOTATIONS=false", "GITHUB_SERVER_URL=https://github.example.test", "GH_COMMON="+start)
+		expect(t, got, 2)
+		if got.hosts != strings.Repeat("github.example.test synthetic\n", 3) || got.header != "" {
+			t.Error(got.hosts, got.header)
+		}
+	})
+	t.Run("pull_request_target", func(t *testing.T) {
+		t.Parallel()
+		// The job has the base branch, and its last commit is a merge. Its first
+		// parent has nothing to do with this pull request.
+		expect(t, check(t, merge, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+merge, "GITHUB_EVENT_NAME=pull_request_target"), 0)
+	})
+	t.Run("no merge", func(t *testing.T) {
+		t.Parallel()
+		// A commit with one parent is not the merge that GitHub makes.
+		expect(t, check(t, change, "CHECK_COMPARE=true", "GITHUB_SHA="+change, "GH_COMMON="+change), 0)
+	})
+	t.Run("an earlier version", func(t *testing.T) {
+		t.Parallel()
+		got := check(t, merge, "CHECK_VERSION=0.7.0", "CHECK_COMPARE=true", "CHECK_COMMENT=true")
+		expect(t, got, 4, "::notice::Quantum Check 0.7.0 cannot compare with the base version.", "::notice::Quantum Check 0.7.0 has no option --annotations",
+			"::notice::Quantum Check 0.7.0 has no option --comment")
+		if !strings.Contains(got.output, " --timeout 1m -- src\n") || got.calls != "" || got.git != "" {
+			t.Error(got.output, got.calls, got.git)
+		}
+	})
+	t.Run("options", func(t *testing.T) {
+		t.Parallel()
+		for options, want := range map[string]string{"": ".sarif -- src\n", "--timeout 2m\n  --max-depth 9\n": ".sarif --timeout 2m --max-depth 9 -- src\n"} {
+			if got := check(t, merge, "CHECK_VERSION=0.7.0", "CHECK_ANNOTATIONS=false", "CHECK_OPTIONS="+options); !strings.Contains(got.output, want) {
+				t.Errorf("%q: %s", options, got.output)
+			}
+		}
+	})
+	t.Run("places", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "large", largeHead)
+		withParts(t, clone)
+		for _, test := range []struct{ folder, path string }{{clone, "."}, {clone, "src"}, {clone, filepath.Join(clone, "src")}, {filepath.Dir(clone), "clone"},
+			{filepath.Dir(clone), "clone/src"}, {clone, "libs/part"}, {clone, "fresh"}} {
+			got := checkIn(t, work, clone, test.folder, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeBase, "CHECK_PATH="+test.path, "GITHUB_REPOSITORY=owner/large")
+			expect(t, got, 0)
+			if !strings.Contains(got.output, "Compared with a baseline") || strings.Contains(got.output, "gone now") {
+				t.Errorf("%s: %s", test.path, got.output)
+			}
+			for _, pattern := range []string{"values", "quantum-check.*"} {
+				old, _ := filepath.Glob(filepath.Join(work, pattern))
+				for _, path := range old {
+					must(os.RemoveAll(path))
+				}
+			}
+		}
+	})
+	t.Run("a submodule that changed", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "large", largeMoved)
+		withParts(t, clone, "--depth=1")
+		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_ANNOTATIONS=false", "CHECK_BASE_SHA="+largeHead, "CHECK_PATH=.", "GITHUB_REPOSITORY=owner/large")
+		expect(t, got, 1, "::notice::The base version of 1 submodules is not in this job")
+	})
+	t.Run("a part of the files", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "large", largeHead)
+		command(clone, "git", "sparse-checkout", "set", "src")
+		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeBase, "CHECK_PATH=.", "GITHUB_REPOSITORY=owner/large")
+		expect(t, got, 0)
+		if strings.Contains(got.output, "gone now") {
+			t.Error(got.output)
+		}
+	})
+	t.Run("a clone that gets files later", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "large", largeHead, "--filter=blob:none")
+		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeBase, "CHECK_PATH=.", "GITHUB_REPOSITORY=owner/large")
+		expect(t, got, 0)
+		if strings.Count(got.header, "\n") != 1 {
+			t.Errorf("fetched %s", got.header)
+		}
+	})
+	t.Run("two names for one file", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "large", largeHead)
+		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_BASE_SHA="+largeCase, "CHECK_PATH=src", "GITHUB_REPOSITORY=owner/large")
+		expect(t, got, 0)
+		if !strings.Contains(got.output, "gone now") {
+			t.Error(got.output)
+		}
+	})
+	t.Run("hooks and another owner", func(t *testing.T) {
+		t.Parallel()
+		work, clone := whole(t, "shop", change)
+		ran := filepath.Join(work, "hook-ran")
+		write(filepath.Join(clone, ".git/hooks/post-index-change"), "#!/bin/sh\n[ -z \"$GH_LOG\" ] || touch '"+ran+"'\n", 0o700)
+		got := checkIn(t, work, clone, clone, "CHECK_COMPARE=true", "CHECK_ANNOTATIONS=false", "GH_COMMON="+start, "GIT_TEST_ASSUME_DIFFERENT_OWNER=1")
+		expect(t, got, 2)
+		if _, err := os.Stat(ran); err == nil {
+			t.Error("a hook of the job ran")
+		}
 	})
 }

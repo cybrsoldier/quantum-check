@@ -262,10 +262,13 @@ func MatchKey(item Observation, path, content string) string {
 
 var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)
 
+// shownPath says if a path has only characters that are safe in every report.
+func shownPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }
+
 // Locator keeps source names private by default. An explicit local display option
 // exposes only conventional relative paths and still hides known sensitive names.
 func Locator(path string, showPaths bool) string {
-	if showPaths && safePath.MatchString(path) && len(path) <= 240 && !SensitiveName(path) {
+	if showPaths && shownPath(path) && !SensitiveName(path) {
 		return path
 	}
 	digest := sha256.Sum256([]byte(path))

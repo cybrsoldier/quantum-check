@@ -21,9 +21,14 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--annotations` | Off | Save the at-risk findings that count to a new file, as warnings for the log of a GitHub Actions job. Turns on `--show-paths`. | Local code checks and the GitHub Action |
 | `--max-annotations` | 10 | Warnings in that file, the most urgent first. One more line says how many are left out. GitHub shows 10 for each step of a job. Zero selects the default. | Users of `--annotations` |
 | `--comment` | Off | Save the at-risk findings that count to a new Markdown file for a comment in a pull request, with what is gone since the baseline. Turns on `--show-paths`. | Local code checks and the GitHub Action |
-| `--baseline` | Off | An earlier JSON report, or a folder with an earlier version of the code, which is then checked with the same settings and its own `--timeout`. Findings whose `match_key` is in it are marked `"new": false` and do not change the exit code. The JSON field `gone` lists its `at_risk` findings that are no longer there. A baseline that cannot be read gives a warning, and then every finding counts. | Local code checks |
+| `--baseline` | Off | An earlier JSON report, or a folder with an earlier version of the code, which is then checked with the same settings and its own `--timeout`. Findings whose `match_key` is in it are marked `"new": false` and do not change the exit code. The JSON field `gone` lists its `at_risk` findings that are no longer there. What is in a file or folder that could not be read is never listed as gone, and the report says how many new findings can be old because the earlier check did not read their files. A baseline that cannot be read gives a warning, and then every finding counts. | Local code checks |
 | `--include-tests` | Off | Count findings in test code and example folders, which are otherwise listed under not counted. | Local code checks |
 | `--include-vendored` | Off | Count findings in copied library folders, such as `vendor` and `third_party`. | Local code checks |
+| `--format` | `text` | `json` prints the same result for a computer to read. | Local code and website checks |
+| `--fail-on-risk` | Off | End with exit code 1 when a finding that counts is `at_risk`. | Local code and website checks |
+| `--revision` | Empty | Record the commit that was checked, 7 to 64 hexadecimal characters, in the report. | Local code checks |
+| `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | Local code and website checks |
+| `--authorized` | Off | Say that you own the site or have permission to check it. Without it no connection is made. | Website checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
 
 ## Fixed checks and representation limits

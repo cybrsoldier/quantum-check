@@ -94,7 +94,7 @@ func TestComment(t *testing.T) {
 	run := riskRun()
 	first, rest, _ := strings.Cut(string(Comment(run, "shop")), "\n")
 	if !regexp.MustCompile(`^<!-- quantum-check [0-9a-f]{16} -->$`).MatchString(first) || !strings.Contains(rest, "\n5 findings at risk.\n") ||
-		!strings.Contains(rest, "| At risk from quantum | `shop/sign.py:4` | RSA | ML-DSA |\n") || !strings.Contains(rest, "| Weak today | `file-0123456789abcdef` | RSA |") ||
+		!strings.Contains(rest, "| At risk from quantum | `shop/sign.py:4` | `RSA` | ML-DSA |\n") || !strings.Contains(rest, "| Weak today | `file-0123456789abcdef` | `RSA` |") ||
 		strings.Contains(rest, "quiet.py") || strings.Contains(rest, "tests/a.py") || strings.Contains(rest, "MD5") || strings.Contains(rest, "both lists") {
 		t.Errorf("%s\n%s", first, rest)
 	}
@@ -113,9 +113,16 @@ func TestComment(t *testing.T) {
 		engine.Observation{MatchKey: "y", Locator: "gone.py", Line: 9, Algorithm: "MD5", Result: engine.Unknown})
 	run.CompareWith(engine.BaselineOf(earlier, engine.Coverage{}))
 	got := string(Comment(run, "shop"))
-	if !strings.Contains(got, "\nThis change adds 1 finding at risk and removes 1.\n") || !strings.Contains(got, "| `shop/gone.py:8` | DSA |\n") ||
+	if !strings.Contains(got, "\nThis change adds 1 finding at risk and removes 1.\n") || !strings.Contains(got, "| `shop/gone.py:8` | `DSA` |\n") ||
 		!strings.Contains(got, "A finding on a line that changed is in both lists.") || strings.Contains(got, "gone.py:9") {
 		t.Error(got)
+	}
+	// Nothing that a baseline says can become a link or a mention.
+	for _, name := range []string{"www.example.test/login", "owner/repo#1", "#1", strings.Repeat("a", 40)} {
+		run.Gone = []engine.Gone{{Locator: "a.py", Algorithm: name}}
+		if got := string(Comment(run, "shop")); !strings.Contains(got, "| `shop/a.py` | `"+name+"` |\n") {
+			t.Error(got)
+		}
 	}
 	run.Gone = nil
 	run.CompareWith(engine.BaselineOf(run.Observations, engine.Coverage{}))
@@ -131,7 +138,7 @@ func TestComment(t *testing.T) {
 		long.Gone = append(long.Gone, engine.Gone{Locator: item.Locator, Algorithm: "RSA"})
 	}
 	got = string(Comment(long, ""))
-	if len(got) > 65_536 || strings.Count(got, " more are in the summary of the run.") != 2 {
+	if len(got) > 65_536 || strings.Count(got, " more are in the summary of the run.") != 1 || strings.Count(got, " more are not shown here.") != 1 {
 		t.Errorf("%d bytes", len(got))
 	}
 }

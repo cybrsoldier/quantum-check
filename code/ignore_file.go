@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -56,15 +57,19 @@ type ignoreList struct {
 
 type ignoreEnd struct{ until, reason string }
 
+// untilDay is the last day of a mark: a date, also with a time or a comma after
+// it, or the word that is there in place of one.
+const untilDay = `until\b(?:[ \t]*:?[ \t]*(\d+-\d+-\d+)(?:T[0-9:.+]*Z?)?[,.;]?|[ \t]*([^\s:]*))`
+
 // The end of a line with a date: legacy/ # until 2027-06-30: reason.
-var ignoreLineEnd = regexp.MustCompile(`(?i)^(.*?)[ \t]+#[ \t]*until\b[ \t]*([^ \t:]*)[ \t]*:?(.*)$`)
+var ignoreLineEnd = regexp.MustCompile(`(?i)^(.*?)[ \t]+#[ \t]*` + untilDay + `[ \t]*:?(.*)$`)
 
 const dateFormat = "2006-01-02"
 
-// lastDay reads the last day of a mark. It gives false for a date that does
-// not exist, such as 2027-02-30.
+// lastDay reads the last day of a mark. It also takes 2027-6-30, and gives
+// false for a date that does not exist, such as 2027-02-30.
 func lastDay(text string) (string, bool) {
-	day, err := time.Parse(dateFormat, text)
+	day, err := time.Parse("2006-1-2", text)
 	if err != nil {
 		return "", false
 	}
@@ -81,13 +86,13 @@ func readIgnoreFile(content io.Reader, limit int64, wildcards int, today string)
 	list := &ignoreList{ends: map[int32]ignoreEnd{}}
 	var notes []string
 	unused, left := 0, 0
-	data, err := io.ReadAll(io.LimitReader(content, limit+1))
+	data, err := io.ReadAll(io.LimitReader(content, min(limit, math.MaxInt64-1)+1))
 	whole := err == nil && int64(len(data)) <= limit
 	if !whole {
 		// The last line may be cut, and a part of a path can match too much.
 		data = data[:max(0, bytes.LastIndexByte(data[:min(int64(len(data)), limit)], '\n'))]
 	}
-	rest, number := string(data), int32(0)
+	rest, number := strings.TrimPrefix(string(data), "\ufeff"), int32(0) // Some editors put a byte order mark first.
 	for more := len(rest) != 0; more; {
 		var text string
 		text, rest, more = strings.Cut(rest, "\n")
@@ -108,14 +113,16 @@ func readIgnoreFile(content io.Reader, limit int64, wildcards int, today string)
 		if strings.IndexByte(text, '#') > 0 {
 			if parts := ignoreLineEnd.FindStringSubmatch(text); parts != nil {
 				text = parts[1]
-				until, valid := lastDay(parts[2])
+				until, valid := lastDay(parts[2] + parts[3])
 				if !valid {
 					note("has a date that could not be read, so it has no end. Write the date as 2027-06-30")
 				}
-				list.ends[number] = ignoreEnd{until, cleanReason(parts[3])}
+				list.ends[number] = ignoreEnd{until, cleanReason(parts[4])}
 				if ended(until, today) {
 					rules = &list.ended
 				}
+			} else if strings.Contains(strings.ReplaceAll(text, "\t", " "), " #") {
+				note("has a # after the pattern, and it counts as part of the name. Put a comment on a line of its own")
 			}
 		}
 		pattern, why := parseIgnorePattern(text)

@@ -35,8 +35,14 @@ This client offers only the new key exchange, so it connects only when the serve
 const socket = require('node:tls').connect(
   { host: 'www.example.com', port: 443, servername: 'www.example.com', ecdhCurve: 'X25519MLKEM768' },
   () => { console.log('connected with', socket.getProtocol()); socket.end(); });
-socket.on('error', (problem) => console.log('refused:', problem.code));
+socket.on('error', (problem) => console.log('not connected:', problem.code));
 ```
+
+| Answer | Meaning |
+| --- | --- |
+| `connected with TLSv1.3` | The server takes the new key exchange |
+| A code with `HANDSHAKE_FAILURE` | The server does not take it |
+| `DEPTH_ZERO_SELF_SIGNED_CERT`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` or another code about the certificate | The key exchange worked, but Node.js does not know who made the certificate. For a server of your own, add `ca: fs.readFileSync('your-ca.pem')` |
 
 ## Undo
 

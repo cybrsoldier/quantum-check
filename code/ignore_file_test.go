@@ -5,6 +5,7 @@ package code
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path"
@@ -125,6 +126,32 @@ func TestIgnoreFileBudgets(t *testing.T) {
 	}
 }
 
+// A mark whose date cannot be read goes on, so the report says it once.
+func TestUnreadDateIsSaid(t *testing.T) {
+	root := t.TempDir()
+	const line = "key = rsa.generate_private_key(65537, 2048)  # quantum-check: ignore until summer: old tills\n"
+	if err := os.WriteFile(filepath.Join(root, "a.py"), []byte("from cryptography.hazmat.primitives.asymmetric import rsa\n"+line+line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := engine.NewRun("code", "synthetic", "test")
+	if err := Scan(context.Background(), root, Defaults(), run); err != nil {
+		t.Fatal(err)
+	}
+	if notes := strings.Join(run.Limitations, "\n"); strings.Count(notes, "2 findings are ignored without an end, because the date in the comment could not be read.") != 1 {
+		t.Error(notes)
+	}
+}
+
+// The highest number is a limit like any other.
+func TestIgnoreFileLimits(t *testing.T) {
+	for _, limit := range []int64{20, math.MaxInt64 - 1, math.MaxInt64} {
+		list, notes := readIgnoreFile(strings.NewReader("\ufeffold/\ngen/\n"), limit, 100, "2026-12-20")
+		if len(notes) != 0 || list.match(context.Background(), "old/a.py").reason == "" || list.match(context.Background(), "gen/a.py").reason == "" {
+			t.Errorf("%d: %q", limit, notes)
+		}
+	}
+}
+
 func TestIgnoreFileDates(t *testing.T) {
 	list, notes := readPatterns(strings.Join([]string{
 		"old/ # until 2026-12-19: replaced in spring",
@@ -136,6 +163,8 @@ func TestIgnoreFileDates(t *testing.T) {
 		"old/keep.py",
 		"both/ # until 2026-01-01",
 		"both/ # until 2027-01-01",
+		"colon/ # until: 2027-1-2, partner API",
+		"time/ # until 2027-01-02T10:00:00Z: partner API",
 	}, "\n"))
 	for name, want := range map[string]commentMark{
 		"old/a.py":    {"matches line 1 of .quantum-check-ignore: replaced in spring", "2026-12-19"},
@@ -146,6 +175,8 @@ func TestIgnoreFileDates(t *testing.T) {
 		"none/a.py":   {"matches line 5 of .quantum-check-ignore", ""},
 		"a#b # c":     {"matches line 6 of .quantum-check-ignore", ""}, // As before: a name with a # sign.
 		"both/a.py":   {"matches line 9 of .quantum-check-ignore", "2027-01-01"},
+		"colon/a.py":  {"matches line 10 of .quantum-check-ignore: partner API", "2027-01-02"},
+		"time/a.py":   {"matches line 11 of .quantum-check-ignore: partner API", "2027-01-02"},
 		"src/a.py":    {},
 	} {
 		if got := list.match(context.Background(), name); got != want {
@@ -153,7 +184,7 @@ func TestIgnoreFileDates(t *testing.T) {
 		}
 	}
 	want := "Line 4 of .quantum-check-ignore has a date that could not be read, so it has no end. Write the date as 2027-06-30."
-	if len(notes) != 2 || notes[0] != want || !strings.HasPrefix(notes[1], "Line 5 ") {
+	if len(notes) != 3 || notes[0] != want || !strings.HasPrefix(notes[1], "Line 5 ") || !strings.HasPrefix(notes[2], "Line 6 of .quantum-check-ignore has a # after the pattern") {
 		t.Errorf("%q", notes)
 	}
 }
@@ -165,6 +196,10 @@ func TestCommentDates(t *testing.T) {
 		"# Quantum-Check:ignore  Until\t2027-06-30 : x":           {"x", "2027-06-30"},
 		"# quantum-check: ignore until 2027-02-30: partner API":   {"partner API" + unreadDate, ""},
 		"# quantum-check: ignore until 30.06.2027: partner API":   {"partner API" + unreadDate, ""},
+		"# quantum-check: ignore until: 2027-06-30: partner API":  {"partner API", "2027-06-30"},
+		"# quantum-check: ignore until 2027-6-3, partner API":     {markerReason, "2027-06-03"},
+		"# quantum-check: ignore until 2027-06-30T10:00Z: x":      {"x", "2027-06-30"},
+		"# quantum-check: ignore until Tuesday: partner API":      {"partner API" + unreadDate, ""},
 		"# quantum-check: ignore until we move":                   {markerReason + unreadDate, ""},
 		"# quantum-check: ignore until: partner API":              {"partner API" + unreadDate, ""},
 		"# quantum-check: ignore untilled fields":                 {markerReason, ""},

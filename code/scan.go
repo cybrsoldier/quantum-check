@@ -5,6 +5,7 @@ package code
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -102,6 +103,15 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	}
 	if run.Coverage.Checked == 0 {
 		run.Skip(engine.WholeTree, engine.NothingToCheck)
+	}
+	unread := 0
+	for _, item := range run.Observations {
+		if item.IgnoredBy == "comment" && strings.HasSuffix(item.IgnoreReason, unreadDate) {
+			unread++
+		}
+	}
+	if unread != 0 {
+		run.Limitations = append(run.Limitations, fmt.Sprintf("%d findings are ignored without an end, because the date in the comment could not be read. Write it as 2027-06-30.", unread))
 	}
 	return nil
 }

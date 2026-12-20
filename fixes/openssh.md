@@ -18,10 +18,12 @@ Then remove these old names from your other lines:
 
 | Line | Remove | Use |
 | --- | --- | --- |
-| `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | `ssh-rsa`, `ssh-dss` | `rsa-sha2-512`, `rsa-sha2-256` or `ssh-ed25519` |
+| `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | `ssh-rsa`, `ssh-dss` | no line at all, because the defaults are good. A short list of your own locks out everyone with another kind of key, such as ECDSA or a security key |
 | `KexAlgorithms` | every name that ends with `-sha1` | the line above |
 | `Ciphers` | `3des-cbc`, names with `arcfour`, names that end with `-cbc` | no line at all, because the defaults are good |
 | `MACs` | names with `md5` or `sha1` | `MACs -hmac-sha1*`, which takes them out of the defaults |
+
+Settings can also be in files that `sshd_config` includes, such as those in `/etc/ssh/sshd_config.d`. The first line with a name wins, so look there too.
 
 `ssh-rsa` is the old signature with SHA-1. An RSA key of 2048 bits or more still works with `rsa-sha2-512`.
 
@@ -32,7 +34,7 @@ sudo sshd -t
 ssh -v you@server.example.com true 2>&1 | grep "kex: algorithm"
 ```
 
-The first command prints nothing when the settings are right. Then reload the service, for example with `sudo systemctl reload ssh` or `sudo systemctl reload sshd`. The second one must show `mlkem768x25519-sha256`. `sudo sshd -T` shows everything the server will use.
+The first command prints nothing when the settings are right. Then reload the service, for example with `sudo systemctl reload ssh` or `sudo systemctl reload sshd`. The second one must show `mlkem768x25519-sha256`. `sudo sshd -T` shows everything the server will use, also from included files.
 
 Connect with every program that you use, such as backups and deployments, before you close the second connection. From 10.1 on, `ssh` warns by itself when a server has no post quantum key exchange.
 

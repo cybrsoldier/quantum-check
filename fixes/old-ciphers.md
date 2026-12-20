@@ -22,7 +22,7 @@ Rules that matter:
 
 For data that is stored already: put a version in front of each new value, read old values with the old method, and write them again with the new one. Delete the old key when none are left.
 
-In a TLS or SSH setting, remove the old names and leave the list to the defaults of a current version. `quantum-check fix nginx`, `apache` and `openssh` say how.
+In a TLS or SSH setting, remove the old names and leave the list to the defaults of a current version. `quantum-check fix nginx`, `quantum-check fix apache` and `quantum-check fix openssh` say how.
 
 ## Test
 

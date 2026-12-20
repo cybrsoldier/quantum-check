@@ -34,8 +34,12 @@ command -v sha256sum > /dev/null || sum="shasum -a 256"
 grep -F " $name.$ending" SHA256SUMS > expected || stopped "the download has no checksum"
 $sum -c expected > /dev/null || stopped "the download does not match its checksum"
 if [ -z "${QUANTUM_CHECK_DOWNLOADS:-}" ] && command -v gh > /dev/null; then
-  # The signed record says that this repository built the file.
-  gh attestation verify "$name.$ending" --repo cybrsoldier/quantum-check > /dev/null || stopped "the download has no valid build record"
+  if [ "${GITHUB_SERVER_URL:-https://github.com}" = https://github.com ]; then
+    # The signed record says that this repository built the file.
+    gh attestation verify "$name.$ending" --repo cybrsoldier/quantum-check > /dev/null || stopped "the download has no valid build record"
+  else # The token of another server is not for github.com.
+    echo "::notice::Quantum Check matches its checksum. Its signed build record was not read, because that needs a sign in at github.com."
+  fi
 fi
 unpack=tar
 # The tar of Windows opens zip files. The one in Git for Windows does not.
@@ -48,26 +52,75 @@ cd "$start" || stopped "the folder to check is gone"
 token=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
 token=${token:-quantum-check-$RANDOM$RANDOM$RANDOM$RANDOM}
 
-read -r -a options <<< "$CHECK_OPTIONS"
+# Shows text that is not from this script.
+show() {
+  echo "::stop-commands::$token"
+  printf '%s\n' "$1"
+  echo "::$token::"
+}
+
+read -r -d '' -a options <<< "$CHECK_OPTIONS"
+help=$("$work/$name/$program" code --help 2>&1)
+
+# gh asks the server of this job, which can be a GitHub Enterprise Server.
+host=${GITHUB_SERVER_URL#*://}
+host=${host%%/*}
+if [ -n "$host" ]; then export GH_HOST=$host GH_ENTERPRISE_TOKEN=${GH_TOKEN:-}; fi
 
 # With compare-with-base, the version that the pull request starts from is the
-# baseline. It goes to a temporary folder, through a git folder of its own, so
-# the files and the history of the job stay as they are.
+# baseline. It goes to a temporary folder, with an index of its own, so the
+# files and the history of the job stay as they are. No hook of the job runs.
+mkdir "$work/empty"
+job_git() { git -c "safe.directory=*" -c "core.hooksPath=$work/empty" -c core.fsmonitor=false "$@"; }
+
+# Writes one version to a folder: its git folder, the version, the folder to
+# write to, and where the job has the same repository.
+written=0
+write_version() {
+  local from=$4 to=$3 version=$2 list line place inner
+  local here=(job_git "--git-dir=$1" "--work-tree=$3")
+  mkdir -p "$to" || return 1
+  export GIT_INDEX_FILE=$work/index.$((written += 1)) GIT_LFS_SKIP_SMUDGE=1
+  "${here[@]}" read-tree "$version" || return 1
+  if [ "$(job_git -C "$from" config --type=bool core.sparseCheckout)" = true ]; then # Only what the job has.
+    "${here[@]}" ls-files -z | (unset GIT_INDEX_FILE; job_git -C "$from" sparse-checkout check-rules -z) |
+      "${here[@]}" checkout-index --force --quiet -z --stdin || return 1
+  else
+    # Two names can be the same file on macOS and Windows, so --force.
+    "${here[@]}" checkout-index --all --force --quiet || return 1
+  fi
+  list=$("${here[@]}" -c core.quotePath=false ls-files --stage | grep '^160000 ')
+  while read -r line; do # Submodules: mode, version, number, a tab and the place.
+    place=${line#*$'\t'}
+    if [ -z "$line" ] || [ ! -e "$from/$place/.git" ]; then continue; fi # The job does not have it either.
+    line=${line#160000 }
+    if inner=$(job_git -C "$from/$place" rev-parse --absolute-git-dir) && job_git "--git-dir=$inner" cat-file -e "${line%% *}^{tree}" 2> /dev/null; then
+      write_version "$inner" "${line%% *}" "$to/$place" "$from/$place" || return 1
+    else
+      echo "$place" >> "$work/submodules"
+    fi
+  done <<< "$list"
+}
 base_version() {
-  here=(git -c "safe.directory=$PWD")
+  local top next inside base head parents common folder key header
+  inside=$(cd "$CHECK_PATH" && pwd -P) || return 1
+  top=$(job_git -C "$inside" rev-parse --show-toplevel) || return 1
+  while next=$(job_git -C "$top" rev-parse --show-superproject-working-tree) && [ -n "$next" ]; do top=$next; done
+  top=$(cd "$top" && pwd -P) || return 1
+  inside=${inside#"$top"}
   base=$CHECK_BASE_SHA
-  head=$("${here[@]}" rev-parse HEAD) || return 1
-  parents=$("${here[@]}" cat-file commit HEAD | sed -n '/^$/q; s/^parent //p')
-  if [ "$head" = "${GITHUB_SHA:-}" ] && [ "$(wc -l <<< "$parents")" -eq 2 ]; then
+  head=$(job_git -C "$top" rev-parse HEAD) || return 1
+  parents=$(job_git -C "$top" cat-file commit HEAD | sed -n '/^$/q; s/^parent //p')
+  if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "$head" = "${GITHUB_SHA:-}" ] && [ "$(wc -l <<< "$parents")" -eq 2 ]; then
     # GitHub tests a merge. Its first parent is the version that it merges
     # into, which can be newer than the one in the event.
     base=$(head -n 1 <<< "$parents")
   elif common=$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$head" --jq .merge_base_commit.sha 2> /dev/null) && [ -n "$common" ]; then
     base=$common
   fi
-  mkdir "$work/base" || return 1
-  if "${here[@]}" cat-file -e "$base^{tree}" 2> /dev/null; then
-    folder=$("${here[@]}" rev-parse --absolute-git-dir) || return 1
+  # A clone without all files would fetch them one by one.
+  if [ -z "$(job_git -C "$top" config --get-regexp '^remote\..*\.promisor$')" ] && job_git -C "$top" cat-file -e "$base^{tree}" 2> /dev/null; then
+    folder=$(job_git -C "$top" rev-parse --absolute-git-dir) || return 1
   else
     folder=$work/base.git
     git init --quiet --bare "$folder" || return 1
@@ -78,24 +131,29 @@ base_version() {
     GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=$key GIT_CONFIG_VALUE_0='' GIT_CONFIG_KEY_1=$key GIT_CONFIG_VALUE_1=$header \
       git --git-dir="$folder" fetch --quiet --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$base" || return 1
   fi
-  export GIT_INDEX_FILE=$work/base.index GIT_LFS_SKIP_SMUDGE=1
-  here=(git -c "safe.directory=*" --git-dir="$folder" --work-tree="$work/base")
-  "${here[@]}" read-tree "$base" && "${here[@]}" checkout-index --all --quiet
+  write_version "$folder" "$base" "$work/base" "$top" || return 1
+  # A folder that is new, or was something else before, starts empty.
+  printf '%s' "$work/empty" > "$work/place"
+  if next=$(cd "$work/base" && pwd -P) && [ "$(cd "$work/base$inside" 2> /dev/null && pwd -P)" = "$next$inside" ]; then
+    printf '%s' "$work/base$inside" > "$work/place"
+  fi
 }
 if [ "${CHECK_COMPARE:-false}" = true ]; then
   if [ -z "${CHECK_BASE_SHA:-}" ]; then
     echo "Quantum Check: this run has no pull request, so there is no base version to compare with."
+  elif ! grep -q "or a folder with an earlier version" <<< "$help"; then
+    echo "::notice::Quantum Check $CHECK_VERSION cannot compare with the base version. Version 0.8.0 and later can."
   elif problem=$(base_version 2>&1); then
-    CHECK_BASELINE=$work/base/$CHECK_PATH
+    CHECK_BASELINE=$(cat "$work/place")
+    if [ -s "$work/submodules" ]; then
+      echo "::notice::The base version of $(grep -c '' "$work/submodules") submodules is not in this job, so what is in them counts as new."
+    fi
   else
-    echo "::stop-commands::$token"
-    printf '%s\n' "$problem"
-    echo "::$token::"
+    show "$problem"
     echo "::warning::Quantum Check could not read the base version of this pull request, so every finding counts."
   fi
 fi
 if [ -n "${CHECK_BASELINE:-}" ]; then options+=(--baseline "$CHECK_BASELINE"); fi
-help=$("$work/$name/$program" code --help 2>&1)
 supported() {
   if grep -q -e "-$1 " <<< "$help"; then return 0; fi
   echo "::notice::Quantum Check $CHECK_VERSION has no option --$1, so that part is left out."
@@ -105,10 +163,7 @@ if [ "${CHECK_ANNOTATIONS:-false}" = true ] && supported annotations; then optio
 if [ "${CHECK_COMMENT:-false}" = true ] && [ -n "${CHECK_PULL_REQUEST:-}" ] && supported comment; then options+=(--comment "$work/comment.md"); fi
 "$work/$name/$program" code --sarif "$work/quantum-check.sarif" ${options[@]+"${options[@]}"} -- "$CHECK_PATH" > "$work/report.txt"
 status=$?
-rm -rf "$work/base" "$work/base.git"
-echo "::stop-commands::$token"
-cat "$work/report.txt"
-echo "::$token::"
+show "$(cat "$work/report.txt")"
 if [ "$status" -gt 2 ] || [ ! -s "$work/quantum-check.sarif" ]; then stopped "it ended with code $status"; fi
 
 {
@@ -133,8 +188,17 @@ write_comment() {
     gh api --silent "repos/$GITHUB_REPOSITORY/issues/$CHECK_PULL_REQUEST/comments" --field body=@- < "$work/comment.md"
   fi
 }
-if [ -s "$work/comment.md" ] && ! problem=$(write_comment 2>&1); then
-  echo "::notice::Quantum Check could not write its comment. The job needs the permission pull-requests write, which a pull request from a fork does not have. The summary of this run has the report."
+if [ -s "$work/comment.md" ]; then
+  if ! command -v gh > /dev/null; then
+    echo "::notice::Quantum Check could not write its comment, because the program gh is not here. The summary of this run has the report."
+  elif ! problem=$(write_comment 2>&1); then
+    show "$problem"
+    if grep -qE 'HTTP 40[134]|not accessible' <<< "$problem"; then
+      echo "::notice::Quantum Check could not write its comment. The job needs the permission pull-requests write, which a pull request from a fork does not have. The summary of this run has the report."
+    else
+      echo "::notice::Quantum Check could not write its comment. The lines above say why. The summary of this run has the report."
+    fi
+  fi
 fi
 
 sarif=$work/quantum-check.sarif
@@ -147,3 +211,9 @@ if [ "$os" = windows ]; then sarif=$(cygpath -w "$sarif"); fi
   if [ -z "$count" ]; then count=$(grep '"ruleId": ' "$work/quantum-check.sarif" | grep -vc certificate-expiry); fi
   echo "at-risk=$count"
 } >> "$GITHUB_OUTPUT"
+
+# Only the SARIF file is for later steps.
+for file in "$work"/*; do
+  if [ "$file" != "$work/quantum-check.sarif" ]; then rm -rf "$file" 2> /dev/null; fi
+done
+exit 0

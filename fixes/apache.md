@@ -4,18 +4,29 @@
 
 ## Change
 
-Keep a copy of your settings first. Put these lines beside your other SSL settings, outside of the `VirtualHost` parts, and remove other lines with the same names:
+Keep a copy of your settings first.
+
+**1. Turn TLS 1.0 and 1.1 off.** Put this line beside your other SSL settings, outside of the `VirtualHost` parts, and remove other lines with the same name:
 
 ```apache
 SSLProtocol -all +TLSv1.2 +TLSv1.3
-SSLOpenSSLConfCmd Groups ?X25519MLKEM768/X25519:secp384r1:prime256v1
 ```
 
-The first line turns TLS 1.0 and 1.1 off. Without it, Apache 2.4 still allows them.
+Without such a line, Apache 2.4 still allows the old ones.
 
-The second line offers a key exchange that uses ML-KEM and X25519 together, and keeps older ones for visitors that do not know it yet. Without such a line, Apache leaves the choice to OpenSSL, and OpenSSL 3.5 or newer offers the new key exchange by itself. Two things can turn it off: a `Groups` or `Curves` line with only old names, and the name of a curve at the end of the file in the first `SSLCertificateFile` line.
+**2. Remove old ciphers.** Take names with `RC4`, `DES`, `3DES`, `MD5` or `NULL` out of `SSLCipherSuite`, or remove the line. Then the defaults of OpenSSL count.
 
-With an older OpenSSL, leave the second line out until you can update. Apache does not start with a setting that OpenSSL does not take.
+**3. Let the new key exchange in.** Apache leaves the choice to OpenSSL, and OpenSSL 3.5 or newer offers `X25519MLKEM768` first by itself. Two things turn it off, so remove them: a line `SSLOpenSSLConfCmd Groups` or `SSLOpenSSLConfCmd Curves` with only old names, and the name of a curve at the end of the file in the first `SSLCertificateFile` line. With an older OpenSSL, change nothing here until you can update it.
+
+Only if you need a list of your own, and only when the error log shows OpenSSL 3.5 or newer:
+
+```apache
+SSLOpenSSLConfCmd Groups X25519MLKEM768/X25519:secp384r1:prime256v1
+```
+
+Add `:secp521r1` when your certificate has a P-521 key.
+
+**Take care with this last line.** `apachectl configtest` reads the form of your settings and does not try the values that go to OpenSSL. It can say `Syntax OK`, and then the restart stops Apache with all its sites. Try the line on a test server first, and have the copy of your settings ready.
 
 ## Test
 
@@ -24,13 +35,13 @@ apachectl configtest && apachectl graceful
 openssl s_client -connect www.example.com:443 -groups X25519MLKEM768 < /dev/null
 ```
 
-The second command needs OpenSSL 3.5 or newer on your computer. It works when the answer has `Negotiated TLS1.3 group: X25519MLKEM768`. `quantum-check web --authorized www.example.com` shows the same from outside.
+Open your site after the first command, and look at the error log if it does not answer. The second command needs OpenSSL 3.5 or newer on your computer. It works when the answer has `Negotiated TLS1.3 group: X25519MLKEM768`. `quantum-check web --authorized www.example.com` shows the same from outside.
 
 Visitors that know only TLS 1.0 or 1.1 can no longer connect.
 
 ## Undo
 
-Put the copy of your settings back, then run `apachectl configtest && apachectl graceful`.
+Put the copy of your settings back, then run `apachectl configtest && apachectl graceful`. If Apache has stopped, start it with `apachectl start`.
 
 ## Sources
 

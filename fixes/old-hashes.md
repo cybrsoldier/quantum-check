@@ -30,7 +30,9 @@ A SHA-256 value is longer: 64 characters in place of 32 or 40. Check the size of
 
 ## Undo
 
-Because the name of the method is stored, the old program code can come back and still read the old values. Keep the old column until the last old value is gone.
+The old program cannot read the new values. With passwords, everyone who logged in since the change could not log in any more. So go live in two steps: first a version that reads both and still writes the old ones, then one that writes the new ones. Then you can go back to the first step at any time.
+
+Keep the old values in a column of their own until you are sure, and delete them after that. An old password hash that stays is still easy to break.
 
 ## Sources
 

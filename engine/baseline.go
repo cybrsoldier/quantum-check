@@ -5,8 +5,10 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"path"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // Gone is a finding at risk that the baseline has and this check has not.
@@ -20,6 +22,7 @@ type Gone struct {
 // A Baseline is what an earlier check found.
 type Baseline struct {
 	found   []Observation
+	unread  unreadPlaces
 	Partial bool // That check stopped before the end.
 }
 
@@ -45,7 +48,7 @@ func ReadBaseline(data []byte) (*Baseline, error) {
 }
 
 func BaselineOf(found []Observation, coverage Coverage) *Baseline {
-	out := &Baseline{Partial: coverage.stopped()}
+	out := &Baseline{Partial: coverage.stopped(), unread: coverage.unread()}
 	for _, item := range found {
 		if item.MatchKey != "" {
 			out.found = append(out.found, item)
@@ -57,6 +60,42 @@ func BaselineOf(found []Observation, coverage Coverage) *Baseline {
 // stopped says that a check of a folder ended before it saw every file.
 func (c Coverage) stopped() bool {
 	return slices.ContainsFunc(c.Skipped, func(gap Skip) bool { return gap.Locator == WholeTree && gap.Reason != NothingToCheck })
+}
+
+// unreadPlaces are the files and folders that a check did not read. One report
+// can hide a name that another one shows, so both forms of it are here.
+type unreadPlaces struct {
+	names   map[string]bool
+	folders bool // One of them is a folder, with files that have no entry of their own.
+}
+
+func (c Coverage) unread() unreadPlaces {
+	out := unreadPlaces{names: map[string]bool{}}
+	for _, gap := range c.Skipped {
+		out.names[gap.Locator], out.names[Locator(gap.Locator, false)] = true, true
+		// The reasons that a scan gives for a whole folder.
+		out.folders = out.folders || strings.HasPrefix(gap.Reason, "directory ") || strings.HasPrefix(gap.Reason, "entry budget ")
+	}
+	return out
+}
+
+// has says if a file was not read, by itself or with its folder. A hidden name
+// does not show its folder, so it can be in any that was not read.
+func (u unreadPlaces) has(locator string) bool {
+	if u.names[locator] || u.folders && HiddenLocator(locator) {
+		return true
+	}
+	if !shownPath(locator) {
+		return false
+	}
+	for place := locator; ; place = path.Dir(place) {
+		if u.names[place] || u.names[Locator(place, false)] {
+			return true
+		}
+		if place == "." || place == "/" {
+			return false
+		}
+	}
 }
 
 // Empty says that there is nothing to compare with.
@@ -76,7 +115,9 @@ func plainly(text string) string {
 // CompareWith marks each finding as new or as one that the baseline has. A
 // key that is there twice matches two findings. What the baseline has at risk
 // and this check does not is gone, unless this check did not get to its file.
-func (r *Run) CompareWith(baseline *Baseline) (known int) {
+// It returns how many findings the baseline has, and how many count as new
+// although the check that made the baseline did not read their file.
+func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 	left := make(map[string]int, len(baseline.found))
 	for _, item := range baseline.found {
 		left[item.MatchKey]++
@@ -90,25 +131,25 @@ func (r *Run) CompareWith(baseline *Baseline) (known int) {
 			known++
 		}
 		item.New = &fresh
+		if r.Gates(*item) && baseline.unread.has(item.Locator) {
+			unsure++
+		}
 	}
 	if r.Coverage.stopped() {
-		return known
+		return known, unsure
 	}
-	unread := map[string]bool{}
-	for _, gap := range r.Coverage.Skipped {
-		unread[gap.Locator] = true
-	}
+	unread := r.Coverage.unread()
 	for i := len(baseline.found) - 1; i >= 0; i-- { // Of identical lines, the last ones are gone.
 		item := baseline.found[i]
 		if left[item.MatchKey] == 0 {
 			continue
 		}
 		left[item.MatchKey]--
-		if item.Result != AtRisk || !r.Counts(item) || unread[item.Locator] {
+		if item.Result != AtRisk || !r.Counts(item) || unread.has(item.Locator) {
 			continue
 		}
 		gone := Gone{Line: max(item.Line, 0), Locator: item.Locator, Algorithm: plainly(item.Algorithm)}
-		if !safePath.MatchString(gone.Locator) || len(gone.Locator) > 240 {
+		if !shownPath(gone.Locator) {
 			gone.Locator, gone.Line = "unknown", 0
 		}
 		if item.Parameter != "" {
@@ -117,5 +158,5 @@ func (r *Run) CompareWith(baseline *Baseline) (known int) {
 		r.Gone = append(r.Gone, gone)
 	}
 	slices.Reverse(r.Gone)
-	return known
+	return known, unsure
 }

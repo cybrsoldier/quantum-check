@@ -8,17 +8,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 cleanup() {
+  local file
   for file in "$work"/*.pid; do
     if [ -s "$file" ]; then kill "$(cat "$file")" 2> /dev/null || true; fi
   done
+  rm -rf "$work"
 }
 trap cleanup EXIT
 
-# The first block of settings under "Change".
-settings() { awk '/^## /{part=$0} part=="## Change" && /^```/{if (inside) exit; inside=1; next} inside' "fixes/$1.md"; }
+# A block of settings under "Change": guide, number.
+settings() {
+  awk -v want="$2" '/^## /{part=$0} part=="## Change" && /^```/{inside=!inside; if (inside) number++; next} inside && number==want' "fixes/$1.md"
+}
 fail() { echo "FAILED: $*" >&2; exit 1; }
-for guide in nginx apache openssh; do
-  [ -n "$(settings "$guide")" ] || fail "no settings in the guide for $guide"
+for block in "nginx 1" "nginx 2" "apache 1" "apache 2" "openssh 1"; do
+  [ -n "$(settings "${block% *}" "${block#* }")" ] || fail "no settings in the guide for $block"
 done
 wait_for() {
   for _ in $(seq 50); do
@@ -27,63 +31,78 @@ wait_for() {
   done
   fail "nothing answers on port $1"
 }
-tls_test() { # name, port
+connect() { timeout 20 openssl s_client -connect "127.0.0.1:$1" "${@:2}" < /dev/null 2>&1; }
+tls_test() { # name, port, and "list" when the guide sets one
   wait_for "$2"
-  openssl s_client -connect "127.0.0.1:$2" < /dev/null > "$work/$1.new" 2>&1 || true
+  connect "$2" > "$work/$1.new" || true
   grep -q "X25519MLKEM768" "$work/$1.new" || fail "$1: no post quantum key exchange"
-  openssl s_client -connect "127.0.0.1:$2" -groups X25519 < /dev/null > "$work/$1.old" 2>&1 || true
+  connect "$2" -groups X25519 > "$work/$1.old" || true
   grep -q "Cipher is TLS_" "$work/$1.old" || fail "$1: a client with only X25519 cannot connect"
-  # OpenSSL has secp521r1 in its own list, and the guides leave it out.
-  if openssl s_client -connect "127.0.0.1:$2" -groups secp521r1 < /dev/null > "$work/$1.other" 2>&1; then fail "$1 does not use the list of the guide"; fi
   # The servers here allow weak ciphers, so only the setting of the guide stops TLS 1.1.
-  if openssl s_client -connect "127.0.0.1:$2" -tls1_1 -cipher 'ALL:@SECLEVEL=0' < /dev/null > "$work/$1.tls11" 2>&1; then fail "$1 takes TLS 1.1"; fi
-  echo "$1: X25519MLKEM768 is agreed, X25519 still works, secp521r1 and TLS 1.1 are refused"
+  if connect "$2" -tls1_1 -cipher 'ALL:@SECLEVEL=0' > "$work/$1.tls11"; then fail "$1 takes TLS 1.1"; fi
+  # OpenSSL has secp521r1 in its own list, and the one in the guides does not.
+  if [ "${3:-}" = list ] && connect "$2" -groups secp521r1 > "$work/$1.other"; then fail "$1 does not use the list of the guide"; fi
+  echo "$1: X25519MLKEM768 is agreed, X25519 still works, TLS 1.1 is refused${3:+, the list counts}"
 }
 
 openssl version
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$work/key.pem" -out "$work/cert.pem" -subj /CN=localhost -days 2 2> /dev/null
 
 nginx -v
-cat > "$work/nginx.conf" << CONF
-pid $work/nginx.pid;
-error_log $work/nginx.log;
+nginx_settings() { # name, port, settings
+  cat > "$work/$1.conf" << CONF
+pid $work/$1.pid;
+error_log $work/$1.log;
 events {}
 http {
   access_log off;
+  $3
   server {
-    listen 127.0.0.1:18443 ssl;
+    listen 127.0.0.1:$2 ssl;
     ssl_certificate $work/cert.pem;
     ssl_certificate_key $work/key.pem;
     ssl_ciphers ALL:@SECLEVEL=0;
-    $(settings nginx)
   }
 }
 CONF
-nginx -t -c "$work/nginx.conf"
-nginx -c "$work/nginx.conf"
+  nginx -t -c "$work/$1.conf"
+  nginx -c "$work/$1.conf"
+}
+nginx_settings nginx 18443 "$(settings nginx 1)"
+nginx_settings nginx-list 18444 "$(settings nginx 1)
+$(settings nginx 2)"
 tls_test nginx 18443
+tls_test nginx-list 18444 list
 
 apache2 -v
-cat > "$work/apache.conf" << CONF
+apache_settings() { # name, port, settings
+  cat > "$work/$1.conf" << CONF
 ServerRoot /usr/lib/apache2
 ServerName localhost
-PidFile $work/apache.pid
-ErrorLog $work/apache.log
+User www-data
+Group www-data
+PidFile $work/$1.pid
+ErrorLog $work/$1.log
 LoadModule mpm_event_module modules/mod_mpm_event.so
 LoadModule authz_core_module modules/mod_authz_core.so
 LoadModule ssl_module modules/mod_ssl.so
-Listen 127.0.0.1:18444
-$(settings apache)
-<VirtualHost 127.0.0.1:18444>
+Listen 127.0.0.1:$2
+$3
+<VirtualHost 127.0.0.1:$2>
   SSLEngine on
   SSLCertificateFile $work/cert.pem
   SSLCertificateKeyFile $work/key.pem
   SSLCipherSuite ALL:@SECLEVEL=0
 </VirtualHost>
 CONF
-apache2 -t -f "$work/apache.conf"
-apache2 -f "$work/apache.conf"
-tls_test apache 18444
+  apache2 -t -f "$work/$1.conf"
+  apache2 -f "$work/$1.conf"
+}
+apache_settings apache 18445 "$(settings apache 1)"
+apache_settings apache-list 18446 "$(settings apache 1)
+$(settings apache 2)"
+tls_test apache 18445
+tls_test apache-list 18446 list
 
 ssh -V
 mkdir -p /run/sshd
@@ -93,7 +112,7 @@ ListenAddress 127.0.0.1
 Port 18022
 HostKey $work/host
 PidFile $work/sshd.pid
-$(settings openssh)
+$(settings openssh 1)
 CONF
 /usr/sbin/sshd -t -f "$work/sshd_config"
 /usr/sbin/sshd -f "$work/sshd_config"

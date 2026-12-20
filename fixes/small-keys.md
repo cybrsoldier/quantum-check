@@ -17,8 +17,10 @@ An RSA key below 2048 bits is weak today. Replace it soon, and do not wait for p
 3. For a certificate, ask for a new one with the new key, install it and have the old one revoked:
 
    ```sh
-   openssl req -new -key new.key -subj /CN=www.example.com -out new.csr
+   openssl req -new -key new.key -subj /CN=www.example.com -addext subjectAltName=DNS:www.example.com -out new.csr
    ```
+
+   Browsers read only the name in `subjectAltName`. Give all names there, separated by commas: `DNS:www.example.com,DNS:example.com`.
 
 4. For SSH, `ssh-keygen -t ed25519` makes a new key. Add its public part on the servers first, then remove the old one.
 5. Give the new public key to everyone who checks your signatures before you sign with it.

@@ -23,6 +23,8 @@ func TestFixCommand(t *testing.T) {
 		{[]string{"fix", "nginx"}, 0, []string{fixes.Guide("nginx")}, ""},
 		{[]string{"fix", "nginx", "openssh"}, 0, []string{fixes.Guide("nginx") + "\n" + fixes.Guide("openssh")}, ""},
 		{[]string{"fix", "--for-ai", "go", "node"}, 0, []string{fixes.ForAI + fixes.Guide("go") + "\n" + fixes.Guide("node"), "Change nothing else."}, ""},
+		{[]string{"fix", "nginx", "--for-ai", "Go"}, 0, []string{fixes.ForAI + fixes.Guide("nginx") + "\n" + fixes.Guide("go")}, ""},
+		{[]string{"fix", "nginx", "--write"}, 3, nil, "use quantum-check fix --help"},
 		{[]string{"fix", "nothing"}, 3, nil, "there is no guide with the name \"nothing\"; choose from: apache, "},
 		{[]string{"fix", "nginx", "nothing"}, 3, nil, "there is no guide"},
 		{[]string{"fix", "--write", "nginx"}, 3, nil, "use quantum-check fix --help"},

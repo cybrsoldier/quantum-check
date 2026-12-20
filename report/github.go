@@ -126,11 +126,11 @@ func Comment(run *engine.Run, folder string) []byte {
 		}
 		return markdownText(locator)
 	}
-	table := func(head string, rows []string) {
+	table := func(head string, rows []string, rest string) {
 		out.WriteString(head)
 		for i, row := range rows {
 			if out.Len()+len(row) > commentBytes {
-				fmt.Fprintf(&out, "\n%d more are in the summary of the run.\n", len(rows)-i)
+				fmt.Fprintf(&out, "\n%d more are %s.\n", len(rows)-i, rest)
 				return
 			}
 			out.WriteString(row)
@@ -140,9 +140,9 @@ func Comment(run *engine.Run, folder string) []byte {
 		var rows []string
 		for _, item := range found {
 			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", riskTitle(item), place(item.Locator, item.Line),
-				markdownCell(item.Algorithm), markdownCell(item.ReplaceWith)))
+				markdownText(item.Algorithm), markdownCell(item.ReplaceWith)))
 		}
-		table("\n| Risk | Where | Found | Suggested replacement |\n| --- | --- | --- | --- |\n", rows)
+		table("\n| Risk | Where | Found | Suggested replacement |\n| --- | --- | --- | --- |\n", rows, "in the summary of the run")
 	}
 	var links []string
 	for _, item := range found {
@@ -157,9 +157,10 @@ func Comment(run *engine.Run, folder string) []byte {
 	if len(run.Gone) != 0 {
 		var rows []string
 		for _, item := range run.Gone {
-			rows = append(rows, fmt.Sprintf("| %s | %s |\n", place(item.Locator, item.Line), markdownCell(item.Algorithm)))
+			// This name comes from the baseline, and as code it cannot become a link.
+			rows = append(rows, fmt.Sprintf("| %s | %s |\n", place(item.Locator, item.Line), markdownText(item.Algorithm)))
 		}
-		table("\nNo longer found, where it was before:\n\n| Where | Found |\n| --- | --- |\n", rows)
+		table("\nNo longer found, where it was before:\n\n| Where | Found |\n| --- | --- |\n", rows, "not shown here")
 	}
 	if compared {
 		out.WriteString("\nA finding on a line that changed is in both lists.\n")

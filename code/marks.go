@@ -90,7 +90,7 @@ func fileContext(name string) string {
 
 // The marker in a comment: quantum-check: ignore, with a last day and, after a
 // colon, a reason if the writer gives them.
-var ignoreMarker = regexp.MustCompile(`(?i)quantum-check:[ \t]*ignore\b(?:[ \t]+until\b[ \t]*([^\s:]*))?(?:[ \t]*:)?`)
+var ignoreMarker = regexp.MustCompile(`(?i)quantum-check:[ \t]*ignore\b(?:[ \t]+` + untilDay + `)?(?:[ \t]*:)?`)
 
 const (
 	markerReason = "marked in the code"
@@ -290,9 +290,9 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 					mark.reason = given
 				}
 			}
-			if match[2] >= 0 {
+			if day := max(match[2], match[4]); day >= 0 {
 				var valid bool
-				if mark.until, valid = lastDay(string(content[start+match[2] : start+match[3]])); !valid {
+				if mark.until, valid = lastDay(string(content[start+day : start+max(match[3], match[5])])); !valid {
 					mark.reason += unreadDate
 				}
 			}

@@ -49,6 +49,9 @@ func TestMethodDetails(t *testing.T) {
 		{"rust", "use rsa::pss::SigningKey;\nfn f() { SigningKey::<Sha256>::new(key); }", "RSA |other|"},
 		{"rust", "use rsa::Oaep;\nfn f() { Oaep::new::<Sha256>(); }", "RSA |oaep|"},
 		{"rust", "use rsa::Pkcs1v15Sign;\nfn f() { Pkcs1v15Sign::new::<Sha256>(); }", "RSA |pkcs1v15|"},
+		{"java", java + `Cipher.getInstance("RSA/CBC/PKCS1Padding"); }}`, "RSA |pkcs1v15|"}, // RSA has no mode.
+		{"rust", "use ring::signature;\nfn f() { signature::UnparsedPublicKey::new(&signature::RSA_PSS_2048_8192_SHA256, key); }", "RSA |other|"},
+		{"rust", "use ring::signature;\nfn f() { signature::UnparsedPublicKey::new(&signature::RSA_PKCS1_2048_8192_SHA256, key); }", "RSA |pkcs1v15|"},
 		{"csharp", "using Org.BouncyCastle.Crypto.Signers;\nclass A { void F() { new PssSigner(engine); } }", "RSA |other|"},
 	} {
 		scan := scanGoSource

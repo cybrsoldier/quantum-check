@@ -31,7 +31,7 @@ func TestGone(t *testing.T) {
 		return run
 	}
 	run := check()
-	if known := run.CompareWith(BaselineOf(earlier, Coverage{})); known != 1 || len(run.Gone) != 4 {
+	if known, _ := run.CompareWith(BaselineOf(earlier, Coverage{})); known != 1 || len(run.Gone) != 4 {
 		t.Fatalf("%d known, %+v", known, run.Gone)
 	}
 	for i, want := range []Gone{{"src/a.go", 2, "RSA", ""}, {"src/a.go", 3, "RSA", ""}, {"src/a.go", 3, "RSA", "1024"}, {"unknown", 0, "unknown", ""}} {
@@ -55,6 +55,47 @@ func TestGone(t *testing.T) {
 	empty.Skip(WholeTree, NothingToCheck)
 	if empty.CompareWith(BaselineOf(earlier[:3], Coverage{})); len(empty.Gone) != 3 {
 		t.Errorf("%+v", empty.Gone)
+	}
+}
+
+// What was not read is not gone, and what the earlier check did not read can be
+// old. Either report can hide the names that the other one shows.
+func TestUnreadPlaces(t *testing.T) {
+	const folder, file = "directory depth budget exceeded", "metadata file is unavailable or exceeds the read budget"
+	for _, tc := range []struct {
+		gap, reason, locator string
+		unread               bool
+	}{
+		{"src", folder, "src/deep/a.go", true},
+		{"src", folder, "src2/a.go", false},
+		{".", "entry budget is too small to enumerate this directory deterministically", "a.go", true},
+		{"src/a.go", file, "src/a.go", true},
+		{"src/a.go", file, "src/b.go", false},
+		{Locator("src", false), folder, "src/deep/a.go", true},
+		{Locator("src/a.go", false), file, "src/a.go", true},
+		{"src/a.go", file, Locator("src/a.go", false), true},
+		{"src/a.go", file, Locator("src/b.go", false), false},
+		{"src", folder, Locator("src2/a.go", false), true}, // Nobody can say where this one is.
+		{"src", "entry budget is too small to enumerate this directory deterministically", Locator("src/a.go", false), true},
+		{"src", folder, strings.Repeat("src/", 100) + "a.go", false},
+		{"src", folder, "/", false},
+	} {
+		coverage := Coverage{Skipped: []Skip{{tc.gap, tc.reason}}}
+		item := Observation{MatchKey: "a", Locator: tc.locator, Algorithm: "RSA", Result: AtRisk}
+		run := NewRun("code", "synthetic", "test")
+		run.Coverage = coverage
+		if run.CompareWith(BaselineOf([]Observation{item}, Coverage{})); (len(run.Gone) == 0) != tc.unread {
+			t.Errorf("%+v: gone %+v", tc, run.Gone)
+		}
+		run = NewRun("code", "synthetic", "test")
+		run.Add(item)
+		if known, unsure := run.CompareWith(BaselineOf(nil, coverage)); known != 0 || (unsure == 1) != tc.unread {
+			t.Errorf("%+v: %d unsure", tc, unsure)
+		}
+		run.Observations[0].Ignored = true
+		if _, unsure := run.CompareWith(BaselineOf(nil, coverage)); unsure != 0 {
+			t.Errorf("%+v: an ignored finding does not count", tc)
+		}
 	}
 }
 

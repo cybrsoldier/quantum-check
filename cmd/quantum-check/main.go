@@ -137,7 +137,13 @@ func printGuides(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("fix", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	forAI := flags.Bool("for-ai", false, "print the guide as a task for an AI coding tool, with the rule to change nothing else")
-	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+	var names []string
+	err := flags.Parse(args)
+	for err == nil && flags.NArg() != 0 { // An option can also come after a name.
+		names = append(names, flags.Arg(0))
+		err = flags.Parse(flags.Args()[1:])
+	}
+	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(stdout, "Usage: quantum-check fix [--for-ai] [name ...]\nPrint how to make a change, test it and undo it. Without a name, list the guides.")
 		flags.SetOutput(stdout)
 		flags.PrintDefaults()
@@ -146,8 +152,8 @@ func printGuides(args []string, stdout, stderr io.Writer) int {
 		return commandError(stderr, 3, err.Error()+"; use quantum-check fix --help")
 	}
 	var text strings.Builder
-	for i, name := range flags.Args() {
-		guide := fixes.Guide(name)
+	for i, name := range names {
+		guide := fixes.Guide(strings.ToLower(name))
 		if guide == "" {
 			return commandError(stderr, 3, fmt.Sprintf("there is no guide with the name %q; choose from: %s", name, strings.Join(fixes.Names(), ", ")))
 		}
@@ -158,7 +164,7 @@ func printGuides(args []string, stdout, stderr io.Writer) int {
 		}
 		text.WriteString(guide)
 	}
-	if flags.NArg() == 0 {
+	if len(names) == 0 {
 		text.WriteString("Print one with: quantum-check fix <name>\n\n")
 		for _, name := range fixes.Names() {
 			fmt.Fprintf(&text, "  %-12s %s\n", name, fixes.Title(name))
@@ -330,6 +336,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return commandError(stderr, 4, "could not publish CBOM; choose a new file in a writable directory")
 		}
 		if fields, err := cbom.CountFields(data); err == nil {
+			// The line names the option, so only where it would change something.
+			fields.NamesLeftOut = fields.NamesLeftOut && mode == "code" && !options.CertificateNames
 			inventory = fields.Line()
 		}
 	}
@@ -415,7 +423,7 @@ func compareWithBaseline(run *engine.Run, place string, stderr io.Writer, check 
 			return
 		}
 	}
-	known := run.CompareWith(baseline)
+	known, unsure := run.CompareWith(baseline)
 	compared := fmt.Sprintf("Compared with a baseline: %d of %d findings were already in it.", known, len(run.Observations))
 	if len(run.Gone) != 0 {
 		compared += fmt.Sprintf(" At risk there and gone now: %d.", len(run.Gone))
@@ -423,6 +431,11 @@ func compareWithBaseline(run *engine.Run, place string, stderr io.Writer, check 
 	run.Limitations = append(run.Limitations, compared)
 	if baseline.Partial {
 		message := "The check that made the baseline stopped early, so an old finding can count as new."
+		fmt.Fprintln(stderr, message)
+		run.Limitations = append(run.Limitations, message)
+	}
+	if unsure != 0 {
+		message := fmt.Sprintf("The baseline did not read the files of %d findings that count as new, so they can be old.", unsure)
 		fmt.Fprintln(stderr, message)
 		run.Limitations = append(run.Limitations, message)
 	}

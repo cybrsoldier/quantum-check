@@ -128,7 +128,7 @@ func TestTLSProfiles(t *testing.T) {
 				}
 			}
 			if tc.hybrid == engine.Ready && (run.TLS[0].Group != "X25519MLKEM768" || run.TLS[0].PublicKey != "ECDSA" ||
-				run.TLS[0].PeerStatus != "verified" || len(run.TLS[0].Fingerprint) != 64) {
+				run.TLS[0].PeerStatus != "verified" || len(run.TLS[0].Fingerprint) != 64 || len(run.TLS[0].KeyPrint) != 64 || run.TLS[0].KeyPrint == run.TLS[0].Fingerprint) {
 				t.Fatalf("expected separate hybrid and certificate observations: %+v", run.TLS[0])
 			}
 		})
