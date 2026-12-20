@@ -1,0 +1,50 @@
+# How Quantum Check is built
+
+For people who like to see how it is built. Everything inside the large box is on your computer.
+
+```mermaid
+flowchart TB
+    you["You<br/>one command"]
+
+    subgraph pc[" "]
+        files["Your folder"]
+        cli["Command<br/>cmd/quantum-check"]
+        code["Code check<br/>code"]
+        js["JavaScript reader<br/>separate process with a time limit"]
+        web["Website check<br/>web"]
+        engine["One shared result<br/>engine"]
+        report["Text, JSON and SARIF report<br/>report"]
+        cbom["Inventory file<br/>cbom"]
+    end
+
+    site["Your website<br/>port 443"]
+
+    you --> cli
+    files -->|"read only"| code
+    cli --> code
+    cli --> web
+    code <--> js
+    web <-->|"two connections"| site
+    code --> engine
+    web --> engine
+    engine --> report
+    engine --> cbom
+
+    classDef part fill:#e7f5ef,stroke:#386d60,color:#183d30
+    classDef outside fill:#fff4dd,stroke:#9e712f,color:#523917
+    classDef folder fill:#eaf1ff,stroke:#4969a8,color:#142848
+    class cli,code,js,web,engine,report,cbom part
+    class you,site outside
+    class files folder
+```
+
+| Part | Its job |
+| --- | --- |
+| [`cmd/quantum-check`](../cmd/quantum-check) | Reads your command and options |
+| [`code`](../code) | Finds cryptography in code, dependency files, certificates and server settings |
+| [`web`](../web) | Makes the two website connections |
+| [`engine`](../engine) | Keeps every finding in one shape, with its place and its reason |
+| [`report`](../report) | Writes the text, JSON and SARIF reports |
+| [`cbom`](../cbom) | Writes the inventory and checks it against the CycloneDX rules |
+| [`fixes`](../fixes) | The guides that `quantum-check fix` prints |
+| [`examples`](../examples) | The made up bookshop |
