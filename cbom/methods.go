@@ -167,13 +167,13 @@ func oidOf(item engine.Observation) string {
 			name = "RSA PSS"
 		case item.Padding == "oaep":
 			name = "RSA OAEP"
-		case item.Purpose == "key_generation", item.Padding == "pkcs1v15" && item.Reason == engine.EncryptionReason:
+		case item.Purpose == "key_generation", item.Purpose == engine.KeyLoading, item.Padding == "pkcs1v15" && item.Reason == engine.EncryptionReason:
 			name = "RSA"
 		default:
 			return ""
 		}
 	case "DSA":
-		if item.Purpose != "key_generation" {
+		if item.Purpose != "key_generation" && item.Purpose != engine.KeyLoading {
 			return ""
 		}
 	}
@@ -231,7 +231,7 @@ func primitiveOf(item engine.Observation) string {
 		return "combiner" // As CycloneDX has it in its own example of a hybrid group.
 	}
 	switch {
-	case item.Purpose == "signature", item.Parameter == "rsa-pss", item.Parameter == "ed25519", item.Parameter == "ed448":
+	case engine.Signs(item):
 		return "signature"
 	case item.Purpose == "key_establishment", item.Parameter == "x25519", item.Parameter == "x448":
 		return "key-agree"

@@ -357,7 +357,12 @@ func Build(run *engine.Run) ([]byte, error) {
 	}
 	tlsRefs := make(map[string]string)
 	parts := certificateParts{signatures: map[string]string{}}
+	named := 0
 	for _, entry := range run.Observations {
+		if entry.Kind == engine.Named && !run.CountNames {
+			named++ // A name in a list is no method in use, so it is no asset.
+			continue
+		}
 		if item, ok := componentFor(entry); ok {
 			if item.Crypto != nil && item.Crypto.Certificate != nil {
 				item.Crypto.Certificate.Related = parts.add(item.Ref, entry.Signature, entry)
@@ -367,6 +372,9 @@ func Build(run *engine.Run) ([]byte, error) {
 				tlsRefs[entry.Locator] = item.Ref
 			}
 		}
+	}
+	if named != 0 {
+		doc.Properties = append(doc.Properties, detail("namedOnly", strconv.Itoa(named)))
 	}
 	for i, entry := range run.TLS {
 		if entry.PeerStatus != "verified" {

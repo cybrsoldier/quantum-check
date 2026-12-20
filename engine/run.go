@@ -39,6 +39,29 @@ const (
 // EncryptionReason marks a call that encrypts with a public key, or decrypts.
 const EncryptionReason = "classical public key encryption in supported source syntax"
 
+// SigningKeyReason marks a call that reads a key which is only for signatures.
+const SigningKeyReason = "classical signing key loaded in supported source syntax"
+
+// KeyLoading is the purpose of a call that reads a key and makes none.
+const KeyLoading = "key_loading"
+
+// Named is the kind of a method that a file names, as in a list of allowed
+// methods, without a call that uses it. It is shown, and counts only when
+// asked for.
+const Named = "NAMED"
+
+// NamedReason is the reason of such a finding.
+const NamedReason = "method named here and not seen in use; check if it is allowed or chosen at runtime"
+
+// Signs says if a finding is about signatures only.
+func Signs(item Observation) bool {
+	switch item.Parameter {
+	case "rsa-pss", "ed25519", "ed448":
+		return true
+	}
+	return item.Purpose == "signature" || item.Reason == SigningKeyReason
+}
+
 // NamesNewMethod says if a finding names a new method, so nobody has to find
 // out what it is.
 func NamesNewMethod(item Observation) bool {
@@ -179,6 +202,9 @@ type Run struct {
 	// Counted holds the contexts that count as ordinary code, from
 	// --include-tests and --include-vendored.
 	Counted []string `json:"counted_contexts,omitempty"`
+
+	// CountNames makes methods that are only named count, from --count-names.
+	CountNames bool `json:"count_names,omitempty"`
 }
 
 func NewRun(mode, target, build string) *Run {
@@ -225,10 +251,10 @@ func (r *Run) Status(failOnRisk bool) int {
 }
 
 // Counts says if a finding counts as one in the code that is checked: it is
-// not ignored, and not in a test, example or copied library folder, unless
+// not ignored, not a name alone, and not in a test, example or copied library folder, unless
 // those were asked for.
 func (r *Run) Counts(item Observation) bool {
-	if item.Ignored {
+	if item.Ignored || item.Kind == Named && !r.CountNames {
 		return false
 	}
 	if item.Context == "" {

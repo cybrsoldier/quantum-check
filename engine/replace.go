@@ -86,7 +86,7 @@ func Replacement(item Observation) string {
 	switch parameter := strings.ToLower(item.Parameter); {
 	case item.Purpose == "key_establishment" || parameter == "x25519" || parameter == "x448":
 		return first + exchange
-	case item.Purpose == "signature" || parameter == "rsa-pss" || parameter == "ed25519" || parameter == "ed448":
+	case Signs(item) || parameter == "ed25519" || parameter == "ed448":
 		return first + signature
 	}
 	return first + agreement + " if it encrypts or exchanges keys, or " + signature + " if it signs"
@@ -117,7 +117,7 @@ func FixFor(item Observation) string {
 	case "DSA", "Ed25519":
 		return "signatures"
 	}
-	if item.Purpose == "signature" {
+	if item.Purpose == "signature" || item.Reason == SigningKeyReason {
 		return "signatures"
 	}
 	return languageFixes[item.Source]

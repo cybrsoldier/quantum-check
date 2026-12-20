@@ -224,7 +224,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	registerBudget(flags, stderr, "expiry-days", &expiryDays, false, parseIntBudget, "note a certificate that ends within this many days")
 	registerBudget(flags, stderr, "timeout", &timeout, false, time.ParseDuration, "overall check duration budget")
 	registerBudget(flags, stderr, "interrupt-cleanup-timeout", &cleanup, false, time.ParseDuration, "maximum duration to try removing an unfinished CBOM on the second interrupt")
-	authorized, includeTests, includeVendored := false, false, false
+	authorized, includeTests, includeVendored, countNames := false, false, false, false
 	options := code.Defaults()
 	if mode == "code" {
 		registerBudget(flags, stderr, "max-entries", &options.MaxEntries, false, parseIntBudget, "maximum directory entries examined")
@@ -245,6 +245,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report, or a folder with an earlier version of the code; findings already in it do not change the exit code")
 		flags.BoolVar(&includeTests, "include-tests", false, "count findings in test code and example folders")
 		flags.BoolVar(&includeVendored, "include-vendored", false, "count findings in copied library folders, such as vendor")
+		flags.BoolVar(&countNames, "count-names", false, "count methods that a list or a setting only names, without a call that uses them")
 	} else {
 		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or have authorization for this TLS check")
 	}
@@ -317,6 +318,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	if includeVendored {
 		snapshot.Counted = append(snapshot.Counted, "vendored")
 	}
+	snapshot.CountNames = countNames
 	if output.baseline != "" {
 		compareWithBaseline(snapshot, output.baseline, stderr, func(folder string) (*engine.Run, error) {
 			ctx, cancel := context.WithTimeout(parent, timeout) // The baseline has as much time as the check itself.

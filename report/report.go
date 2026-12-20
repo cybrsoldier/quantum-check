@@ -52,9 +52,11 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		// that it is in use. Here it gets its own part, so it is not taken for a
 		// risk. What could not be read follows the unknown part. What does not
 		// count comes last.
-		const weakToday, quantum, newMethod, notCounted = "weak today", "at risk from quantum", "new_method", "not counted"
+		const weakToday, quantum, newMethod, named, notCounted = "weak today", "at risk from quantum", "new_method", "named, not seen in use", "not counted"
 		part := func(observation engine.Observation) string {
 			switch {
+			case observation.Kind == engine.Named && !observation.Ignored && observation.Context == "" && !run.CountNames:
+				return named
 			case !run.Counts(observation):
 				return notCounted
 			case engine.NamesNewMethod(observation):
@@ -70,13 +72,16 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		for _, observation := range run.Observations {
 			used[part(observation)] = true
 		}
-		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, notCounted} {
+		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, named, notCounted} {
 			if !used[verdict] {
 				continue
 			}
 			fmt.Fprintf(&output, "\n%s\n", verdict)
 			if verdict == notCounted {
 				fmt.Fprintf(&output, "  These are listed but do not change the exit code. %s\n", countAgain(run))
+			}
+			if verdict == named {
+				fmt.Fprintf(&output, "  A name in a list or a setting does not prove use, so these do not change the exit code. --count-names counts them.\n")
 			}
 			for _, observation := range run.Observations {
 				if part(observation) == verdict {
@@ -135,6 +140,12 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 		note = " · " + observation.Result + ", " + contextNote[observation.Context]
 	case observation.New != nil && !*observation.New:
 		note = " · already in the baseline"
+	}
+	if observation.Kind == engine.Named && observation.Context == "" && !observation.Ignored {
+		note = ""
+		if observation.New != nil && !*observation.New {
+			note = " · already in the baseline"
+		}
 	}
 	switch {
 	case !run.Counts(observation):

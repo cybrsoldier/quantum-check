@@ -46,7 +46,7 @@ func stepFor(item engine.Observation) string {
 	switch {
 	case item.Purpose == "key_establishment" || item.Parameter == "x25519" || item.Parameter == "x448":
 		return "agreement"
-	case item.Purpose == "signature" || item.Parameter == "rsa-pss" || item.Parameter == "ed25519" || item.Parameter == "ed448":
+	case engine.Signs(item):
 		return "signature"
 	}
 	return "key"
