@@ -319,11 +319,11 @@ Want to see the parts inside? [How it is built](docs/how-it-is-built.md)
 
 ## How accurate is it?
 
-We checked it on 12 well known open source projects. The method it names is almost always right, but it missed a lot. Since then version 0.9.0 has learned to show names in lists and login tokens, and that has not been measured yet. Calls through a project's own functions are still mostly not found. AI models did the checking, and no independent cryptographer has yet. [Read the results, mistakes included](docs/accuracy.md)
+We checked it on 24 well known open source projects, 12 of them for version 0.9.0. The method it names is almost always right. It misses a lot: in the last check it showed 11% of the places that have to do with cryptography, and calls through a project's own functions are mostly not found. AI models did the checking, and no independent cryptographer has yet. [Read the results, mistakes included](docs/accuracy.md)
 
 We would rather say clearly what it cannot tell you than have you find out later:
 
-- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 12 open source projects.
+- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 24 open source projects.
 - **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
