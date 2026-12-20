@@ -281,6 +281,7 @@ type nameBracket struct {
 	key      string // The name before the = or : that the value belongs to.
 	list     string // The same for each value of a list.
 	types    bool   // It says which values are allowed, as in an interface of TypeScript.
+	given    bool   // This one is after =, so it is a value even there.
 	choices  int    // Question marks that still have no colon.
 	first    int    // The first method of a call of Web Crypto, plus one.
 	curve    string
@@ -288,6 +289,10 @@ type nameBracket struct {
 	mac      bool // The call of Web Crypto makes a MAC.
 	hash     int  // The SHA-1 in it, plus one.
 }
+
+// startsStatement are words that no type has in it, so a type that had no
+// bracket is over.
+var startsStatement = wordSet("const let var export function class return import if for while")
 
 // More brackets than this in each other are not followed.
 const nameBrackets = 1 << 10
@@ -348,9 +353,10 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			if importing = afterImport || importing && previous.kind != lineToken; !library && (afterImport || importing && previous.kind == ',') {
 				library = language != "typescript" && jwtPackage(language, name) // import os, jwt
 			}
-			if language == "typescript" && (last == "interface" || last == "type") && previous.kind == wordToken {
+			if language == "typescript" && previous.kind == wordToken && (last == "interface" || last == "type") && name != "of" && name != "in" {
 				declares = true // Up to its bracket.
 			}
+			declares = declares && !startsStatement[name]
 			if here.web && here.key == "modulusLength" {
 				here.bits = keySize(end)
 				applyWeb(found, here)
@@ -406,7 +412,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			}
 			if rule, is := plainName(text); is {
 				use := false
-				if method, jwt := jwtMethod(text); jwt && !choice && !here.types {
+				if method, jwt := jwtMethod(text); jwt && !choice && (!here.types || here.given) {
 					use = here.call != "" && !here.web || methodKey(here.key)
 					rule = method
 					switch {
@@ -425,7 +431,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				more++
 				break
 			}
-			next := nameBracket{call: here.call, web: here.web, argument: here.argument, types: here.types || declares && token.kind == '{'}
+			next := nameBracket{call: here.call, web: here.web, argument: here.argument, types: here.types && !here.given || declares && token.kind == '{'}
 			declares = declares && token.kind != '{'
 			if token.kind != '{' || previous.kind == ']' { // new[] { "RS256" }
 				next.key = here.key
@@ -455,7 +461,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				}
 			}
 		case ',', ';', lineToken:
-			here.key, here.choices = here.list, 0
+			here.key, here.choices, here.given = here.list, 0, false
 			if token.kind == ',' && len(open) > 1 && open[len(open)-2].call != here.call {
 				here.argument++
 			}
@@ -474,6 +480,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				here.choices-- // prod ? 'RS256' : 'ES256'
 				break
 			}
+			here.given = token.kind == '='
 			if token.kind == ':' || !methodKey(here.key) || methodKey(last) {
 				here.key = last
 			}

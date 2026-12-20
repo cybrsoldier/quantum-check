@@ -89,6 +89,7 @@ var (
 	cMAC           = sourceRule{purpose: "mac"}
 	cKeySigns      = sourceRule{purpose: "signature", result: engine.Unknown, reason: methodOfKey}
 	cKeyAgrees     = sourceRule{purpose: "key_establishment", result: engine.Unknown, reason: methodOfKey}
+	cKeyEncrypts   = sourceRule{purpose: "unknown", result: engine.Unknown, reason: methodOfKey}
 	cFromArguments = sourceRule{}
 )
 
@@ -136,7 +137,9 @@ var cCalls = func() map[string]cCall {
 	openssl("EVP_PKEY_new_raw_private_key EVP_PKEY_new_raw_public_key", cKeyLoads, "key", 0)
 	openssl("EVP_PKEY_new_raw_private_key_ex EVP_PKEY_new_raw_public_key_ex", cKeyLoads, "key", 1)
 	openssl("EVP_KEM_fetch EVP_SIGNATURE_fetch", cFromArguments, "new", 1)
-	openssl("EVP_PKEY_sign_init EVP_PKEY_verify_init", cKeySigns, "", 0)
+	openssl("EVP_PKEY_sign_init EVP_PKEY_sign_init_ex EVP_PKEY_verify_init EVP_PKEY_verify_init_ex EVP_SignFinal EVP_VerifyFinal", cKeySigns, "", 0)
+	openssl("EVP_PKEY_encrypt_init EVP_PKEY_encrypt_init_ex EVP_PKEY_decrypt_init EVP_PKEY_decrypt_init_ex", cKeyEncrypts, "", 0)
+	openssl("EVP_SealInit EVP_OpenInit", cRSAEncrypts, "", 0)
 	openssl("EVP_PKEY_derive_init", cKeyAgrees, "", 0)
 	openssl("EVP_DigestSignInit EVP_DigestSignInit_ex EVP_DigestVerifyInit EVP_DigestVerifyInit_ex", cKeySigns, "signing", 2)
 	openssl("MD5 MD5_Init EVP_md5 EVP_md5_sha1", hashRule("MD5"), "", 0)
@@ -190,9 +193,11 @@ var cCalls = func() map[string]cCall {
 	mbed("mbedtls_des3_set2key_enc mbedtls_des3_set2key_dec mbedtls_des3_set3key_enc mbedtls_des3_set3key_dec", weakCipher("3DES"), "", 0)
 	mbed("mbedtls_arc4_setup", weakCipher("RC4"), "", 0)
 	mbed("psa_set_key_type psa_sign_hash psa_sign_message psa_verify_hash psa_verify_message psa_asymmetric_encrypt "+
-		"psa_asymmetric_decrypt psa_hash_setup psa_mac_compute", cFromArguments, "psa", 1)
+		"psa_asymmetric_decrypt psa_hash_setup psa_mac_compute psa_mac_verify psa_set_key_algorithm", cFromArguments, "psa", 1)
 	mbed("psa_raw_key_agreement psa_hash_compute", cFromArguments, "psa", 0)
-	mbed("psa_mac_sign_setup", cFromArguments, "psa", 2)
+	mbed("psa_mac_sign_setup psa_mac_verify_setup", cFromArguments, "psa", 2)
+	mbed("psa_key_derivation_key_agreement", cKeyAgrees, "", 0)
+	mbed("mbedtls_pk_verify_ext", cFromArguments, "key", 0)
 
 	wolf := func(names string, rule sourceRule, read string, place int) {
 		add("wolfcrypt", names, rule, read, place)
@@ -510,7 +515,7 @@ var (
 // collectC reads the source once, and keeps the libraries that it includes,
 // the functions that it declares itself and the calls to judge.
 func (s *boundSource) collectC() {
-	s.calls, s.hidden = nil, map[string]bool{}
+	s.calls, s.hidden, s.closes = nil, map[string]bool{}, map[int]int{}
 	before, previous := sourceToken{}, sourceToken{kind: ';'}
 	typed, words := true, 0 // The statement has only words and signs of a type so far.
 	var last string
@@ -518,6 +523,7 @@ func (s *boundSource) collectC() {
 	opensHash := false
 	for {
 		token := s.next()
+		s.bracket(token)
 		switch token.kind {
 		case 0:
 			return
@@ -558,9 +564,10 @@ func (s *boundSource) collectC() {
 				switch {
 				case typed && words > 0:
 					s.hidden[word] = true // The file has its own function of this name.
-				case len(hashed) != 0 && hashed[len(hashed)-1] &&
+				case len(hashed) != 0 && hashed[len(hashed)-1] && strings.IndexByte("(,)", previous.kind) >= 0 && s.wholeArgument() &&
 					(word == "mbedtls_md_info_from_type" || strings.HasPrefix(word, "EVP_") && oldHash(word) != ""):
-					// HMAC(EVP_sha1(), ...) is one finding.
+					// HMAC(EVP_sha1(), ...) is one finding. In a choice of two
+					// hashes, each one is its own.
 				default:
 					s.calls = append(s.calls, sourceCall{start: token.start, arguments: s.peek().end, name: word})
 				}
@@ -575,6 +582,22 @@ func (s *boundSource) collectC() {
 		}
 		before, previous, last = previous, token, ""
 	}
+}
+
+// wholeArgument says if nothing follows the brackets of a call in its argument.
+func (s *boundSource) wholeArgument() bool {
+	look := s.sourceCursor
+	if !look.accept('(') {
+		return false
+	}
+	if token := look.peek(); token.kind == wordToken {
+		look.dotted(look.next())
+	}
+	if !look.accept(')') {
+		return false
+	}
+	ending := look.peek().kind
+	return ending == ',' || ending == ')'
 }
 
 // cPreprocessor reads what is included or defined on this line.
@@ -611,6 +634,17 @@ func (s *boundSource) cRules(call sourceCall) []sourceRule {
 	if !s.headers[known.library] {
 		return nil
 	}
+	rules := s.cShown(call, known)
+	if s.hidden[call.name] {
+		for i := range rules {
+			rules[i].result, rules[i].reason = engine.Unknown, twoMeanings
+		}
+	}
+	return rules
+}
+
+// cShown is what the call and its arguments say.
+func (s *boundSource) cShown(call sourceCall, known cCall) []sourceRule {
 	rules := []sourceRule{known.rule}
 	if known.read != "" {
 		last := known.place
@@ -620,12 +654,10 @@ func (s *boundSource) cRules(call sourceCall) []sourceRule {
 		case "cng":
 			last += 2
 		}
-		rules = known.rules(call.name, s.values(call.arguments, last))
-	}
-	if s.hidden[call.name] {
-		for i := range rules {
-			rules[i].result, rules[i].reason = engine.Unknown, twoMeanings
+		if oldMbedRSA(call.name, known) {
+			last = 4
 		}
+		rules = known.rules(call.name, s.values(call.arguments, last))
 	}
 	return rules
 }
@@ -636,10 +668,21 @@ func (s *boundSource) cRules(call sourceCall) []sourceRule {
 func (s *boundSource) cCue(call sourceCall) string {
 	known := cCalls[call.name]
 	if !s.headers[ownHeader] || s.headers[known.library] || s.hidden[call.name] ||
-		!strings.Contains(call.name, "_") || oldHash(known.rule.algorithm) != "" {
+		!strings.Contains(call.name, "_") && known.library != "windows" || oldHash(known.rule.algorithm) != "" {
 		return ""
 	}
-	return known.rule.algorithm
+	for _, rule := range s.cShown(call, known) {
+		if rule.algorithm != "" && oldHash(rule.algorithm) == "" {
+			return rule.algorithm
+		}
+	}
+	return ""
+}
+
+// oldMbedRSA says if a call can have the form of mbedTLS 2, where the mode
+// comes before the hash.
+func oldMbedRSA(function string, known cCall) bool {
+	return known.read == "hash" && strings.HasPrefix(function, "mbedtls_rsa_")
 }
 
 func (known cCall) rules(function string, arguments []sourceArgument) []sourceRule {
@@ -666,7 +709,9 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 	case "size":
 		rule.bits = cNumber(text)
 	case "bytes":
-		rule.bits = 8 * cNumber(text)
+		if rule.bits = 8 * cNumber(text); rule.algorithm == "ECC" {
+			rule.bits = min(rule.bits, 521) // P-521 takes 66 bytes.
+		}
 	case "group":
 		rule.bits = cNumber(text[strings.LastIndexAny(text, "_e")+1:]) // NID_ffdhe2048 and NID_modp_2048
 	case "curve":
@@ -697,6 +742,14 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 		}
 		return rules
 	case "hash", "keyed", "signing":
+		if oldMbedRSA(function, known) {
+			for _, other := range arguments[min(known.place, len(arguments)):] {
+				if other.plain && strings.HasPrefix(other.text, "MBEDTLS_MD_") {
+					text = other.text
+					break
+				}
+			}
+		}
 		if value.inner != "" { // mbedtls_md_info_from_type(MBEDTLS_MD_SHA1)
 			text = value.inner
 		}
@@ -737,7 +790,8 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 			return nil
 		}
 	case "cng":
-		keyed := after(2) == "BCRYPT_ALG_HANDLE_HMAC_FLAG"
+		// The flag can stand together with another one.
+		keyed := known.place+2 < len(arguments) && arguments[known.place+2].text == "BCRYPT_ALG_HANDLE_HMAC_FLAG"
 		purpose := rule.purpose
 		if function == "BCryptGenerateKeyPair" {
 			purpose = "key_generation"

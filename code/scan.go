@@ -22,6 +22,7 @@ type Options struct {
 	MaxEntries        int
 	MaxFileBytes      int64
 	MaxTotalBytes     int64
+	NoIgnoreFile      bool // Only say that there is one.
 	MaxSiteProbeBytes int64
 	MaxDepth          int
 	MaxFindings       int
@@ -53,7 +54,7 @@ type Options struct {
 }
 
 func Defaults() Options {
-	return Options{MaxEntries: 20000, MaxFileBytes: 8 << 20, MaxTotalBytes: 128 << 20, MaxSiteProbeBytes: defaultSiteProbeBytes,
+	return Options{MaxEntries: 20000, MaxFileBytes: 32 << 20, MaxTotalBytes: 512 << 20, MaxSiteProbeBytes: defaultSiteProbeBytes,
 		MaxDepth: 40, MaxFindings: 10000, MaxIgnoreWildcards: defaultIgnoreWildcards}
 }
 
@@ -77,9 +78,13 @@ type scanner struct {
 	ignore    *ignoreList
 	listed    *listedFiles // Nil without a list.
 	folder    string       // Where root is.
-	probe     *bool        // Only says if a file would be read.
+	later     []laterFile
+	last      bool  // The files of later are read now.
+	probe     *bool // Only says if a file would be read.
 	system    systemNotes
 }
+
+const totalBytesGap = "total read budget reached; a larger --max-total-bytes reads more"
 
 const fileByteBudgetGap = "file exceeds available byte budget"
 
@@ -180,6 +185,13 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		s.listFiles(s.folder)
 	}
 	s.directory(".", 0)
+	s.last = true
+	for _, file := range s.later {
+		if s.stopped {
+			break
+		}
+		s.file(file.name, file.entry)
+	}
 	if s.work != nil {
 		s.work.fileBytes += uint(s.readBytes)
 	}
@@ -216,6 +228,13 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 func (s *scanner) readIgnoreFile() {
 	file, err := s.open(IgnoreFile)
 	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if s.options.NoIgnoreFile {
+		if err == nil {
+			file.Close()
+		}
+		s.run.Limitations = append(s.run.Limitations, "The image brings its own "+IgnoreFile+". It was not used, because an image can come from somebody else.")
 		return
 	}
 	if err != nil {
@@ -347,7 +366,31 @@ func (s *scanner) contextParser(parse func(context.Context, []byte, int) ([]engi
 	}
 }
 
+// A laterFile waits until the other files are read.
+type laterFile struct {
+	name  string
+	entry os.DirEntry
+}
+
+// readLast says if a file is of a kind that can be large in number and size
+// without much cryptography. It is read last, so that it never takes the room
+// of the others.
+func readLast(name string) bool {
+	if terraform, _ := terraformInput(name); terraform {
+		return true
+	}
+	switch sourceLanguage(name) {
+	case "c", "php", "kubernetes":
+		return true
+	}
+	return false
+}
+
 func (s *scanner) file(name string, entry os.DirEntry) {
+	if !s.last && s.probe == nil && readLast(name) {
+		s.later = append(s.later, laterFile{name, entry})
+		return
+	}
 	siteDirectory := s.siteRoot || inSiteSettingsDirectory(name)
 	if siteDirectory && excludedSiteSettingsInput(name) {
 		s.run.Coverage.Excluded++
@@ -465,7 +508,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	}
 	remaining := s.options.MaxTotalBytes - s.readBytes
 	if remaining == 0 {
-		s.stop("total read budget reached")
+		s.stop(totalBytesGap)
 		return
 	}
 	limit := min(s.options.MaxFileBytes, remaining)
@@ -624,7 +667,7 @@ func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 	}
 	budget := min(s.options.MaxFileBytes, s.options.MaxTotalBytes-s.readBytes)
 	if budget <= 0 {
-		s.stop("total read budget reached")
+		s.stop(totalBytesGap)
 		return
 	}
 	if len(s.run.Observations) >= s.options.MaxFindings {

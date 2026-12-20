@@ -53,7 +53,7 @@ func TestBudgetFallback(t *testing.T) {
 		key           string
 		want          int64
 	}{
-		{"timeout", "0s", "deadline_ms", (15 * time.Second).Milliseconds()},
+		{"timeout", "0s", "deadline_ms", time.Minute.Milliseconds()},
 		{"max-entries", "fixture-not-a-number", "entries", int64(defaults.MaxEntries)},
 		{"max-file-bytes", "-1", "file_bytes", defaults.MaxFileBytes},
 		{"max-total-bytes", "0", "total_bytes", defaults.MaxTotalBytes},

@@ -61,7 +61,8 @@ func TestOtherYAMLIsNoGap(t *testing.T) {
 	// One that is for Kubernetes and too large is a gap, and so is a cut one.
 	run = scanFiles(t, map[string]string{
 		"large.yaml":   "apiVersion: v1\nkind: ConfigMap\ndata:\n  a: |\n" + strings.Repeat("    text\n", 400),
-		"cut.yaml":     "apiVersion: v1\nkind: ConfigMap\ndata: {a: 'x\n",
+		"cut.yaml":     "apiVersion: v1\nkind: ConfigMap\ndata: {ssl-protocols: 'x\n",
+		"none.yaml":    "apiVersion: v1\nkind: ConfigMap\ndata: {a: 'x\n", // Nothing in it is for this check.
 		"cut.tf":       "resource \"tls_private_key\" \"a\" {\n  algorithm = \"RSA\"\n",
 		"cut.tf.json":  "{\"resource\": {",
 		"large.tf":     strings.Repeat("# text\n", 400),
@@ -228,4 +229,69 @@ func FuzzInfrastructure(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Kubernetes files never take the room of the files that were always read.
+func TestNewKindsAreReadLast(t *testing.T) {
+	options := Defaults()
+	options.MaxTotalBytes = 3 << 10
+	files := map[string]string{"z.py": "from cryptography.hazmat.primitives.asymmetric import rsa\nk = rsa.generate_private_key(65537, 1024)\n"}
+	for _, name := range []string{"a/one.yaml", "a/two.yaml"} {
+		files[name] = "apiVersion: v1\nkind: ConfigMap\ndata:\n  a: |\n" + strings.Repeat("    text\n", 300)
+	}
+	files["a/b.c"], files["a/c.php"], files["a/d.tf"] = strings.Repeat("/* text */\n", 200), "<?php\n"+strings.Repeat("// text\n", 200), strings.Repeat("# text\n", 200)
+	run := scanFiles(t, files, options)
+	if len(run.Observations) != 1 || run.Observations[0].Algorithm != "RSA" || len(run.Coverage.Skipped) == 0 {
+		t.Errorf("%d findings, gaps %+v", len(run.Observations), run.Coverage.Skipped)
+	}
+}
+
+// Text without quotes can go on in the next lines, with any sign in them.
+func TestYAMLTextOfMoreLines(t *testing.T) {
+	run := scanFiles(t, map[string]string{
+		"crd.yaml": "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nspec:\n  a:\n    description: Weight is a number in the half-open range\n      [0, 100) and is optional. The minVersion\n\n      'tis {fine too\n    b: 1\n  list:\n  - text that goes on\n    \"here\n",
+		"map.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  annotations:\n    note: a text\n      'tis fine\ndata:\n  ssl-protocols: \"TLSv1 TLSv1.2\"\n  ssl-ciphers: ECDHE-RSA-AES128-GCM-SHA256:\n    DES-CBC3-SHA\n",
+	}, Defaults())
+	if len(run.Coverage.Skipped) != 0 {
+		t.Errorf("gaps %+v", run.Coverage.Skipped)
+	}
+	got := map[string]int{}
+	for _, item := range run.Observations {
+		got[item.Algorithm] = item.Line
+	}
+	if got["legacy TLS"] != 8 || got["3DES"] != 9 {
+		t.Errorf("got %v", got)
+	}
+}
+
+// The kind of a key that comes from somewhere else is not RSA.
+func TestCertificateKeyFromElsewhere(t *testing.T) {
+	const start = "apiVersion: cert-manager.io/v1\nkind: Certificate\n"
+	for text, want := range map[string]string{
+		start + "spec:\n  secretName: a\n":                                                  "RSA",
+		start + "spec:\n  privateKey: {{- toYaml .Values.pk | nindent 4 }}\n":               "",
+		start + "x: &pk\n  algorithm: ECDSA\nspec:\n  privateKey: *pk\n":                    "",
+		start + "x: &pk\n  algorithm: ECDSA\nspec:\n  privateKey:\n    <<: *pk\n":           "",
+		start + "x: &pk\n  algorithm: ECDSA\nspec:\n  privateKey:\n    <<: [*pk, *other]\n": "",
+	} {
+		run := scanFiles(t, map[string]string{"a.yaml": text}, Defaults())
+		if len(run.Observations) != 1 || run.Observations[0].Algorithm != want || (want == "") != (run.Observations[0].Result == engine.Unknown) {
+			t.Errorf("%q gives %+v", text, run.Observations)
+		}
+	}
+}
+
+func TestOptionInTwoEntries(t *testing.T) {
+	run := scanFiles(t, map[string]string{"a.yaml": "apiVersion: v1\nkind: Pod\nspec:\n  containers:\n  - args: [\"--tls-min-version\", \"VersionTLS10\"]\n  - args:\n    - --tls-min-version\n    - VersionTLS12\n"}, Defaults())
+	if len(run.Observations) != 2 || run.Observations[0].Algorithm != "legacy TLS" || run.Observations[1].Algorithm != "TLS" {
+		t.Errorf("got %+v", run.Observations)
+	}
+}
+
+func TestForwardSecrecyPolicies(t *testing.T) {
+	for name, want := range map[string]string{"ELBSecurityPolicy-FS-2018-06": "legacy TLS", "ELBSecurityPolicy-FS-1-1-2019-08": "legacy TLS", "ELBSecurityPolicy-FS-1-2-Res-2020-10": "TLS"} {
+		if got := policyFindings("elb", name); len(got) != 1 || got[0].algorithm != want {
+			t.Errorf("%s gives %+v", name, got)
+		}
+	}
 }

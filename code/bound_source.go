@@ -81,6 +81,9 @@ type boundSource struct {
 	read      uint
 	headers   map[string]bool // In C, the libraries that the file includes.
 	php       phpState
+
+	open   []openBracket // In C and PHP, the brackets that are open at this place.
+	closes map[int]int   // Where the brackets in the arguments of a call end.
 }
 
 // More libraries than this under one name are too many to tell.

@@ -110,7 +110,7 @@ var ruleName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@/-]{0,79}$`)
 // ReadRules reads one file and says in words what is wrong with it.
 func ReadRules(data []byte) (*RuleFile, error) {
 	var file RuleFile
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder := json.NewDecoder(bytes.NewReader(engine.UTF8(data)))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&file); err != nil {
 		return nil, fmt.Errorf("it is not in the format of a rule file: %s", printable(err.Error(), 200))

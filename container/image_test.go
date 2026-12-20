@@ -356,7 +356,7 @@ func TestDamagedLayersAreGaps(t *testing.T) {
 	if err := os.Remove(filepath.Join(box.folder, "blobs", "sha256", hex.EncodeToString(sum[:]))); err != nil {
 		t.Fatal(err)
 	}
-	if text := gaps(check(t, box.folder, nil)); !strings.Contains(text, "the layer is not in the file") {
+	if text := gaps(check(t, box.folder, nil)); !strings.Contains(text, "1 of 2 layers: they are not in the file") {
 		t.Errorf("missing layer: %s", text)
 	}
 }
@@ -475,4 +475,62 @@ func FuzzImage(f *testing.F) {
 		limits := Limits{MaxBytes: 1 << 20, MaxEntries: 1000}
 		Scan(context.Background(), place, "", limits, Defaults(), engine.NewRun("image", "x", "test"))
 	})
+}
+
+// What hides a layer hides it for good, however often it is said.
+func TestManyMarksInOneLayer(t *testing.T) {
+	var below, top []entry
+	for i := range 4000 {
+		below = append(below, file(fmt.Sprintf("app/%d.txt", i), "x"))
+		top = append(top, file("app/.wh..wh..opq", ""))
+	}
+	top = append(top, file("app/new.py", weak), file("app/.wh..wh..opq", ""))
+	started := time.Now()
+	run := check(t, saved(t, pack(t, append(below, file("app/old.py", weak))...), pack(t, top...)), nil)
+	if got := places(run); len(got) != 1 || got[0] != "app/new.py" {
+		t.Errorf("got %v", got)
+	}
+	if spent := time.Since(started); spent > 20*time.Second {
+		t.Errorf("it took %s", spent)
+	}
+}
+
+// The files of an image are not ours, so a list in it hides nothing.
+func TestIgnoreFileOfTheImage(t *testing.T) {
+	run := check(t, saved(t, pack(t, file(".quantum-check-ignore", "*.py\n"), file("a.py", weak))), nil)
+	if len(run.Observations) != 1 || run.Observations[0].Ignored {
+		t.Errorf("got %+v", run.Observations)
+	}
+}
+
+func TestChangedListOfTheImage(t *testing.T) {
+	box := newLayout(t)
+	name := box.manifest(pack(t, file("a.py", weak)))
+	other := box.manifest(pack(t, file("b.py", weak)))
+	data, err := os.ReadFile(filepath.Join(box.folder, "blobs", "sha256", strings.TrimPrefix(other, "sha256:")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(box.folder, "blobs", "sha256", strings.TrimPrefix(name, "sha256:")), data)
+	box.index(map[string]any{"digest": name})
+	if text := gaps(check(t, box.folder, nil)); !strings.Contains(text, "1 lists of the image: the content does not match its digest") {
+		t.Errorf("gaps are %s", text)
+	}
+}
+
+func TestNamesOfAnImage(t *testing.T) {
+	for name, choices := range map[string][]string{
+		"localhost:5000/shop:1.2":       {"1.2", "localhost:5000/shop:1.2"},
+		"docker.io/library/alpine:3.20": {"3.20", "alpine:3.20", "library/alpine:3.20"},
+		"shop:latest":                   {"shop", "latest"},
+	} {
+		for _, choice := range choices {
+			if !(picture{names: []string{name}}).is(choice) {
+				t.Errorf("%s is not %s", choice, name)
+			}
+		}
+		if one := (picture{names: []string{name}}); one.is("5000/shop:1.2") || one.is("other") {
+			t.Errorf("%s has another name", name)
+		}
+	}
 }

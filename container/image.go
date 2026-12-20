@@ -24,7 +24,6 @@ const DefaultTimeout = 10 * time.Minute
 func Defaults() code.Options {
 	options := code.Defaults()
 	options.MaxEntries = DefaultLimits().MaxEntries
-	options.MaxTotalBytes = 512 << 20
 	options.MaxDepth = 100
 	options.MaxFindings = 100_000
 	options.System = true
@@ -59,7 +58,7 @@ func Scan(ctx context.Context, place, choice string, limits Limits, options code
 		return nil, err
 	}
 	defer from.close()
-	found, missing, err := pictures(ctx, from)
+	found, missing, changed, err := pictures(ctx, from)
 	if ctx.Err() != nil {
 		run.Skip(wholeImage, engine.InterruptionReason(ctx, deadline))
 		return nil, nil
@@ -86,6 +85,11 @@ func Scan(ctx context.Context, place, choice string, limits Limits, options code
 	if missing != 0 {
 		run.Limitations = append(run.Limitations, fmt.Sprintf("The file names %d more images, such as those for other platforms, whose content is not in it.", missing))
 	}
+
+	if changed != 0 {
+		run.Skip(fmt.Sprintf("%d lists of the image", changed), "the content does not match its digest, so somebody or something changed it")
+	}
+	options.NoIgnoreFile = true
 
 	scan := reader{ctx: ctx, from: from, limits: limits, options: options, run: run, tree: newTree(), layers: found[at].layers}
 	scan.join()
@@ -145,10 +149,22 @@ func (r *reader) layer(i int) string { return fmt.Sprintf("layer %d of %d", i+1,
 
 // join reads the names in all layers and puts them into one tree.
 func (r *reader) join() {
-	left := r.limits.MaxBytes
+	left, absent := r.limits.MaxBytes, 0
+	defer func() {
+		if absent != 0 {
+			r.run.Skip(fmt.Sprintf("%d of %d layers", absent, len(r.layers)), "they are not in the file")
+		}
+	}()
 	for i, name := range r.layers {
+		if !r.from.has(name) {
+			absent++
+			continue
+		}
 		entry := -1
 		err := readLayer(r.ctx, r.from, name, &left, true, func(header *tar.Header, _ io.Reader) error {
+			if r.ctx.Err() != nil {
+				return r.ctx.Err()
+			}
 			if r.tree.entries >= r.limits.MaxEntries || r.tree.names >= mostNames {
 				return errCount
 			}

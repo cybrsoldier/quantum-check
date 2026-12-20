@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -220,20 +222,26 @@ func (l *later) Read(data []byte) (int, error) {
 
 func (*later) Close() error { return nil }
 
-func readList(ctx context.Context, from box, name string, into any) error {
+// readList reads a list of the image. changed says that its digest is another
+// one than the name of the blob says.
+func readList(ctx context.Context, from box, name string, into any) (changed bool, err error) {
 	file, err := from.open(ctx, name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(stopReader{ctx, file}, longestList+1))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(data) > longestList {
-		return errors.New("the list is too long")
+		return false, errors.New("the list is too long")
 	}
-	return json.Unmarshal(data, into)
+	if want, named := strings.CutPrefix(name, "blobs/sha256/"); named {
+		digest := sha256.Sum256(data)
+		changed = hex.EncodeToString(digest[:]) != want
+	}
+	return changed, json.Unmarshal(data, into)
 }
 
 // A picture is one image of the file: its names and its layers, lowest first.
@@ -256,8 +264,17 @@ func (p picture) String() string {
 
 func (p picture) is(choice string) bool {
 	return choice == p.platform || slices.ContainsFunc(p.names, func(name string) bool {
-		_, tag, _ := strings.Cut(name, ":")
-		return name == choice || tag == choice || name == choice+":latest"
+		_, tag, _ := strings.Cut(name[strings.LastIndexByte(name, '/')+1:], ":")
+		if tag == choice {
+			return true
+		}
+		// Docker leaves out the place where its own images are.
+		for _, short := range []string{name, strings.TrimPrefix(name, "docker.io/"), strings.TrimPrefix(name, "docker.io/library/")} {
+			if short == choice || short == choice+":latest" {
+				return true
+			}
+		}
+		return false
 	})
 }
 
@@ -287,13 +304,19 @@ func blob(digest string) string {
 const deepestIndex = 4
 
 // pictures lists the images. missing counts those whose list is not in the
-// file, as when only one platform was saved.
-func pictures(ctx context.Context, from box) (found []picture, missing int, err error) {
+// file, as when only one platform was saved, and changed those whose list does
+// not match its digest.
+func pictures(ctx context.Context, from box) (found []picture, missing, changed int, err error) {
 	var saved []struct {
 		RepoTags []string
 		Layers   []string
 	}
-	if from.has("manifest.json") && readList(ctx, from, "manifest.json", &saved) == nil && len(saved) != 0 {
+	if from.has("manifest.json") {
+		if _, err := readList(ctx, from, "manifest.json", &saved); err != nil {
+			saved = nil
+		}
+	}
+	if len(saved) != 0 {
 		for _, one := range saved {
 			image := picture{names: plain(one.RepoTags)}
 			for _, layer := range one.Layers {
@@ -301,10 +324,10 @@ func pictures(ctx context.Context, from box) (found []picture, missing int, err 
 			}
 			found = append(found, image)
 		}
-		return found, 0, nil
+		return found, 0, 0, nil
 	}
 	if !from.has("index.json") {
-		return nil, 0, ErrNoImage
+		return nil, 0, 0, ErrNoImage
 	}
 	seen := map[string]bool{}
 	var walk func(list string, names []string, depth int) error
@@ -313,8 +336,12 @@ func pictures(ctx context.Context, from box) (found []picture, missing int, err 
 			Manifests []descriptor `json:"manifests"`
 			Layers    []descriptor `json:"layers"`
 		}
-		if err := readList(ctx, from, list, &index); err != nil {
+		other, err := readList(ctx, from, list, &index)
+		if err != nil {
 			return err
+		}
+		if other {
+			changed++
 		}
 		if len(index.Layers) != 0 {
 			image := picture{names: names}
@@ -352,12 +379,12 @@ func pictures(ctx context.Context, from box) (found []picture, missing int, err 
 		return nil
 	}
 	if err := walk("index.json", nil, 0); err != nil {
-		return nil, 0, ErrNoImage
+		return nil, 0, 0, ErrNoImage
 	}
 	if len(found) == 0 {
-		return nil, missing, fmt.Errorf("the image has no list of layers: %w", ErrNoImage)
+		return nil, missing, changed, fmt.Errorf("the image has no list of layers: %w", ErrNoImage)
 	}
-	return found, missing, nil
+	return found, missing, changed, nil
 }
 
 var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,254}$`)

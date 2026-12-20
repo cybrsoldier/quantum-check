@@ -244,6 +244,7 @@ What to know about the result:
 
 - Findings in folders of the system and of installed packages are listed and do not count. `--include-vendored` counts them.
 - The certificate authorities that the system trusts are one line with their number. `--list-authorities` lists each one.
+- A `.quantum-check-ignore` file inside the image is not used, because the image can come from somebody else.
 - Compiled programs and Java archives (`.jar`) are not opened.
 - Layers packed with zstd and the package database of RPM, as in Red Hat and Fedora, cannot be read. The report names them as gaps.
 - If the file holds several images, the first one is checked. Choose another with `--select linux/arm64` or its name.

@@ -37,7 +37,7 @@ func ReadBaseline(data []byte) (*Baseline, error) {
 		Coverage     Coverage       `json:"coverage"`
 		Observations *[]Observation `json:"observations"`
 	}
-	if err := json.Unmarshal(data, &earlier); err != nil || earlier.Observations == nil {
+	if err := json.Unmarshal(UTF8(data), &earlier); err != nil || earlier.Observations == nil {
 		return nil, ErrNoReport
 	}
 	out := BaselineOf(*earlier.Observations, earlier.Coverage)

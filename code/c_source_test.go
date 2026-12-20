@@ -4,8 +4,12 @@ package code
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/cybrsoldier/quantum-check/engine"
 )
 
 func TestOpenSSLInC(t *testing.T) {
@@ -23,7 +27,7 @@ func TestOpenSSLInC(t *testing.T) {
 		{"curves", "#include <openssl/ec.h>\nvoid f(void) {\n  EC_KEY *k = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);\n  EC_KEY_generate_key(k);\n  ECDSA_sign(0, d, 32, s, &l, k);\n  ECDH_compute_key(o, 32, p, k, NULL);\n}\n",
 			[]string{"3 ECC P-256 unknown at_risk", "4 ECC key_generation at_risk", "5 ECC signature at_risk", "6 ECC key_establishment at_risk"}},
 		{"keys by name", evp + "void f(void) {\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"RSA\", (size_t)2048);\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"EC\", \"P-384\");\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"X25519\");\n}\n",
-			[]string{"3 RSA key_generation at_risk", "4 ECC P-384 key_generation at_risk", "5 X25519 key_generation at_risk"}},
+			[]string{"3 RSA 2048 key_generation at_risk", "4 ECC P-384 key_generation at_risk", "5 X25519 key_generation at_risk"}},
 		{"contexts", evp + "void f(int id) {\n  EVP_PKEY_CTX_new_id(EVP_PKEY_ED25519, NULL);\n  EVP_PKEY_CTX_new_from_name(NULL, \"DH\", NULL);\n  EVP_PKEY_CTX_new_id(id, NULL);\n  EVP_PKEY_CTX_new_id(EVP_PKEY_HMAC, NULL);\n  EVP_PKEY_CTX_set_rsa_keygen_bits(c, 3072);\n}\n",
 			[]string{"3 Ed25519 signature at_risk", "4 DH key_establishment at_risk", "5 unknown unknown", "7 RSA 3072 key_generation at_risk"}},
 		{"new methods", evp + "void f(void) {\n  EVP_PKEY_Q_keygen(NULL, NULL, \"ML-KEM-768\");\n  EVP_PKEY_CTX_new_from_name(NULL, \"ML-DSA-65\", NULL);\n  EVP_PKEY_CTX_new_id(EVP_PKEY_SLH_DSA_SHA2_128S, NULL);\n  EVP_KEM_fetch(NULL, \"X25519MLKEM768\", NULL);\n  EVP_PKEY_Q_keygen(NULL, NULL, \"X25519\");\n}\n",
@@ -116,6 +120,74 @@ func TestCCommentsAndNames(t *testing.T) {
 	for name := range cCalls {
 		if len(name) >= longestName {
 			t.Errorf("%s is too long", name)
+		}
+	}
+}
+
+// What the arguments say in less common forms.
+func TestCArgumentsInOtherForms(t *testing.T) {
+	const c = "#include <openssl/evp.h>\n#include <mbedtls/rsa.h>\n#include <wolfssl/wolfcrypt/ecc.h>\n#include <bcrypt.h>\nvoid f(void) {\n"
+	for text, want := range map[string][]string{
+		"HMAC(old ? EVP_sha1() : EVP_sha256(), k, n, d, l, o, NULL);":                                                            {"SHA-1 unknown unknown"},
+		"HMAC(EVP_sha1(), k, n, d, l, o, NULL);":                                                                                 {"SHA-1 mac at_risk"},
+		"HMAC((const EVP_MD *)EVP_sha1(), k, n, d, l, o, NULL);":                                                                 {"SHA-1 mac at_risk"},
+		"mbedtls_rsa_pkcs1_sign(&rsa, rng, &c, MBEDTLS_RSA_PRIVATE, MBEDTLS_MD_SHA1, 20, h, s);":                                 {"RSA signature at_risk", "SHA-1 signature at_risk"},
+		"mbedtls_rsa_pkcs1_sign(&rsa, rng, &c, MBEDTLS_MD_SHA1, 20, h, s);":                                                      {"RSA signature at_risk", "SHA-1 signature at_risk"},
+		"wc_ecc_make_key(&r, 66, &e);":                                                                                           {"ECC 521 key_generation at_risk"},
+		"BCryptOpenAlgorithmProvider(&h, BCRYPT_SHA1_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG | BCRYPT_HASH_REUSABLE_FLAG);": {"SHA-1 mac at_risk"},
+		"HMAC_Init(ctx({" + strings.Repeat("g(1), ", 400) + "}), k[f(1, 2)], (n), EVP_sha1());":                                  {"SHA-1 mac at_risk"},
+		"EVP_SignFinal(c, s, &n, k);":                                                                                            {"signature unknown"},
+	} {
+		run := scanFiles(t, map[string]string{"a.c": c + text + "\n}\n"}, Defaults())
+		got := []string{}
+		for _, item := range run.Observations {
+			size := ""
+			if item.Bits != 0 {
+				size = strconv.Itoa(item.Bits)
+			}
+			got = append(got, strings.Join(strings.Fields(strings.Join([]string{item.Algorithm, size, item.Purpose, item.Result}, " ")), " "))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s gives %q, want %q", text, got, want)
+		}
+	}
+}
+
+// With only a header of the project, the method of a call is still shown.
+func TestCWithOwnHeader(t *testing.T) {
+	for text, want := range map[string]string{
+		"BCryptOpenAlgorithmProvider(&h, BCRYPT_RSA_ALGORITHM, NULL, 0);": "RSA", "CryptGenKey(p, CALG_RSA_KEYX, 0, &k);": "RSA",
+		"EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);": "RSA", "OQS_KEM_new(OQS_KEM_alg_ml_kem_768);": "ML-KEM", "MD5_Init(&c);": "",
+	} {
+		run := scanFiles(t, map[string]string{"a.c": "#include \"pch.h\"\nvoid f(void) {\n" + text + "\n}\n"}, Defaults())
+		got := ""
+		for _, item := range run.Observations {
+			if got = item.Algorithm; item.Result != engine.Unknown {
+				t.Errorf("%s is %s", text, item.Result)
+			}
+		}
+		if got != want {
+			t.Errorf("%s gives %q", text, got)
+		}
+	}
+}
+
+func TestPHPKeysOfOtherKinds(t *testing.T) {
+	for text, want := range map[string]string{
+		"openssl_pkey_new(['ed25519' => ['priv_key' => $k]]);":      "Ed25519 key_loading at_risk",
+		"openssl_pkey_new(['x25519' => ['priv_key' => $k]]);":       "X25519 key_loading at_risk",
+		"openssl_pkey_new([...$more, 'private_key_bits' => 2048]);": " key_generation unknown",
+		"openssl_pkey_new(['private_key_bits' => 2048]);":           "RSA key_generation at_risk",
+		"\\phpseclib3\\Crypt\\PublicKeyLoader::load($pem);":         " key_loading unknown",
+		"\\Firebase\\JWT\\JWT::encode($p, $k, self::ALG);":          " signature unknown",
+	} {
+		run := scanFiles(t, map[string]string{"a.php": "<?php\n" + text + "\n"}, Defaults())
+		if len(run.Observations) != 1 {
+			t.Errorf("%s gives %+v", text, run.Observations)
+			continue
+		}
+		if item := run.Observations[0]; item.Algorithm+" "+item.Purpose+" "+item.Result != want {
+			t.Errorf("%s gives %s %s %s", text, item.Algorithm, item.Purpose, item.Result)
 		}
 	}
 }

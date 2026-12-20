@@ -34,6 +34,7 @@ var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
 const (
 	defaultTimeout               = 15 * time.Second
+	defaultCodeTimeout           = time.Minute // A large project has many files to read.
 	defaultJavaScriptFileTimeout = 5 * time.Second
 	defaultInterruptCleanup      = 50 * time.Millisecond
 	defaultExpiryDays            = 30
@@ -233,8 +234,11 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	output.register(flags)
 	var listed fileList
 	timeout := defaultTimeout
-	if mode == "mail" {
+	switch mode {
+	case "mail":
 		timeout = defaultMailTimeout
+	case "code":
+		timeout = defaultCodeTimeout
 	}
 	jsTimeout := defaultJavaScriptFileTimeout
 	cleanup := defaultInterruptCleanup

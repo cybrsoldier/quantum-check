@@ -319,6 +319,44 @@ func (s *boundSource) callArguments(position int, all bool) []sourceArgument {
 	return list
 }
 
+type openBracket struct {
+	end  int
+	call bool // It opens the arguments of a call to judge.
+}
+
+// bracket keeps where each bracket in the arguments of a call ends, so values
+// never reads the same calls inside calls again.
+func (s *boundSource) bracket(token sourceToken) {
+	switch token.kind {
+	case '(', '[', '{':
+		last := len(s.calls) - 1
+		s.open = append(s.open, openBracket{token.end, last >= 0 && s.calls[last].arguments == token.end})
+	case ')', ']', '}':
+		last := len(s.open) - 1
+		if last > 0 && s.open[last-1].call {
+			s.closes[s.open[last].end] = token.end
+		}
+		s.open = s.open[:max(0, last)]
+	}
+}
+
+// cast goes past the rest of a cast in C, as in (size_t)2048. It says if there
+// was one right before a name, a number or a text.
+func (c *sourceCursor) cast() bool {
+	for words := 0; words < 8; words++ {
+		switch token := c.next(); {
+		case token.kind == wordToken:
+		case token.kind == '*' && words != 0:
+		case token.kind == ')' && words != 0:
+			next := c.peek().kind
+			return next == wordToken || next == stringToken
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // values reads the arguments of a call in C or PHP up to the one at last. Of
 // that one only the start is read, so calls inside calls stay cheap.
 func (s *boundSource) values(position, last int) []sourceArgument {
@@ -336,6 +374,13 @@ func (s *boundSource) values(position, last int) []sourceArgument {
 		}
 		if c.language == "php" && token.kind == '.' && c.peek().kind == wordToken {
 			token = c.next() // \OPENSSL_ALGO_SHA1
+		}
+		if c.language == "c" && token.kind == '(' {
+			if look := c; look.cast() {
+				c = look
+				token = c.next()
+				value.start = token.start
+			}
 		}
 		if next := c.peek(); c.language == "c" && token.kind == wordToken && next.kind == stringToken && next.start == token.end {
 			token = c.next() // L"RSA"
@@ -363,17 +408,18 @@ func (s *boundSource) values(position, last int) []sourceArgument {
 		if len(list) == last {
 			return append(list, value)
 		}
-		nested := 0
-		if strings.IndexByte("([{", token.kind) >= 0 {
-			nested = 1
-		}
-		for c.peek().kind != 0 && (nested != 0 || c.peek().kind != ',' && c.peek().kind != ')') {
-			switch c.next().kind {
-			case '(', '[', '{':
-				nested++
-			case ')', ']', '}':
-				nested = max(0, nested-1)
+		for {
+			if strings.IndexByte("([{", token.kind) >= 0 {
+				end, closed := s.closes[token.end]
+				if !closed {
+					end = len(c.text)
+				}
+				c.pos, c.peeked = end, false
 			}
+			if kind := c.peek().kind; kind == 0 || kind == ',' || kind == ')' {
+				break
+			}
+			token = c.next()
 		}
 		list = append(list, value)
 		if !c.accept(',') {

@@ -41,13 +41,22 @@ func TestComposerLock(t *testing.T) {
 	}
 }
 
+// A library can also belong to a part that is chosen when building.
+func TestVcpkgFeatures(t *testing.T) {
+	items, _, gap := scanVcpkgContext(context.Background(), []byte(`{"dependencies": ["openssl"], "features": {"tls": {"dependencies": ["mbedtls", "openssl"]}, "a": {}}}`), 10)
+	if gap != "" {
+		t.Fatal(gap)
+	}
+	assertManifestItems(t, items, "vcpkg_manifest", "declared", []string{"openssl ", "mbedtls "})
+}
+
 func TestVcpkgManifest(t *testing.T) {
 	items, overflow, gap := scanVcpkgContext(context.Background(), []byte(`{"name": "shop", "dependencies": ["openssl", "zlib", {"name": "mbedtls", "version>=": "3.6.2"}, 3, {"host": true}]}`), 10)
 	if overflow || gap != "" {
 		t.Fatal(gap)
 	}
 	assertManifestItems(t, items, "vcpkg_manifest", "declared", []string{"openssl ", "mbedtls 3.6.2"})
-	if items, overflow, _ = scanVcpkgContext(context.Background(), []byte(`{"dependencies": ["openssl", "openssl", "openssl"]}`), 1); len(items) != 1 || !overflow {
+	if items, overflow, _ = scanVcpkgContext(context.Background(), []byte(`{"dependencies": ["openssl", "mbedtls", "openssl"]}`), 1); len(items) != 1 || !overflow {
 		t.Errorf("%+v", items)
 	}
 }

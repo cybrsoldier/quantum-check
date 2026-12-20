@@ -189,6 +189,9 @@ func shareOf(run *engine.Run, credit bool) shared {
 		}
 		counts[part]++
 		one := group{Method: methodWords(item), Use: purposeWords[item.Purpose], Why: sentence(item.Reason), Replace: item.ReplaceWith}
+		if item.RuleSource != "" {
+			one.Why = strings.TrimSuffix(one.Why, ".") + ". " + sentence(ruleNote(item))
+		}
 		key := strings.Join([]string{part, one.Method, one.Use, one.Why, one.Replace}, "\x00")
 		at, known := index[key]
 		if !known {

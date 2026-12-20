@@ -5,6 +5,7 @@ package code
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -103,12 +104,19 @@ func scanVcpkgContext(ctx context.Context, raw []byte, limit int) ([]engine.Obse
 	}
 	var project struct {
 		Dependencies []json.RawMessage `json:"dependencies"`
+		Features     map[string]struct {
+			Dependencies []json.RawMessage `json:"dependencies"`
+		} `json:"features"`
 	}
 	if json.Unmarshal(raw, &project) != nil {
 		return nil, false, "vcpkg.json is invalid"
 	}
 	var items []engine.Observation
-	for _, value := range project.Dependencies {
+	asks, once := project.Dependencies, map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(project.Features)) {
+		asks = append(asks, project.Features[name].Dependencies...)
+	}
+	for _, value := range asks {
 		var asked struct {
 			Name    string `json:"name"`
 			Version string `json:"version>="`
@@ -116,7 +124,8 @@ func scanVcpkgContext(ctx context.Context, raw []byte, limit int) ([]engine.Obse
 		if json.Unmarshal(value, &asked.Name) != nil && json.Unmarshal(value, &asked) != nil {
 			continue
 		}
-		if slices.Contains(vcpkgPackages, asked.Name) {
+		if slices.Contains(vcpkgPackages, asked.Name) && !once[asked.Name+asked.Version] {
+			once[asked.Name+asked.Version] = true
 			items = append(items, declaredDependency("vcpkg_manifest", asked.Name, asked.Version, "declared"))
 		}
 		if len(items) > limit {

@@ -172,3 +172,34 @@ func TestReadOtherFiles(t *testing.T) {
 		t.Errorf("%q", text.String())
 	}
 }
+
+// PowerShell writes UTF-16, and some tools leave the zone out of a time.
+func TestReadOtherForms(t *testing.T) {
+	const other = `{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"timestamp":"2026-03-04T05:06:07"},"components":[{"type":"cryptographic-asset","name":"RSA-2048","cryptoProperties":{"assetType":"algorithm"}}]}`
+	wide := []byte{0xff, 0xfe}
+	for _, letter := range []byte(other) {
+		wide = append(wide, letter, 0)
+	}
+	for _, data := range [][]byte{[]byte(other), []byte("\xef\xbb\xbf" + other), wide} {
+		side, err := Read(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if side.Made.Year() != 2026 || len(side.found) != 1 {
+			t.Errorf("made %s with %d findings", side.Made, len(side.found))
+		}
+	}
+}
+
+// An inventory has no entry for a finding without a method.
+func TestCompareWithoutAMethod(t *testing.T) {
+	run := runWith(rsa("a.py", 3, 2048, "k1"), engine.Observation{Source: "c_source", Kind: "INFERRED", Purpose: "signature", Locator: "b.c", Line: 4, Result: engine.Unknown, Reason: "x", MatchKey: "k2"})
+	for _, sides := range [][2]*Side{{report(t, run), inventory(t, run)}, {inventory(t, run), report(t, run)}} {
+		result := Compare(sides[0], sides[1])
+		expect(t, result, 0, 0, 0, 1, 0)
+		if !strings.Contains(strings.Join(result.Notes, " "), "1 findings of the report name no method") {
+			t.Errorf("notes are %q", result.Notes)
+		}
+	}
+	expect(t, Compare(report(t, run), report(t, run)), 0, 0, 0, 2, 0)
+}

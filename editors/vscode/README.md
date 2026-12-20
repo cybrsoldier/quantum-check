@@ -17,7 +17,7 @@ Findings at risk are shown as warnings in the editor and in the Problems panel. 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `quantumCheck.program` | `quantum-check` | The name of the program in your PATH, or its full path. A project cannot change this setting. |
-| `quantumCheck.arguments` | none | More arguments, one in each entry, such as `--timeout` and `5m` |
+| `quantumCheck.arguments` | none | More arguments, one in each entry, such as `--timeout` and `5m`. Only your own settings can set it, not a folder you open |
 | `quantumCheck.checkOnSave` | off | Checks a file each time you save it. Needs version 0.9.0 or later of the program. |
 | `quantumCheck.showUnknown` | off | Also shows what the check cannot judge, as information |
 

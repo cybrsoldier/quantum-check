@@ -70,6 +70,7 @@ func plain(text string) string {
 }
 
 func Read(data []byte) (*Side, error) {
+	data = engine.UTF8(data)
 	var kind struct {
 		Format       string          `json:"bomFormat"`
 		Observations json.RawMessage `json:"observations"`
@@ -145,7 +146,7 @@ func certificateOf(connection int, key string, bits int, notAfter string) Findin
 
 type document struct {
 	Metadata struct {
-		Timestamp time.Time       `json:"timestamp"`
+		Timestamp string          `json:"timestamp"`
 		Tools     json.RawMessage `json:"tools"`
 	} `json:"metadata"`
 	Components []part     `json:"components"`
@@ -214,6 +215,16 @@ func toolOf(raw json.RawMessage) (name, version string) {
 	return old[0].Name, old[0].Version
 }
 
+// timeOf reads a time. Some tools leave out the zone.
+func timeOf(text string) time.Time {
+	for _, form := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
+		if made, err := time.Parse(form, text); err == nil {
+			return made
+		}
+	}
+	return time.Time{}
+}
+
 func readInventory(data []byte) (*Side, error) {
 	var doc document
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -221,7 +232,7 @@ func readInventory(data []byte) (*Side, error) {
 	}
 	facts := own(doc.Properties)
 	name, version := toolOf(doc.Metadata.Tools)
-	side := &Side{Format: "other_inventory", Tool: strings.TrimSpace(name + " " + version), Made: doc.Metadata.Timestamp, Mode: facts["mode"], Rules: facts["rules"],
+	side := &Side{Format: "other_inventory", Tool: strings.TrimSpace(name + " " + version), Made: timeOf(doc.Metadata.Timestamp), Mode: facts["mode"], Rules: facts["rules"],
 		unread: func(string) bool { return false }, looks: func(string) bool { return true }}
 	ours := name == "quantum-check" && facts["mode"] != ""
 	if ours {

@@ -24,6 +24,7 @@ type node struct {
 	link     string // Of a symbolic link.
 	other    bool   // A device and the like.
 	layer    int    // The layer that put it here, or that names this folder.
+	cleared  int    // The layer that hid everything below, plus one.
 	from     int    // The layer and the entry with the content of a file.
 	entry    int
 	size     int64
@@ -127,6 +128,10 @@ func (n *node) put(name string, child *node) {
 
 // hide takes away what lower layers put into a folder.
 func (n *node) hide(layer int) {
+	if n.cleared == layer+1 {
+		return // What is here now is from this layer.
+	}
+	n.cleared = layer + 1
 	for name, child := range n.children {
 		if child.hidden(layer) {
 			delete(n.children, name)

@@ -235,3 +235,14 @@ func TestWebCryptoPurposes(t *testing.T) {
 		{"a MAC", "await crypto.subtle.sign({ name: 'HMAC', hash: 'SHA-1' }, k, d);\nawait crypto.subtle.sign({ hash: 'SHA-1', name: 'HMAC' }, k, d);\n", []string{"1 SHA-1 mac", "2 SHA-1 mac"}},
 	})
 }
+
+// A default is a value, and a type without brackets ends with its statement.
+func TestDefaultsAreUses(t *testing.T) {
+	const jwt = "import jwt from 'jsonwebtoken'\n"
+	checkNames(t, "a.ts", []boundCase{
+		{"a default", jwt + "function verify(t, k, { algorithms = ['RS256'] } = {}) { return jwt.verify(t, k, { algorithms }) }\nexport function issue(p: P, alg = 'ES256') {}\n",
+			[]string{"2 RSA signature", "3 ECC P-256 signature"}},
+		{"a type and an object", jwt + "type UserId = string\nconst options = { algorithm: 'RS256' }\nfor (const type of types) { use({ alg: 'ES256' }) }\n",
+			[]string{"3 RSA signature", "4 ECC P-256 signature"}},
+	})
+}

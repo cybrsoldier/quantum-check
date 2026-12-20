@@ -158,8 +158,6 @@ func googleKey(name string) []configuredFinding {
 	switch name {
 	case "EC_SIGN_ED25519":
 		return configuredClassical("Ed25519", "", 0, "signature")
-	case "KEM_ECDH_P256", "KEM_ECDH_P384":
-		return keyOfCurve(name[len("KEM_ECDH_"):], "key_establishment")
 	case "KEM_XWING": // ML-KEM-768 together with X25519.
 		return configuredNewMethod("ML-KEM-768")
 	case "ML_KEM_768", "ML_KEM_1024":
@@ -194,6 +192,11 @@ var elbPolicies = func() map[string]tlsPolicy {
 		"TLS-1-1-2017-01":     {lowest: "1.1"},
 		"TLS-1-2-2017-01":     {lowest: "1.2"},
 		"TLS-1-2-Ext-2018-06": {lowest: "1.2"},
+		"FS-2018-06":          {lowest: "1.0"},
+		"FS-1-1-2019-08":      {lowest: "1.1"},
+		"FS-1-2-2019-08":      {lowest: "1.2"},
+		"FS-1-2-Res-2019-08":  {lowest: "1.2"},
+		"FS-1-2-Res-2020-10":  {lowest: "1.2"},
 
 		"TLS13-1-3-RFC9151-FIPS-2023-07":           {lowest: "1.3"},
 		"TLS13-1-2-RFC9151-FIPS-2023-07":           {lowest: "1.2"},
@@ -237,6 +240,9 @@ var tlsPolicies = map[string]map[string]tlsPolicy{
 		"TLS_1_0": {lowest: "1.0"}, "TLS_1_2": {lowest: "1.2"},
 		"SecurityPolicy_TLS13_1_3_2025_09":              {lowest: "1.3"},
 		"SecurityPolicy_TLS13_1_3_FIPS_2025_09":         {lowest: "1.3"},
+		"SecurityPolicy_TLS13_2025_EDGE":                {lowest: "1.3"},
+		"SecurityPolicy_TLS12_PFS_2025_EDGE":            {lowest: "1.2"},
+		"SecurityPolicy_TLS12_2018_EDGE":                {lowest: "1.2"},
 		"SecurityPolicy_TLS13_1_2_2021_06":              {lowest: "1.2"},
 		"SecurityPolicy_TLS13_1_2_PQ_2025_09":           {lowest: "1.2", hybrid: "X25519MLKEM768"},
 		"SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09":       {lowest: "1.2", hybrid: "X25519MLKEM768"},

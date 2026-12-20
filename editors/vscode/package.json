@@ -48,7 +48,7 @@
           "type": "array",
           "items": { "type": "string" },
           "default": [],
-          "scope": "resource",
+          "scope": "machine",
           "description": "More arguments for quantum-check code, one in each entry, such as --timeout and 5m."
         },
         "quantumCheck.checkOnSave": {

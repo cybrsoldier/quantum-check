@@ -77,6 +77,8 @@ var phpCalls = func() map[string]cCall {
 		add("new "+library, "TripleDES", weakCipher("3DES"), "", 0)
 		add("new "+library, "RC4", weakCipher("RC4"), "", 0)
 	}
+	add(phpseclib3+"publickeyloader.", "load loadPrivateKey loadPublicKey loadParameters",
+		sourceRule{purpose: engine.KeyLoading, result: engine.Unknown, reason: methodOfKey}, "", 0)
 	add(phpTokens+"jwt.", "encode sign", cFromArguments, "token", 2)
 	add("new "+phpTokens, "Key", cFromArguments, "token", 1)
 	return calls
@@ -95,13 +97,14 @@ var phpArguments = map[string]string{
 // collectPHP reads the source once, and keeps what use imports, the functions
 // that the file has itself and the calls to judge.
 func (s *boundSource) collectPHP() {
-	s.calls, s.hidden = nil, map[string]bool{}
+	s.calls, s.hidden, s.closes = nil, map[string]bool{}, map[int]int{}
 	s.php = phpState{classes: map[string]string{}, functions: map[string]string{}, twice: map[string]bool{}}
 	previous, last := sourceToken{kind: ';'}, ""
 	var classes []bool // For each open brace, if it holds a class.
 	class := false
 	for {
 		token := s.next()
+		s.bracket(token)
 		switch token.kind {
 		case 0:
 			return
@@ -351,6 +354,9 @@ func (s *boundSource) phpArgumentRules(call sourceCall, known cCall, arguments [
 	case "curve":
 		return []sourceRule{phpCurve(rule, text)}
 	case "token":
+		if given && (text == "" || !value.quoted) {
+			return []sourceRule{{purpose: "signature", result: engine.Unknown, reason: jsArgumentComputed}}
+		}
 		return phpToken(text)
 	case "size":
 		rule.bits = cNumber(text)
@@ -398,12 +404,15 @@ func (s *boundSource) phpKey(value sourceArgument, given bool) []sourceRule {
 	if !listed {
 		return []sourceRule{{purpose: "key_generation", result: engine.Unknown, reason: jsArgumentComputed}}
 	}
-	for _, kind := range []string{"rsa", "dsa"} {
+	for _, kind := range []string{"rsa", "dsa", "ed25519", "ed448", "x25519", "x448"} {
 		if _, numbers := options[kind]; numbers {
 			return cKey(kind, engine.KeyLoading) // The numbers of a key that exists.
 		}
 	}
 	kind, chosen := options["private_key_type"]
+	if _, open := options[phpOpen]; open && !chosen {
+		return []sourceRule{{purpose: "key_generation", result: engine.Unknown, reason: jsArgumentComputed}}
+	}
 	for _, other := range []string{"dh", "ec"} {
 		if _, numbers := options[other]; numbers && !chosen {
 			kind, chosen = other, true
@@ -425,6 +434,9 @@ func (s *boundSource) phpKey(value sourceArgument, given bool) []sourceRule {
 	}
 	return rules
 }
+
+// phpOpen stands for entries of an array that the source does not name.
+const phpOpen = "..."
 
 // phpOptions reads an array in the source, as in ['private_key_bits' => 2048].
 // A value that is not plain is empty. It gives false for anything else.
@@ -454,6 +466,8 @@ func (s *boundSource) phpOptions(position int) (map[string]string, bool) {
 				text = ""
 			}
 			options[strings.ToLower(key)] = text
+		} else {
+			options[phpOpen] = "" // ...$more or $name => $value
 		}
 		for nested := 0; c.peek().kind != 0; {
 			kind := c.peek().kind

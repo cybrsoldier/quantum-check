@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -163,9 +164,16 @@ func (o *yamlObject) findings(work *parseWork, helm bool, add func([]configuredF
 		}
 	}
 	named := false
-	for _, setting := range o.settings {
+	for i, setting := range o.settings {
 		if !work.more() {
 			return
+		}
+		if setting.text == "--tls-min-version" || setting.text == "--tls-cipher-suites" {
+			// The value can be the next entry of the list.
+			if i+1 < len(o.settings) && o.settings[i+1].key == setting.key && o.settings[i+1].block == setting.block {
+				setting.computed = o.settings[i+1].computed
+				setting.text += "=" + o.settings[i+1].text
+			}
 		}
 		add(o.judge(work, helm, certificate, setting, sizes), setting.line)
 		named = named || setting.key == "algorithm" && setting.parent == "privateKey"
@@ -238,6 +246,9 @@ func (o *yamlObject) judge(work *parseWork, helm, certificate bool, setting yaml
 		return fromDirective(work, "ssl_ecdh_curve", text)
 	case key == "args" || key == "command":
 		// The options of the parts of Kubernetes itself.
+		if setting.computed && strings.HasPrefix(text, "--tls-min-version=") {
+			return unknownTLS(configuredElsewhere)
+		}
 		if version, found := strings.CutPrefix(text, "--tls-min-version="); found {
 			return minimumTLS(version)
 		}
@@ -279,7 +290,7 @@ func scanKubernetesContext(helm bool) func(context.Context, []byte, int) ([]engi
 		switch {
 		case ctx.Err() != nil:
 			return items, overflow, sourceDeadlineGap
-		case reader.broken && !overflow:
+		case reader.lost() && !overflow:
 			return items, false, kubernetesGap
 		}
 		return items, overflow, ""
@@ -300,12 +311,29 @@ type yamlReader struct {
 	blocks   int
 	comments [][2]int
 	broken   bool
+	brokenAt int // Where the part starts that could not be read.
 }
 
 func newYAMLReader(ctx context.Context, content []byte) *yamlReader {
 	reader := &yamlReader{text: bytes.TrimPrefix(content, []byte(settingsBOM)), line: 1, work: &parseWork{ctx: ctx}}
 	reader.document()
 	return reader
+}
+
+// fail gives up on the rest of the file. The line where it starts can have the
+// name of the setting.
+func (r *yamlReader) fail(start int) {
+	r.broken, r.brokenAt = true, bytes.LastIndexByte(r.text[:start], '\n')+1
+	r.pos = len(r.text)
+}
+
+// yamlHints are in the names of all settings that are read.
+var yamlHints = [][]byte{[]byte("ssl-"), []byte("tls"), []byte("TLS"), []byte("minVersion"), []byte("minProtocolVersion"), []byte("ipherSuites"), []byte("private-key"),
+	[]byte("privateKey"), []byte("curvePreferences"), []byte("cert-manager.io")}
+
+// lost says if the part that could not be read can hold a setting.
+func (r *yamlReader) lost() bool {
+	return r.broken && slices.ContainsFunc(yamlHints, func(hint []byte) bool { return bytes.Contains(r.text[r.brokenAt:], hint) })
 }
 
 func (r *yamlReader) newObject() *yamlObject {
@@ -366,7 +394,7 @@ func (r *yamlReader) comment() {
 func (r *yamlReader) template() {
 	end := bytes.Index(r.text[r.pos:], []byte("}}"))
 	if end < 0 {
-		r.pos, r.broken = len(r.text), true
+		r.fail(r.pos)
 		return
 	}
 	r.line += bytes.Count(r.text[r.pos:r.pos+end], []byte("\n"))
@@ -532,7 +560,7 @@ func (r *yamlReader) quoted() (text string, computed bool) {
 			r.line++
 		}
 	}
-	r.pos, r.broken = len(r.text), true // Also after a backslash at the end.
+	r.fail(start) // Also after a backslash at the end.
 	return "", true
 }
 
@@ -570,6 +598,9 @@ func (r *yamlReader) save(text string, computed bool, line int) {
 		} else {
 			level.object.version = true
 		}
+	}
+	if level.key == "<<" || computed && (level.key == "privateKey" || level.key == "spec") {
+		level.object.templated = true // Settings come from another place.
 	}
 	if !yamlWanted(level.key) {
 		return
@@ -615,9 +646,54 @@ func (r *yamlReader) value(parent int) {
 		return
 	}
 	alias := r.at(0) == '*'
+	comments := len(r.comments)
 	text, computed := r.plain(false)
+	if !computed && !alias && len(r.comments) == comments {
+		text = r.more(text, parent)
+	}
 	r.save(text, computed || alias, line)
 }
+
+// more adds the lines that plain text goes on with. They are indented more than
+// its parent, and a bracket or a quote in them is only text.
+func (r *yamlReader) more(text string, parent int) string {
+	if parent < 0 {
+		return text
+	}
+	for r.work.more() {
+		lineEnd, line := r.pos, r.line
+		indent := 0
+		for r.pos < len(r.text) && r.work.more() { // Past empty lines.
+			r.nextLine()
+			if indent = r.blanks(); !r.lineIsBlank() || r.pos >= len(r.text) {
+				break
+			}
+		}
+		start := r.pos
+		if r.pos >= len(r.text) || indent <= parent || r.at(0) == '#' || r.starts("{{") || r.named() {
+			r.pos, r.line = lineEnd, line
+			return text
+		}
+		r.toLineEnd()
+		if len(text) < longestYAMLText {
+			text += " " + string(bytes.TrimSpace(r.text[start:r.pos]))
+		}
+	}
+	return text
+}
+
+// named says if a line starts with a name and a colon. In plain text of more
+// lines that is an error, so it is read as a setting.
+func (r *yamlReader) named() bool {
+	pos, line := r.pos, r.line
+	broken, at := r.broken, r.brokenAt
+	_, found := r.key()
+	r.pos, r.line, r.broken, r.brokenAt = pos, line, broken, at
+	return found
+}
+
+// Longer text than this is no list of ciphers or curves.
+const longestYAMLText = 64 << 10
 
 // ending finds a comment after a value.
 func (r *yamlReader) ending() {
@@ -701,7 +777,7 @@ func (r *yamlReader) textBlock(parent int) {
 // flow reads {name: value} and [value], which can have more than one line and
 // can be a whole document in the form of JSON.
 func (r *yamlReader) flow() {
-	base := len(r.levels)
+	base, start := len(r.levels), r.pos
 	const inside = int(^uint(0) >> 1)
 	var open []bool // True for a list.
 	var marks []int // How many levels there were before each bracket.
@@ -767,7 +843,9 @@ func (r *yamlReader) flow() {
 			r.save(text, computed, line)
 		}
 	}
-	r.broken = r.broken || r.pos >= len(r.text)
+	if r.broken || r.pos >= len(r.text) {
+		r.fail(start)
+	}
 }
 
 // yamlComments gives where the comments are, for the marks in them.
