@@ -125,6 +125,13 @@ type Observation struct {
 	Risks      []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
 	Reason     string    `json:"reason"`
 
+	// RuleSource names the rule file of a finding that no rule of Quantum Check
+	// made, from --rules.
+	RuleSource string `json:"rule_source,omitempty"`
+
+	// Authority says that a certificate is for a certificate authority.
+	Authority bool `json:"-"`
+
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
 	ReplaceWith  string `json:"replace_with,omitempty"`

@@ -257,13 +257,16 @@ func rustLibrary(path string) bool {
 	return rustCrates[crate]
 }
 
+// crate says if a name is a crate that a rule is about.
+func (s *boundSource) crate(name string) bool { return rustCrates[name] || s.more.roots[name] }
+
 // rustBind keeps a name from a use declaration. A name of a crate, or of a
 // cue, that stands for something else gives the file a second meaning.
 func (s *boundSource) rustBind(name, path string) {
 	if name == "_" {
 		return // use sha1::Digest as _;
 	}
-	if !rustLibrary(path) && (rustCrates[name] || cueOwners["rust"][name]) {
+	if !s.library(path) && (s.crate(name) || cueOwners["rust"][name]) {
 		s.hidden[name] = true
 	}
 	s.bind(name, path)
@@ -403,7 +406,7 @@ func (rustNames) see(s *boundSource, token sourceToken, at place) {
 	}
 	switch at.last {
 	case "mod", "struct", "enum", "union", "trait", "type", "fn", "const", "static":
-		if s.imported(at.word) || rustCrates[at.word] || cueOwners["rust"][at.word] {
+		if s.imported(at.word) || s.crate(at.word) || cueOwners["rust"][at.word] {
 			s.hidden[at.word] = true
 		}
 	}

@@ -14,6 +14,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--javascript-file-timeout` | 5 seconds | Time allowed per supervised JavaScript file within the overall scan deadline. Zero selects the default. | Local code checks with JavaScript input |
 | `--max-ignore-wildcards` | 10,000 | Patterns with a wildcard that are used from `.quantum-check-ignore`. Each one is tried on every file, so a very long list takes time. Patterns without a wildcard are not limited. Further ones are left out with a note. Zero selects the default. | Local code checks with an ignore file |
 | `--show-paths` | Off | Include eligible relative source paths in local reports and CBOM exports. | Local code checks |
+| `--rules` | None | A file with rules for more libraries, see [rules.md](rules.md). Can be given more than once. A file that cannot be used gives a warning, and the check goes on without it. | Code and image checks |
 | `--expiry-days` | 30 | A certificate that ends within this many days is noted in the report. The result of the finding does not change. | Local code and website checks |
 | `--cbom` | Off | Save the inventory to a new CycloneDX 1.7 file. In a text report, the last line counts the filled fields of the CERT-In list. | Local code and website checks |
 | `--certificate-names` | Off | Add the subject and the issuer of each certificate to the JSON report and the inventory, up to 1,000 printable characters each. They can show people and internal server names. | Local code checks with certificates |
@@ -31,6 +32,22 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--authorized` | Off | Say that you own the site or have permission to check it. Without it no connection is made. | Website checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
 
+## Image checks
+
+`quantum-check image` takes the settings of a local code check, and these. Some defaults are larger, because an image holds a whole system. Reaching a limit leaves a gap in the report, and the check goes on with what was read.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--max-image-bytes` | 64 GiB | Bytes of all layers after unpacking, which also ends a layer that unpacks without end. Zero selects the default. |
+| `--max-image-entries` | 1,000,000 | Files, folders and links in all layers together. Zero selects the default. |
+| `--select` | The first image | The name, tag or platform of the image to check, such as `shop:1` or `linux/arm64`, when the file holds several. |
+| `--list-authorities` | Off | List every certificate authority that the system trusts. Without it the report gives only their number and methods. |
+| `--timeout` | 10 minutes | Overall time of the check. Layers are read twice. |
+| `--max-entries` | 1,000,000 | Entries examined in the joined image. |
+| `--max-total-bytes` | 512 MiB | Bytes of all files that are kept in memory to be checked. Files that nothing is looked for in are not kept. |
+| `--max-depth` | 100 | Folder depth in the image. |
+| `--max-findings` | 100,000 | Observations kept in the report. |
+
 ## Fixed checks and representation limits
 
 | Control | Bound and reason | Who it affects |
@@ -46,6 +63,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | SARIF output | Levels are warning or note, and severities are below 7, so GitHub code scanning does not stop a change with its default settings. The destination must be a new file. | Local callers saving a SARIF file and users of the GitHub Action |
 | Ignore file and marks | `.quantum-check-ignore` is read up to `--max-file-bytes`, and a line of more than 64 KiB ends the reading with a note. A reason is kept up to 200 characters, printable characters only. Patterns starting with `!` are not supported. Of the lines that cannot be used, the first 20 are named in the report and the rest are counted. These keep the report readable and the matching simple. | Local code checks |
 | Small RSA keys | Below 2048 bits, following NIST SP 800-131A. The size of a key is read from certificates and public key files, and from source code where the call gives it as a plain number. | Local code checks on certificate and key inputs |
+| Names in an image | A name of more than 4,096 bytes, one with `..` in it and one that leads through more than 40 links are left out, as Linux would refuse them. The names of all files together can take 512 MiB, and one list of layers 16 MiB. The report says when one of these is reached. This keeps an image from pointing outside itself or filling the memory. | Image checks |
 | Text in GitHub warnings and comments | Line ends, `%`, `:` and `,` are escaped as GitHub asks, and characters that mean something in Markdown are replaced. A comment ends at about 60,000 characters, because GitHub takes 65,536. This keeps text from the checked code from becoming a command or a link. | Users of `--annotations` and `--comment` |
 
 ## Findings that do not count
@@ -57,6 +75,7 @@ A finding that does not count stays in the text and JSON reports, which say why.
 | Test code | A folder named `test`, `tests`, `__tests__`, `testdata`, `fixtures` or `spec` at any depth, or one whose name ends in `integration_tests`, `unit_tests` or `_testdata`, also with a `-`, a .NET test project folder such as `MyApp.Tests` or `MyApp.UnitTests`, or a file such as `keys_test.go`, `test_keys.py`, `keys_test.py`, `login.test.ts` or `login.spec.js` | `"context": "test"` | Suppressed, kind `external` |
 | Examples | A folder named `examples`, `example` or `samples` | `"context": "example"` | Suppressed, kind `external` |
 | Copied libraries | A folder named `vendor`, `third_party` or `third-party` | `"context": "vendored"` | Suppressed, kind `external` |
+| System folders of an image | Only in `quantum-check image`: folders that the system or a package manager fills, such as `usr/lib`, `usr/share`, `site-packages` and `.m2/repository` | `"context": "vendored"` | Suppressed, kind `external` |
 | Marked in the code | `quantum-check: ignore` in a comment on the line, or on a line with only a comment just above it, in source code and server settings. Text after a further colon is the reason. Comments inside JSX are not read, and findings in dependency files have no line to mark, so use the ignore file there | `"ignored": true`, `"ignored_by": "comment"`, `"ignore_reason"` | Suppressed, kind `inSource` |
 | Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. A date that cannot be read gives a note, and the mark goes on without an end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"` | Suppressed until that day |
 | Marked by the code | A Python `hashlib` call with `usedforsecurity=False`. The result stays `unknown` | `"ignored": true`, `"ignored_by": "code"`, `"ignore_reason"` | Not in it, because the result is `unknown` |
@@ -79,6 +98,8 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | `protocol_version` | Such as `1.2` or `SSL 3.0` |
 | `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
 | `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
+| `rule_source` | The name of the rule file that found it, when it was found by `--rules` and not by a rule of Quantum Check |
+| `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed` |
 | `fix` | The name of a guide for `quantum-check fix` |
 
 In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.

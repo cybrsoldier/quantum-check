@@ -210,6 +210,7 @@ func certificateObservation(der []byte, source string) (engine.Observation, stri
 	key := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	item.KeyFingerprint = hex.EncodeToString(key[:])
 	item.Subject, item.Issuer = distinguishedName(cert.Subject), distinguishedName(cert.Issuer)
+	item.Authority = cert.IsCA
 	item.Signature, item.SelfSigned = cert.SignatureAlgorithm.String(), bytes.Equal(cert.RawIssuer, cert.RawSubject)
 	return item, ""
 }

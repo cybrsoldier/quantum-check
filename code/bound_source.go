@@ -5,6 +5,7 @@ package code
 import (
 	"bytes"
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,6 +30,7 @@ type sourceRule struct {
 	algorithm, parameter, purpose, result, reason string
 	bits                                          int
 	variant, mode, padding                        string // When the code says so.
+	source                                        string // The rule file, when it is none of ours.
 }
 
 // The names of CycloneDX for the padding of RSA. It has none for PSS.
@@ -51,7 +53,7 @@ func (r sourceRule) observation(language string, line int) engine.Observation {
 	return engine.Observation{
 		Source: language + "_source", Kind: "INFERRED", Confidence: "INFERRED", Purpose: r.purpose,
 		Algorithm: r.algorithm, Parameter: r.parameter, Bits: r.bits, Line: line, Result: r.result, Reason: r.reason,
-		Variant: r.variant, Mode: r.mode, Padding: r.padding,
+		Variant: r.variant, Mode: r.mode, Padding: r.padding, RuleSource: r.source,
 	}
 }
 
@@ -72,6 +74,7 @@ type boundSource struct {
 	hidden    map[string]bool     // Names above that the file also uses for something else.
 	constants map[string]javaConstant
 	wanted    map[string]bool // Last words of the calls to look at.
+	more      *languageRules  // From rule files.
 	calls     []sourceCall
 	started   bool // There was something before this import.
 	again     bool // So what came before has to be read once more.
@@ -126,7 +129,7 @@ func (s *boundSource) bind(name, path string) {
 // bindAll keeps a module that is imported as a whole. In Rust only one that
 // holds a call in the rules matters, so the list stays short.
 func (s *boundSource) bindAll(module string) {
-	if !s.library(module) || s.language == "rust" && !rustModules[module] {
+	if !s.library(module) || s.language == "rust" && !rustModules[module] && !s.more.modules[module] {
 		return
 	}
 	for _, known := range s.wildcards {
@@ -139,6 +142,9 @@ func (s *boundSource) bindAll(module string) {
 }
 
 func (s *boundSource) library(path string) bool {
+	if s.more.modules[path] || s.more.calls[path].source != "" {
+		return true
+	}
 	switch s.language {
 	case "python":
 		return pythonModules[path]
@@ -162,7 +168,7 @@ func (s *boundSource) hide(name string) {
 
 // imported says if a name can come from a library we know.
 func (s *boundSource) imported(name string) bool {
-	return len(s.names[name]) != 0 || len(s.wildcards) != 0 && s.wanted[name]
+	return len(s.names[name]) != 0 || len(s.wildcards) != 0 && (s.wanted[name] || s.more.wanted[name])
 }
 
 // meanings follows the names that a file declares.
@@ -254,10 +260,10 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 		return true
 	}
 	if !s.wanted[end] {
-		return false
+		return !attribute && s.more.wanted[end] && slices.ContainsFunc(s.resolve(name), func(path string) bool { return s.more.calls[path].source != "" })
 	}
 	whole := first == "java" || first == "javax" || s.language == "csharp" && (first == "System" || first == "Org") ||
-		s.language == "rust" && rustCrates[first]
+		s.language == "rust" && rustCrates[first] || s.more.roots[first]
 	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || whole) ||
 		cueOwners[s.language][plainOwner(name)]
 }
@@ -315,13 +321,16 @@ func (s *boundSource) resolve(name string) []string {
 	for _, module := range s.wildcards {
 		list = append(list, module+"."+name)
 	}
-	if (s.language == "java" || s.language == "csharp" || s.language == "rust" && rustCrates[first]) && long {
+	if (s.language == "java" || s.language == "csharp" || s.language == "rust" && rustCrates[first] || s.more.roots[first]) && long {
 		list = append(list, name)
 	}
 	return list
 }
 
 func (s *boundSource) known(path string) bool {
+	if s.more.calls[path].source != "" {
+		return true
+	}
 	switch s.language {
 	case "python":
 		_, known := pythonCalls[path]
@@ -363,17 +372,20 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 			}
 		}
 		var rules []sourceRule
-		switch s.language {
-		case "python":
+		more := s.more.calls[path]
+		switch {
+		case more.source != "":
+			rules = []sourceRule{more}
+		case s.language == "python":
 			rules = pythonRules(path, arguments)
-		case "java":
+		case s.language == "java":
 			rules = s.javaRules(path, arguments)
-		case "csharp":
+		case s.language == "csharp":
 			rules = s.csharpRules(path, arguments)
 			if len(arguments) == 0 && len(rules) == 1 && rules[0].purpose == "key_generation" && s.filled(call) {
 				rules[0] = rules[0].loaded()
 			}
-		case "rust":
+		case s.language == "rust":
 			rules = s.rustRules(path, call, arguments)
 		default:
 			rules = s.scriptRules(path, call, arguments)
@@ -519,6 +531,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			sourceCursor: sourceCursor{text: masked, code: starts, language: syntax, optional: bound && syntax == "typescript",
 				pos: first, work: &parseWork{ctx: ctx}, long: map[int]int{}},
 			names: map[string][]string{}, constants: map[string]javaConstant{}, wanted: wantedCalls[syntax],
+			more: rulesFor(ctx, syntax),
 		}
 		source.collect()
 		source.read += uint(len(masked))
