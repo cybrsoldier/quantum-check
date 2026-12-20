@@ -141,14 +141,18 @@ func sourceLanguage(name string) string {
 		return "rust"
 	case ".go":
 		return "go"
+	case ".tf", ".tofu":
+		return "terraform"
+	case ".yaml", ".yml":
+		return "kubernetes"
 	}
 	return ""
 }
 
 // loneReturns says if a carriage return alone ends a line for the scanner of
-// this language. It does not in Go and in server settings.
+// this language. It does not in Go, in infrastructure files and in settings.
 func loneReturns(language string) bool {
-	return language != "" && language != "go"
+	return language != "" && language != "go" && language != "terraform" && language != "kubernetes"
 }
 
 // commentSpans finds where the comments are. It gives false when time ran out.
@@ -163,6 +167,10 @@ func commentSpans(ctx context.Context, content []byte, language string, lines []
 				spans = append(spans, [2]int{line[0] + at, line[1]})
 			}
 		}
+	case "terraform":
+		return terraformComments(ctx, content)
+	case "kubernetes":
+		return yamlComments(ctx, content)
 	case "go":
 		var source goscanner.Scanner
 		file := token.NewFileSet().AddFile("", -1, len(content))

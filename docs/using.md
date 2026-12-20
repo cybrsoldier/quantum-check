@@ -88,7 +88,7 @@ Write this in a comment on the line, or on its own line just above it:
 key = rsa.generate_private_key(65537, 2048)  # quantum-check: ignore: only signs test data
 ```
 
-The words after the second colon are your reason, and the report shows them. The mark works in the comments of every language the tool reads and in server settings. A mark inside a string does not count.
+The words after the second colon are your reason, and the report shows them. The mark works in the comments of every language the tool reads, in server settings, and in Terraform and Kubernetes files. A mark inside a string does not count.
 
 A mark can have an end date. After that day (UTC) the finding counts again, and the report says that the mark has ended:
 
