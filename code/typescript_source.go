@@ -318,6 +318,11 @@ func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sour
 	if len(arguments) == 0 {
 		return []sourceRule{{purpose: "unknown", result: engine.Unknown, reason: jsArgumentMissing}}
 	}
+	if arguments[0].quoted && !arguments[0].plain {
+		if rule, known := nodeStartRule(method, arguments[0].text); known {
+			return []sourceRule{rule}
+		}
+	}
 	named := algorithmName(arguments[0].text)
 	if arguments[0].quoted && named != "" && (!arguments[0].plain || method == "createHash") {
 		reason := jsHashUncertain

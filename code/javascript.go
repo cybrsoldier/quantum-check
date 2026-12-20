@@ -300,6 +300,10 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 		site = literal.Data
 	}
 	if !ok || literal.TokenType != js.StringToken || quoted(literal.Data) == "" {
+		if rule, known := nodeStartRule(method, firstString(call.Args.List[0].Value)); known {
+			r.add(rule.algorithm, "", rule.purpose, rule.result, rule.reason, r.callLocation(call, site), 0)
+			return
+		}
 		r.add("", "", "unknown", engine.Unknown, jsArgumentComputed, r.callLocation(call, site), 0)
 		return
 	}
@@ -357,6 +361,34 @@ func nodeKeyRule(name string) (sourceRule, bool) {
 	}
 	method, known := postQuantumMethod(name)
 	return method.making(), known
+}
+
+// nodeStartRule reads the start of a name that is put together, as in
+// createSign('RSA-' + hash). It says RSA, and leaves the hash open.
+func nodeStartRule(method, start string) (sourceRule, bool) {
+	signs := method == "createSign" || method == "createVerify"
+	return sourceRule{algorithm: "RSA", purpose: "signature", result: engine.Unknown, reason: jsArgumentComputed}, signs && strings.HasPrefix(strings.ToLower(start), "rsa-")
+}
+
+// firstString is the plain string that a sum of strings starts with.
+func firstString(value js.IExpr) string {
+	for range nameBrackets {
+		switch part := value.(type) {
+		case *js.BinaryExpr:
+			if part.Op != js.AddToken {
+				return ""
+			}
+			value = part.X
+		case *js.LiteralExpr:
+			if part.TokenType == js.StringToken {
+				return quoted(part.Data)
+			}
+			return ""
+		default:
+			return ""
+		}
+	}
+	return ""
 }
 
 // nodeHashRules is what a hash name in a hashing, MAC or signing call shows.

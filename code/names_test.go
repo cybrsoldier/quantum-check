@@ -173,3 +173,18 @@ func TestNamesInHostileInput(t *testing.T) {
 		})
 	}
 }
+
+// The start of a name that is put together can say the method.
+func TestSigningNamePutTogether(t *testing.T) {
+	for _, file := range []string{"a.mjs", "a.ts"} {
+		checkNames(t, file, []boundCase{{"RSA and a hash", "import { createSign, createVerify } from 'crypto';\ncreateSign('RSA-' + hash);\ncreateVerify('RSA-SHA' + bits + end);\n",
+			[]string{"2 RSA signature", "3 RSA signature"}}})
+		for _, source := range []string{"createSign(start + 'RSA-')", "createSign('sha' + bits)"} {
+			for _, found := range foundNames(t, file, "import { createSign } from 'crypto';\n"+source+";\n") {
+				if strings.Contains(found, "RSA") {
+					t.Errorf("%s: %s gives %s", file, source, found)
+				}
+			}
+		}
+	}
+}
