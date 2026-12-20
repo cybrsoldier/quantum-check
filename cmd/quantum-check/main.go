@@ -50,6 +50,7 @@ type outputConfig struct {
 	revision    string
 	scopeDigest string
 	baseline    string
+	summaryOutput
 }
 
 type activeRun struct {
@@ -130,6 +131,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
 	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
 	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
+	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
 	fmt.Fprintln(w, "       quantum-check version")
 	fmt.Fprintln(w, "Run a command with --help to view its flags.")
@@ -205,6 +207,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return 0
 	case "fix":
 		return printGuides(args[1:], stdout, stderr)
+	case "diff":
+		return compareFiles(args[1:], stdout, stderr)
 	case "code", "web", "ssh", "mail":
 	default:
 		usage(stderr)
@@ -220,6 +224,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	flags.StringVar(&output.revision, "revision", "", "record source revision as a hexadecimal commit ID")
 	flags.StringVar(&output.scopeDigest, "scope-digest", "", "record the approved scope SHA-256 digest")
 	flags.BoolVar(&output.failOnRisk, "fail-on-risk", false, "exit 1 when the completed check has at-risk findings")
+	output.register(flags)
+	var listed fileList
 	timeout := defaultTimeout
 	if mode == "mail" {
 		timeout = defaultMailTimeout
@@ -251,6 +257,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		flags.StringVar(&output.baseline, "baseline", "", "an earlier JSON report, or a folder with an earlier version of the code; findings already in it do not change the exit code")
 		flags.BoolVar(&includeTests, "include-tests", false, "count findings in test code and example folders")
 		flags.BoolVar(&includeVendored, "include-vendored", false, "count findings in copied library folders, such as vendor")
+		listed.register(flags)
 		flags.BoolVar(&countNames, "count-names", false, "count methods that a list or a setting only names, without a call that uses them")
 	} else {
 		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or server, or have authorization for this check")
@@ -270,7 +277,12 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	if parseErr != nil {
 		return commandError(stderr, 3, "one or more command flags are invalid or missing a value; use --help for supported flags")
 	}
-	if flags.NArg() != 1 {
+	if mode == "code" {
+		if err := listed.read(flags, &options, os.Stdin); err != nil {
+			return commandError(stderr, 3, err.Error())
+		}
+	}
+	if flags.NArg() != 1 && !listed.arguments {
 		return commandError(stderr, 3, "provide one folder or site after the command flags; use --help for supported flags")
 	}
 	if output.format != "text" && output.format != "json" {
@@ -284,6 +296,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	}
 
 	argument := flags.Arg(0)
+	if listed.arguments {
+		argument = "."
+	}
 	options.ShowPaths = options.ShowPaths || output.sarifPath != "" || output.annotations != "" || output.comment != ""
 	target := "local source tree"
 	if mode != "code" {
@@ -391,6 +406,11 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			}
 		}
 	}
+	if status == 0 {
+		if err := output.save(snapshot, &active.publisher); err != nil {
+			return commandError(stderr, 4, "could not publish the summary; choose a new file in a writable directory")
+		}
+	}
 	err := report.Write(stdout, snapshot, output.format)
 	if err == nil && inventory != "" && output.format == "text" {
 		_, err = fmt.Fprintf(stdout, "\n%s\n", inventory)
@@ -401,7 +421,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	if status != 0 {
 		return status
 	}
-	return snapshot.Status(output.failOnRisk)
+	return output.status(snapshot, output.failOnRisk)
 }
 
 func (active *activeRun) scanFolder(ctx context.Context, executable, folder string, options code.Options, jsTimeout time.Duration, run *engine.Run) error {
@@ -467,7 +487,7 @@ func compareWithBaseline(run *engine.Run, place string, stderr io.Writer, check 
 		fmt.Fprintln(stderr, message)
 		run.Limitations = append(run.Limitations, message)
 	}
-	if known == 0 && !baseline.Empty() && len(run.Observations) != 0 {
+	if known == 0 && !run.ListedOnly && !baseline.Empty() && len(run.Observations) != 0 {
 		message := "No finding of the baseline was found again. If it was made from another folder, make it again from this one."
 		fmt.Fprintln(stderr, message)
 		run.Limitations = append(run.Limitations, message)

@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package compare says what changed between two reports or inventories.
+package compare
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+// ErrFormat says that a file is neither of the two that can be compared.
+var ErrFormat = errors.New("is neither a JSON report of Quantum Check nor a CycloneDX inventory in JSON")
+
+// A Finding is one entry of a report or an inventory.
+type Finding struct {
+	Where     string   `json:"where"`
+	Line      int      `json:"line,omitempty"`
+	Method    string   `json:"method"`
+	Parameter string   `json:"parameter,omitempty"`
+	Bits      int      `json:"key_bits,omitempty"`
+	Package   string   `json:"package,omitempty"`
+	Version   string   `json:"package_version,omitempty"`
+	Purpose   string   `json:"purpose,omitempty"`
+	Result    string   `json:"result,omitempty"`
+	Risks     []string `json:"risks,omitempty"`
+	NotAfter  string   `json:"not_after,omitempty"`
+	Counts    bool     `json:"counts"`
+
+	key, place, kind string
+}
+
+// A Side is one of the two files.
+type Side struct {
+	Format   string    `json:"format"` // report, inventory or other_inventory
+	Tool     string    `json:"tool,omitempty"`
+	Rules    string    `json:"rules,omitempty"`
+	Mode     string    `json:"mode,omitempty"`
+	Target   string    `json:"target,omitempty"`
+	Made     time.Time `json:"made,omitzero"`
+	Findings int       `json:"findings"`
+	Gaps     int       `json:"coverage_gaps"`
+
+	found  []Finding
+	unread func(string) bool
+	looks  func(string) bool
+	listed bool
+}
+
+// plain keeps text from a file to characters that cannot change how a report
+// looks, and to a length that fits a line.
+func plain(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, text)
+	if letters := []rune(text); len(letters) > 300 {
+		text = string(letters[:300]) + "..."
+	}
+	return text
+}
+
+func Read(data []byte) (*Side, error) {
+	var kind struct {
+		Format       string          `json:"bomFormat"`
+		Observations json.RawMessage `json:"observations"`
+	}
+	if err := json.Unmarshal(data, &kind); err != nil {
+		return nil, ErrFormat
+	}
+	var side *Side
+	var err error
+	switch {
+	case strings.EqualFold(kind.Format, "CycloneDX"):
+		side, err = readInventory(data)
+	case len(kind.Observations) != 0 && kind.Observations[0] == '[':
+		side, err = readReport(data)
+	default:
+		return nil, ErrFormat
+	}
+	if err != nil {
+		return nil, err
+	}
+	for i := range side.found {
+		item := &side.found[i]
+		item.Where, item.Method, item.Parameter = plain(item.Where), plain(item.Method), plain(item.Parameter)
+		item.Package, item.Version, item.NotAfter = plain(item.Package), plain(item.Version), plain(item.NotAfter)
+		item.Purpose, item.Result, item.Line = plain(item.Purpose), plain(item.Result), max(item.Line, 0)
+	}
+	side.Tool, side.Rules, side.Mode, side.Target = plain(side.Tool), plain(side.Rules), plain(side.Mode), plain(side.Target)
+	side.Findings = len(side.found)
+	return side, nil
+}
+
+// placeOf makes one form of a place. One file can hide a name that the other
+// one shows, so both become the hidden form.
+func placeOf(where string) string {
+	if where == "" || engine.HiddenLocator(where) {
+		return where
+	}
+	return engine.Locator(path.Clean(strings.ReplaceAll(where, `\`, "/")), false)
+}
+
+func readReport(data []byte) (*Side, error) {
+	var run engine.Run
+	if err := json.Unmarshal(data, &run); err != nil {
+		return nil, ErrFormat
+	}
+	side := &Side{
+		Format: "report", Tool: "quantum-check " + run.Build, Rules: run.Rules, Mode: run.Mode, Target: run.Target, Made: run.StartedAt,
+		Gaps: len(run.Coverage.Skipped), unread: run.Coverage.Unread(), looks: run.LooksAt(), listed: run.ListedOnly,
+	}
+	for _, item := range run.Observations {
+		side.found = append(side.found, Finding{
+			Where: item.Locator, Line: item.Line, Method: item.Algorithm, Parameter: item.Parameter, Bits: item.Bits,
+			Package: item.Package, Version: item.Version, Purpose: item.Purpose, Result: item.Result, Risks: item.Risks,
+			NotAfter: item.NotAfter, Counts: run.Counts(item),
+			key: item.MatchKey, place: placeOf(item.Locator), kind: item.Source,
+		})
+	}
+	for i, entry := range run.TLS {
+		if entry.Fingerprint != "" {
+			side.found = append(side.found, certificateOf(i+1, entry.PublicKey, entry.PublicKeyBits, entry.NotAfter))
+		}
+	}
+	return side, nil
+}
+
+// certificateOf is the certificate that a server showed. It is no finding of
+// its own in the report, and so it never counts.
+func certificateOf(connection int, key string, bits int, notAfter string) Finding {
+	where := fmt.Sprintf("certificate of connection %d", connection)
+	return Finding{Where: where, Method: key, Bits: bits, Purpose: "peer_authentication", Result: engine.Unknown,
+		NotAfter: notAfter, place: placeOf(where), kind: "tls_certificate"}
+}
+
+type document struct {
+	Metadata struct {
+		Timestamp time.Time       `json:"timestamp"`
+		Tools     json.RawMessage `json:"tools"`
+	} `json:"metadata"`
+	Components []part     `json:"components"`
+	Properties []property `json:"properties"`
+}
+
+type property struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type part struct {
+	Type       string     `json:"type"`
+	Ref        string     `json:"bom-ref"`
+	Name       string     `json:"name"`
+	Version    string     `json:"version"`
+	Properties []property `json:"properties"`
+	Components []part     `json:"components"`
+	Evidence   struct {
+		Occurrences []struct {
+			Location string `json:"location"`
+			Line     int    `json:"line"`
+		} `json:"occurrences"`
+	} `json:"evidence"`
+	Crypto *struct {
+		Kind      string `json:"assetType"`
+		Algorithm struct {
+			Primitive string `json:"primitive"`
+			Parameter string `json:"parameterSetIdentifier"`
+			Curve     string `json:"curve"`
+		} `json:"algorithmProperties"`
+		Certificate struct {
+			NotAfter string `json:"notValidAfter"`
+		} `json:"certificateProperties"`
+		Material struct {
+			Size int `json:"size"`
+		} `json:"relatedCryptoMaterialProperties"`
+		Protocol struct {
+			Version string `json:"version"`
+		} `json:"protocolProperties"`
+	} `json:"cryptoProperties"`
+}
+
+const ownPrefix = "quantum-check:"
+
+func own(list []property) map[string]string {
+	out := map[string]string{}
+	for _, one := range list {
+		if name, found := strings.CutPrefix(one.Name, ownPrefix); found {
+			out[name] = one.Value
+		}
+	}
+	return out
+}
+
+// toolOf reads the name of the first tool, in the old and the new form.
+func toolOf(raw json.RawMessage) (name, version string) {
+	type tool struct{ Name, Version string }
+	var current struct{ Components []tool }
+	var old []tool
+	if json.Unmarshal(raw, &current) == nil && len(current.Components) != 0 {
+		old = current.Components
+	} else if json.Unmarshal(raw, &old) != nil || len(old) == 0 {
+		return "", ""
+	}
+	return old[0].Name, old[0].Version
+}
+
+func readInventory(data []byte) (*Side, error) {
+	var doc document
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("is a CycloneDX inventory that could not be read: %w", err)
+	}
+	facts := own(doc.Properties)
+	name, version := toolOf(doc.Metadata.Tools)
+	side := &Side{Format: "other_inventory", Tool: strings.TrimSpace(name + " " + version), Made: doc.Metadata.Timestamp, Mode: facts["mode"], Rules: facts["rules"],
+		unread: func(string) bool { return false }, looks: func(string) bool { return true }}
+	ours := name == "quantum-check" && facts["mode"] != ""
+	if ours {
+		side.Format = "inventory"
+		side.Gaps, _ = strconv.Atoi(facts["coverageGaps"])
+	}
+	side.parts(doc.Components, ours)
+	return side, nil
+}
+
+func (s *Side) parts(list []part, ours bool) {
+	for _, item := range list {
+		if ours {
+			s.ownPart(item)
+		} else {
+			s.otherPart(item)
+		}
+		s.parts(item.Components, ours) // Parts can hold parts.
+	}
+}
+
+// ownPart reads an entry that this tool wrote.
+func (s *Side) ownPart(item part) {
+	facts := own(item.Properties)
+	if facts["partOf"] != "" {
+		return // It belongs to a certificate and is no finding.
+	}
+	bits, _ := strconv.Atoi(facts["keyBits"])
+	if facts["sha256"] != "" && facts["key"] != "" {
+		// The certificates of a website are in the order of its connections.
+		connection, _ := strconv.Atoi(strings.TrimPrefix(item.Ref, "certificate-"))
+		notAfter := ""
+		if item.Crypto != nil {
+			notAfter = item.Crypto.Certificate.NotAfter
+		}
+		s.found = append(s.found, certificateOf(connection, facts["key"], bits, notAfter))
+		return
+	}
+	if facts["source"] == "" {
+		return // The connection itself.
+	}
+	line, _ := strconv.Atoi(facts["line"])
+	out := Finding{Where: facts["locator"], Line: line, Bits: bits, Purpose: facts["purpose"], Result: facts["result"],
+		NotAfter: facts["notAfter"], Counts: true, place: placeOf(facts["locator"]), kind: facts["source"]}
+	if facts["risks"] != "" {
+		out.Risks = strings.Split(facts["risks"], ",")
+	}
+	if item.Type == "library" {
+		out.Package, out.Version = item.Name, item.Version
+		if out.Version == "" {
+			out.Version = facts["declaredVersion"]
+		}
+	} else {
+		out.Method = item.Name
+		if item.Crypto != nil && item.Crypto.Algorithm.Parameter != strconv.Itoa(bits) {
+			out.Parameter = item.Crypto.Algorithm.Parameter
+		}
+	}
+	s.found = append(s.found, out)
+}
+
+// otherPart reads an entry of another tool: what it names, and where.
+func (s *Side) otherPart(item part) {
+	if item.Crypto == nil {
+		return // Only cryptography is compared, and not every library.
+	}
+	out := Finding{Method: item.Name, Counts: true, kind: item.Crypto.Kind, Bits: item.Crypto.Material.Size,
+		Parameter: item.Crypto.Algorithm.Parameter, NotAfter: item.Crypto.Certificate.NotAfter, Version: item.Crypto.Protocol.Version}
+	if out.Parameter == "" {
+		out.Parameter = item.Crypto.Algorithm.Curve
+	}
+	if len(item.Evidence.Occurrences) == 0 {
+		s.found = append(s.found, out)
+	}
+	for _, at := range item.Evidence.Occurrences {
+		one := out
+		one.Where, one.Line, one.place = at.Location, at.Line, placeOf(at.Location)
+		s.found = append(s.found, one)
+	}
+}

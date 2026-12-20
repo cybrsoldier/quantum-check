@@ -1,7 +1,11 @@
 # Using Quantum Check
 
-Each part stands alone, so open only the one you need. Every option and its default is in [Settings](settings.md). For pull requests, see [GitHub Action](github-action.md).
+Each part stands alone, so open only the one you need. Every option and its default is in [Settings](settings.md). For pull requests, see [GitHub Action](github-action.md) and [GitLab and Azure Pipelines](other-pipelines.md).
 
+- [Make a report to share](#make-a-report-to-share)
+- [See what changed between two checks](#see-what-changed-between-two-checks)
+- [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
+- [See findings in your editor](#see-findings-in-your-editor)
 - [Save an inventory file (CBOM)](#save-an-inventory-file-cbom)
 - [Change what the report found](#change-what-the-report-found)
 - [Use the result in your own scripts (JSON)](#use-the-result-in-your-own-scripts-json)
@@ -15,6 +19,55 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check a very large project](#check-a-very-large-project)
 - [Exit codes, for scripts](#exit-codes-for-scripts)
 - [Check that your download is really ours](#check-that-your-download-is-really-ours)
+
+## Make a report to share
+
+```sh
+quantum-check code --html report.html --picture summary.svg ./my-project
+quantum-check web --authorized --html website.html example.com
+```
+
+The HTML file is for people who do not read code. It says what was checked and what was not, what is weak today, what a large quantum computer could break, which new methods are named, and what to do next. It is one file. It runs no script, loads nothing from the internet, and can be printed or read on a phone. The picture is a small summary with the same counts.
+
+Neither of them gives a grade, because a check of files says nothing certain about the whole system. File names are hidden unless you add `--show-paths`. The subject of a certificate is shown only with `--certificate-names`. A small line at the end names Quantum Check, and `--no-credit` leaves it out.
+
+## See what changed between two checks
+
+```sh
+quantum-check diff last-month.json today.json
+```
+
+Give it two JSON reports, or two CycloneDX inventories. It lists what is new, changed and gone. `--fail-on-new-risk` ends with exit code 1 when the new file has something at risk that the old one has not, and `--format json` gives the result to a script.
+
+- Two JSON reports give the most exact result. An inventory does not say which findings count, so all of them do.
+- A newer version of Quantum Check finds more, so part of what is new can be old code. The result says when the versions differ.
+- What the new check could not read is not listed as gone.
+- Inventories of other tools work too, by place and method only. Two tools can name one method in two ways, and then it is listed as gone and as new.
+- Moving a finding to another file gives one that is gone and one that is new.
+
+## Check only some files, or before each commit
+
+```sh
+git diff --relative --name-only -z HEAD | quantum-check code --only-files - .
+```
+
+`--only-files` takes a file with one path on each line, or `-` for standard input. Paths are relative to the checked folder. The same rules hold as in a check of the whole folder, with the same ignore file. A file that was deleted is no problem, and a path outside the folder is left out with a note. With a baseline, files that are not in the list are not called gone. Quantum Check itself never runs git.
+
+For [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/cybrsoldier/quantum-check
+    rev: v0.9.0
+    hooks:
+      - id: quantum-check
+```
+
+A commit then stops when one of its files has a finding at risk that counts. That includes old findings in a file you change. To only see them, set `args: [--]` and `verbose: true`. If you set `args` yourself, keep `--` as the last one, so that no file name is read as an option. pre-commit builds the program from source, for which it needs Go.
+
+## See findings in your editor
+
+The folder [editors/vscode](../editors/vscode) has an extension for Visual Studio Code. It shows the findings at risk next to the line, with the program you installed. It is not in the marketplace yet.
 
 ## Save an inventory file (CBOM)
 
@@ -188,6 +241,8 @@ If the tool reaches a limit, it says what it could not check.
 | 130 | Stopped by pressing Ctrl C twice |
 
 Only findings that count change the code. Findings under **not counted**, and findings that are already in the baseline, do not.
+
+`--allow-unknown` gives 0 in place of 2, for a pipeline that should go on. `quantum-check diff` uses 0, 3 and 4, and 1 with `--fail-on-new-risk`.
 
 Code 2 comes before code 1. A project with both `unknown` and `at_risk` results gives 2, so read the report, or its JSON form, and do not rely on code 1 alone.
 
