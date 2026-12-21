@@ -135,6 +135,9 @@ type Observation struct {
 	// Authority says that a certificate is for a certificate authority.
 	Authority bool `json:"-"`
 
+	// Certificate is the certificate itself, only for quantum-check p256.
+	Certificate []byte `json:"-"`
+
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
 	ReplaceWith  string `json:"replace_with,omitempty"`
@@ -357,13 +360,13 @@ func MatchKey(item Observation, path, content string) string {
 
 var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)
 
-// shownPath says if a path has only characters that are safe in every report.
-func shownPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }
+// PlainPath says if a path has only characters that are safe in every report.
+func PlainPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }
 
 // Locator keeps source names private by default. An explicit local display option
 // exposes only conventional relative paths and still hides known sensitive names.
 func Locator(path string, showPaths bool) string {
-	if showPaths && shownPath(path) && !SensitiveName(path) {
+	if showPaths && PlainPath(path) && !SensitiveName(path) {
 		return path
 	}
 	digest := sha256.Sum256([]byte(path))

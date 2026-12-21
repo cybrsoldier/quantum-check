@@ -352,6 +352,21 @@ var mcpTools = []mcpTool{
 		run:      (*mcpServer).scanFolder,
 	},
 	{
+		name: "check_p256", title: "Check for P-256 and the browser rule of March 2027",
+		description: "Find out if certificates in a folder or a certificate file come from a public authority with a P-256 key, which Chrome, Edge, Firefox and Apple stop trusting on 15 March 2027, and list where else P-256 is used in code, keys and settings. " +
+			"Gives JSON: browsers.answer is affected, check, not_found or no_certificates. The guide p256 of get_fix_guide says what to do.",
+		properties: map[string]any{
+			"path":             text("The folder or the certificate file to check, absolute or relative to the folder the server started in."),
+			"include_tests":    yes("Count findings in test code and example folders."),
+			"include_vendored": yes("Count findings in copied library folders, such as vendor."),
+			"hide_paths":       yes("Leave out the file paths, and give each file a short code in their place."),
+			"timeout":          text("How long the check may take, such as 5m. The default is 1m."),
+		},
+		required: []string{"path"},
+		readOnly: true,
+		run:      (*mcpServer).checkP256,
+	},
+	{
 		name: "explain_finding", title: "Explain a finding",
 		description: "Explain one finding from a report of scan_folder or another check: what it is, why it matters and what to do next. Pass the finding object as it is in the report.",
 		properties: map[string]any{
@@ -566,6 +581,33 @@ func (s *mcpServer) scanFolder(ctx context.Context, arguments map[string]any) (s
 		if err := notAStream(place.(string)); err != nil {
 			return "", nil, err
 		}
+	}
+	return s.command(ctx, append(args, "--", path))
+}
+
+func (s *mcpServer) checkP256(ctx context.Context, arguments map[string]any) (string, []string, error) {
+	args := []string{"p256", "--format", "json"}
+	if hide, _ := arguments["hide_paths"].(bool); !hide {
+		args = append(args, "--show-paths")
+	}
+	for _, name := range []string{"include_tests", "include_vendored"} {
+		if on, _ := arguments[name].(bool); on {
+			args = append(args, "--"+strings.ReplaceAll(name, "_", "-"))
+		}
+	}
+	if value, _ := arguments["timeout"].(string); value != "" {
+		args = append(args, "--timeout", value)
+	}
+	path, _ := arguments["path"].(string)
+	if path == "" {
+		return "", nil, toolError("give the folder or file to check in path")
+	}
+	if err := notAStream(path); err != nil {
+		return "", nil, err
+	}
+	// A name that is not there would be read as a site, and this tool connects to none.
+	if _, err := os.Stat(path); err != nil {
+		return "", nil, toolError("there is no folder or file with this path")
 	}
 	return s.command(ctx, append(args, "--", path))
 }

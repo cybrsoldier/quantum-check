@@ -162,7 +162,7 @@ func toolNames(t *testing.T, network bool) []string {
 }
 
 func TestMCPOffersServerChecksOnlyWithNetwork(t *testing.T) {
-	local := []string{"scan_folder", "explain_finding", "compare_inventories", "get_fix_guide"}
+	local := []string{"scan_folder", "check_p256", "explain_finding", "compare_inventories", "get_fix_guide"}
 	if got := toolNames(t, false); !slices.Equal(got, local) {
 		t.Errorf("without --network: %v", got)
 	}

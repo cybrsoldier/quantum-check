@@ -44,6 +44,7 @@ flowchart TB
 | [`code`](../code) | Finds cryptography in code, dependency files, certificates and server settings |
 | [`web`](../web) | Makes the two website connections |
 | [`engine`](../engine) | Keeps every finding in one shape, with its place and its reason |
+| [`p256`](../p256) | Answers the question about P-256 from the results of the code and website checks |
 | [`report`](../report) | Writes the text, JSON and SARIF reports |
 | [`cbom`](../cbom) | Writes the inventory and checks it against the CycloneDX rules |
 | [`fixes`](../fixes) | The guides that `quantum-check fix` prints |

@@ -51,6 +51,13 @@ These belong to `quantum-check diff`:
 | `--format` | `text` | `json` prints the same result for a computer to read. |
 | `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
 
+These belong to `quantum-check p256`. It also takes `--authorized`, `--format`, `--show-paths`, `--include-tests`, `--include-vendored`, `--allow-unknown`, `--max-entries`, `--max-file-bytes`, `--max-total-bytes`, `--max-depth`, `--max-findings` and `--javascript-file-timeout`, which do the same as above:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--timeout` | 1 minute for a folder or file, 15 seconds for a site | Time for each one that you name. |
+| `--fail-on-affected` | Off | End with exit code 1 when a certificate was found that browsers refuse from 15 March 2027 on. |
+
 ## Image checks
 
 `quantum-check image` takes the settings of a local code check, and these. Some defaults are larger, because an image holds a whole system. Reaching a limit leaves a gap in the report, and the check goes on with what was read.
