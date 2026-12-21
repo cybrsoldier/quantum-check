@@ -46,7 +46,7 @@ func TestCSharpImportedLibraries(t *testing.T) {
 		{"beside ML-KEM", using + "class A { object a = ECDiffieHellman.Create(); object b = MLKem.GenerateKey(MLKemAlgorithm.MLKem768); }\n",
 			[]string{"2 ECC key_establishment unknown", "2 ML-KEM 768 key_generation unknown"}},
 		{"Bouncy Castle by name", bouncy + "class A {\n object a = GeneratorUtilities.GetKeyPairGenerator(\"RSA\");\n object b = SignerUtilities.GetSigner(\"SHA1withECDSA\");\n object c = AgreementUtilities.GetBasicAgreement(\"ECDH\");\n object d = CipherUtilities.GetCipher(\"RSA/NONE/OAEPPadding\");\n object e = SignerUtilities.GetSigner(name); }\n",
-			[]string{"3 RSA key_generation at_risk", "4 ECC signature at_risk", "4 SHA-1 signature at_risk", "5 ECC key_establishment at_risk", "6 RSA unknown at_risk", "7 unknown unknown"}},
+			[]string{"3 RSA key_generation at_risk", "4 ECC signature at_risk", "4 SHA-1 signature at_risk", "5 ECC key_establishment at_risk", "6 RSA unknown at_risk", "7 signature unknown"}},
 		{"Bouncy Castle classes", "using Org.BouncyCastle.Crypto.Generators;\nusing Org.BouncyCastle.Crypto.Signers;\nusing Org.BouncyCastle.Crypto.Agreement;\nclass A { object a = new RsaKeyPairGenerator(); object b = new Ed25519Signer(); object c = new X25519Agreement(); }\n",
 			[]string{"4 RSA key_generation at_risk", "4 Ed25519 signature at_risk", "4 X25519 key_establishment at_risk"}},
 

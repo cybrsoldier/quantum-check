@@ -284,11 +284,71 @@ const rustUseDepth = 8
 func (s *boundSource) rustUse() bool {
 	look := s.sourceCursor
 	look.pathSeparator() // use ::rsa::RsaPrivateKey;
+	if crates, after, name := s.renamedCrate(look); len(crates) != 0 {
+		end := after
+		for _, crate := range crates {
+			c := after
+			switch {
+			case c.accept(';'):
+				s.rustBind(name, crate) // use super::ring_like;
+			case c.acceptWord("as"):
+				if c.peek().kind != wordToken {
+					return false
+				}
+				s.rustBind(c.word(c.next()), crate)
+				if !c.accept(';') {
+					return false
+				}
+			case !c.pathSeparator() || !s.rustTree(&c, crate, name, 0) || !c.accept(';'):
+				return false
+			}
+			end = c
+		}
+		s.sourceCursor = end
+		return true
+	}
 	if !s.rustTree(&look, "", "", 0) || !look.accept(';') {
 		return false
 	}
 	s.sourceCursor = look
 	return true
+}
+
+// renamedCrate reads the start of a path that names a known crate by another
+// name: use ring_like::signature; after use ring as ring_like;, or
+// use super::ring_like::signature; where the module above gives that name.
+// It gives the crates and the cursor after the name.
+func (s *boundSource) renamedCrate(c sourceCursor) ([]string, sourceCursor, string) {
+	up, root := 0, false
+	for c.peek().kind == wordToken {
+		switch c.word(c.peek()) {
+		case "super":
+			up++
+		case "crate":
+			root = true
+		case "self":
+		default:
+			name := c.word(c.next())
+			if s.hidden[name] {
+				return nil, c, ""
+			}
+			var crates []string
+			for _, path := range s.names[name] {
+				if !strings.Contains(path, ".") && rustCrates[path] && path != name {
+					crates = append(crates, path) // A name that this file gives.
+				}
+			}
+			if len(crates) == 0 && (up != 0 || root) {
+				crates = s.moduleCrates(name, up, root)
+			}
+			return crates, c, name
+		}
+		c.next()
+		if !c.pathSeparator() {
+			return nil, c, ""
+		}
+	}
+	return nil, c, ""
 }
 
 // rustTree reads one branch of the tree. last is the last word of the path so

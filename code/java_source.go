@@ -3,6 +3,7 @@
 package code
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -32,11 +33,25 @@ func (s *boundSource) javaImport() bool {
 type javaConstant struct {
 	value string
 	start int
+	local bool // A name in a method, which lasts to the end of its block.
+}
+
+// javaValue gives the text of a constant that a call at this place can see.
+func (s *boundSource) javaValue(name string) string {
+	known := s.constants[name]
+	if known.local && (s.callAt < known.start || s.callAt > s.blockEnd(known.start)) {
+		return "" // A name of another method, or a field of a class above.
+	}
+	return known.value
 }
 
 var javaModifiers = wordSet("static final private public protected")
 
 func (s *boundSource) javaConstant(word, last string) {
+	if word == "String" && last != "." && last != "new" {
+		s.javaLocal() // String name = "text"; in a method.
+		return
+	}
 	if !javaModifiers[word] || javaModifiers[last] {
 		return // Only the first of them, so a row of them is read once.
 	}
@@ -70,7 +85,28 @@ func (s *boundSource) javaConstant(word, last string) {
 	if _, again := s.constants[look.word(token)]; again || !plain || look.peek().kind != ';' {
 		value = ""
 	}
-	s.constants[look.word(token)] = javaConstant{value, token.start}
+	s.constants[look.word(token)] = javaConstant{value: value, start: token.start}
+	s.again = true
+}
+
+// javaLocal reads String name = "text"; and final String name = "text";
+// inside a method. Like a constant, it counts only when the file gives the
+// name no other value and declares it nowhere else.
+func (s *boundSource) javaLocal() {
+	look := s.sourceCursor
+	if look.peek().kind != wordToken {
+		return
+	}
+	token := look.next()
+	name := look.word(token)
+	if known, again := s.constants[name]; again && known.start == token.start || !look.accept('=') {
+		return
+	}
+	value, plain := look.literal(look.next())
+	if _, again := s.constants[name]; again || !plain || look.peek().kind != ';' {
+		value = ""
+	}
+	s.constants[name] = javaConstant{value, token.start, true}
 	s.again = true
 }
 
@@ -111,7 +147,7 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 	}
 	name, plain := arguments[0].text, arguments[0].plain && arguments[0].quoted
 	if !plain && arguments[0].plain && !arguments[0].dotted {
-		name = s.constants[name].value
+		name = s.javaValue(name)
 		plain = name != ""
 	}
 	name = strings.ToUpper(name)
@@ -193,7 +229,17 @@ func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourc
 		if !arguments[0].quoted && arguments[0].plain {
 			name = javaConstantMethod(arguments[0].text)
 		}
-		return []sourceRule{{algorithm: algorithmName(name), purpose: "unknown", result: engine.Unknown, reason: jsArgumentComputed}}
+		// The class still says what kind of call it is, as in Signature.
+		purpose := "unknown"
+		switch owner {
+		case "java.security.Signature":
+			purpose = "signature"
+		case "javax.crypto.KeyAgreement", "javax.crypto.KEM":
+			purpose = "key_establishment"
+		case "java.security.KeyPairGenerator":
+			purpose = "key_generation"
+		}
+		return []sourceRule{{algorithm: algorithmName(name), purpose: purpose, result: engine.Unknown, reason: jsArgumentComputed}}
 	}
 	return rules
 }
@@ -277,4 +323,39 @@ func javaKey(name, purpose, reason string) []sourceRule {
 		return []sourceRule{method}
 	}
 	return []sourceRule{atRisk(algorithm, parameter, purpose, reason)}
+}
+
+// blockEnd gives where the block in { } that holds this place ends, or the end
+// of the file. The ends of all blocks are found once, in one pass.
+func (s *boundSource) blockEnd(at int) int {
+	if s.blockEnds == nil {
+		s.blockEnds = make([]int, len(s.braces))
+		closing := make([]int, len(s.braces))
+		holder := make([]int, len(s.braces))
+		var open []int
+		for i, brace := range s.braces {
+			if s.text[brace] == '{' {
+				open = append(open, i)
+				closing[i] = len(s.text)
+			} else if len(open) != 0 {
+				closing[open[len(open)-1]] = brace
+				open = open[:len(open)-1]
+			}
+			holder[i] = -1
+			if len(open) != 0 {
+				holder[i] = open[len(open)-1]
+			}
+		}
+		for i := range s.braces {
+			s.blockEnds[i] = len(s.text)
+			if holder[i] >= 0 {
+				s.blockEnds[i] = closing[holder[i]]
+			}
+		}
+	}
+	i, _ := slices.BinarySearch(s.braces, at)
+	if i == 0 {
+		return len(s.text)
+	}
+	return s.blockEnds[i-1]
 }

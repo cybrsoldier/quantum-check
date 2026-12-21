@@ -27,7 +27,8 @@ var cHeaders = []struct{ header, library string }{
 	{"oqs/", "oqs"},
 	{"bcrypt.h", "windows"}, {"ncrypt.h", "windows"}, {"wincrypt.h", "windows"}, {"windows.h", "windows"},
 	{"commoncrypto/", "apple"},
-	{"qc3cci.h", "ibmi"}, // The cryptographic services of IBM i.
+	{"qc3cci.h", "ibmi"},                               // The cryptographic services of IBM i.
+	{"sshkey.h", "openssh"}, {"authfile.h", "openssh"}, // The key functions of OpenSSH, in its own code.
 }
 
 // cLibrary gives the library of a header, or nothing. Windows does not tell
@@ -276,6 +277,11 @@ var cCalls = func() map[string]cCall {
 	add("windows", "BCryptSecretAgreement NCryptSecretAgreement", cKeyAgrees, "", 0)
 	add("windows", "BCryptImportKeyPair NCryptImportKey", cKeyReads, "", 0)
 
+	// OpenSSH signs and loads keys of every kind through the same functions.
+	add("openssh", "sshkey_sign sshkey_verify", cKeySigns, "", 0)
+	add("openssh", "sshkey_generate", cKeyMadeAs, "", 0)
+	add("openssh", "sshkey_load_private sshkey_load_private_type sshkey_load_public sshkey_load_cert sshkey_from_blob sshkey_from_private "+
+		"sshkey_parse_private_fileblob sshkey_parse_private_fileblob_type sshkey_private_deserialize", cKeyReads, "", 0)
 	add("ibmi", "Qc3CalculateSignature Qc3VerifySignature", cKeySigns, "", 0)
 	add("ibmi", "Qc3EncryptData Qc3DecryptData", cKeyEncrypts, "", 0)
 	add("ibmi", "Qc3CalculateHMAC Qc3CalculateMAC", cKeyedMAC, "", 0)

@@ -67,12 +67,12 @@ func TestNewMethodsInJava(t *testing.T) {
 			[]string{"2 X25519 key_establishment unknown", "2 ML-KEM 1024 key_establishment unknown", "2 RSA unknown at_risk"}},
 		{"no import", "class A { Object a = KeyPairGenerator.getInstance(\"DH\"); Object b = KeyPairGenerator.getInstance(\"ML-KEM\"); Object c = KEM.getInstance(\"ML-KEM\"); }\n", []string{"1 DH unknown unknown", "1 ML-KEM unknown unknown"}},
 		{"joined names", head + "class A { Object a = KeyAgreement.getInstance(\"DH\" + kdf);\n Object b = KeyAgreement.getInstance(\"DiffieHellman\".concat(x));\n Object c = KEM.getInstance(\"ML-KEM\" + \"-768\");\n Object d = KeyAgreement.getInstance(\"ECDH\" + x); }\n",
-			[]string{"2 DH unknown unknown", "3 DH unknown unknown", "4 ML-KEM unknown unknown", "5 unknown unknown"}},
+			[]string{"2 DH key_establishment unknown", "3 DH key_establishment unknown", "4 ML-KEM key_establishment unknown", "5 key_establishment unknown"}},
 		{"longer names", head + "class A { Object a = KeyAgreement.getInstance(\"X25519withSHA256KDF\"); Object b = KeyAgreement.getInstance(\"DHUwithSHA256KDF\"); Object c = KeyAgreement.getInstance(\"ECDHCwithSHA1KDF\"); Object d = Signature.getInstance(\"ML-DSA-65-WITH-SHA512\"); }\n",
 			[]string{"2 X25519 key_establishment at_risk", "2 DH key_establishment at_risk", "2 ECC key_establishment at_risk", "2 ML-DSA 65 signature unknown"}},
 		{"Bouncy Castle", head + "class A { Object a = KeyGenerator.getInstance(\"ML-KEM-768\", \"BC\"); Object b = KeyGenerator.getInstance(\"AES\"); Object c = KeyGenerator.getInstance(kind); }\n", []string{"2 ML-KEM 768 key_establishment unknown"}},
 		{"a class of its own", "import com.fake.KeyPairGenerator;\nclass A { Object a = KeyPairGenerator.getInstance(\"ML-KEM\"); }\n", []string{"2 ML-KEM unknown unknown"}},
-		{"a name that is not known", head + "class A { Object a = KEM.getInstance(name); Object b = KEM.getInstance(\"HQC\"); }\n", []string{"2 unknown unknown"}},
+		{"a name that is not known", head + "class A { Object a = KEM.getInstance(name); Object b = KEM.getInstance(\"HQC\"); }\n", []string{"2 key_establishment unknown"}},
 	})
 }
 
