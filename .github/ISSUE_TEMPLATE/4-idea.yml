@@ -1,0 +1,40 @@
+name: Idea
+description: Suggest a new check, language, report or way to use Quantum Check.
+title: "Idea: "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please look at the [roadmap](https://github.com/cybrsoldier/quantum-check/blob/main/ROADMAP.md) and the open issues first, in case your idea is already there.
+
+        **Please do not paste secrets or private code.**
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The problem you have, or the task you want to finish. This helps us more than a finished design.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How Quantum Check could help. A sample command or report line is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: Another tool, a script, or nothing yet.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you like to build it?
+      options:
+        - Yes, with some help
+        - Maybe
+        - No, I am only suggesting it
+    validations:
+      required: true
