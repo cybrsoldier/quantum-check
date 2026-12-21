@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -623,13 +624,40 @@ func serverCheck(mode, target string) func(*mcpServer, context.Context, map[stri
 	}
 }
 
-// notAStream stops a path such as /dev/stdin, which would read the messages
-// that the AI coding tool sends to this server. A path that is not there is
-// left to the check, which says so in its own words.
+// notAStream stops a path such as /dev/stdin, or CONIN$ on Windows, which
+// would read the messages that the AI coding tool sends to this server or
+// wait for the console. A path that is not there is left to the check,
+// which says so in its own words.
 func notAStream(path string) error {
+	refused := toolError(path + " is not a file or a folder; give the path of a file or a folder")
+	if runtime.GOOS == "windows" && windowsDevice(path) {
+		return refused
+	}
 	info, err := os.Stat(path)
 	if path == "" || err != nil || info.Mode().IsRegular() || info.IsDir() {
 		return nil
 	}
-	return toolError(path + " is not a file or a folder; give the path of a file or a folder")
+	return refused
+}
+
+// windowsDevice says if Windows opens a device for this path, as it does
+// for CON, NUL, COM1 or CONIN$ in any folder and with any extension, and
+// for paths in the device namespace such as \\.\pipe\name.
+func windowsDevice(path string) bool {
+	if strings.HasPrefix(path, `\\.\`) || strings.HasPrefix(path, `//./`) || strings.HasPrefix(path, `\\?\pipe\`) {
+		return true
+	}
+	name := path[strings.LastIndexAny(path, `/\:`)+1:]
+	if dot := strings.IndexByte(name, '.'); dot >= 0 {
+		name = name[:dot]
+	}
+	name = strings.ToUpper(strings.TrimRight(name, " "))
+	switch name {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	if strings.HasPrefix(name, "COM") || strings.HasPrefix(name, "LPT") {
+		return len([]rune(name)) == 4 && strings.ContainsAny(name[3:], "0123456789\u00b9\u00b2\u00b3")
+	}
+	return false
 }

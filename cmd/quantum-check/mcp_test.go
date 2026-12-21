@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -32,7 +33,8 @@ func fakeCommand(_ context.Context, args []string, stdout, stderr io.Writer) int
 
 // TestMCPExchanges plays the exchanges in testdata/mcp. A line that begins
 // with > is sent by the client, and one with < is the answer it must get. The
-// value "<any>" matches anything, and VERSION is the version of this build.
+// value "<any>" matches anything, VERSION is the version of this build, and
+// DEVICE is a device of this system: /dev/null, or NUL on Windows.
 func TestMCPExchanges(t *testing.T) {
 	files, _ := filepath.Glob("testdata/mcp/*.txt")
 	if len(files) == 0 {
@@ -44,6 +46,11 @@ func TestMCPExchanges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			device := "/dev/null"
+			if runtime.GOOS == "windows" {
+				device = "NUL"
+			}
+			data = bytes.ReplaceAll(data, []byte("DEVICE"), []byte(device))
 			var input bytes.Buffer
 			var expected []map[string]any
 			for _, line := range strings.Split(string(data), "\n") {
@@ -308,5 +315,18 @@ func TestMCPSameIDWhileRunning(t *testing.T) {
 	all := output.String()
 	if len(lines) != 3 || !strings.Contains(all, `"code":-32600`) || !strings.Contains(all, `"id":8`) || !strings.Contains(all, `"isError":false`) {
 		t.Errorf("answers:\n%s", output.String())
+	}
+}
+
+func TestWindowsDevices(t *testing.T) {
+	for path, want := range map[string]bool{
+		"CON": true, "nul": true, "C:\\work\\aux.txt": true, "conin$": true, "CONOUT$": true, "dir/com1": true,
+		"LPT9.log": true, "COM\u00b9": true, "\\\\.\\pipe\\name": true, "//./COM1": true, "\\\\?\\pipe\\name": true, "NUL ": true,
+		"console.txt": false, "COM10": false, "COMMAND.COM": false, "report.json": false, "C:\\work\\conf": false,
+		"\\\\?\\C:\\work\\a.json": false, "": false, "nulls": false,
+	} {
+		if got := windowsDevice(path); got != want {
+			t.Errorf("windowsDevice(%q) = %v, want %v", path, got, want)
+		}
 	}
 }

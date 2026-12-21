@@ -33,7 +33,7 @@
 > {"id":15,"method":"ping"}
 < {"jsonrpc":"2.0","id":15,"error":{"code":-32600,"message":"a request needs \"jsonrpc\": \"2.0\" and a method"}}
 # A device such as /dev/stdin would read the messages of the client, so it is not read.
-> {"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"compare_inventories","arguments":{"old":"/dev/null","new":"new.json"}}}
-< {"jsonrpc":"2.0","id":16,"result":{"content":[{"type":"text","text":"/dev/null is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
-> {"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":".","rules":["/dev/null"]}}}
-< {"jsonrpc":"2.0","id":17,"result":{"content":[{"type":"text","text":"/dev/null is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
+> {"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"compare_inventories","arguments":{"old":"DEVICE","new":"new.json"}}}
+< {"jsonrpc":"2.0","id":16,"result":{"content":[{"type":"text","text":"DEVICE is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
+> {"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":".","rules":["DEVICE"]}}}
+< {"jsonrpc":"2.0","id":17,"result":{"content":[{"type":"text","text":"DEVICE is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
