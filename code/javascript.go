@@ -38,6 +38,9 @@ type jsRules struct {
 	imports         map[string]string
 	requires        map[*js.Var]string
 	changed         map[*js.Var]bool         // Names given another value, so a require in var or let may not hold.
+	unsure          bool                     // with or eval can change any name.
+	constant        map[*js.Var]bool         // Names a const require gives.
+	declared        map[*js.Var]int          // How often var or let gives each name a value.
 	pending         map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
 	held            map[*js.Var]sourceRule
 	findings        []engine.Observation
@@ -79,8 +82,10 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 		limit: limit, collect: true,
 	}
 	js.Walk(&rules, tree)
-	for variable := range rules.changed {
-		delete(rules.requires, variable)
+	for variable := range rules.requires {
+		if !rules.constant[variable] && (rules.changed[variable] || rules.declared[variable] > 1 || rules.unsure) {
+			delete(rules.requires, variable)
+		}
 	}
 	rules.collect = false
 	js.Walk(&rules, tree)
@@ -105,12 +110,22 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 		case *js.VarDecl:
 			r.addRequires(n)
 		case *js.BinaryExpr:
-			if variable, named := n.X.(*js.Var); named && isAssignment(n.Op) {
-				r.change(variable)
+			if isAssignment(n.Op) {
+				r.change(n.X)
 			}
 		case *js.UnaryExpr:
-			if variable, named := n.X.(*js.Var); named && (n.Op == js.PreIncrToken || n.Op == js.PreDecrToken || n.Op == js.PostIncrToken || n.Op == js.PostDecrToken) {
-				r.change(variable)
+			if n.Op == js.PreIncrToken || n.Op == js.PreDecrToken || n.Op == js.PostIncrToken || n.Op == js.PostDecrToken {
+				r.change(n.X)
+			}
+		case *js.ForInStmt:
+			r.change(n.Init)
+		case *js.ForOfStmt:
+			r.change(n.Init)
+		case *js.WithStmt:
+			r.unsure = true
+		case *js.CallExpr:
+			if name, ok := n.X.(*js.Var); ok && string(name.Name()) == "eval" && rootVar(name).Decl == js.NoDecl {
+				r.unsure = true
 			}
 		}
 		return r
@@ -223,13 +238,29 @@ func (r *jsRules) addImports(stmt *js.ImportStmt) {
 	}
 }
 
-// change notes a name that is given another value.
-func (r *jsRules) change(variable *js.Var) {
+// change notes every name in the target of an assignment or a loop, as in
+// [crypto] = list or for (crypto of list), as given another value.
+func (r *jsRules) change(target js.INode) {
+	if target == nil {
+		return
+	}
 	if r.changed == nil {
 		r.changed = map[*js.Var]bool{}
 	}
-	r.changed[rootVar(variable)] = true
+	js.Walk(varMarker(func(variable *js.Var) { r.changed[rootVar(variable)] = true }), target)
 }
+
+// varMarker calls its function on each name in a part of the tree.
+type varMarker func(*js.Var)
+
+func (mark varMarker) Enter(node js.INode) js.IVisitor {
+	if variable, ok := node.(*js.Var); ok {
+		mark(variable)
+	}
+	return mark
+}
+
+func (varMarker) Exit(js.INode) {}
 
 // isAssignment says if the operator gives a name another value, as in = or +=.
 func isAssignment(op js.TokenType) bool {
@@ -247,15 +278,21 @@ func isAssignment(op js.TokenType) bool {
 func (r *jsRules) addRequires(decl *js.VarDecl) {
 	constant := decl.TokenType == js.ConstToken
 	for _, entry := range decl.List {
+		if !constant && entry.Default != nil {
+			if r.declared == nil {
+				r.declared = map[*js.Var]int{}
+			}
+			js.Walk(varMarker(func(variable *js.Var) { r.declared[rootVar(variable)]++ }), entry.Binding)
+		}
 		module := directRequire(entry.Default)
 		if module == "" {
-			if variable, named := entry.Binding.(*js.Var); named && !constant && entry.Default != nil {
-				r.change(variable) // As in var crypto = other, a second time.
-			}
 			continue
 		}
-		if variable, named := entry.Binding.(*js.Var); named && !constant && r.requires[rootVar(variable)] != "" {
-			r.change(variable) // Declared twice.
+		if constant {
+			if r.constant == nil {
+				r.constant = map[*js.Var]bool{}
+			}
+			js.Walk(varMarker(func(variable *js.Var) { r.constant[rootVar(variable)] = true }), entry.Binding)
 		}
 		switch b := entry.Binding.(type) {
 		case *js.Var:

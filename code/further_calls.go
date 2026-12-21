@@ -327,9 +327,10 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 	return found
 }
 
-// sameFinding says if a finding of this method and purpose is on the line already.
+// sameFinding says if the same finding is on the line already.
 func sameFinding(found []engine.Observation, item engine.Observation) bool {
 	return slices.ContainsFunc(found, func(other engine.Observation) bool {
-		return other.Line == item.Line && other.Algorithm == item.Algorithm && other.Purpose == item.Purpose
+		return other.Line == item.Line && other.Algorithm == item.Algorithm && other.Purpose == item.Purpose &&
+			other.Parameter == item.Parameter && other.Bits == item.Bits && other.Result == item.Result
 	})
 }
