@@ -16,6 +16,10 @@ import (
 
 const furtherCall = "a further call on a key or object that a known call above made, in the same block"
 
+// declaredCall is the reason for a call on a name whose declared type gives
+// the method, as in a field private readonly RSA key; and later key.SignData.
+const declaredCall = "a call on a key or object whose declared type gives the method"
+
 // derived marks a method that gives another key of the same pair, as in
 // pub = key.public_key(). The name it is given holds the same method.
 const derived = "derived"
@@ -57,14 +61,42 @@ var furtherVerbs = map[string]map[string]string{
 // assignment is a name that gets a value: name = value.
 type assignment struct {
 	name       string
-	start, end int // From the name to the end of the = sign.
+	start, end int  // From the name to the end of the = sign.
+	declared   bool // A type or var comes before the name.
 }
 
 // bareWord is a name alone, as a parameter, a loop variable or an argument.
 // After it, the name may hold something else, so what it held is forgotten.
+// declared says that a type or a word such as var comes right before it, so
+// it starts a new name.
 type bareWord struct {
-	name  string
-	start int
+	name     string
+	start    int
+	declared bool
+}
+
+// typedName is a name declared with a type that gives the method, in C# and
+// Java. Its type stays when it gets another value. A parameter lasts until
+// the end of the block that follows it.
+type typedName struct {
+	name      string
+	start     int
+	rule      sourceRule
+	parameter bool
+}
+
+// notDeclaring are words before a name that do not declare it.
+var notDeclaring = wordSet("return throw case await yield else in is as out ref typeof nameof sizeof not and or when new assert")
+
+// declaring says if a token before a name declares the name.
+func (s *boundSource) declaring(previous sourceToken) bool {
+	switch previous.kind {
+	case wordToken:
+		return !notDeclaring[s.word(previous)]
+	case '>', ']', '?':
+		return true
+	}
+	return false
 }
 
 // furtherUse is a call of a method on a name, as in key.sign(data).
@@ -74,14 +106,97 @@ type furtherUse struct {
 }
 
 // noteAssignment and noteUse keep what collect sees, for further.
-func (s *boundSource) noteAssignment(name string, start int, previous byte) {
-	s.bare = append(s.bare, bareWord{name, start})
-	if previous == '(' || previous == ',' || previous == '[' {
+func (s *boundSource) noteAssignment(name string, start int, previous sourceToken) {
+	declared := s.declaring(previous)
+	s.bare = append(s.bare, bareWord{name, start, declared})
+	if previous.kind == '(' || previous.kind == ',' || previous.kind == '[' {
 		return // A parameter or a named argument, as in f(key=value): what it held is forgotten.
 	}
 	if next := s.peek(); s.assigns(next) {
-		s.assigned = append(s.assigned, assignment{name, start, next.end})
+		s.assigned = append(s.assigned, assignment{name, start, next.end, declared})
 	}
+}
+
+// noteTyped keeps a declaration such as RSA key; or Signature s = ..., when
+// the type word is one whose method is known.
+func (s *boundSource) noteTyped(typeName string) {
+	rule, known := s.declaredType(typeName)
+	if !known {
+		return
+	}
+	look := s.sourceCursor
+	if s.language == "csharp" {
+		look.accept('?') // RSA? key
+	}
+	if look.peek().kind != wordToken {
+		return
+	}
+	token := look.next()
+	switch look.peek().kind {
+	case ';', '=', '{':
+		s.typed = append(s.typed, typedName{look.word(token), token.start, rule, false})
+	case ',', ')':
+		if withBody(look) {
+			s.typed = append(s.typed, typedName{look.word(token), token.start, rule, true})
+		}
+	}
+}
+
+// withBody says if the parameter list goes on to a body in { }. A method with
+// none, such as void M(RSA key) => Use(key); or an abstract one, has no block
+// that the parameter could last to.
+func withBody(c sourceCursor) bool {
+	for depth := 0; ; {
+		switch c.next().kind {
+		case 0:
+			return false
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth < 0 {
+				for c.peek().kind == wordToken || c.peek().kind == '.' || c.peek().kind == ',' {
+					c.next() // throws GeneralSecurityException, IOException
+				}
+				return c.peek().kind == '{'
+			}
+		}
+	}
+}
+
+// declaredTypes are the types whose name gives the method, by language.
+var declaredTypes = map[string]map[string]sourceRule{
+	"csharp": {
+		"RSA": atRisk("RSA", "", engine.KeyLoading, classicalRSA), "RSACng": atRisk("RSA", "", engine.KeyLoading, classicalRSA),
+		"RSACryptoServiceProvider": atRisk("RSA", "", engine.KeyLoading, classicalRSA), "RSAOpenSsl": atRisk("RSA", "", engine.KeyLoading, classicalRSA),
+		"ECDsa": atRisk("ECC", "", engine.KeyLoading, classicalSignature), "ECDsaCng": atRisk("ECC", "", engine.KeyLoading, classicalSignature),
+		"ECDsaOpenSsl":    atRisk("ECC", "", engine.KeyLoading, classicalSignature),
+		"ECDiffieHellman": atRisk("ECC", "", engine.KeyLoading, classicalAgreement), "ECDiffieHellmanCng": atRisk("ECC", "", engine.KeyLoading, classicalAgreement),
+		"ECDiffieHellmanOpenSsl": atRisk("ECC", "", engine.KeyLoading, classicalAgreement),
+		"DSA":                    atRisk("DSA", "", engine.KeyLoading, classicalSignature), "DSACng": atRisk("DSA", "", engine.KeyLoading, classicalSignature),
+		"DSACryptoServiceProvider": atRisk("DSA", "", engine.KeyLoading, classicalSignature), "DSAOpenSsl": atRisk("DSA", "", engine.KeyLoading, classicalSignature),
+	},
+	"java": {
+		"Signature":        {purpose: "signature", result: engine.Unknown, reason: jsArgumentComputed},
+		"KeyAgreement":     {purpose: "key_establishment", result: engine.Unknown, reason: jsArgumentComputed},
+		"KeyPairGenerator": {purpose: "key_generation", result: engine.Unknown, reason: jsArgumentComputed},
+	},
+}
+
+// declaredType gives the rule of a type, when the file imports it from the
+// library we know and gives the name no other meaning.
+func (s *boundSource) declaredType(name string) (sourceRule, bool) {
+	rule, known := declaredTypes[s.language][name]
+	if !known || s.hidden[name] {
+		return sourceRule{}, false
+	}
+	for _, path := range s.resolve(name) {
+		switch {
+		case s.language == "csharp" && path == dotnet+"."+name,
+			s.language == "java" && (path == "java.security."+name || path == "javax.crypto."+name) && javaClasses[path]:
+			return rule, true
+		}
+	}
+	return sourceRule{}, false
 }
 
 func (s *boundSource) noteUse(name, verb string, start int) {
@@ -161,9 +276,19 @@ var asymmetric = wordSet("RSA DSA DH ECC Ed25519 X25519")
 
 // furtherRule is what a method shows on the value of a rule, if anything.
 func furtherRule(rule sourceRule, purpose string) (sourceRule, bool) {
-	agrees := rule.algorithm == "X25519" || rule.algorithm == "DH" || rule.parameter == "x448"
-	signs := rule.algorithm == "DSA" || rule.algorithm == "Ed25519" || rule.parameter == "ed448" || rule.parameter == "rsa-pss"
+	agrees := rule.algorithm == "X25519" || rule.algorithm == "DH" || rule.parameter == "x448" ||
+		rule.purpose == "key_establishment" || rule.reason == classicalAgreement
+	signs := rule.algorithm == "DSA" || rule.algorithm == "Ed25519" || rule.parameter == "ed448" || rule.parameter == "rsa-pss" ||
+		rule.purpose == "signature" || rule.reason == classicalSignature
 	switch {
+	case rule.algorithm == "":
+		// An object of a known kind and an unknown method, as in
+		// Signature.getInstance(name): only calls of that kind count.
+		if rule.purpose == "unknown" || rule.purpose == "" || purpose != "" && purpose != rule.purpose ||
+			purpose == "" && (rule.purpose == "key_generation" || rule.purpose == engine.KeyLoading) {
+			return sourceRule{}, false
+		}
+		purpose = rule.purpose
 	case purpose == "":
 		if rule.purpose == "key_generation" || rule.purpose == engine.KeyLoading || rule.result != engine.AtRisk && rule.purpose == "unknown" {
 			return sourceRule{}, false // A key is not updated, and a hash alone says little.
@@ -194,11 +319,12 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 	rule  sourceRule
 	start int
 } {
-	if len(s.uses) == 0 || len(made) == 0 {
+	if len(s.uses) == 0 || len(made) == 0 && len(s.typed) == 0 {
 		return nil
 	}
 	const (
-		assigned = iota
+		typed = iota
+		assigned
 		opens
 		closes
 		used
@@ -207,6 +333,9 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 	)
 	type event struct{ position, kind, index int }
 	var events []event
+	for i, item := range s.typed {
+		events = append(events, event{item.start, typed, i})
+	}
 	for i, item := range s.assigned {
 		events = append(events, event{item.start, assigned, i})
 	}
@@ -232,6 +361,9 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 	for _, item := range s.assigned {
 		starts[item.start] = true
 	}
+	for _, item := range s.typed {
+		starts[item.start] = true
+	}
 	later := map[string][]int{} // Where each name stands alone, to look ahead on a line.
 	for i, item := range s.bare {
 		if !starts[item.start] {
@@ -243,7 +375,8 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 		if events[i].position != events[j].position {
 			return events[i].position < events[j].position
 		}
-		return events[i].kind == line && events[j].kind != line // A new line first, then what is on it.
+		// A new line first, then what is on it, and a type before the value.
+		return events[i].kind == line && events[j].kind != line || events[i].kind == typed && events[j].kind == assigned
 	})
 	// aloneLater says if the name stands alone later on the line of this place,
 	// as in [key.sign(d) for key in keys].
@@ -260,6 +393,8 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 	type binding struct {
 		rule          sourceRule
 		depth, indent int
+		typed         int  // Where the declaration with a type is, plus one, or 0.
+		fromType      bool // The rule is the one of the type.
 	}
 	held := map[string]binding{}
 	usedAt := map[int]furtherUse{}
@@ -282,8 +417,18 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 					}
 				}
 			}
+		case typed:
+			item := s.typed[at.index]
+			bound := binding{item.rule, depth, indent, item.start + 1, true}
+			if item.parameter {
+				bound.depth++ // Until the block of the method ends.
+			}
+			held[item.name] = bound
 		case alone:
-			delete(held, s.bare[at.index].name)
+			item := s.bare[at.index]
+			if value := held[item.name]; value.typed == 0 || item.declared {
+				delete(held, item.name) // Unless its type stays.
+			}
 		case opens:
 			depth++
 		case closes:
@@ -302,11 +447,19 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 				source, known = held[from.name]
 				rule = source.rule
 			}
-			if before, holds := held[item.name]; holds && known && before.rule.algorithm != rule.algorithm {
+			before, holds := held[item.name]
+			if holds && before.typed != 0 && (!item.declared || before.typed == item.start+1) {
+				if known && (before.rule.algorithm == "" || rule.algorithm == before.rule.algorithm) {
+					before.rule, before.fromType = rule, false // The type stays, and the value can say more.
+				}
+				held[item.name] = before
+				continue
+			}
+			if holds && known && before.rule.algorithm != rule.algorithm {
 				known = false // Two values in a row, as in if and else: which one is used is not clear.
 			}
 			if known {
-				held[item.name] = binding{rule, depth, indent}
+				held[item.name] = binding{rule, depth, indent, 0, false}
 			} else {
 				delete(held, item.name)
 			}
@@ -317,6 +470,9 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 				continue
 			}
 			if rule, shown := furtherRule(value.rule, furtherVerbs[s.language][item.verb]); shown {
+				if value.fromType && rule.reason == furtherCall {
+					rule.reason = declaredCall
+				}
 				found = append(found, struct {
 					rule  sourceRule
 					start int

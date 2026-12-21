@@ -109,7 +109,7 @@ func TestLoginTokensInOtherLanguages(t *testing.T) {
 		{"another Algorithm", "import shop.Algorithm;\nclass A { Object a = Algorithm.RS256; }\n", []string{"2 named RSA signature"}},
 		{"one finding, not two", "import java.security.*;\nclass A { void f() throws Exception { Signature.getInstance(\"SHA256withRSA\"); } }\n", []string{"2 RSA signature"}},
 		{"a constant of another class", "import java.security.*;\nclass A { void f() throws Exception { KeyPairGenerator.getInstance(KeyUtils.RSA_ALGORITHM); KeyPairGenerator.getInstance(KeyUtils.CHOSEN); } }\n",
-			[]string{"2 RSA unknown", "2 unknown"}},
+			[]string{"2 RSA key_generation", "2 key_generation"}},
 	})
 	checkNames(t, "A.cs", []boundCase{
 		{"Microsoft", "using Microsoft.IdentityModel.Tokens;\nclass A { object a = new SigningCredentials(key, SecurityAlgorithms.RsaSha256);\n object b = new SigningCredentials(key, SecurityAlgorithms.EcdsaSha384);\n object c = new SigningCredentials(key, SecurityAlgorithms.HmacSha256); }\n",

@@ -82,6 +82,8 @@ type scanner struct {
 	last      bool  // The files of later are read now.
 	probe     *bool // Only says if a file would be read.
 	system    systemNotes
+	crates    *crateModules    // The names that Rust modules give to crates.
+	counted   map[string]int64 // Rust files read for their names, by the bytes counted, so no file counts twice.
 }
 
 const totalBytesGap = "total read budget reached; a larger --max-total-bytes reads more"
@@ -179,6 +181,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 
 	ctx = context.WithValue(options.Rules.with(ctx), lastMaskKey{}, &lastMask{}) // Both readers of a file share its mask.
 	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
+	s.crates, s.counted = newCrateModules(s.moduleFile), map[string]int64{}
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
 	if options.OnlyFiles != nil {
@@ -473,7 +476,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		case ".cs":
 			scan = boundedSource(s.ctx, "csharp")
 		case ".rs":
-			scan = boundedSource(s.ctx, "rust")
+			scan = boundedSource(withRustFile(s.ctx, s.crates, name), "rust")
 		case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
 			scan = boundedSource(s.ctx, "c")
 		case ".php":
@@ -506,13 +509,20 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		s.run.Skip(locator, "selected input is not a regular file")
 		return
 	}
+	if counted, read := s.counted[name]; read {
+		s.readBytes -= counted // Read before for its names: it counts once.
+	}
 	remaining := s.options.MaxTotalBytes - s.readBytes
 	if remaining == 0 {
 		s.stop(totalBytesGap)
 		return
 	}
 	limit := min(s.options.MaxFileBytes, remaining)
+	before := s.readBytes
 	content, reason := s.readFile(name, limit, settings, siteDirectory)
+	if path.Ext(name) == ".rs" {
+		s.counted[name] = s.readBytes - before
+	}
 	if s.ctx.Err() != nil {
 		s.stop("scan deadline reached")
 		return
@@ -640,6 +650,30 @@ func (s *scanner) readFile(name string, limit int64, settings, siteDirectory boo
 	}
 	return content, ""
 }
+
+// moduleFile reads a Rust module file that another file names, as in
+// use super::ring_like::signature;. It counts in the byte budget, and a large
+// file is left out.
+func (s *scanner) moduleFile(name string) ([]byte, bool) {
+	if path.Ext(name) != ".rs" || engine.SensitiveName(name) || s.ctx.Err() != nil || s.ignore.match(s.ctx, name).reason != "" {
+		return nil, false // A file that the ignore file names is not read for this.
+	}
+	limit := min(s.options.MaxFileBytes, s.options.MaxTotalBytes-s.readBytes, moduleFileBytes)
+	if limit <= 0 {
+		return nil, false
+	}
+	before := s.readBytes
+	content, gap := s.readFile(name, limit, false, false)
+	if _, read := s.counted[name]; read {
+		s.readBytes = before // It was read and counted as a file of the check.
+	} else {
+		s.counted[name] = s.readBytes - before
+	}
+	return content, gap == ""
+}
+
+// moduleFileBytes is the most of a module file that is read for its names.
+const moduleFileBytes = 1 << 20
 
 // contextReader stops at the deadline of the scan.
 type contextReader struct {

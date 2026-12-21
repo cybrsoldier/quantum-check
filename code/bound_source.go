@@ -74,6 +74,8 @@ type boundSource struct {
 	wildcards []string            // Libraries we know that are imported as a whole.
 	hidden    map[string]bool     // Names above that the file also uses for something else.
 	constants map[string]javaConstant
+	callAt    int             // Where the call that is judged starts.
+	blockEnds []int           // By brace: where the block that holds the text after it ends.
 	wanted    map[string]bool // Last words of the calls to look at.
 	more      *languageRules  // From rule files.
 	calls     []sourceCall
@@ -84,6 +86,7 @@ type boundSource struct {
 	php       phpState
 
 	assigned []assignment // Names that get a value, and calls on names, for further.
+	typed    []typedName
 	bare     []bareWord
 	uses     []furtherUse
 	braces   []int
@@ -208,7 +211,7 @@ func (s *boundSource) collect() {
 		return
 	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
-	s.assigned, s.bare, s.uses, s.braces = nil, nil, nil, nil
+	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
 	var file meanings = &javaNames{}
 	switch s.language {
 	case "python":
@@ -262,11 +265,19 @@ func (s *boundSource) collect() {
 		at.alone = !attribute && !called && name == at.word
 		at.bare = at.alone && s.imported(name)
 		at.arrow = previous.kind == '>' && previous.start > 0 && strings.IndexByte("-=", s.text[previous.start-1]) >= 0
+		if !attribute && !called && name == at.word && (s.language == "csharp" || s.language == "java") {
+			s.noteTyped(name)
+		}
 		switch first, verb, dotted := strings.Cut(name, "."); {
 		case !attribute && name == at.word && s.peek().kind != '.':
-			s.noteAssignment(name, token.start, previous.kind)
+			s.noteAssignment(name, token.start, previous)
 		case called && !attribute && dotted && !strings.Contains(verb, "."):
 			s.noteUse(first, verb, token.start)
+		case called && !attribute && first == "this" && (s.language == "csharp" || s.language == "java"):
+			// this.key.SignData(...) is key.SignData(...) on a field.
+			if field, method, two := strings.Cut(verb, "."); two && !strings.Contains(method, ".") {
+				s.noteUse(field, method, token.start)
+			}
 		case called && attribute && !dotted:
 			if receiver, start := s.receiver(previous.start); receiver != "" {
 				s.noteUse(receiver, name, start)
@@ -399,6 +410,7 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 	case "php":
 		return s.phpRules(call)
 	}
+	s.callAt = call.begin
 	first, _, _ := strings.Cut(call.name, ".")
 	doubt := s.hidden[first]
 	var arguments []sourceArgument
@@ -614,7 +626,9 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			if bound {
 				rules = source.judge(call)
 			}
-			if i := slices.IndexFunc(rules, func(rule sourceRule) bool { return rule.algorithm != "" && rule.result != "" }); i >= 0 {
+			if i := slices.IndexFunc(rules, func(rule sourceRule) bool {
+				return (rule.algorithm != "" || rule.purpose != "unknown" && rule.purpose != "") && rule.result != ""
+			}); i >= 0 {
 				made[call.begin] = rules[i]
 			}
 			for _, rule := range rules {
