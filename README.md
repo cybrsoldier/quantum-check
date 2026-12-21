@@ -410,9 +410,10 @@ Yes. It is open source under the Apache 2.0 license, and you may use it at work.
 
 Found something wrong, or missing? That is very useful to us.
 
-- [Report a problem or share an idea](https://github.com/cybrsoldier/quantum-check/issues)
+- [Report a wrong or missed finding, a bug or an idea](https://github.com/cybrsoldier/quantum-check/issues/new/choose)
 - [Report a security problem privately](SECURITY.md)
 - [Change the code](CONTRIBUTING.md). Please use made up keys and names in tests, never real ones
+- [Find a first task](https://github.com/cybrsoldier/quantum-check/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), or see what comes next on the [roadmap](ROADMAP.md)
 
 If Quantum Check helped you, a star helps other people find it.
 
