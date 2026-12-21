@@ -56,7 +56,7 @@ Only `RSA`, `DSA`, `DH`, the elliptic curves, and `MD5` and `SHA-1` in a signatu
 
 - A call counts when the file imports the library and uses its name. The examples above show how. A method called on an object, as in `signer.sign()`, is not followed back to its class.
 - A rule file is only data. It has no program code and no search patterns.
-- The rules of Quantum Check come first. A file cannot change or switch off one of them, and cannot mark a finding as safe.
+- The rules of Quantum Check come first. A file cannot change or switch off one of them, and cannot mark a finding as safe. The one exception is a call that is only listed for the inventory or is a hash or an old cipher in Python or C#. There a rule of yours is used, because you know better what the call protects.
 - If two files describe the same call in different ways, the first one is used, with a note.
 - A file that cannot be used gives a warning, and the check goes on without it.
 - Every finding says which rule file it is from. In the JSON report that is the field `rule_source`, and in the inventory the property `quantum-check:ruleSource`.

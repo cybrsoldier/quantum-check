@@ -4,6 +4,7 @@ package code
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -54,6 +55,10 @@ var csharpInventory = []listedClass{
 	{"ChaCha20Poly1305", "", listed("ChaCha20-Poly1305", "encryption")},
 	{"Rfc2898DeriveBytes", " Pbkdf2", listed("PBKDF2", "key_derivation")},
 	{"HKDF", "DeriveKey Extract Expand", listed("HKDF", "key_derivation")},
+	{"MD5", "TryHashData", hashRule("MD5")},
+	{"SHA1", "TryHashData", hashRule("SHA-1")},
+	{"HMACMD5", "TryHashData", atRisk("MD5", "", "mac", jsLegacyHash)},
+	{"HMACSHA1", "TryHashData", atRisk("SHA-1", "", "mac", jsLegacyHash)},
 	{"RC2", "Create", weakCipher("RC2")},
 	{"RC2CryptoServiceProvider", "", weakCipher("RC2")},
 }
@@ -95,13 +100,31 @@ var csharpCertificateKeys = map[string]sourceRule{
 }
 
 // certificateKey is what cert.GetRSAPrivateKey() shows, in a file that uses
-// the certificates of .NET.
-func (s *boundSource) certificateKey(name string) (sourceRule, bool) {
-	if s.language != "csharp" || !s.certificates {
+// the certificates of .NET. A rule file that names the call comes first.
+func (s *boundSource) certificateKey(call sourceCall) (sourceRule, bool) {
+	if !s.certificates {
 		return sourceRule{}, false
 	}
-	rule, known := csharpCertificateKeys[name[1+strings.LastIndexByte(name, '.'):]]
-	return rule, known && strings.Contains(name, ".") // Not a method that the file declares.
+	end := strings.LastIndexByte(call.name, '.')
+	rule, known := csharpCertificateKeys[call.name[end+1:]]
+	if !known || end < 0 || call.name[:end] == "this" || call.name[:end] == "base" ||
+		slices.ContainsFunc(s.resolve(call.name), func(path string) bool { return s.more.calls[path].source != "" }) {
+		return sourceRule{}, false
+	}
+	// RSA IKeys.GetRSAPrivateKey() { ... } makes the method and calls none.
+	c := s.lookahead(call.arguments)
+	for depth := 1; depth > 0; {
+		switch c.next().kind {
+		case 0:
+			return rule, true
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+	}
+	next := c.next()
+	return rule, next.kind != '{' && !(next.kind == '=' && c.follows(next, '>'))
 }
 
 const pythonPrimitives = "cryptography.hazmat.primitives."
@@ -140,7 +163,11 @@ func addPythonInventory(calls map[string]sourceRule) {
 	aead := pythonPrimitives + "ciphers.aead."
 	add(aead, "AESGCM AESGCM.generate_key", listed("AES", "encryption").in("gcm"))
 	add(aead, "AESCCM AESCCM.generate_key", listed("AES", "encryption").in("ccm"))
-	add(aead, "AESGCMSIV AESGCMSIV.generate_key AESSIV AESSIV.generate_key AESOCB3 AESOCB3.generate_key", listed("AES", "encryption"))
+	for name, variant := range map[string]string{"AESGCMSIV": "GCM-SIV", "AESSIV": "SIV", "AESOCB3": "OCB3"} {
+		rule := listed("AES", "encryption")
+		rule.variant = variant
+		add(aead, name+" "+name+".generate_key", rule)
+	}
 	add(aead, "ChaCha20Poly1305 ChaCha20Poly1305.generate_key", listed("ChaCha20-Poly1305", "encryption"))
 	add("cryptography.fernet.", "Fernet", listed("AES", "encryption").in("cbc"))
 	add(pythonPrimitives+"keywrap.", "aes_key_wrap aes_key_unwrap aes_key_wrap_with_padding aes_key_unwrap_with_padding", listed("AES", "key_wrap"))

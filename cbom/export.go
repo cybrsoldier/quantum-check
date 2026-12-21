@@ -205,6 +205,9 @@ func componentFor(observation engine.Observation) (component, bool) {
 	if len(observation.Risks) != 0 {
 		common = append(common, detail("risks", strings.Join(observation.Risks, ",")))
 	}
+	if observation.Through != "" {
+		common = append(common, detail("through", observation.Through))
+	}
 	if observation.RuleSource != "" {
 		common = append(common, detail("ruleSource", observation.RuleSource))
 	}

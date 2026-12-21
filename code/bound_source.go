@@ -32,6 +32,7 @@ type sourceRule struct {
 	bits                                          int
 	variant, mode, padding                        string // When the code says so.
 	source                                        string // The rule file, when it is none of ours.
+	unsure                                        bool   // The name can stand for something else in this file.
 }
 
 // The names of CycloneDX for the padding of RSA. It has none for PSS.
@@ -62,6 +63,9 @@ func (r sourceRule) observation(language string, line int) engine.Observation {
 	kind := "INFERRED"
 	if r.listed() {
 		kind = engine.Inventory
+	}
+	if r.unsure {
+		r.reason = twoMeanings
 	}
 	return engine.Observation{
 		Source: language + "_source", Kind: kind, Confidence: "INFERRED", Purpose: r.purpose,
@@ -317,7 +321,7 @@ func (s *boundSource) collect() {
 
 // judged says if a call can be one to look at.
 func (s *boundSource) judged(name, first, end string, attribute bool, last string) bool {
-	if _, known := s.certificateKey(notBound + name); known && (attribute || name != end) {
+	if _, known := csharpCertificateKeys[end]; known && s.certificates && (attribute || name != end) {
 		return true
 	}
 	if name == end {
@@ -429,7 +433,7 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		return s.phpRules(call)
 	}
 	s.callAt = call.begin
-	if rule, known := s.certificateKey(call.name); known {
+	if rule, known := s.certificateKey(call); known {
 		return []sourceRule{rule}
 	}
 	first, _, _ := strings.Cut(call.name, ".")
@@ -484,7 +488,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 	}
 	if doubt {
 		for i := range result {
-			if !result[i].listed() {
+			if result[i].listed() {
+				result[i].unsure = true
+			} else {
 				result[i].result, result[i].reason = engine.Unknown, twoMeanings
 			}
 		}
@@ -592,9 +598,6 @@ func wordSet(words string) map[string]bool {
 	return set
 }
 
-// fileInventory is how many methods one file can add for the inventory only.
-const fileInventory = 10000
-
 // lexicalSource finds cues only. boundedSource also judges calls to imported
 // libraries.
 func lexicalSource(ctx context.Context, language string) func([]byte, int) ([]engine.Observation, bool, string) {
@@ -637,7 +640,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 		var found, inventory []engine.Observation
 		add := func(item engine.Observation) bool {
 			if item.Kind == engine.Inventory {
-				if len(inventory) < fileInventory {
+				if len(inventory) <= limit { // One more than there is room for shows that some are left out.
 					inventory = append(inventory, item) // It takes no room from the findings.
 				}
 				return true

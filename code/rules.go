@@ -60,7 +60,9 @@ var noRules = &languageRules{}
 // language needs an entry here and a reader that asks rulesFor.
 type ruleLanguage struct {
 	syntax string // The reader that it shares.
-	// builtIn says if a call has a rule in this program.
+	// builtIn says if a call has a rule in this program that a file cannot
+	// change. A file can say more about a call of the inventory lists, such as
+	// AES or a hash, because those rules say little.
 	builtIn func(call string) bool
 	// key is how the reader writes a name of the library.
 	key func(library, call string) string
@@ -86,12 +88,12 @@ var ruleLanguages = func() map[string]ruleLanguage {
 			return "module:" + call
 		}}
 	return map[string]ruleLanguage{
-		"python": {syntax: "python", key: asWritten, whole: true, builtIn: func(call string) bool { _, known := pythonCalls[call]; return known }},
+		"python": {syntax: "python", key: asWritten, whole: true, builtIn: func(call string) bool { return pythonJudged[call] }},
 		"java": {syntax: "java", key: asWritten, first: true, builtIn: func(call string) bool {
 			owner, found := strings.CutSuffix(call, ".getInstance")
 			return found && javaClasses[owner]
 		}},
-		"csharp": {syntax: "csharp", key: asWritten, first: true, builtIn: func(call string) bool { _, known := csharpCalls[call]; return known }},
+		"csharp": {syntax: "csharp", key: asWritten, first: true, builtIn: func(call string) bool { return csharpJudged[call] }},
 		"rust": {syntax: "rust", first: true, whole: true, builtIn: func(call string) bool { _, known := rustCalls[call]; return known },
 			key: func(_, call string) string { return strings.ReplaceAll(call, "::", ".") }},
 		"go": {syntax: "go", key: asWritten, builtIn: func(call string) bool {

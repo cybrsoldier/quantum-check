@@ -85,6 +85,7 @@ type scanner struct {
 	last          bool  // The files of later are read now.
 	probe         *bool // Only says if a file would be read.
 	system        systemNotes
+	java          *javaFollower    // What the Java files say about each other.
 	crates        *crateModules    // The names that Rust modules give to crates.
 	counted       map[string]int64 // Rust files read for their names, by the bytes counted, so no file counts twice.
 }
@@ -184,6 +185,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 
 	ctx = context.WithValue(options.Rules.with(ctx), lastMaskKey{}, &lastMask{}) // Both readers of a file share its mask.
 	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
+	s.java = &javaFollower{types: map[string]*javaType{}, room: followedCalls * options.MaxFindings}
 	s.crates, s.counted = newCrateModules(s.moduleFile), map[string]int64{}
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
@@ -207,6 +209,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	} else if run.Coverage.Checked == 0 {
 		run.Skip(engine.WholeTree, engine.NothingToCheck)
 	}
+	s.followed()
 	for i, name := range s.names {
 		if len(run.Observations) >= options.MaxFindings {
 			s.namesLeft += len(s.names) - i
@@ -598,6 +601,9 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	}
 	where := s.facts(name)
 	where.read(s.ctx, content, settings, append(append(slices.Clip(observations), named...), inventory...))
+	if !settings && path.Ext(name) == ".java" && reason == "" {
+		s.java.read(s.ctx, content, locator, func(lines []int) fileFacts { return where.kept(s.ctx, content, lines) })
+	}
 	for _, observation := range observations {
 		if s.work != nil {
 			s.work.findings++
@@ -615,7 +621,6 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		where.annotate(&name)
 		s.names = append(s.names, name)
 	}
-	s.inventoryLeft = s.inventoryLeft || len(inventory) == fileInventory
 	for _, item := range inventory {
 		if len(s.inventory) >= s.options.MaxFindings {
 			s.inventoryLeft = true

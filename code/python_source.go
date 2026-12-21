@@ -14,7 +14,8 @@ const pythonAsymmetric = "cryptography.hazmat.primitives.asymmetric."
 const namedByArgument = "method named by the first argument"
 
 // Calls that name a method, by the full name of the call.
-var pythonCalls = func() map[string]sourceRule {
+// pythonJudged has the calls that do not come from the inventory lists.
+var pythonCalls, pythonJudged = func() (map[string]sourceRule, map[string]bool) {
 	calls := map[string]sourceRule{
 		"cryptography.hazmat.primitives.hashes.MD5":             hashRule("MD5"),
 		"cryptography.hazmat.primitives.hashes.SHA1":            hashRule("SHA-1"),
@@ -68,11 +69,15 @@ var pythonCalls = func() map[string]sourceRule {
 		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP)
 		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1)
 	}
+	judged := map[string]bool{}
+	for name := range calls {
+		judged[name] = true
+	}
 	addPythonInventory(calls)
 	for name := range calls {
 		wantedCalls["python"][name[1+strings.LastIndexByte(name, '.'):]] = true
 	}
-	return calls
+	return calls, judged
 }()
 
 // Every module on the way to one of these calls, and the calls themselves.

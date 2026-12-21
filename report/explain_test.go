@@ -51,3 +51,13 @@ func TestExplainWithoutAPlace(t *testing.T) {
 		t.Errorf("finding %q", got)
 	}
 }
+
+// What does not count needs no step.
+func TestExplainWhatDoesNotCount(t *testing.T) {
+	for kind, want := range map[string]string{engine.Inventory: "nothing to do", engine.Named: "only names it"} {
+		got := Explain(engine.Observation{Algorithm: "SHA-256", Kind: kind, Result: engine.Unknown, Locator: "a.py"})
+		if len(got.NextSteps) != 0 || !strings.Contains(strings.Join(got.Why, " "), want) || strings.Contains(strings.Join(got.Why, " "), "should decide") {
+			t.Errorf("%s: %+v", kind, got)
+		}
+	}
+}

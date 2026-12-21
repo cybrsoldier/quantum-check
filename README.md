@@ -165,6 +165,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA or SLH-DSA | Check on the running system that it is really in use |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 | `named, not seen in use` | A list, a setting or a comparison names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
+| `also used, for a full inventory` | A call to a method such as AES or SHA-256. It is there so that your list is full, and it does not count | Nothing |
 | `not counted` | Findings in tests, examples and copied libraries, and those you marked as checked | Nothing, unless one is used for real |
 
 **Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. RSA in certificates and key files is listed under `unknown`, and so is an MD5 or SHA-1 hash in code, because a checksum is not a weakness.
@@ -326,7 +327,7 @@ We checked it on 24 well known open source projects, 12 of them for version 0.9.
 We would rather say clearly what it cannot tell you than have you find out later:
 
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 24 open source projects.
-- **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
+- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. In Java it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.

@@ -22,6 +22,8 @@ func TestCSharpInventory(t *testing.T) {
 		{"ciphers and keys from passwords", using + "class A {\n object a = Aes.Create();\n object b = new AesGcm(key, 16);\n object c = Rfc2898DeriveBytes.Pbkdf2(p, s, 1, h, 32); }\n",
 			[]string{"3 AES encryption unknown", "4 AES encryption unknown", "5 PBKDF2 key_derivation unknown"}},
 		{"an old cipher counts", using + "class A { object a = RC2.Create(); }\n", []string{"2 RC2 unknown unknown"}},
+		{"old hashes beside new ones", using + "class A {\n bool a = MD5.TryHashData(x, y, out n);\n bool b = HMACSHA1.TryHashData(k, x, y, out n); }\n",
+			[]string{"3 MD5 unknown unknown", "4 SHA-1 mac at_risk"}},
 		{"no using", "class A { object a = SHA256.Create(); object b = new HMACSHA256(key); }\n", nil},
 		{"its own class", "class Aes { static Aes Create() => null; }\nclass B { object a = Aes.Create(); }\n", nil},
 		{"Bouncy Castle", "using Org.BouncyCastle.Crypto.Digests;\nclass A { object a = new Sha256Digest(); object b = new MD5Digest(); }\n",
@@ -34,6 +36,9 @@ func TestCSharpInventory(t *testing.T) {
 			[]string{"3 RSA key_loading at_risk", "4 ECC key_loading at_risk", "5 DSA key_loading at_risk"}},
 		{"used later", certificates + "class A { void F() {\n var key = cert.GetRSAPrivateKey();\n key.SignData(x, h, p); } }\n",
 			[]string{"3 RSA key_loading at_risk", "4 RSA signature at_risk"}},
+		{"a method that is made here", certificates + "class K : IKeys {\n RSA IKeys.GetRSAPrivateKey() { return null; }\n RSA IMore.GetRSAPublicKey() => null;\n void F() { this.GetRSAPublicKey(); base.GetRSAPublicKey(); } }\n", nil},
+		{"inside other calls", certificates + "class A { void F() {\n using (var a = cert.GetRSAPrivateKey()) { }\n Use(cert.GetRSAPublicKey(), () => 1); } }\n",
+			[]string{"3 RSA key_loading at_risk", "4 RSA key_loading at_risk"}},
 		{"no using for certificates", using + "class A { void F() { var a = cert.GetRSAPrivateKey(); } }\n", nil},
 		{"its own method", certificates + "class A { RSA GetRSAPrivateKey() { return null; } void F() { GetRSAPrivateKey(); } }\n", nil},
 	})
@@ -136,4 +141,62 @@ func TestHashNotForSecurity(t *testing.T) {
 	if len(run.Observations) != 2 || !run.Observations[0].Ignored || run.Observations[1].Ignored {
 		t.Errorf("%+v", run.Observations)
 	}
+}
+
+// A name with another meaning in the file is listed with that doubt.
+func TestInventoryShowsDoubt(t *testing.T) {
+	for file, source := range map[string]string{
+		"a.py": "from hashlib import sha256\ndef sha256(x): return x\nsha256(1)\n",
+		"a.cs": "using System.Security.Cryptography;\nclass Aes { public static Aes Create() { return null; } }\nclass B { object a = Aes.Create(); }\n",
+	} {
+		run := scanOne(t, file, source, Defaults())
+		if len(run.Observations) != 1 || run.Observations[0].Kind != engine.Inventory || run.Observations[0].Reason != twoMeanings {
+			t.Errorf("%s: %+v", file, run.Observations)
+		}
+	}
+}
+
+func TestInventoryRoomIsTheSetting(t *testing.T) {
+	source := "from cryptography.hazmat.primitives import hashes\n" + strings.Repeat("hashes.SHA256()\n", 12000)
+	for _, tc := range []struct {
+		most, want int
+		note       bool
+	}{{20000, 12000, false}, {12000, 12000, false}, {11999, 11999, true}} {
+		options := Defaults()
+		options.MaxFindings = tc.most
+		run := scanOne(t, "a.py", source, options)
+		if note := strings.Contains(strings.Join(run.Limitations, " "), "listed for the inventory only were left out"); len(run.Observations) != tc.want || note != tc.note {
+			t.Errorf("room for %d: %d found, note %v", tc.most, len(run.Observations), note)
+		}
+	}
+}
+
+// A rule file knows better than the inventory lists what a call protects.
+func TestRulesBeforeTheInventory(t *testing.T) {
+	for _, tc := range []struct {
+		file, source    string
+		rule            Rule
+		purpose, result string
+	}{
+		{"a.py", "from Crypto.Hash import SHA1\nSHA1.new(x)\n", Rule{Language: "python", Library: "Crypto.Hash", Calls: []string{"Crypto.Hash.SHA1.new"}, Method: "SHA-1", Purpose: "signature", Result: engine.AtRisk}, "signature", engine.AtRisk},
+		{"a.py", "from Crypto.Cipher import AES\nAES.new(x)\n", Rule{Language: "python", Library: "Crypto.Cipher", Calls: []string{"Crypto.Cipher.AES.new"}, Method: "AES", Purpose: "encryption", Result: engine.Unknown}, "unknown", engine.Unknown},
+		{"a.cs", "using System.Security.Cryptography;\nclass A { object a = SHA256.Create(); }\n", Rule{Language: "csharp", Library: "System.Security.Cryptography", Calls: []string{"System.Security.Cryptography.SHA256.Create"}, Method: "SHA-256", Purpose: "hash", Result: engine.Unknown}, "unknown", engine.Unknown},
+		{"a.cs", "using Acme.Certs;\nusing System.Security.Cryptography.X509Certificates;\nclass A { object a = Store.GetRSAPrivateKey(); }\n", Rule{Language: "csharp", Library: "Acme.Certs", Calls: []string{"Acme.Certs.Store.GetRSAPrivateKey"}, Method: "RSA", Purpose: "signature", Result: engine.AtRisk}, "signature", engine.AtRisk},
+	} {
+		options := Defaults()
+		options.Rules = rulesOf(t, tc.rule)
+		run := scanOne(t, tc.file, tc.source, options)
+		if len(run.Observations) != 1 {
+			t.Errorf("%s: %+v", tc.rule.Calls, run.Observations)
+			continue
+		}
+		if item := run.Observations[0]; item.RuleSource == "" || item.Kind == engine.Inventory || item.Purpose != tc.purpose || item.Result != tc.result {
+			t.Errorf("%s: %+v", tc.rule.Calls, item)
+		}
+	}
+}
+
+func scanOne(t *testing.T, file, source string, options Options) *engine.Run {
+	t.Helper()
+	return followed(t, map[string]string{file: source}, options)
 }

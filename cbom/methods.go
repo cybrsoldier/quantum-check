@@ -220,7 +220,7 @@ func primitiveOf(item engine.Observation) string {
 	case "HMAC-SHA-1", "HMAC-SHA-256":
 		return "mac"
 	case "AES", "DES", "DESEDE", "3DES", "RC2", "Blowfish", "CAST5", "IDEA", "SEED":
-		if item.Mode == "gcm" || item.Mode == "ccm" {
+		if item.Mode == "gcm" || item.Mode == "ccm" || item.Variant == "GCM-SIV" || item.Variant == "SIV" || item.Variant == "OCB3" {
 			return "ae"
 		}
 		if item.Purpose == "key_wrap" {

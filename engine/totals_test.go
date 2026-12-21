@@ -19,7 +19,6 @@ func TestTotals(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	run.CountNames = true
-	want.Calls, want.Named = 3, 0
 	if got := run.Totals(); got != want {
 		t.Errorf("with names: got %+v, want %+v", got, want)
 	}

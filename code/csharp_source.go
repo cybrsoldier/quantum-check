@@ -97,28 +97,34 @@ var csharpClasses = []csharpClass{
 
 // csharpCalls is every call above by its whole name, such as
 // System.Security.Cryptography.RSA.Create or System.Security.Cryptography.RSACng.
-var csharpCalls, csharpTypes, csharpSpaces = func() (map[string]sourceRule, map[string]bool, map[string]bool) {
-	calls, types, spaces, wanted := map[string]sourceRule{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+// csharpJudged has those that do not come from the inventory lists.
+var csharpCalls, csharpJudged, csharpTypes, csharpSpaces = func() (calls map[string]sourceRule, judged, types, spaces map[string]bool) {
+	calls, judged, types, spaces = map[string]sourceRule{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	wanted := map[string]bool{}
 	classes := slices.Concat(csharpClasses, bouncyInventory)
 	for _, group := range csharpInventory {
 		for _, name := range strings.Fields(group.names) {
 			classes = append(classes, csharpClass{dotnet, name, group.members, group.rule})
 		}
 	}
-	for _, class := range classes {
+	for i, class := range classes {
 		types[class.name], spaces[class.space] = true, true
 		for _, member := range strings.Split(class.members, " ") {
+			call := class.space + "." + class.name
 			if member == "" {
-				calls[class.space+"."+class.name] = class.rule
 				wanted[class.name] = true
-				continue
+			} else {
+				call += "." + member
+				wanted[member] = true
 			}
-			calls[class.space+"."+class.name+"."+member] = class.rule
-			wanted[member] = true
+			calls[call] = class.rule
+			if i < len(csharpClasses) {
+				judged[call] = true
+			}
 		}
 	}
 	wantedCalls["csharp"] = wanted
-	return calls, types, spaces
+	return calls, judged, types, spaces
 }()
 
 // csharpLibrary says if a using directive names a namespace or a class above.

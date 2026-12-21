@@ -536,7 +536,13 @@ func compareWithBaseline(run *engine.Run, place string, stderr io.Writer, check 
 		}
 	}
 	known, unsure := run.CompareWith(baseline)
-	compared := fmt.Sprintf("Compared with a baseline: %d of %d findings were already in it.", known, len(run.Observations))
+	total := 0
+	for _, item := range run.Observations {
+		if item.Kind != engine.Inventory {
+			total++
+		}
+	}
+	compared := fmt.Sprintf("Compared with a baseline: %d of %d findings were already in it.", known, total)
 	if len(run.Gone) != 0 {
 		compared += fmt.Sprintf(" At risk there and gone now: %d.", len(run.Gone))
 	}
@@ -551,7 +557,7 @@ func compareWithBaseline(run *engine.Run, place string, stderr io.Writer, check 
 		fmt.Fprintln(stderr, message)
 		run.Limitations = append(run.Limitations, message)
 	}
-	if known == 0 && !run.ListedOnly && !baseline.Empty() && len(run.Observations) != 0 {
+	if known == 0 && !run.ListedOnly && !baseline.Empty() && total != 0 {
 		message := "No finding of the baseline was found again. If it was made from another folder, make it again from this one."
 		fmt.Fprintln(stderr, message)
 		run.Limitations = append(run.Limitations, message)

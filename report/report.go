@@ -149,7 +149,7 @@ func totalWords(totals engine.Totals) string {
 		count int
 		name  string
 	}{
-		{totals.Calls, "used in code"}, {totals.Files, "in files and settings"}, {totals.Libraries, "in dependency files"},
+		{totals.Calls, "used in code"}, {totals.Files, "in files and settings"}, {totals.Libraries, "libraries"},
 		{totals.Named, "only named"}, {totals.Inventory, "for the inventory"}, {totals.NotCounted, "not counted"},
 	} {
 		if kind.count != 0 {
@@ -203,6 +203,9 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 		note = " · also at risk from quantum" + note
 	case observation.Result == engine.Unknown && (observation.Algorithm == "MD5" || observation.Algorithm == "SHA-1"):
 		note = " · weak today if it protects something" + note
+	}
+	if observation.Through != "" {
+		note += " · through the call in " + observation.Through
 	}
 	if observation.RuleSource != "" {
 		note += " · " + ruleNote(observation)

@@ -437,3 +437,17 @@ func (p fileFacts) annotate(item *engine.Observation) {
 	item.ReplaceWith = engine.Replacement(*item)
 	item.Fix = engine.FixFor(*item)
 }
+
+// kept is what stays of a file for findings on these lines that come later,
+// so that its text does not.
+func (p fileFacts) kept(ctx context.Context, content []byte, lines []int) fileFacts {
+	if p.marks == nil {
+		p.marks = commentMarks(ctx, content, sourceLanguage(p.name))
+	}
+	texts := map[int]string{}
+	for _, line := range lines {
+		texts[line] = p.lines(line)
+	}
+	p.lines = func(line int) string { return texts[line] }
+	return p
+}

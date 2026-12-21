@@ -151,7 +151,9 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 		if key := item.MatchKey; key != "" && from[key] > 0 {
 			from[key]--
 			fresh = false
-			known++
+			if item.Kind != Inventory { // It is a list, and nothing to compare.
+				known++
+			}
 		}
 		item.New = &fresh
 		if r.Gates(*item) && baseline.unread.has(item.Locator) {

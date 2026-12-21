@@ -10,8 +10,8 @@ import "strings"
 type Totals struct {
 	Calls      int `json:"used_in_code"`          // Calls in source code that count.
 	Files      int `json:"in_files_and_settings"` // Certificates, keys, server and cloud settings.
-	Libraries  int `json:"libraries"`             // Entries of dependency files.
-	Named      int `json:"only_named"`
+	Libraries  int `json:"libraries"`             // Entries of dependency files, and packages in an image.
+	Named      int `json:"only_named"`            // With --count-names they count too.
 	Inventory  int `json:"for_the_inventory"`
 	NotCounted int `json:"not_counted"` // In tests, examples and copied libraries, or ignored.
 }
@@ -22,7 +22,7 @@ func (r *Run) Totals() Totals {
 	for _, item := range r.Observations {
 		plain := !item.Ignored && item.Context == ""
 		switch {
-		case item.Kind == Named && plain && !r.CountNames:
+		case item.Kind == Named && plain:
 			out.Named++
 		case item.Kind == Inventory && plain:
 			out.Inventory++

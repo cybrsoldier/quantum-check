@@ -25,7 +25,7 @@ test('exit codes 0, 1 and 2 are results and others are not', () => {
 
 test('only what counts is shown', () => {
   const report = {
-    observations: [risk(), risk({ ignored: true }), risk({ context: 'test' }), risk({ kind: 'NAMED' }), { ...risk(), result: 'unknown' },
+    observations: [risk(), risk({ ignored: true }), risk({ context: 'test' }), risk({ kind: 'NAMED' }), { ...risk(), result: 'unknown' }, { ...risk(), kind: 'INVENTORY', result: 'unknown' },
       { ...risk(), result: 'ready' }, risk({ locator: 'file-0123456789abcdef' }), null, 'x'],
     coverage: { skipped: [{}] },
   };

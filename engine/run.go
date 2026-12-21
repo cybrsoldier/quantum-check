@@ -19,7 +19,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.12"
+	RuleVersion = "version-three.13"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -136,6 +136,10 @@ type Observation struct {
 	Result     string    `json:"result"`
 	Risks      []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
 	Reason     string    `json:"reason"`
+
+	// Through is where the call of the library is, when a helper function in
+	// another place is given the method here.
+	Through string `json:"through,omitempty"`
 
 	// RuleSource names the rule file of a finding that no rule of Quantum Check
 	// made, from --rules.
