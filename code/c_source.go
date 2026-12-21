@@ -12,8 +12,9 @@ import (
 // two it is for, and the libraries and the calls are the same.
 
 const (
-	loadedKey   = "classical key loaded in supported source syntax"
-	methodOfKey = "the key decides the method of this call, and the call does not show it"
+	loadedKey    = "classical key loaded in supported source syntax"
+	methodOfKey  = "the key decides the method of this call, and the call does not show it"
+	methodOfData = "the key it reads decides the method, and the call does not show it"
 )
 
 // The libraries whose calls are known, by what their headers start with. The
@@ -26,6 +27,7 @@ var cHeaders = []struct{ header, library string }{
 	{"oqs/", "oqs"},
 	{"bcrypt.h", "windows"}, {"ncrypt.h", "windows"}, {"wincrypt.h", "windows"}, {"windows.h", "windows"},
 	{"commoncrypto/", "apple"},
+	{"qc3cci.h", "ibmi"}, // The cryptographic services of IBM i.
 }
 
 // cLibrary gives the library of a header, or nothing. Windows does not tell
@@ -34,7 +36,8 @@ func cLibrary(header string) string {
 	header = strings.ToLower(strings.ReplaceAll(header, "\\", "/"))
 	for _, known := range cHeaders {
 		if strings.HasSuffix(known.header, ".h") && header == known.header ||
-			strings.HasSuffix(known.header, "/") && strings.HasPrefix(header, known.header) {
+			strings.HasSuffix(known.header, "/") && strings.HasPrefix(header, known.header) ||
+			known.library == "ibmi" && strings.HasSuffix(header, "/qc3cci") {
 			return known.library
 		}
 	}
@@ -90,6 +93,9 @@ var (
 	cKeySigns      = sourceRule{purpose: "signature", result: engine.Unknown, reason: methodOfKey}
 	cKeyAgrees     = sourceRule{purpose: "key_establishment", result: engine.Unknown, reason: methodOfKey}
 	cKeyEncrypts   = sourceRule{purpose: "unknown", result: engine.Unknown, reason: methodOfKey}
+	cKeyMadeAs     = sourceRule{purpose: "key_generation", result: engine.Unknown, reason: methodOfKey}
+	cKeyReads      = sourceRule{purpose: engine.KeyLoading, result: engine.Unknown, reason: methodOfData}
+	cKeyedMAC      = sourceRule{purpose: "mac", result: engine.Unknown, reason: methodOfKey}
 	cFromArguments = sourceRule{}
 )
 
@@ -200,6 +206,8 @@ var cCalls = func() map[string]cCall {
 	mbed("psa_raw_key_agreement psa_hash_compute", cFromArguments, "psa", 0)
 	mbed("psa_mac_sign_setup psa_mac_verify_setup", cFromArguments, "psa", 2)
 	mbed("psa_key_derivation_key_agreement", cKeyAgrees, "", 0)
+	mbed("mbedtls_pk_parse_key mbedtls_pk_parse_public_key mbedtls_pk_parse_keyfile mbedtls_pk_parse_public_keyfile", cKeyReads, "", 0)
+	mbed("mbedtls_pk_encrypt mbedtls_pk_decrypt", cKeyEncrypts, "", 0)
 
 	wolf := func(names string, rule sourceRule, read string, place int) {
 		add("wolfcrypt", names, rule, read, place)
@@ -263,6 +271,16 @@ var cCalls = func() map[string]cCall {
 	add("windows", "BCryptGenerateKeyPair BCryptHash BCryptCreateHash", cFromArguments, "cng", 0)
 	add("windows", "NCryptCreatePersistedKey", cKeyMade, "cng", 2)
 	add("windows", "CryptGenKey CryptDeriveKey CryptCreateHash", cFromArguments, "capi", 1)
+	// A handle of Windows comes from BCryptOpenAlgorithmProvider, often in another function.
+	add("windows", "BCryptSignHash BCryptVerifySignature NCryptSignHash NCryptVerifySignature", cKeySigns, "", 0)
+	add("windows", "BCryptSecretAgreement NCryptSecretAgreement", cKeyAgrees, "", 0)
+	add("windows", "BCryptImportKeyPair NCryptImportKey", cKeyReads, "", 0)
+
+	add("ibmi", "Qc3CalculateSignature Qc3VerifySignature", cKeySigns, "", 0)
+	add("ibmi", "Qc3EncryptData Qc3DecryptData", cKeyEncrypts, "", 0)
+	add("ibmi", "Qc3CalculateHMAC Qc3CalculateMAC", cKeyedMAC, "", 0)
+	add("ibmi", "Qc3GenPKAKeyPair", cKeyMadeAs, "", 0)
+	add("ibmi", "Qc3CreateKeyContext", cKeyReads, "", 0)
 
 	add("apple", "CC_MD5 CC_MD5_Init", hashRule("MD5"), "", 0)
 	add("apple", "CC_SHA1 CC_SHA1_Init", hashRule("SHA-1"), "", 0)

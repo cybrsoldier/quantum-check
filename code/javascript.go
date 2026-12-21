@@ -37,6 +37,12 @@ type jsRules struct {
 	source          []byte
 	imports         map[string]string
 	requires        map[*js.Var]string
+	changed         map[*js.Var]bool         // Names given another value, so a require in var or let may not hold.
+	unsure          bool                     // with or eval can change any name.
+	constant        map[*js.Var]bool         // Names a const require gives.
+	declared        map[*js.Var]int          // How often var or let gives each name a value.
+	pending         map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
+	held            map[*js.Var]sourceRule
 	findings        []engine.Observation
 	limit           int
 	overflow        bool
@@ -76,6 +82,11 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 		limit: limit, collect: true,
 	}
 	js.Walk(&rules, tree)
+	for variable := range rules.requires {
+		if !rules.constant[variable] && (rules.changed[variable] || rules.declared[variable] > 1 || rules.unsure) {
+			delete(rules.requires, variable)
+		}
+	}
 	rules.collect = false
 	js.Walk(&rules, tree)
 	rules.setLocations()
@@ -98,13 +109,85 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 			r.addImports(n)
 		case *js.VarDecl:
 			r.addRequires(n)
+		case *js.BinaryExpr:
+			if isAssignment(n.Op) {
+				r.change(n.X)
+			}
+		case *js.UnaryExpr:
+			if n.Op == js.PreIncrToken || n.Op == js.PreDecrToken || n.Op == js.PostIncrToken || n.Op == js.PostDecrToken {
+				r.change(n.X)
+			}
+		case *js.ForInStmt:
+			r.change(n.Init)
+		case *js.ForOfStmt:
+			r.change(n.Init)
+		case *js.WithStmt:
+			r.unsure = true
+		case *js.CallExpr:
+			if name, ok := n.X.(*js.Var); ok && string(name.Name()) == "eval" && rootVar(name).Decl == js.NoDecl {
+				r.unsure = true
+			}
 		}
 		return r
 	}
+	if decl, ok := node.(*js.VarDecl); ok {
+		for _, entry := range decl.List {
+			variable, named := entry.Binding.(*js.Var)
+			if call, called := entry.Default.(*js.CallExpr); named && called {
+				if r.pending == nil {
+					r.pending, r.held = map[*js.CallExpr]*js.Var{}, map[*js.Var]sourceRule{}
+				}
+				r.pending[call] = rootVar(variable)
+			}
+		}
+	}
+	if assign, ok := node.(*js.BinaryExpr); ok && assign.Op == js.EqToken {
+		if variable, named := assign.X.(*js.Var); named && r.held != nil {
+			delete(r.held, rootVar(variable)) // It gets another value.
+		}
+	}
 	if call, ok := node.(*js.CallExpr); ok {
+		before := len(r.findings)
 		r.inspect(call)
+		if variable := r.pending[call]; variable != nil && len(r.findings) > before {
+			item := r.findings[len(r.findings)-1]
+			if item.Algorithm != "" {
+				r.held[variable] = sourceRule{algorithm: item.Algorithm, parameter: item.Parameter, bits: item.Bits,
+					purpose: item.Purpose, result: item.Result, reason: item.Reason}
+			}
+		} else if len(r.findings) == before {
+			r.further(call)
+		}
 	}
 	return r
+}
+
+// further finds a call on a name that holds what a known call made, as in
+// signer.sign(key) after const signer = crypto.createSign('RSA-SHA256').
+func (r *jsRules) further(call *js.CallExpr) {
+	dot, ok := call.X.(*js.DotExpr)
+	if !ok {
+		return
+	}
+	variable, ok := dot.X.(*js.Var)
+	if !ok {
+		return
+	}
+	held, known := r.held[rootVar(variable)]
+	purpose, verb := furtherVerbs["typescript"][methodName(dot.Y)]
+	if !known || !verb {
+		return
+	}
+	if rule, shown := furtherRule(held, purpose); shown {
+		var site []byte
+		switch name := dot.Y.(type) {
+		case js.LiteralExpr:
+			site = name.Data
+		case *js.LiteralExpr:
+			site = name.Data
+		}
+		r.add(rule.algorithm, rule.parameter, rule.purpose, rule.result, rule.reason, site, rule.bits)
+	}
 }
 
 func (*jsRules) Exit(js.INode) {}
@@ -155,14 +238,61 @@ func (r *jsRules) addImports(stmt *js.ImportStmt) {
 	}
 }
 
-func (r *jsRules) addRequires(decl *js.VarDecl) {
-	if decl.TokenType != js.ConstToken {
+// change notes every name in the target of an assignment or a loop, as in
+// [crypto] = list or for (crypto of list), as given another value.
+func (r *jsRules) change(target js.INode) {
+	if target == nil {
 		return
 	}
+	if r.changed == nil {
+		r.changed = map[*js.Var]bool{}
+	}
+	js.Walk(varMarker(func(variable *js.Var) { r.changed[rootVar(variable)] = true }), target)
+}
+
+// varMarker calls its function on each name in a part of the tree.
+type varMarker func(*js.Var)
+
+func (mark varMarker) Enter(node js.INode) js.IVisitor {
+	if variable, ok := node.(*js.Var); ok {
+		mark(variable)
+	}
+	return mark
+}
+
+func (varMarker) Exit(js.INode) {}
+
+// isAssignment says if the operator gives a name another value, as in = or +=.
+func isAssignment(op js.TokenType) bool {
+	switch op {
+	case js.EqToken, js.AddEqToken, js.SubEqToken, js.MulEqToken, js.DivEqToken, js.ModEqToken, js.ExpEqToken,
+		js.LtLtEqToken, js.GtGtEqToken, js.GtGtGtEqToken, js.BitAndEqToken, js.BitOrEqToken, js.BitXorEqToken,
+		js.AndEqToken, js.OrEqToken, js.NullishEqToken:
+		return true
+	}
+	return false
+}
+
+// addRequires reads require('crypto') and like calls. In var or let the
+// name could get another value later, so that is checked after the walk.
+func (r *jsRules) addRequires(decl *js.VarDecl) {
+	constant := decl.TokenType == js.ConstToken
 	for _, entry := range decl.List {
+		if !constant && entry.Default != nil {
+			if r.declared == nil {
+				r.declared = map[*js.Var]int{}
+			}
+			js.Walk(varMarker(func(variable *js.Var) { r.declared[rootVar(variable)]++ }), entry.Binding)
+		}
 		module := directRequire(entry.Default)
 		if module == "" {
 			continue
+		}
+		if constant {
+			if r.constant == nil {
+				r.constant = map[*js.Var]bool{}
+			}
+			js.Walk(varMarker(func(variable *js.Var) { r.constant[rootVar(variable)] = true }), entry.Binding)
 		}
 		switch b := entry.Binding.(type) {
 		case *js.Var:
@@ -582,4 +712,12 @@ func (r *jsRules) setLocations() {
 	for i, token := range r.tokens {
 		r.findings[i].Line = lines[token]
 	}
+	// Two further calls on one line, as in (signer.update(d), signer.sign(k)), are one finding.
+	kept := r.findings[:0]
+	for _, item := range r.findings {
+		if item.Reason != furtherCall || !sameFinding(kept, item) {
+			kept = append(kept, item)
+		}
+	}
+	r.findings = kept
 }
