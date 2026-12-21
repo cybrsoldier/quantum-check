@@ -32,7 +32,7 @@ quantum-check code ./my-project
 - **Checks your website, SSH server and mail servers** for post quantum key exchange with ML-KEM
 - **Gives the file, the line and a next step** for what it finds, with guides for common changes
 - **Writes a CBOM** (cryptography bill of materials) in the CycloneDX 1.7 format, SARIF and JSON reports, and one HTML report to share
-- **Runs where you work:** GitHub Action, GitLab, Azure Pipelines, pre-commit and Visual Studio Code. It can warn only about what is new
+- **Runs where you work:** GitHub Action, GitLab, Azure Pipelines, pre-commit, Visual Studio Code and [AI coding tools](docs/mcp.md). It can warn only about what is new
 
 ## What it is, in one minute
 
@@ -228,6 +228,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | **Check each commit** before it is made | [Use it with pre-commit](docs/using.md#check-only-some-files-or-before-each-commit) |
 | **Run it in GitLab or Azure** | [Copy a template](docs/other-pipelines.md) |
 | **See it in your editor** | [Try the extension for Visual Studio Code](editors/vscode) |
+| **Let an AI coding tool check your code** | Add `quantum-check mcp` to its MCP servers. [More](docs/mcp.md) |
 | **Find your own methods and libraries** | [Write a rule](docs/rules.md). It is a small text file, and no Go is needed |
 | **Keep an inventory** for security or audit people | Save a CBOM: `quantum-check code --cbom inventory.cdx.json ./my-project`. [More](docs/using.md#save-an-inventory-file-cbom) |
 | **See findings beside your code** | [Save a SARIF file](docs/using.md#save-a-sarif-file-for-other-tools), or turn on code scanning in the [GitHub Action](docs/github-action.md) |

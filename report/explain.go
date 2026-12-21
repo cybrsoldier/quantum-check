@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package report
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+	"github.com/cybrsoldier/quantum-check/fixes"
+)
+
+// Explanation says in plain words what one finding means and what to do.
+type Explanation struct {
+	Finding   string   `json:"finding"`
+	Why       []string `json:"why"`
+	NextSteps []string `json:"next_steps,omitempty"`
+	Guide     string   `json:"guide,omitempty"`
+	GuideName string   `json:"guide_title,omitempty"`
+}
+
+// Explain gives the explanation of a finding from a JSON report.
+func Explain(item engine.Observation) Explanation {
+	var place strings.Builder
+	place.WriteString(item.Locator)
+	if item.Line > 0 {
+		fmt.Fprintf(&place, ":%d", item.Line)
+	}
+	words := strings.Join(strings.Fields(strings.Join([]string{item.Algorithm, item.Package, item.Version}, " ")), " ")
+	if item.Bits > 0 {
+		words += fmt.Sprintf(", %d bits", item.Bits)
+	}
+	if item.Purpose != "" && item.Purpose != engine.Unknown {
+		words += ", " + strings.ReplaceAll(item.Purpose, "_", " ")
+	}
+	result := item.Result
+	if result == "" {
+		result = "no result"
+	}
+	explained := Explanation{Finding: strings.TrimLeft(words+", ", ", ") + strings.ReplaceAll(result, "_", " ")}
+	if place.Len() != 0 {
+		explained.Finding = place.String() + ": " + explained.Finding
+	}
+
+	risks := item.Risks
+	if len(risks) == 0 {
+		risks = engine.Risks(item)
+	}
+	if slices.Contains(risks, engine.WeakToday) {
+		explained.Why = append(explained.Why, "It is weak already today, without a quantum computer.")
+	}
+	if slices.Contains(risks, engine.Quantum) {
+		explained.Why = append(explained.Why, "A large quantum computer could break it. Data that is recorded today could be read later.")
+	}
+	switch item.Result {
+	case engine.Unknown:
+		explained.Why = append(explained.Why, "Quantum Check could not tell from the code alone what it is or what it protects. A person who knows the code should decide.")
+	case engine.Ready:
+		explained.Why = append(explained.Why, "A server used or offered a method made to resist quantum computers. Nothing to do today, but check again after changes.")
+	}
+	if item.Reason != "" {
+		explained.Why = append(explained.Why, "How it was found: "+period(item.Reason))
+	}
+	if item.RuleSource != "" {
+		explained.Why = append(explained.Why, "It was "+ruleNote(item)+".")
+	}
+	if item.Ignored {
+		explained.Why = append(explained.Why, "It is marked as checked: "+period(item.IgnoreReason))
+	}
+	for _, kind := range stepsFor(item) {
+		if text := stepText(kind); text != "" {
+			explained.NextSteps = append(explained.NextSteps, text)
+		}
+	}
+	if item.ReplaceWith != "" {
+		explained.NextSteps = append(explained.NextSteps, "Suggested replacement: "+period(item.ReplaceWith))
+	}
+	if title := fixes.Title(item.Fix); item.Fix != "" && title != "" {
+		explained.Guide, explained.GuideName = item.Fix, title
+	}
+	return explained
+}
+
+// period ends a text with one full stop.
+func period(text string) string {
+	return strings.TrimRight(text, ". ") + "."
+}

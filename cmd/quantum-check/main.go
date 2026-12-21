@@ -137,6 +137,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
 	fmt.Fprintln(w, "       quantum-check rules test <file ...>")
+	fmt.Fprintln(w, "       quantum-check mcp [--network]")
 	fmt.Fprintln(w, "       quantum-check version")
 	fmt.Fprintln(w, "Run a command with --help to view its flags.")
 }
@@ -215,6 +216,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return compareFiles(args[1:], stdout, stderr)
 	case "rules":
 		return testRules(ctx, args[1:], stdout, stderr)
+	case "mcp":
+		return serveMCP(ctx, args[1:], os.Stdin, stdout, stderr, executable)
 	case "code", "image", "web", "ssh", "mail":
 	default:
 		usage(stderr)
