@@ -4,13 +4,15 @@ This is what we plan to build next. Plans can change, and there are no dates. To
 
 ## Next
 
-### A server for AI coding tools
-
-An MCP server, so that AI coding tools can run Quantum Check while they work. A tool could check a folder, read the findings, and look up the guide for a change, the same way you do with `quantum-check code` and `quantum-check fix`. It will run on your computer, like the rest of Quantum Check, and send nothing anywhere.
-
 ### Step by step guides on the website
 
 Guides that walk through common tasks from start to end, such as checking your first project, reading the report, adding the check to a pipeline, and making the changes it suggests.
+
+## Done
+
+### A server for AI coding tools
+
+`quantum-check mcp` lets AI coding tools check a folder, explain a finding, compare two reports and look up the guide for a change, while they work. It runs on your computer and sends nothing anywhere. See [Use Quantum Check from an AI coding tool](docs/mcp.md). It comes with the next release.
 
 ## Always welcome
 
