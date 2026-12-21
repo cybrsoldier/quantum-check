@@ -37,6 +37,7 @@ type jsRules struct {
 	source          []byte
 	imports         map[string]string
 	requires        map[*js.Var]string
+	changed         map[*js.Var]bool         // Names given another value, so a require in var or let may not hold.
 	pending         map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
 	held            map[*js.Var]sourceRule
 	findings        []engine.Observation
@@ -78,6 +79,9 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 		limit: limit, collect: true,
 	}
 	js.Walk(&rules, tree)
+	for variable := range rules.changed {
+		delete(rules.requires, variable)
+	}
 	rules.collect = false
 	js.Walk(&rules, tree)
 	rules.setLocations()
@@ -100,6 +104,14 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 			r.addImports(n)
 		case *js.VarDecl:
 			r.addRequires(n)
+		case *js.BinaryExpr:
+			if variable, named := n.X.(*js.Var); named && isAssignment(n.Op) {
+				r.change(variable)
+			}
+		case *js.UnaryExpr:
+			if variable, named := n.X.(*js.Var); named && (n.Op == js.PreIncrToken || n.Op == js.PreDecrToken || n.Op == js.PostIncrToken || n.Op == js.PostDecrToken) {
+				r.change(variable)
+			}
 		}
 		return r
 	}
@@ -211,14 +223,39 @@ func (r *jsRules) addImports(stmt *js.ImportStmt) {
 	}
 }
 
-func (r *jsRules) addRequires(decl *js.VarDecl) {
-	if decl.TokenType != js.ConstToken {
-		return
+// change notes a name that is given another value.
+func (r *jsRules) change(variable *js.Var) {
+	if r.changed == nil {
+		r.changed = map[*js.Var]bool{}
 	}
+	r.changed[rootVar(variable)] = true
+}
+
+// isAssignment says if the operator gives a name another value, as in = or +=.
+func isAssignment(op js.TokenType) bool {
+	switch op {
+	case js.EqToken, js.AddEqToken, js.SubEqToken, js.MulEqToken, js.DivEqToken, js.ModEqToken, js.ExpEqToken,
+		js.LtLtEqToken, js.GtGtEqToken, js.GtGtGtEqToken, js.BitAndEqToken, js.BitOrEqToken, js.BitXorEqToken,
+		js.AndEqToken, js.OrEqToken, js.NullishEqToken:
+		return true
+	}
+	return false
+}
+
+// addRequires reads require('crypto') and like calls. In var or let the
+// name could get another value later, so that is checked after the walk.
+func (r *jsRules) addRequires(decl *js.VarDecl) {
+	constant := decl.TokenType == js.ConstToken
 	for _, entry := range decl.List {
 		module := directRequire(entry.Default)
 		if module == "" {
+			if variable, named := entry.Binding.(*js.Var); named && !constant && entry.Default != nil {
+				r.change(variable) // As in var crypto = other, a second time.
+			}
 			continue
+		}
+		if variable, named := entry.Binding.(*js.Var); named && !constant && r.requires[rootVar(variable)] != "" {
+			r.change(variable) // Declared twice.
 		}
 		switch b := entry.Binding.(type) {
 		case *js.Var:
@@ -638,4 +675,12 @@ func (r *jsRules) setLocations() {
 	for i, token := range r.tokens {
 		r.findings[i].Line = lines[token]
 	}
+	// Two further calls on one line, as in (signer.update(d), signer.sign(k)), are one finding.
+	kept := r.findings[:0]
+	for _, item := range r.findings {
+		if item.Reason != furtherCall || !sameFinding(kept, item) {
+			kept = append(kept, item)
+		}
+	}
+	r.findings = kept
 }
