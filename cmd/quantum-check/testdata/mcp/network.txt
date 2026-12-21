@@ -1,0 +1,13 @@
+# Started with --network. A server check still needs authorized set to true.
+> {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_website","arguments":{"site":"example.com","authorized":false}}}
+< {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"this check runs only with authorized set to true. Ask the person you work for whether they own the site or have permission to check it"}],"isError":true}}
+> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_website","arguments":{"site":"example.com"}}}
+< {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"the argument authorized is missing"}],"isError":true}}
+> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_website","arguments":{"site":"example.com","authorized":true}}}
+< {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ran: web --format json --authorized -- example.com"}],"isError":false}}
+> {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"check_ssh","arguments":{"server":"ssh.example.com","port":2222,"authorized":true}}}
+< {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"ran: ssh --format json --authorized --port 2222 -- ssh.example.com"}],"isError":false}}
+> {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"check_ssh","arguments":{"server":"ssh.example.com","port":22.5,"authorized":true}}}
+< {"jsonrpc":"2.0","id":5,"result":{"content":[{"type":"text","text":"the argument port must be of type integer"}],"isError":true}}
+> {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"check_mail","arguments":{"domain":"example.com","authorized":true}}}
+< {"jsonrpc":"2.0","id":6,"result":{"content":[{"type":"text","text":"ran: mail --format json --authorized -- example.com"}],"isError":false}}

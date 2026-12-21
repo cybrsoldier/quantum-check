@@ -1,0 +1,39 @@
+# A client of 2025-11-25 opens with initialize, as the lifecycle page of that version shows.
+> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true}},"clientInfo":{"name":"ExampleClient","title":"Example Client Display Name","version":"1.0.0"}}}
+< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"quantum-check","title":"Quantum Check","version":"VERSION"},"instructions":"<any>"}}
+> {"jsonrpc":"2.0","method":"notifications/initialized"}
+> {"jsonrpc":"2.0","id":2,"method":"ping"}
+< {"jsonrpc":"2.0","id":2,"result":{}}
+> {"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}
+< {"jsonrpc":"2.0","id":3,"result":{"tools":"<any>"}}
+> {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":"my-project","include_tests":true,"rules":["a.json","b.json"]}}}
+< {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"ran: code --format json --show-paths --include-tests --rules a.json --rules b.json -- my-project"}],"isError":false}}
+> {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":"-x","hide_paths":true,"timeout":"5m"}}}
+< {"jsonrpc":"2.0","id":5,"result":{"content":[{"type":"text","text":"ran: code --format json --timeout 5m -- -x"}],"isError":false}}
+> {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"scan_folder","arguments":{}}}
+< {"jsonrpc":"2.0","id":6,"result":{"content":[{"type":"text","text":"the argument path is missing"}],"isError":true}}
+> {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":3}}}
+< {"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"the argument path must be of type string"}],"isError":true}}
+> {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":"missing","unknown":true}}}
+< {"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"there is no argument unknown"}],"isError":true}}
+> {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":"fails"}}}
+< {"jsonrpc":"2.0","id":9,"result":{"content":[{"type":"text","text":"cannot read fails; choose a readable directory\na note before it"}],"isError":true}}
+> {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"compare_inventories","arguments":{"old":"old.json","new":"new.json"}}}
+< {"jsonrpc":"2.0","id":10,"result":{"content":[{"type":"text","text":"ran: diff --format json -- old.json new.json"}],"isError":false}}
+> {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"get_fix_guide","arguments":{"name":"no-such-guide"}}}
+< {"jsonrpc":"2.0","id":11,"result":{"content":[{"type":"text","text":"<any>"}],"isError":true}}
+> {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"check_website","arguments":{"site":"example.com","authorized":true}}}
+< {"jsonrpc":"2.0","id":12,"error":{"code":-32602,"message":"Unknown tool: check_website. Start the server with quantum-check mcp --network to offer it"}}
+> {"jsonrpc":"2.0","id":13,"method":"resources/list"}
+< {"jsonrpc":"2.0","id":13,"error":{"code":-32601,"message":"Method not found: resources/list"}}
+> {"jsonrpc":"2.0","id":"r1","result":{}}
+# A message with an id needs a method, and the version of JSON-RPC.
+> {"jsonrpc":"2.0","id":14}
+< {"jsonrpc":"2.0","id":14,"error":{"code":-32600,"message":"a request needs \"jsonrpc\": \"2.0\" and a method"}}
+> {"id":15,"method":"ping"}
+< {"jsonrpc":"2.0","id":15,"error":{"code":-32600,"message":"a request needs \"jsonrpc\": \"2.0\" and a method"}}
+# A device such as /dev/stdin would read the messages of the client, so it is not read.
+> {"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"compare_inventories","arguments":{"old":"DEVICE","new":"new.json"}}}
+< {"jsonrpc":"2.0","id":16,"result":{"content":[{"type":"text","text":"DEVICE is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
+> {"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":".","rules":["DEVICE"]}}}
+< {"jsonrpc":"2.0","id":17,"result":{"content":[{"type":"text","text":"DEVICE is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
