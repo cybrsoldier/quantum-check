@@ -59,6 +59,7 @@ func (r sourceRule) observation(language string, line int) engine.Observation {
 
 type sourceCall struct {
 	start, arguments int
+	begin            int // Where the whole name starts.
 	name             string
 	after            byte   // A { or a : after the brackets of a script, as in a declaration.
 	generic          string // The first type argument in Rust, as in Hmac::<Sha1>::new.
@@ -81,6 +82,11 @@ type boundSource struct {
 	read      uint
 	headers   map[string]bool // In C, the libraries that the file includes.
 	php       phpState
+
+	assigned []assignment // Names that get a value, and calls on names, for further.
+	bare     []bareWord
+	uses     []furtherUse
+	braces   []int
 
 	open   []openBracket // In C and PHP, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
@@ -202,6 +208,7 @@ func (s *boundSource) collect() {
 		return
 	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
+	s.assigned, s.bare, s.uses, s.braces = nil, nil, nil, nil
 	var file meanings = &javaNames{}
 	switch s.language {
 	case "python":
@@ -219,6 +226,9 @@ func (s *boundSource) collect() {
 		token := s.next()
 		at := place{previous: previous.kind, last: last, depth: s.depth}
 		if token.kind != wordToken {
+			if token.kind == '{' || token.kind == '}' {
+				s.braces = append(s.braces, token.start)
+			}
 			file.see(s, token, at)
 			if token.kind == 0 {
 				return
@@ -252,6 +262,16 @@ func (s *boundSource) collect() {
 		at.alone = !attribute && !called && name == at.word
 		at.bare = at.alone && s.imported(name)
 		at.arrow = previous.kind == '>' && previous.start > 0 && strings.IndexByte("-=", s.text[previous.start-1]) >= 0
+		switch first, verb, dotted := strings.Cut(name, "."); {
+		case !attribute && name == at.word && s.peek().kind != '.':
+			s.noteAssignment(name, token.start, previous.kind)
+		case called && !attribute && dotted && !strings.Contains(verb, "."):
+			s.noteUse(first, verb, token.start)
+		case called && attribute && !dotted:
+			if receiver, start := s.receiver(previous.start); receiver != "" {
+				s.noteUse(receiver, name, start)
+			}
+		}
 		if attribute {
 			at.word = ""
 		}
@@ -259,7 +279,7 @@ func (s *boundSource) collect() {
 			if attribute {
 				name = notBound + name
 			}
-			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic})
+			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic, begin: token.start})
 		}
 		file.see(s, token, at)
 		before, previous, last = previous, token, end
@@ -584,6 +604,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			}
 			return found, overflow, gap
 		}
+		made := map[int]sourceRule{}
 		for _, call := range source.calls {
 			if ctx.Err() != nil {
 				break
@@ -592,6 +613,9 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			var rules []sourceRule
 			if bound {
 				rules = source.judge(call)
+			}
+			if i := slices.IndexFunc(rules, func(rule sourceRule) bool { return rule.algorithm != "" && rule.result != "" }); i >= 0 {
+				made[call.begin] = rules[i]
 			}
 			for _, rule := range rules {
 				if !add(rule.observation(language, line)) {
@@ -610,6 +634,15 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				if !add(item) {
 					return finish(true, "")
 				}
+			}
+		}
+		for _, use := range source.further(made, breaks) {
+			if ctx.Err() != nil {
+				break
+			}
+			item := use.rule.observation(language, 1+sort.SearchInts(breaks, use.start))
+			if !sameFinding(found, item) && !add(item) {
+				return finish(true, "")
 			}
 		}
 		if measured != nil {

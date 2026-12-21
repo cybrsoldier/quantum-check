@@ -37,6 +37,8 @@ type jsRules struct {
 	source          []byte
 	imports         map[string]string
 	requires        map[*js.Var]string
+	pending         map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
+	held            map[*js.Var]sourceRule
 	findings        []engine.Observation
 	limit           int
 	overflow        bool
@@ -101,10 +103,64 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 		}
 		return r
 	}
+	if decl, ok := node.(*js.VarDecl); ok {
+		for _, entry := range decl.List {
+			variable, named := entry.Binding.(*js.Var)
+			if call, called := entry.Default.(*js.CallExpr); named && called {
+				if r.pending == nil {
+					r.pending, r.held = map[*js.CallExpr]*js.Var{}, map[*js.Var]sourceRule{}
+				}
+				r.pending[call] = rootVar(variable)
+			}
+		}
+	}
+	if assign, ok := node.(*js.BinaryExpr); ok && assign.Op == js.EqToken {
+		if variable, named := assign.X.(*js.Var); named && r.held != nil {
+			delete(r.held, rootVar(variable)) // It gets another value.
+		}
+	}
 	if call, ok := node.(*js.CallExpr); ok {
+		before := len(r.findings)
 		r.inspect(call)
+		if variable := r.pending[call]; variable != nil && len(r.findings) > before {
+			item := r.findings[len(r.findings)-1]
+			if item.Algorithm != "" {
+				r.held[variable] = sourceRule{algorithm: item.Algorithm, parameter: item.Parameter, bits: item.Bits,
+					purpose: item.Purpose, result: item.Result, reason: item.Reason}
+			}
+		} else if len(r.findings) == before {
+			r.further(call)
+		}
 	}
 	return r
+}
+
+// further finds a call on a name that holds what a known call made, as in
+// signer.sign(key) after const signer = crypto.createSign('RSA-SHA256').
+func (r *jsRules) further(call *js.CallExpr) {
+	dot, ok := call.X.(*js.DotExpr)
+	if !ok {
+		return
+	}
+	variable, ok := dot.X.(*js.Var)
+	if !ok {
+		return
+	}
+	held, known := r.held[rootVar(variable)]
+	purpose, verb := furtherVerbs["typescript"][methodName(dot.Y)]
+	if !known || !verb {
+		return
+	}
+	if rule, shown := furtherRule(held, purpose); shown {
+		var site []byte
+		switch name := dot.Y.(type) {
+		case js.LiteralExpr:
+			site = name.Data
+		case *js.LiteralExpr:
+			site = name.Data
+		}
+		r.add(rule.algorithm, rule.parameter, rule.purpose, rule.result, rule.reason, site, rule.bits)
+	}
 }
 
 func (*jsRules) Exit(js.INode) {}

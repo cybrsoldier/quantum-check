@@ -52,6 +52,7 @@ var phpCalls = func() map[string]cCall {
 	add("", "openssl_seal openssl_open", cRSAEncrypts, "", 0)
 	add("", "openssl_dh_compute_key", diffieHellman(0), "", 0)
 	add("", "openssl_pkey_derive", cKeyAgrees, "", 0)
+	add("", "openssl_pkey_get_private openssl_pkey_get_public openssl_get_privatekey openssl_get_publickey", cKeyReads, "", 0)
 	add("", "openssl_encrypt openssl_decrypt", cFromArguments, "cipher", 1)
 	for _, name := range strings.Fields("sign_keypair sign_seed_keypair sign sign_open sign_detached sign_verify_detached " +
 		"box_keypair box_seed_keypair box box_open box_seal box_seal_open kx_keypair kx_seed_keypair " +
