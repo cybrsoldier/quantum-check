@@ -170,13 +170,15 @@ func shareOf(run *engine.Run, credit bool) shared {
 	}
 	counts, groups := map[string]int{}, map[string][]group{}
 	index := map[string]int{}
-	ignored, contexts, named := 0, 0, 0
+	ignored, contexts, named, inventory := 0, 0, 0, 0
 	for _, item := range run.Observations {
 		switch {
 		case item.Ignored:
 			ignored++
 		case item.Kind == engine.Named && !run.CountNames:
 			named++
+		case item.Kind == engine.Inventory && item.Context == "":
+			inventory++
 		case !run.Counts(item):
 			contexts++
 		}
@@ -299,6 +301,9 @@ func shareOf(run *engine.Run, credit bool) shared {
 	}
 	if named != 0 {
 		out.NotCounted = append(out.NotCounted, many(named, "method is", "methods are")+" only named, in a list or a setting, and not seen in use.")
+	}
+	if inventory != 0 {
+		out.NotCounted = append(out.NotCounted, many(inventory, "use", "uses")+" of methods such as AES and SHA-256, which the text and JSON reports list for a full inventory.")
 	}
 	return out
 }

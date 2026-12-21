@@ -18,7 +18,13 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	if format == "json" {
 		encoder := json.NewEncoder(w)
 		encoder.SetIndent("", "  ")
-		return encoder.Encode(run)
+		if !readsFiles(run.Mode) {
+			return encoder.Encode(run)
+		}
+		return encoder.Encode(struct {
+			*engine.Run
+			Totals engine.Totals `json:"totals"`
+		}{run, run.Totals()})
 	}
 
 	var output bytes.Buffer
@@ -29,6 +35,10 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	}
 	fmt.Fprintf(&output, "Coverage: %d checked / %d selected · %d entries visited · %d excluded\n",
 		run.Coverage.Checked, run.Coverage.Selected, run.Coverage.Visited, run.Coverage.Excluded)
+
+	if readsFiles(run.Mode) {
+		fmt.Fprintf(&output, "Found: %s\n", totalWords(run.Totals()))
+	}
 
 	writeSSH(&output, run)
 	server, chains := "", map[string]bool{}
@@ -62,11 +72,13 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		// that it is in use. Here it gets its own part, so it is not taken for a
 		// risk. What could not be read follows the unknown part. What does not
 		// count comes last.
-		const weakToday, quantum, newMethod, named, notCounted = "weak today", "at risk from quantum", "new_method", "named, not seen in use", "not counted"
+		const weakToday, quantum, newMethod, named, inventory, notCounted = "weak today", "at risk from quantum", "new_method", "named, not seen in use", "also used, for a full inventory", "not counted"
 		part := func(observation engine.Observation) string {
 			switch {
 			case observation.Kind == engine.Named && !observation.Ignored && observation.Context == "" && !run.CountNames:
 				return named
+			case observation.Kind == engine.Inventory && !observation.Ignored && observation.Context == "":
+				return inventory
 			case !run.Counts(observation):
 				return notCounted
 			case engine.NamesNewMethod(observation):
@@ -82,7 +94,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		for _, observation := range run.Observations {
 			used[part(observation)] = true
 		}
-		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, named, notCounted} {
+		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, named, inventory, notCounted} {
 			if !used[verdict] {
 				continue
 			}
@@ -92,6 +104,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			}
 			if verdict == named {
 				fmt.Fprintf(&output, "  A name in a list or a setting does not prove use, so these do not change the exit code. --count-names counts them.\n")
+			}
+			if verdict == inventory {
+				fmt.Fprintf(&output, "  Methods such as AES and SHA-256. They do not change the exit code. This check does not judge their key size, mode or use.\n")
 			}
 			for _, observation := range run.Observations {
 				if part(observation) == verdict {
@@ -126,6 +141,27 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	return err
 }
 
+// totalWords says how much was found of each kind. What there is none of is
+// left out.
+func totalWords(totals engine.Totals) string {
+	var words []string
+	for _, kind := range []struct {
+		count int
+		name  string
+	}{
+		{totals.Calls, "used in code"}, {totals.Files, "in files and settings"}, {totals.Libraries, "in dependency files"},
+		{totals.Named, "only named"}, {totals.Inventory, "for the inventory"}, {totals.NotCounted, "not counted"},
+	} {
+		if kind.count != 0 {
+			words = append(words, fmt.Sprintf("%d %s", kind.count, kind.name))
+		}
+	}
+	if len(words) == 0 {
+		return "nothing"
+	}
+	return strings.Join(words, " · ")
+}
+
 // readsFiles says if a kind of check reads files and lists findings.
 func readsFiles(mode string) bool { return mode == "code" || mode == "image" }
 
@@ -155,7 +191,7 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	case observation.New != nil && !*observation.New:
 		note = " · already in the baseline"
 	}
-	if observation.Kind == engine.Named && observation.Context == "" && !observation.Ignored {
+	if (observation.Kind == engine.Named || observation.Kind == engine.Inventory) && observation.Context == "" && !observation.Ignored {
 		note = ""
 		if observation.New != nil && !*observation.New {
 			note = " · already in the baseline"
@@ -174,8 +210,15 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	if !observation.Ignored && observation.IgnoreUntil != "" {
 		note += " · " + endedNote(observation)
 	}
-	fmt.Fprintf(output, "  %s%s · %s %s %s %s · %s%s\n", observation.Locator, line,
-		observation.Algorithm, observation.Package, observation.Version, purpose, observation.Reason, note)
+	reason := " · " + observation.Reason
+	if observation.Kind == engine.Inventory {
+		reason = "" // The part says it once for all of them.
+		if observation.Mode != "" {
+			purpose += " · " + strings.ToUpper(observation.Mode)
+		}
+	}
+	fmt.Fprintf(output, "  %s%s · %s %s %s %s%s%s\n", observation.Locator, line,
+		observation.Algorithm, observation.Package, observation.Version, purpose, reason, note)
 	if observation.Fingerprint != "" {
 		fmt.Fprintf(output, "    SHA-256 %s · %d bits\n", observation.Fingerprint, observation.Bits)
 	}

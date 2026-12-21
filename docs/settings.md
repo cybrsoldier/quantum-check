@@ -111,6 +111,7 @@ A finding that does not count stays in the text and JSON reports, which say why.
 | Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. A date that cannot be read gives a note, and the mark goes on without an end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"` | Suppressed until that day |
 | Marked by the code | A Python `hashlib` call with `usedforsecurity=False`. The result stays `unknown` | `"ignored": true`, `"ignored_by": "code"`, `"ignore_reason"` | Not in it, because the result is `unknown` |
 | Named only | A clear name such as `RS256`, `ssh-rsa` or `SHA256withRSA` in quotes, or a constant such as `SecurityAlgorithms.RsaSha256`, that is only listed, compared or asked about, without a call that uses it. Each name is listed once for each file. Short words such as `RSA` are not read. `--count-names` counts them | `"kind": "NAMED"` | Not in it, because the result is `unknown` |
+| For the inventory only | A call in Python or C# to a method such as AES, SHA-256, HMAC with SHA-256 or PBKDF2. It is there so that the list is full. The check does not judge its key size, its mode or its use. `hashlib.sha256` and `hashlib.sha512` with the name of the module in front, and AES and SHA-256 in the other languages, are `unknown` as before and count | `"kind": "INVENTORY"` | Not in it, because the result is `unknown` |
 | Listed in `.quantum-check-ignore` | A pattern in that file at the top of the checked folder | `"ignored": true`, `"ignored_by": "file"`, `"ignore_reason"` | Suppressed, kind `external` |
 
 The first folder from the top decides, so `vendor/x/tests` is a copied library. Folder names below `src/main` say nothing, because that is the product. In Java, Kotlin, Scala and Groovy files, neither do the folders after `com`, `org`, `net` or `io`, which are package names as in `com/example/app`. Files in these languages are test code in `src/test`, and in other sets of test sources such as `src/testFixtures/java` and `src/androidTest/kotlin`. The folder you check is not part of the path, so checking `examples/shop` itself counts everything in it.
@@ -124,7 +125,7 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | Field | Meaning |
 | --- | --- |
 | `result` | `ready`, `at_risk` or `unknown` |
-| `purpose` | What the call does: `key_generation`, `key_loading` (it reads a key and makes none), `signature`, `key_establishment`, `mac`, or `unknown` |
+| `purpose` | What the call does: `key_generation`, `key_loading` (it reads a key and makes none), `signature`, `key_establishment`, `mac`, or `unknown`. For the inventory only also `hash`, `encryption`, `key_wrap` and `key_derivation` |
 | `risks` | For `at_risk`: `weak_today`, `quantum` or both |
 | `variant` | A close relative of the named method, such as `SHA-384` for SHA-512 code, or `pre-hash` for that form of ML-DSA |
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
@@ -135,6 +136,17 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | `rule_source` | The name of the rule file that found it, when it was found by `--rules` and not by a rule of Quantum Check |
 | `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed` |
 | `fix` | The name of a guide for `quantum-check fix` |
+
+The JSON report of a code or image check ends with `totals`, and the text report has the same numbers in the line `Found`. Each finding is in one of them:
+
+| Field | What it counts |
+| --- | --- |
+| `used_in_code` | Calls in source code that count |
+| `in_files_and_settings` | Certificates, keys, and settings of servers and the cloud |
+| `libraries` | Entries of dependency files |
+| `only_named` | Methods that a list or a setting names, without a call |
+| `for_the_inventory` | Calls to methods such as AES and SHA-256 that do not count |
+| `not_counted` | Findings in tests, examples and copied libraries, and those that are marked as checked |
 
 The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it.
 

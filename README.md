@@ -127,6 +127,7 @@ This is the result for [Pebble Books](examples/pebble-books), a small made up bo
 ```text
 Quantum Check 0.10.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
+Found: 4 used in code · 3 in files and settings
 
 ready
 
@@ -213,7 +214,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | --- | --- |
 | A quantum computer could break these | RSA, Diffie-Hellman, DSA, elliptic curves such as ECDSA and ECDH, Ed25519, X25519 |
 | Old or weak today | MD5, SHA-1, DES, 3DES, RC4, SSL and old TLS versions |
-| Also listed | AES, SHA-256 and others |
+| Also listed | AES, SHA-256, HMAC, PBKDF2 and others |
 | New post quantum methods | ML-KEM, ML-DSA and SLH-DSA, with their early drafts Kyber, Dilithium and SPHINCS+ |
 
 ## Ways to use it

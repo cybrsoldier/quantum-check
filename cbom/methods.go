@@ -212,17 +212,27 @@ func primitiveOf(item engine.Observation) string {
 	switch item.Algorithm {
 	case engine.NoEncryption:
 		return "other"
-	case "MD5", "SHA-1", "SHA-256", "SHA-512":
+	case "MD5", "SHA-1", "SHA-224", "SHA-256", "SHA-384", "SHA-512", "SHA-512/224", "SHA-512/256",
+		"SHA3-224", "SHA3-256", "SHA3-384", "SHA3-512", "SHA-3", "BLAKE2b", "BLAKE2s":
 		return "hash"
+	case "SHAKE128", "SHAKE256", "SHAKE":
+		return "xof"
 	case "HMAC-SHA-1", "HMAC-SHA-256":
 		return "mac"
-	case "AES", "DES", "DESEDE", "3DES":
+	case "AES", "DES", "DESEDE", "3DES", "RC2", "Blowfish", "CAST5", "IDEA", "SEED":
 		if item.Mode == "gcm" || item.Mode == "ccm" {
 			return "ae"
 		}
+		if item.Purpose == "key_wrap" {
+			return "key-wrap"
+		}
 		return "block-cipher"
-	case "RC4":
+	case "RC4", "ChaCha20":
 		return "stream-cipher"
+	case "ChaCha20-Poly1305":
+		return "ae"
+	case "PBKDF2", "HKDF", "Concat KDF", "X9.63 KDF", "KBKDF", "scrypt", "bcrypt", "Argon2id":
+		return "kdf"
 	case "ML-KEM", "Kyber", "NTRU Prime":
 		return "kem"
 	case "ML-DSA", "SLH-DSA", "Dilithium", "SPHINCS+", "Ed25519", "DSA":
@@ -247,8 +257,10 @@ func primitiveOf(item engine.Observation) string {
 // use it gives only what the code shows.
 func functionsOf(item engine.Observation, primitive string) []string {
 	switch primitive {
-	case "hash":
+	case "hash", "xof":
 		return []string{"digest"}
+	case "kdf":
+		return []string{"keyderive"}
 	case "mac":
 		return []string{"tag"}
 	case "signature":
@@ -257,7 +269,7 @@ func functionsOf(item engine.Observation, primitive string) []string {
 		return []string{"keygen", "encapsulate", "decapsulate"}
 	case "key-agree", "combiner":
 		return []string{"keygen", "keyderive"}
-	case "pke", "block-cipher", "stream-cipher":
+	case "pke", "block-cipher", "stream-cipher", "key-wrap":
 		return []string{"keygen", "encrypt", "decrypt"}
 	case "ae":
 		return []string{"keygen", "encrypt", "decrypt", "tag"}

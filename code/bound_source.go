@@ -22,6 +22,7 @@ const (
 	classicalEncryption = engine.EncryptionReason
 	classicalRSA        = "classical RSA signature or encryption in supported source syntax"
 	classicalWithNew    = engine.HybridReason
+	classicalKeyLoaded  = "classical key loaded in supported source syntax"
 	twoMeanings         = "the file gives this name more than one meaning; confirm which one is used here"
 )
 
@@ -49,9 +50,21 @@ func atRisk(algorithm, parameter, purpose, reason string) sourceRule {
 	return sourceRule{algorithm: algorithm, parameter: parameter, purpose: purpose, result: engine.AtRisk, reason: reason}
 }
 
+// listed is the rule for a method of today that is there for a full inventory
+// and never counts, such as AES.
+func listed(algorithm, purpose string) sourceRule {
+	return sourceRule{algorithm: algorithm, purpose: purpose, result: engine.Unknown, reason: engine.InventoryReason}
+}
+
+func (r sourceRule) listed() bool { return r.reason == engine.InventoryReason }
+
 func (r sourceRule) observation(language string, line int) engine.Observation {
+	kind := "INFERRED"
+	if r.listed() {
+		kind = engine.Inventory
+	}
 	return engine.Observation{
-		Source: language + "_source", Kind: "INFERRED", Confidence: "INFERRED", Purpose: r.purpose,
+		Source: language + "_source", Kind: kind, Confidence: "INFERRED", Purpose: r.purpose,
 		Algorithm: r.algorithm, Parameter: r.parameter, Bits: r.bits, Line: line, Result: r.result, Reason: r.reason,
 		Variant: r.variant, Mode: r.mode, Padding: r.padding, RuleSource: r.source,
 	}
@@ -84,6 +97,8 @@ type boundSource struct {
 	read      uint
 	headers   map[string]bool // In C, the libraries that the file includes.
 	php       phpState
+
+	certificates bool // In C#, the file uses the certificates of .NET.
 
 	assigned []assignment // Names that get a value, and calls on names, for further.
 	typed    []typedName
@@ -302,6 +317,9 @@ func (s *boundSource) collect() {
 
 // judged says if a call can be one to look at.
 func (s *boundSource) judged(name, first, end string, attribute bool, last string) bool {
+	if _, known := s.certificateKey(notBound + name); known && (attribute || name != end) {
+		return true
+	}
 	if name == end {
 		// In C# a bare name is a class, as in new RSACng().
 		return !attribute && last != "def" && last != "function" && last != "class" && last != "fn" && s.imported(name) &&
@@ -411,6 +429,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		return s.phpRules(call)
 	}
 	s.callAt = call.begin
+	if rule, known := s.certificateKey(call.name); known {
+		return []sourceRule{rule}
+	}
 	first, _, _ := strings.Cut(call.name, ".")
 	doubt := s.hidden[first]
 	var arguments []sourceArgument
@@ -435,7 +456,13 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		case more.source != "":
 			rules = []sourceRule{more}
 		case s.language == "python":
+			if foundByName[path] && plainOwner(call.name) == "hashlib" {
+				continue
+			}
 			rules = pythonRules(path, arguments)
+			if len(rules) == 1 && rules[0].algorithm == "AES" && strings.HasPrefix(path, pythonPrimitives+"ciphers.algorithms.") {
+				rules[0].mode = s.modeAfter(call)
+			}
 		case s.language == "java":
 			rules = s.javaRules(path, arguments)
 		case s.language == "csharp":
@@ -457,7 +484,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 	}
 	if doubt {
 		for i := range result {
-			result[i].result, result[i].reason = engine.Unknown, twoMeanings
+			if !result[i].listed() {
+				result[i].result, result[i].reason = engine.Unknown, twoMeanings
+			}
 		}
 	}
 	return result
@@ -476,7 +505,7 @@ const notForSecurity = "marked usedforsecurity=False in the code, so it is not u
 
 // notForSecurity says if a hashlib call says that it is not for security.
 func (s *boundSource) notForSecurity(call sourceCall) bool {
-	if plainOwner(call.name) != "hashlib" {
+	if plainOwner(call.name) != "hashlib" && !slices.ContainsFunc(s.resolve(call.name), func(path string) bool { return strings.HasPrefix(path, "hashlib.") }) {
 		return false
 	}
 	text, plain := argument(s.callArguments(call.arguments, true), "usedforsecurity", -1)
@@ -563,6 +592,9 @@ func wordSet(words string) map[string]bool {
 	return set
 }
 
+// fileInventory is how many methods one file can add for the inventory only.
+const fileInventory = 10000
+
 // lexicalSource finds cues only. boundedSource also judges calls to imported
 // libraries.
 func lexicalSource(ctx context.Context, language string) func([]byte, int) ([]engine.Observation, bool, string) {
@@ -602,8 +634,14 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			source.read += uint(len(masked))
 		}
 		breaks := sourceLineBreaks(ctx, content)
-		var found []engine.Observation
+		var found, inventory []engine.Observation
 		add := func(item engine.Observation) bool {
+			if item.Kind == engine.Inventory {
+				if len(inventory) < fileInventory {
+					inventory = append(inventory, item) // It takes no room from the findings.
+				}
+				return true
+			}
 			if len(found) == limit {
 				return false
 			}
@@ -614,7 +652,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			if bound && usesNewAgreement(found) {
 				besideNewMethod(found)
 			}
-			return found, overflow, gap
+			return append(found, inventory...), overflow, gap
 		}
 		made := map[int]sourceRule{}
 		for _, call := range source.calls {
@@ -627,12 +665,16 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				rules = source.judge(call)
 			}
 			if i := slices.IndexFunc(rules, func(rule sourceRule) bool {
-				return (rule.algorithm != "" || rule.purpose != "unknown" && rule.purpose != "") && rule.result != ""
+				return !rule.listed() && (rule.algorithm != "" || rule.purpose != "unknown" && rule.purpose != "") && rule.result != ""
 			}); i >= 0 {
 				made[call.begin] = rules[i]
 			}
 			for _, rule := range rules {
-				if !add(rule.observation(language, line)) {
+				item := rule.observation(language, line)
+				if language == "python" && !rule.listed() && rule.purpose == "unknown" && source.notForSecurity(call) {
+					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
+				}
+				if !add(item) {
 					return finish(true, "")
 				}
 			}

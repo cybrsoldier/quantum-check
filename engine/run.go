@@ -53,6 +53,15 @@ const Named = "NAMED"
 // NamedReason is the reason of such a finding.
 const NamedReason = "method named here and not seen in use; check if it is allowed or chosen at runtime"
 
+// Inventory is the kind of a method that a call uses and that is no finding to
+// act on by its name alone, such as AES or SHA-256. It is there so that the
+// list is full. It never counts.
+const Inventory = "INVENTORY"
+
+// InventoryReason is the reason of such a finding. It does not say that the
+// use is safe, because a call does not show that.
+const InventoryReason = "listed for a full inventory; its key size, its mode and how it is used are not judged"
+
 // Signs says if a finding is about signatures only.
 func Signs(item Observation) bool {
 	switch item.Parameter {
@@ -313,10 +322,10 @@ func (r *Run) AtRisk() bool {
 }
 
 // Counts says if a finding counts as one in the code that is checked: it is
-// not ignored, not a name alone, and not in a test, example or copied library folder, unless
+// not ignored, not a name alone, not there for the inventory only, and not in a test, example or copied library folder, unless
 // those were asked for.
 func (r *Run) Counts(item Observation) bool {
-	if item.Ignored || item.Kind == Named && !r.CountNames {
+	if item.Ignored || item.Kind == Inventory || item.Kind == Named && !r.CountNames {
 		return false
 	}
 	if item.Context == "" {

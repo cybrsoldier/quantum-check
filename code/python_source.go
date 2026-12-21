@@ -68,6 +68,7 @@ var pythonCalls = func() map[string]sourceRule {
 		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP)
 		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1)
 	}
+	addPythonInventory(calls)
 	for name := range calls {
 		wantedCalls["python"][name[1+strings.LastIndexByte(name, '.'):]] = true
 	}
@@ -84,6 +85,9 @@ var pythonModules = func() map[string]bool {
 	}
 	return modules
 }()
+
+// foundByName are the calls that the match by text finds, as in hashlib.md5(x).
+var foundByName = wordSet("hashlib.md5 hashlib.sha1 hashlib.sha256 hashlib.sha512")
 
 func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 	rule, known := pythonCalls[path]
@@ -102,17 +106,24 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 		}
 	}
 	if strings.HasPrefix(path, "hmac.") {
-		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one is a finding.
+		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one counts.
 		name := "digestmod"
 		if path == "hmac.digest" {
 			name = "digest"
 		}
 		text, plain := argument(arguments, name, 2)
 		rule.algorithm = map[string]string{"md5": "MD5", "sha1": "SHA-1", "sha-1": "SHA-1"}[strings.ToLower(text)]
-		if !plain || rule.algorithm == "" {
-			return nil
+		if plain && rule.algorithm != "" {
+			return []sourceRule{rule}
 		}
-		return []sourceRule{rule}
+		if hash := hmacHashes[strings.ToLower(text)]; plain && hash != "" {
+			return []sourceRule{listed("HMAC-"+hash, "mac")}
+		}
+		return []sourceRule{listed("HMAC", "mac")} // The hash is not named here.
+	}
+	if strings.HasSuffix(path, ".Cipher.AES.new") {
+		text, _ := argument(arguments, "mode", 1)
+		rule.mode = modeNamed(text)
 	}
 	if strings.HasSuffix(path, ".dh.generate_parameters") {
 		if text, plain := argument(arguments, "key_size", 1); plain {

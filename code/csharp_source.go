@@ -5,6 +5,7 @@ package code
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -98,7 +99,13 @@ var csharpClasses = []csharpClass{
 // System.Security.Cryptography.RSA.Create or System.Security.Cryptography.RSACng.
 var csharpCalls, csharpTypes, csharpSpaces = func() (map[string]sourceRule, map[string]bool, map[string]bool) {
 	calls, types, spaces, wanted := map[string]sourceRule{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, class := range csharpClasses {
+	classes := slices.Concat(csharpClasses, bouncyInventory)
+	for _, group := range csharpInventory {
+		for _, name := range strings.Fields(group.names) {
+			classes = append(classes, csharpClass{dotnet, name, group.members, group.rule})
+		}
+	}
+	for _, class := range classes {
 		types[class.name], spaces[class.space] = true, true
 		for _, member := range strings.Split(class.members, " ") {
 			if member == "" {
@@ -131,6 +138,7 @@ func (s *boundSource) csharpUsing() bool {
 	name, _, _ := look.dotted(look.next())
 	if look.accept(';') {
 		s.sourceCursor = look
+		s.certificates = s.certificates || name == csharpCertificates
 		s.bindAll(name)
 		return true
 	}

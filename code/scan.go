@@ -74,16 +74,19 @@ type scanner struct {
 	stopped   bool
 	names     []engine.Observation // Added last, so they never take the room of other findings.
 	namesLeft int                  // Names that had no room in the report.
-	today     string               // The day of the check in UTC, as 2027-06-30.
-	ignore    *ignoreList
-	listed    *listedFiles // Nil without a list.
-	folder    string       // Where root is.
-	later     []laterFile
-	last      bool  // The files of later are read now.
-	probe     *bool // Only says if a file would be read.
-	system    systemNotes
-	crates    *crateModules    // The names that Rust modules give to crates.
-	counted   map[string]int64 // Rust files read for their names, by the bytes counted, so no file counts twice.
+
+	inventory     []engine.Observation // What is there for the inventory only. It comes after the names.
+	inventoryLeft bool                 // Some of it had no room.
+	today         string               // The day of the check in UTC, as 2027-06-30.
+	ignore        *ignoreList
+	listed        *listedFiles // Nil without a list.
+	folder        string       // Where root is.
+	later         []laterFile
+	last          bool  // The files of later are read now.
+	probe         *bool // Only says if a file would be read.
+	system        systemNotes
+	crates        *crateModules    // The names that Rust modules give to crates.
+	counted       map[string]int64 // Rust files read for their names, by the bytes counted, so no file counts twice.
 }
 
 const totalBytesGap = "total read budget reached; a larger --max-total-bytes reads more"
@@ -213,6 +216,15 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	}
 	if s.namesLeft != 0 {
 		run.Limitations = append(run.Limitations, fmt.Sprintf("%d methods that are only named were left out, because the observations budget was reached. Set it with --max-findings.", s.namesLeft))
+	}
+	// What is there for the inventory only comes last, so it takes no room from
+	// anything else, and a full budget is a note and no gap.
+	room := max(0, options.MaxFindings-len(run.Observations))
+	for _, item := range s.inventory[:min(len(s.inventory), room)] {
+		run.Add(item)
+	}
+	if s.inventoryLeft || len(s.inventory) > room {
+		run.Limitations = append(run.Limitations, "Some methods that are listed for the inventory only were left out, because the observations budget was reached. Set it with --max-findings.")
 	}
 	unread := 0
 	for _, item := range run.Observations {
@@ -537,7 +549,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		return
 	}
 
-	var observations, named []engine.Observation
+	var observations, named, inventory []engine.Observation
 	var overflow bool
 	findingsLeft := s.options.MaxFindings - len(s.run.Observations)
 	if settings {
@@ -553,6 +565,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		}
 	} else {
 		observations, overflow, reason = scan(content, findingsLeft)
+		observations, inventory = splitInventory(observations)
 		if reason == notKubernetes {
 			s.run.Coverage.Selected--
 			s.run.Coverage.Excluded++
@@ -584,7 +597,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		observations = append(observations, more...)
 	}
 	where := s.facts(name)
-	where.read(s.ctx, content, settings, append(slices.Clip(observations), named...))
+	where.read(s.ctx, content, settings, append(append(slices.Clip(observations), named...), inventory...))
 	for _, observation := range observations {
 		if s.work != nil {
 			s.work.findings++
@@ -602,12 +615,34 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		where.annotate(&name)
 		s.names = append(s.names, name)
 	}
+	s.inventoryLeft = s.inventoryLeft || len(inventory) == fileInventory
+	for _, item := range inventory {
+		if len(s.inventory) >= s.options.MaxFindings {
+			s.inventoryLeft = true
+			break
+		}
+		item.Locator = locator
+		where.annotate(&item)
+		s.inventory = append(s.inventory, item)
+	}
 	if overflow {
 		s.stop("observation budget reached")
 	}
 	if s.ctx.Err() != nil {
 		s.stop("scan deadline reached during parsing")
 	}
+}
+
+// splitInventory takes out what is there for the inventory only.
+func splitInventory(found []engine.Observation) (counted, inventory []engine.Observation) {
+	for _, item := range found {
+		if item.Kind == engine.Inventory {
+			inventory = append(inventory, item)
+		} else {
+			counted = append(counted, item)
+		}
+	}
+	return counted, inventory
 }
 
 func (s *scanner) readFile(name string, limit int64, settings, siteDirectory bool) ([]byte, string) {

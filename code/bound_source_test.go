@@ -97,7 +97,7 @@ func TestPythonImportedLibraries(t *testing.T) {
 		{"a keyword is no new meaning", from + "rsa\nuse(rsa=rsa)\nif rsa == None: pass\nkey = rsa.generate_private_key(65537, 2048)\n", []string{"4 RSA 2048 key_generation at_risk"}},
 		{"comment and text", from + "rsa\n# rsa.generate_private_key(65537, 2048)\nnote = 'rsa.generate_private_key(65537, 2048)'\ndoc = \"\"\"\nrsa.generate_private_key(65537, 2048)\n\"\"\"\n", nil},
 		{"import in text", "note = '''\n" + from + "rsa\n'''\nkey = rsa.generate_private_key(65537, 2048)\n", []string{"4 asymmetric key unknown unknown"}},
-		{"other words", from + "rsa\nyield from rsa\nx = rsa.RSAPublicNumbers(e, n)\ngenerate(2048)\n", nil},
+		{"other words", from + "rsa\nyield from rsa\nx = rsa.rsa_crt_iqmp(p, q)\ngenerate(2048)\n", nil},
 		{"two names get a value", from + "rsa\nrsa, other = load()\nrsa.generate_private_key(65537, 2048)\n", []string{"3 RSA 2048 key_generation unknown"}},
 		{"names in brackets get a value", from + "rsa\n(other, rsa) = load()\nrsa.generate_private_key(65537, 2048)\n", []string{"3 RSA 2048 key_generation unknown"}},
 		{"a value with a type", from + "rsa\nrsa: Any = Fake()\nrsa.generate_private_key(65537, 2048)\n", []string{"3 RSA 2048 key_generation unknown"}},
@@ -125,7 +125,7 @@ func TestPythonImportedLibraries(t *testing.T) {
 		{"other libraries", "import rsa, ecdsa, paramiko\nfrom Crypto.Signature import pkcs1_15, PKCS1_v1_5 as old, pss\nfrom Crypto.Cipher import PKCS1_OAEP\nrsa.newkeys(1024)\necdsa.SigningKey.generate(curve=ecdsa.NIST256p)\nparamiko.RSAKey.generate(bits=3072)\npkcs1_15.new(k); old.new(k); pss.new(k)\nPKCS1_OAEP.new(k)\n",
 			[]string{"4 RSA 1024 key_generation at_risk", "5 ECC P-256 key_generation at_risk", "6 RSA 3072 key_generation at_risk", "7 RSA signature at_risk", "7 RSA signature at_risk", "7 RSA signature at_risk", "8 RSA unknown at_risk"}},
 		{"curve names", "from Crypto.PublicKey import ECC\nECC.generate(curve='NIST P-256'); ECC.generate(curve='p384'); ECC.generate(curve='Ed25519')\n", []string{"2 ECC P-256 key_generation at_risk", "2 ECC P-384 key_generation at_risk", "2 ECC ed25519 key_generation at_risk"}},
-		{"hashes stay unknown", "import hashlib as h, hashlib\nh.md5(x)\nhashlib.md5(x)\nhashlib.new('sha1')\nhashlib.new(name)\n", []string{"3 MD5 unknown unknown", "4 SHA-1 unknown unknown"}},
+		{"hashes stay unknown", "import hashlib as h, hashlib\nh.md5(x)\nhashlib.md5(x)\nhashlib.new('sha1')\nhashlib.new(name)\n", []string{"2 MD5 unknown unknown", "3 MD5 unknown unknown", "4 SHA-1 unknown unknown"}},
 	})
 }
 

@@ -226,7 +226,7 @@ func ruleMethod(name, purpose string) (sourceRule, error) {
 		case "key_generation":
 			fits, rule.reason = true, jsKeyGeneration
 		case engine.KeyLoading:
-			fits, rule.reason = true, "classical key loaded in supported source syntax"
+			fits, rule.reason = true, classicalKeyLoaded
 			if signs {
 				rule.reason = engine.SigningKeyReason
 			}

@@ -51,8 +51,8 @@ func TestRealForms(t *testing.T) {
 		{"python", "import hmac, hashlib\nhmac.new(key, text, hashlib.md5)\n", "MD5 mac at_risk"},
 		{"python", "import hmac\nhmac.new(key, digestmod='sha1')\n", "SHA-1 mac at_risk"},
 		{"python", "import hmac\nhmac.digest(key, text, 'md5')\n", "MD5 mac at_risk"},
-		{"python", "from cryptography.hazmat.primitives import hashes\na(algorithm=hashes.SHA1(), b=hashes.SHA256())\n", "SHA-1 unknown unknown"},
-		{"python", "import hmac, hashlib\nhmac.new(key, text, hashlib.sha256)\nhmac.new(key, text, method)\nhmac.new(key, text)\n", ""},
+		{"python", "from cryptography.hazmat.primitives import hashes\na(algorithm=hashes.SHA1(), b=hashes.SHA256())\n", "SHA-1 unknown unknown, SHA-256 hash unknown"},
+		{"python", "import hmac, hashlib\nhmac.new(key, text, hashlib.sha256)\nhmac.new(key, text, method)\nhmac.new(key, text)\n", "HMAC-SHA-256 mac unknown, HMAC mac unknown, HMAC mac unknown"},
 	} {
 		found, _, gap := tokenSource(context.Background(), test.language, true)([]byte(test.text), 100)
 		var got []string
