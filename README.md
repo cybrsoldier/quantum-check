@@ -50,6 +50,8 @@ brew tap cybrsoldier/quantum-check https://github.com/cybrsoldier/quantum-check
 brew install cybrsoldier/quantum-check/quantum-check
 ```
 
+If you already have Go from Homebrew, this may upgrade it to a newer version. A [download](https://github.com/cybrsoldier/quantum-check/releases) leaves your Go as it is.
+
 On Windows with [Scoop](https://scoop.sh):
 
 ```sh

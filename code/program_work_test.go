@@ -205,16 +205,15 @@ func TestImportsOfAProgramForWindows(t *testing.T) {
 	header.DataDirectory[pe.IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress = 0x1000
 	file := &pe.File{OptionalHeader: header, Sections: []*pe.Section{{SectionHeader: pe.SectionHeader{VirtualAddress: 0x1000, Size: uint32(len(data)), VirtualSize: uint32(len(data))}}}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	seen, started := map[string]bool{}, time.Now()
-	peImports(file, data, newProgramWork(ctx, 1<<20), func(library, name string) { seen[library+" "+name] = true })
-	if !seen["bcrypt.dll BCryptOpenAlgorithmProvider"] || len(seen) != 2 {
-		t.Errorf("%v", seen)
-	}
-	if spent := time.Since(started); spent > timeFactor*5*time.Second {
-		t.Errorf("it took %s", spent)
-	}
+	quick(t, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		seen := map[string]bool{}
+		peImports(file, data, newProgramWork(ctx, 1<<20), func(library, name string) { seen[library+" "+name] = true })
+		if !seen["bcrypt.dll BCryptOpenAlgorithmProvider"] || len(seen) != 2 {
+			t.Errorf("%v", seen)
+		}
+	})
 }
 
 func TestNamesOfLibraryFiles(t *testing.T) {
