@@ -1,0 +1,63 @@
+file,line,kind,code,method,detail,note
+bookshop/ledger_seal.cpp,17,call,"""ML-DSA-65""",ML-DSA,65,
+bookshop/ledger_seal.cpp,22,call,"""EC"", ""P-384""",ECC,P-384,
+bookshop/ledger_seal.cpp,30,call,PEM_read_PrivateKey(,,,key type comes from the file
+bookshop/ledger_seal.cpp,40,call,EVP_sha384(),SHA-2,SHA-384,
+bookshop/ledger_seal.cpp,55,call,EVP_DigestSignInit_ex(,ML-DSA,65,the method follows from the key
+bookshop/ledger_seal.cpp,57,step,"EVP_DigestSign(work.get(), nullptr",ML-DSA,65,asks for the size first
+bookshop/ledger_seal.cpp,60,step,"EVP_DigestSign(work.get(), seal.data()",ML-DSA,65,
+bookshop/store_client.cpp,24,call,SSL_CTX_new(TLS_client_method()),TLS,,
+bookshop/store_client.cpp,28,setting,"SSL_CTX_set_min_proto_version(ctx.get(), TLS1_2_VERSION)",TLS,1.2,
+bookshop/store_client.cpp,29,setting,ECDHE-ECDSA-CHACHA20-POLY1305,ECC,,ECDHE and ECDSA in the cipher suite
+bookshop/store_client.cpp,29,setting,ECDHE-ECDSA-CHACHA20-POLY1305,ChaCha20,Poly1305,encryption in the cipher suite
+bookshop/store_client.cpp,30,setting,TLS_AES_256_GCM_SHA384,AES,256;GCM,
+bookshop/store_client.cpp,30,setting,TLS_AES_256_GCM_SHA384,SHA-2,SHA-384,
+bookshop/store_client.cpp,31,setting,X25519MLKEM768,X25519,,also offered alone on this line
+bookshop/store_client.cpp,31,setting,X25519MLKEM768,ML-KEM,768,together with X25519
+bookshop/store_client.cpp,32,setting,ECDSA+SHA256,ECC,SHA-256,
+bookshop/store_client.cpp,39,trap,std::hash<std::string>{}(host),,,hash for a table
+clinic/badge_reader.c,18,call,CCHmac(kCCHmacAlgSHA256,HMAC,SHA-256,
+clinic/badge_reader.c,23,outside,wc_HmacInit(,,,makes an empty object
+clinic/badge_reader.c,24,call,"wc_HmacSetKey(&h, WC_SHA256",HMAC,SHA-256,
+clinic/badge_reader.c,25,step,wc_HmacUpdate(,HMAC,SHA-256,
+clinic/badge_reader.c,27,step,wc_HmacFinal(,HMAC,SHA-256,
+clinic/badge_reader.c,38,call,kCCAlgorithm3DES,3DES,CBC,CBC is what the library does without an option
+clinic/badge_reader.c,42,outside,wc_Des3Init(,,,makes an empty object
+clinic/badge_reader.c,43,call,wc_Des3_SetKey(,3DES,CBC,
+clinic/badge_reader.c,45,step,wc_Des3_CbcDecrypt(,3DES,CBC,
+clinic/record_store.c,5,trap,char description[64],,,an ordinary word
+clinic/record_store.c,20,call,gcry_kdf_derive(,PBKDF2,256;SHA-512,
+clinic/record_store.c,29,call,"gcry_cipher_open(&hd, GCRY_CIPHER_AES256, GCRY_CIPHER_MODE_GCM",AES,256;GCM,
+clinic/record_store.c,32,outside,gcry_create_nonce(,,,random numbers
+clinic/record_store.c,33,step,gcry_cipher_setkey(hd,AES,256;GCM,
+clinic/record_store.c,35,step,gcry_cipher_setiv(hd,AES,256;GCM,
+clinic/record_store.c,37,step,gcry_cipher_encrypt(hd,AES,256;GCM,
+clinic/record_store.c,39,step,gcry_cipher_gettag(hd,AES,256;GCM,
+clinic/record_store.c,49,call,gcry_cipher_map_name(s->import_cipher),,,name comes from the settings
+clinic/record_store.c,51,call,"gcry_cipher_open(&in, algo, GCRY_CIPHER_MODE_CBC",,CBC,name comes from the settings
+clinic/record_store.c,53,step,gcry_cipher_setkey(in,,CBC,name comes from the settings
+clinic/record_store.c,57,step,gcry_cipher_decrypt(in,,CBC,name comes from the settings
+game/save_sync.cpp,23,call,crypto_pwhash(key.data(),Argon2,256;Argon2id,
+game/save_sync.cpp,31,outside,randombytes_buf(,,,random numbers
+game/save_sync.cpp,32,call,crypto_aead_xchacha20poly1305_ietf_encrypt(,ChaCha20,256;Poly1305,XChaCha20
+game/save_sync.cpp,42,call,crypto_aead_xchacha20poly1305_ietf_decrypt(,ChaCha20,256;Poly1305,XChaCha20
+game/save_sync.cpp,53,call,crypto_kx_keypair(,X25519,,
+game/save_sync.cpp,54,call,crypto_kx_client_session_keys(,X25519,,
+game/save_sync.cpp,59,call,crypto_sign_verify_detached(,Ed25519,,
+game/save_sync.cpp,65,call,crypto_generichash(,BLAKE2,BLAKE2b;256,
+parcel/device_keys.c,14,outside,RSA_new(),,,makes an empty object
+parcel/device_keys.c,18,call,RSA_generate_key_ex(,RSA,2048,the size is a constant above
+parcel/device_keys.c,28,call,EC_KEY_new_by_curve_name(NID_X9_62_prime256v1),ECC,P-256,
+parcel/device_keys.c,30,step,EC_KEY_generate_key(key),ECC,P-256,
+parcel/device_keys.c,44,call,SHA256_Init(&ctx),SHA-2,SHA-256,
+parcel/device_keys.c,47,step,SHA256_Update(,SHA-2,SHA-256,
+parcel/device_keys.c,50,step,SHA256_Final(,SHA-2,SHA-256,
+parcel/device_keys.c,56,call,RSA_sign(NID_sha256,RSA,SHA-256,
+parcel/device_keys.c,62,call,ECDSA_verify(,ECC,,ECDSA
+parcel/gateway_link.c,13,setting,MBEDTLS_SSL_IANA_TLS_GROUP_X25519,X25519,,
+parcel/gateway_link.c,14,setting,MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1,ECC,P-256,ECDH
+parcel/gateway_link.c,21,call,mbedtls_ssl_config_defaults(,TLS,,
+parcel/gateway_link.c,27,setting,MBEDTLS_SSL_VERSION_TLS1_3,TLS,1.3,
+parcel/gateway_link.c,28,outside,mbedtls_ssl_conf_groups(,,,only holds settings that are in other lines
+parcel/gateway_link.c,36,call,psa_sign_message(,ECC,SHA-256,ECDSA
+parcel/gateway_link.c,46,call,psa_hash_compute(PSA_ALG_SHA_256,SHA-2,SHA-256,

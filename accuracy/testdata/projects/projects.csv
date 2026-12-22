@@ -1,0 +1,11 @@
+name,address,commit,files_read
+SimpleWebAuthn,https://github.com/MasterKale/SimpleWebAuthn,319a69fa4f3dfec6b6db71dc01229880a4fe9f06,9
+age,https://github.com/FiloSottile/age,27282b6f4feedd127d810e21e119d1ca61fcbadb,3
+cert-manager,https://github.com/cert-manager/cert-manager,91f114241edfc6b78ec1b71bc19a0de57507844e,10
+community.crypto,https://github.com/ansible-collections/community.crypto,87be9363f19d0b1396f2c89b76afb3cb4669d0d9,6
+jwt,https://github.com/golang-jwt/jwt,fbcecfe98dc2c57aade2cf21eea0ff1e757ae201,1
+node-oidc-provider,https://github.com/panva/node-oidc-provider,e4fa631faccb63e9b159f9000545213f8fa860ab,3
+pdfbox,https://github.com/apache/pdfbox,b38eb9f3becd8f9636d181342b090b6e36ff23d5,5
+pyHanko,https://github.com/MatthiasValvekens/pyHanko,af2538f0102da8d8c3a27d461635662d04283d68,8
+ssh2,https://github.com/mscdex/ssh2,5b50c54565fd3363d7f62a00a94107b0fd234dea,2
+webauthn4j,https://github.com/webauthn4j/webauthn4j,516fba69312cef77368d1f825672dc8d135912c3,9

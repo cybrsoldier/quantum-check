@@ -16,6 +16,7 @@ Please never paste real keys, passwords, tokens or private code. A few made up l
 ## Find something to work on
 
 - Issues with the [good first issue](https://github.com/cybrsoldier/quantum-check/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) label are small and have a clear end. Most add a library rule or fill a gap in the documentation.
+- [Add a sample](accuracy/README.md#add-a-sample) that Quantum Check gets wrong, or pick a missed place from [the results](accuracy/results.csv) and add the rule for it. The test then shows what got better.
 - The [roadmap](ROADMAP.md) lists what we plan to build next.
 - For a larger change, open an issue first so we can agree on it before you spend time on it.
 

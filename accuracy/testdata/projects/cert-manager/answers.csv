@@ -1,0 +1,13 @@
+file,line,kind,code,method,detail,note
+internal/apis/certmanager/validation/certificaterequest.go,104,step,csr.CheckSignature(),,,csr is a crypto/x509 CertificateRequest handed out by a project function
+pkg/controller/certificates/issuing/internal/keystore.go,67,call,"pkcs12.Modern2026.Encode(key, certs[0], cas, password)",,,encrypts the key into a PKCS#12 file; called on an encoder that is a variable of the package
+pkg/controller/certificates/issuing/internal/keystore.go,69,call,"pkcs12.Modern2023.Encode(key, certs[0], cas, password)",,,encrypts the key into a PKCS#12 file; called on an encoder that is a variable of the package
+pkg/controller/certificates/issuing/internal/keystore.go,71,call,"pkcs12.LegacyDES.Encode(key, certs[0], cas, password)",3DES,,encrypts the key into a PKCS#12 file; called on an encoder that is a variable of the package
+pkg/controller/certificates/issuing/internal/keystore.go,73,call,"pkcs12.LegacyRC2.Encode(key, certs[0], cas, password)",RC2,,encrypts the key into a PKCS#12 file; called on an encoder that is a variable of the package
+pkg/controller/certificates/issuing/internal/keystore.go,75,call,"pkcs12.LegacyRC2.Encode(key, certs[0], cas, password)",RC2,,encrypts the key into a PKCS#12 file; called on an encoder that is a variable of the package
+pkg/controller/certificates/issuing/internal/keystore.go,87,call,"pkcs12.Modern2026.EncodeTrustStore(cas, password)",,,password-based encryption/MAC of a PKCS#12 file holding certificates only
+pkg/controller/certificates/issuing/internal/keystore.go,89,call,"pkcs12.Modern2023.EncodeTrustStore(cas, password)",,,password-based encryption/MAC of a PKCS#12 file holding certificates only
+pkg/controller/certificates/issuing/internal/keystore.go,91,call,"pkcs12.LegacyDES.EncodeTrustStore(cas, password)",3DES,,password-based encryption/MAC of a PKCS#12 file holding certificates only
+pkg/controller/certificates/issuing/internal/keystore.go,93,call,"pkcs12.LegacyRC2.EncodeTrustStore(cas, password)",RC2,,password-based encryption/MAC of a PKCS#12 file holding certificates only
+pkg/controller/certificates/issuing/internal/keystore.go,95,call,"pkcs12.LegacyRC2.EncodeTrustStore(cas, password)",RC2,,password-based encryption/MAC of a PKCS#12 file holding certificates only
+pkg/controller/certificates/issuing/internal/keystore.go,124,step,"ks.SetPrivateKeyEntry(keyAlias, jks.PrivateKeyEntry{...}, password)",,,encrypts the private key with the password

@@ -1,0 +1,21 @@
+file,line,kind,code,method,detail,note
+plugins/module_utils/_acme/backend_cryptography.py,242,call,"cryptography...serialization.load_pem_private_key(b_key_content, password=...)",,,
+plugins/module_utils/_acme/backend_cryptography.py,346,step,mac.update(sign_payload),,,mac is a library HMAC made by a project lambda (line 412)
+plugins/module_utils/_acme/backend_cryptography.py,347,step,mac.finalize(),,,mac is a library HMAC made by a project lambda (line 412)
+plugins/module_utils/_acme/backend_cryptography.py,354,step,"key_data[""key_obj""].sign(sign_payload, padding, hashalg())",,,
+plugins/module_utils/_acme/backend_cryptography.py,367,step,"key_data[""key_obj""].sign(sign_payload, ecdsa)",ECC,,told only by the argument name ecdsa
+plugins/module_utils/_acme/backend_cryptography.py,380,step,"key_data[""key_obj""].sign(sign_payload, None)",,,
+plugins/module_utils/_acme/backend_cryptography.py,412,call,"cryptography...hmac.HMAC(key_bytes, hashalg())",HMAC,,HMAC named; hash is a variable
+plugins/module_utils/_openssh/cryptography.py,60,call,ec.SECP256R1(),ECC,P-256,picks a curve
+plugins/module_utils/_openssh/cryptography.py,61,call,ec.SECP384R1(),ECC,P-384,picks a curve
+plugins/module_utils/_openssh/cryptography.py,62,call,ec.SECP521R1(),ECC,P-521,picks a curve
+plugins/module_utils/_openssh/cryptography.py,229,call,"rsa.generate_private_key(public_exponent=65537, key_size=size)",RSA,,
+plugins/module_utils/_openssh/cryptography.py,236,call,dsa.generate_private_key(key_size=size),DSA,,
+plugins/module_utils/_openssh/cryptography.py,240,call,Ed25519PrivateKey.generate(),Ed25519,,
+plugins/module_utils/_openssh/cryptography.py,242,call,ec.generate_private_key(curve),ECC,,elliptic curve family named; the curve itself comes from a table
+plugins/module_utils/_openssh/cryptography.py,412,step,"self.__privatekey.sign(data, **params)",,,
+plugins/module_utils/_openssh/cryptography.py,427,step,"self.__publickey.verify(signature, data, **params)",,,
+plugins/module_utils/_openssh/cryptography.py,560,step,"asym_keypair.private_key.private_bytes(..., encryption_algorithm=...)",,,encrypts the private key when a passphrase was given; otherwise only encoding. private_key is a project property returning the library key
+plugins/module_utils/_openssh/cryptography.py,858,call,hashes.Hash(hashes.SHA256()),SHA-2,256,
+plugins/module_utils/_openssh/cryptography.py,860,step,digest.update(decoded_pubkey),,,
+plugins/module_utils/_openssh/cryptography.py,862,step,digest.finalize(),,,

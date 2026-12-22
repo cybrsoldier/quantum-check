@@ -1,0 +1,31 @@
+{
+    "name": "example/billing",
+    "description": "Invoices and payments for the book shop",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.2",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "defuse/php-encryption": "^2.4",
+        "dompdf/dompdf": "^3.0",
+        "firebase/php-jwt": "^6.10",
+        "guzzlehttp/guzzle": "^7.9",
+        "hashids/hashids": "^5.0",
+        "monolog/monolog": "^3.7",
+        "phpseclib/phpseclib": "^3.0",
+        "slim/slim": "^4.14"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^1.12",
+        "phpunit/phpunit": "^11.3"
+    },
+    "autoload": {
+        "psr-4": {
+            "Example\\Billing\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

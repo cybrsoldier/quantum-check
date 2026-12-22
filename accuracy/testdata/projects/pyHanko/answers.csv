@@ -1,0 +1,7 @@
+file,line,kind,code,method,detail,note
+pkgs/pyhanko-certvalidator/src/pyhanko_certvalidator/revinfo/validate_crl.py,184,call,hashlib.sha256(cert.dump()),SHA-2,256,
+pkgs/pyhanko-certvalidator/src/pyhanko_certvalidator/revinfo/validate_crl.py,184,step,hashlib.sha256(...).digest(),SHA-2,256,method named in the same chained expression
+pkgs/pyhanko/src/pyhanko/pdf_utils/crypt/filter_mixins.py,215,call,AESGCM(key),AES,GCM,
+pkgs/pyhanko/src/pyhanko/pdf_utils/crypt/filter_mixins.py,215,step,"AESGCM(key).encrypt(nonce=..., data=...)",AES,GCM,method named in the same chained expression
+pkgs/pyhanko/src/pyhanko/pdf_utils/crypt/filter_mixins.py,237,call,AESGCM(key),AES,GCM,
+pkgs/pyhanko/src/pyhanko/pdf_utils/crypt/filter_mixins.py,237,step,"AESGCM(key).decrypt(nonce=..., data=...)",AES,GCM,method named in the same chained expression

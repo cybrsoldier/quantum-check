@@ -1,0 +1,70 @@
+file,line,kind,code,method,detail,note
+BookShop/GiftCardCipher.cs,17,call,Rfc2898DeriveBytes.Pbkdf2(,PBKDF2,256;SHA-256,
+BookShop/GiftCardCipher.cs,26,outside,RandomNumberGenerator.Fill(nonce),,,random numbers
+BookShop/GiftCardCipher.cs,28,call,"new AesGcm(_key, TagLength)",AES,256;GCM,
+BookShop/GiftCardCipher.cs,29,step,aes.Encrypt(,AES,256;GCM,
+BookShop/GiftCardCipher.cs,36,call,"HMACSHA256.HashData(_key,",HMAC,SHA-256,
+BookShop/GiftCardCipher.cs,37,outside,Convert.ToHexString(value),,,encoding
+Clinic/AccessTokens.cs,12,outside,JsonWebTokenHandler _handler = new(),,,makes an empty object
+Clinic/AccessTokens.cs,18,call,RSA.Create(),RSA,,
+Clinic/AccessTokens.cs,19,step,rsa.ImportFromPem(privateKeyPem),RSA,,
+Clinic/AccessTokens.cs,20,call,"new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSsaPssSha256)",RSA,PSS;SHA-256,
+Clinic/AccessTokens.cs,23,call,_kioskCredentials = new SigningCredentials(,HMAC,SHA-256,method is two lines further down
+Clinic/AccessTokens.cs,24,call,new SymmetricSecurityKey(kioskSecret),HMAC,SHA-256,
+Clinic/AccessTokens.cs,30,step,_handler.CreateToken(,RSA,PSS;SHA-256,JWT; one of two keys
+Clinic/AccessTokens.cs,30,step,_handler.CreateToken(,HMAC,SHA-256,JWT; one of two keys
+Clinic/AccessTokens.cs,41,step,_handler.ValidateTokenAsync(,RSA,PSS;SHA-256,JWT; one of two keys
+Clinic/AccessTokens.cs,41,step,_handler.ValidateTokenAsync(,HMAC,SHA-256,JWT; one of two keys
+Clinic/AccessTokens.cs,46,setting,SecurityAlgorithms.RsaSsaPssSha256,RSA,PSS;SHA-256,list that the library enforces
+Clinic/AccessTokens.cs,46,setting,SecurityAlgorithms.HmacSha256,HMAC,SHA-256,list that the library enforces
+Clinic/ExportPackage.cs,19,call,"new HashAlgorithmName(_settings[""Hash""])",,,name comes from the settings file
+Clinic/ExportPackage.cs,20,call,IncrementalHash.CreateHash(name),,,name comes from the settings file
+Clinic/ExportPackage.cs,23,step,fingerprint.AppendData(,,,name comes from the settings file
+Clinic/ExportPackage.cs,26,step,fingerprint.GetHashAndReset(),,,name comes from the settings file
+Clinic/ExportPackage.cs,26,outside,Convert.ToBase64String(,,,encoding
+Clinic/ExportPackage.cs,32,step,key.ImportFromPem(pem),,,RSA or ECC; the settings file decides
+Clinic/ExportPackage.cs,35,step,"rsa.SignData(index, HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1)",RSA,PKCS1;SHA-512,
+Clinic/ExportPackage.cs,36,step,"ecdsa.SignData(index, HashAlgorithmName.SHA512)",ECC,SHA-512,
+Clinic/ExportPackage.cs,45,setting,SslProtocols = Enum.Parse<SslProtocols>(,TLS,,version comes from the settings file
+Clinic/ExportPackage.cs,52,call,RSA.Create(),RSA,,
+Clinic/ExportPackage.cs,53,call,ECDsa.Create(),ECC,,
+Game/PlayerAccounts.cs,20,call,new Ed25519KeyPairGenerator(),Ed25519,,
+Game/PlayerAccounts.cs,21,step,generator.Init(new Ed25519KeyGenerationParameters(,Ed25519,,
+Game/PlayerAccounts.cs,21,outside,new SecureRandom(),,,random numbers
+Game/PlayerAccounts.cs,22,step,generator.GenerateKeyPair(),Ed25519,,
+Game/PlayerAccounts.cs,25,call,"PasswordTool.HashPassword(password, WorkFactor)",bcrypt,12,alias for BCrypt.Net.BCrypt; work factor
+Game/PlayerAccounts.cs,27,call,"PasswordTool.Verify(password, stored)",bcrypt,,alias for BCrypt.Net.BCrypt
+Game/PlayerAccounts.cs,33,call,new Ed25519Signer(),Ed25519,,
+Game/PlayerAccounts.cs,34,step,"signer.Init(true, _ticketKeys.Private)",Ed25519,,
+Game/PlayerAccounts.cs,35,step,signer.BlockUpdate(,Ed25519,,
+Game/PlayerAccounts.cs,36,step,signer.GenerateSignature(),Ed25519,,
+Game/PlayerAccounts.cs,42,call,ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256),ECC,P-256,
+Game/PlayerAccounts.cs,43,call,ECDiffieHellman.Create(),ECC,,
+Game/PlayerAccounts.cs,44,step,friend.ImportSubjectPublicKeyInfo(,ECC,,
+Game/PlayerAccounts.cs,45,step,"own.DeriveKeyFromHash(friend.PublicKey, HashAlgorithmName.SHA256)",ECC,P-256;SHA-256,
+Game/SaveFileReader.cs,28,call,new TripleDESCryptoServiceProvider,3DES,CBC,
+Game/SaveFileReader.cs,29,step,"provider.CreateDecryptor(_oldKey, iv)",3DES,CBC,
+Game/SaveFileReader.cs,36,call,Aes.Create(),AES,,
+Game/SaveFileReader.cs,37,step,cipher.Key = _key,AES,,
+Game/SaveFileReader.cs,39,step,cipher.CreateDecryptor(),AES,,
+Game/SaveFileReader.cs,45,call,MD5.Create(),MD5,,
+Game/SaveFileReader.cs,46,step,md5.ComputeHash(save),MD5,,
+Game/SaveFileReader.cs,49,call,SHA1.HashData(replay),SHA-1,,
+Game/SaveFileReader.cs,57,trap,GetHashCode() => HashCode.Combine(,,,hash code for collections
+Parcel/CourierLinks.cs,15,call,X509CertificateLoader.LoadPkcs12FromFile(,,PKCS12,loads a certificate and its key; key type not shown
+Parcel/CourierLinks.cs,25,setting,EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,TLS,1.2;1.3,
+Parcel/CourierLinks.cs,26,setting,TlsCipherSuite.TLS_AES_256_GCM_SHA384,AES,256;GCM,cipher suite
+Parcel/CourierLinks.cs,26,setting,TlsCipherSuite.TLS_AES_256_GCM_SHA384,SHA-2,SHA-384,cipher suite
+Parcel/CourierLinks.cs,38,call,new SslStream(,TLS,1.1,
+Parcel/CourierLinks.cs,39,step,"stream.AuthenticateAsClientAsync(host, null, SslProtocols.Tls11",TLS,1.1,also chooses the version
+Parcel/CourierLinks.cs,46,setting,ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12,TLS,1.2,
+Parcel/FirmwareSigner.cs,15,call,ECDsa.Create(ECCurve.NamedCurves.nistP384),ECC,P-384,
+Parcel/FirmwareSigner.cs,16,name,MLDsa.IsSupported,ML-DSA,,asks if the system has it
+Parcel/FirmwareSigner.cs,18,call,MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65),ML-DSA,65,
+Parcel/FirmwareSigner.cs,24,step,"((ECDsa)_current).SignData(image, HashAlgorithmName.SHA384)",ECC,P-384;SHA-384,
+Parcel/FirmwareSigner.cs,27,step,((MLDsa)_next).SignData(image),ML-DSA,65,
+Parcel/FirmwareSigner.cs,33,call,new CertificateRequest(,ECC,P-384;SHA-384,certificate request
+Parcel/FirmwareSigner.cs,36,step,request.CreateSelfSigned(,ECC,P-384;SHA-384,signs the certificate
+Parcel/FirmwareSigner.cs,42,call,MLKem.ImportEncapsulationKey(MLKemAlgorithm.MLKem768,ML-KEM,768,
+Parcel/FirmwareSigner.cs,43,step,scanner.Encapsulate(,ML-KEM,768,
+Parcel/FirmwareSigner.cs,45,call,HKDF.DeriveKey(HashAlgorithmName.SHA256,HKDF,256;SHA-256,

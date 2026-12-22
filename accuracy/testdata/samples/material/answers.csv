@@ -1,0 +1,20 @@
+file,line,kind,code,method,detail,note
+clinic/archive.crt,1,material,-----BEGIN CERTIFICATE-----,SLH-DSA,SHA2-128s,self-signed with SLH-DSA-SHA2-128s
+clinic/portal.csr,1,material,-----BEGIN CERTIFICATE REQUEST-----,ECC,P-384,request signed with SHA-384 and ECDSA
+game/lobby.crt,1,material,-----BEGIN CERTIFICATE-----,Ed25519,,self-signed with Ed25519
+game/releases.crt,1,material,-----BEGIN CERTIFICATE-----,ML-DSA,65,self-signed with ML-DSA-65
+game/saves.pub.pem,1,material,-----BEGIN PUBLIC KEY-----,ML-DSA,44,
+parcel/readers.pem,1,material,-----BEGIN CERTIFICATE-----,RSA,1024,self-signed with SHA-1 and RSA
+parcel/tracking.pem,1,material,-----BEGIN CERTIFICATE-----,ECC,P-256,self-signed with SHA-256 and ECDSA
+parcel/webhook.pub.pem,1,material,-----BEGIN PUBLIC KEY-----,RSA,4096,
+shop/books.crt,1,material,-----BEGIN CERTIFICATE-----,RSA,2048,self-signed with SHA-256 and RSA
+shop/feed.csr,1,material,-----BEGIN CERTIFICATE REQUEST-----,RSA,2048,request signed with SHA-256 and RSA
+shop/pay.der,1,material,,RSA,2048,DER; self-signed with SHA-256 and RSA
+shop/root-ca.pem,1,material,-----BEGIN CERTIFICATE-----,RSA,4096,self-signed with SHA-512 and RSA
+shop/www-chain.pem,2,material,-----BEGIN CERTIFICATE-----,ECC,P-256,signed with SHA-384 and ECDSA
+shop/www-chain.pem,15,material,-----BEGIN CERTIFICATE-----,ECC,P-384,signed with SHA-256 and RSA
+shop/www-chain.pem,38,material,-----BEGIN CERTIFICATE-----,RSA,4096,self-signed with SHA-512 and RSA
+ssh/authorized_keys,2,material,ssh-ed25519,Ed25519,,
+ssh/authorized_keys,5,material,"from=""backup.example.org"",no-pty ssh-rsa",RSA,3072,
+ssh/authorized_keys,8,material,ecdsa-sha2-nistp256,ECC,P-256,
+ssh/deploy.pub,1,material,ssh-ed25519,Ed25519,,

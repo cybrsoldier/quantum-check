@@ -1,0 +1,65 @@
+file,line,kind,code,method,detail,note
+bookshop/src/accounts/password.rs,28,outside,SaltString::generate(,,,random numbers
+bookshop/src/accounts/password.rs,29,call,Argon2::default(),Argon2,,defaults of the library
+bookshop/src/accounts/password.rs,30,step,argon2.hash_password(,Argon2,,
+bookshop/src/accounts/password.rs,41,call,pbkdf2_hmac::<Sha256>(,PBKDF2,SHA-256,
+bookshop/src/accounts/password.rs,48,call,PasswordHash::new(text),Argon2,,reads the stored hash for the check below
+bookshop/src/accounts/password.rs,49,call,Argon2::default(),Argon2,,defaults of the library
+bookshop/src/accounts/password.rs,50,step,.verify_password(,Argon2,,
+bookshop/src/auth/session.rs,10,outside,Algorithm::ES256,,,value for a call in another line
+bookshop/src/auth/session.rs,30,call,EncodingKey::from_ec_pem(,ECC,P-256,the curve follows from ES256
+bookshop/src/auth/session.rs,31,call,DecodingKey::from_ec_pem(,ECC,P-256,the curve follows from ES256
+bookshop/src/auth/session.rs,43,call,Header::new(SESSION_ALG),ECC,P-256;SHA-256,"JWT, ES256 is the constant above"
+bookshop/src/auth/session.rs,44,call,encode(&header,ECC,P-256;SHA-256,signs the JWT with ES256
+bookshop/src/auth/session.rs,48,call,Validation::new(SESSION_ALG),ECC,P-256;SHA-256,"JWT, ES256 is the constant above"
+bookshop/src/auth/session.rs,51,call,decode::<Session>(,ECC,P-256;SHA-256,checks the JWT with ES256
+clinic/src/net/tls.rs,9,outside,CryptoProvider {,,,only holds settings that are in other lines
+clinic/src/net/tls.rs,11,setting,TLS13_AES_256_GCM_SHA384,AES,256;GCM,cipher suite
+clinic/src/net/tls.rs,11,setting,TLS13_AES_256_GCM_SHA384,SHA-2,SHA-384,cipher suite
+clinic/src/net/tls.rs,12,setting,TLS13_CHACHA20_POLY1305_SHA256,ChaCha20,Poly1305,cipher suite
+clinic/src/net/tls.rs,12,setting,TLS13_CHACHA20_POLY1305_SHA256,SHA-2,SHA-256,cipher suite
+clinic/src/net/tls.rs,14,setting,kx_group::X25519MLKEM768,ML-KEM,768,hybrid with X25519
+clinic/src/net/tls.rs,14,setting,kx_group::X25519MLKEM768,X25519,,hybrid with ML-KEM
+clinic/src/net/tls.rs,14,setting,kx_group::SECP384R1,ECC,P-384,ECDH
+clinic/src/net/tls.rs,15,outside,aws_lc_rs::default_provider(),,,only holds settings that are in other lines
+clinic/src/net/tls.rs,22,outside,ClientConfig::builder_with_provider(,,,only holds settings that are in other lines
+clinic/src/net/tls.rs,23,setting,rustls::version::TLS13,TLS,1.3,
+clinic/src/records/share.rs,6,name,p256::{ecdh::EphemeralSecret,ECC,P-256,only place that names the curve
+clinic/src/records/share.rs,22,call,PublicKey::from_sec1_bytes(,ECC,P-256,the type comes from p256
+clinic/src/records/share.rs,23,call,EphemeralSecret::random(,ECC,P-256,the type comes from p256
+clinic/src/records/share.rs,24,step,secret.public_key(),ECC,P-256,
+clinic/src/records/share.rs,25,step,secret.diffie_hellman(,ECC,P-256,ECDH
+clinic/src/records/share.rs,28,call,Hkdf::<Sha256>::new(,HKDF,SHA-256,
+clinic/src/records/share.rs,29,step,.expand(,HKDF,256;SHA-256,
+clinic/src/records/share.rs,32,call,Aes256Gcm::new(,AES,256;GCM,
+clinic/src/records/share.rs,33,outside,Aes256Gcm::generate_nonce(,,,random numbers
+clinic/src/records/share.rs,39,step,.encrypt(,AES,256;GCM,
+game/src/level.rs,6,trap,fn tile_hash(,,,bucket number for a place on the map
+game/src/level.rs,31,call,signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_ASN1,ECC,P-256;SHA-256,
+game/src/level.rs,32,step,".verify(index, seal)",ECC,P-256;SHA-256,
+game/src/level.rs,36,call,digest::digest(&digest::SHA256,SHA-2,SHA-256,
+game/src/level.rs,47,trap,"tile_hash(x, y)",,,bucket number for a place on the map
+game/src/level.rs,53,call,hmac::Key::new(hmac::HMAC_SHA256,HMAC,SHA-256,
+game/src/level.rs,55,call,hmac::sign(,HMAC,SHA-256,
+parcel/src/customs/declaration.rs,27,call,Rsa::private_key_from_pem(,RSA,,
+parcel/src/customs/declaration.rs,28,call,PKey::from_rsa(,RSA,,
+parcel/src/customs/declaration.rs,32,call,MessageDigest::from_name(,,,name of the hash comes from customs.toml
+parcel/src/customs/declaration.rs,34,call,Signer::new(,,,the key comes from the caller and the hash from customs.toml
+parcel/src/customs/declaration.rs,35,step,signer.update(,,,
+parcel/src/customs/declaration.rs,36,step,signer.sign_to_vec(),,,
+parcel/src/customs/declaration.rs,41,call,EcGroup::from_curve_name(Nid::BRAINPOOL_P256R1),ECC,brainpoolP256r1,
+parcel/src/customs/declaration.rs,42,call,EcKey::generate(,ECC,brainpoolP256r1,
+parcel/src/customs/declaration.rs,47,call,decrypt(Cipher::des_ede3_cbc(),3DES,CBC,
+parcel/src/delivery/proof.rs,1,name,"ed25519_dalek::{Signer, SigningKey}",Ed25519,,only place that names the method
+parcel/src/delivery/proof.rs,9,name,Hmac<Sha512>,HMAC,SHA-512,type that is used below
+parcel/src/delivery/proof.rs,12,trap,pub struct Signature,,,a drawing on the screen
+parcel/src/delivery/proof.rs,19,trap,drawing: Signature,,,a drawing on the screen
+parcel/src/delivery/proof.rs,37,call,SigningKey::from_bytes(,Ed25519,,the type comes from ed25519_dalek
+parcel/src/delivery/proof.rs,38,step,device.sign(,Ed25519,,
+parcel/src/delivery/proof.rs,43,call,NoticeMac::new_from_slice(,HMAC,SHA-512,
+parcel/src/delivery/proof.rs,44,step,mac.update(,HMAC,SHA-512,
+parcel/src/delivery/proof.rs,45,step,mac.finalize(),HMAC,SHA-512,
+parcel/src/delivery/proof.rs,50,call,RsaPublicKey::from_public_key_pem(,RSA,,
+parcel/src/delivery/proof.rs,53,call,pkcs1v15::Signature::try_from(,RSA,PKCS1v15,loads the signature for the check below
+parcel/src/delivery/proof.rs,56,call,pkcs1v15::VerifyingKey::<sha2::Sha256>::new(,RSA,PKCS1v15;SHA-256,
+parcel/src/delivery/proof.rs,57,step,".verify(order, &seal)",RSA,PKCS1v15;SHA-256,

@@ -1,0 +1,8 @@
+file,line,kind,code,method,detail,note
+lib/keygen.js,396,call,"bcrypt_pbkdf(passphrase, passphrase.length, salt, ..., rounds)",bcrypt,,
+lib/keygen.js,483,call,"createCipheriv(encrypted.cipher.sslName, key, iv, options)",,,
+lib/keygen.js,490,step,cipher.update(privBlob),,,
+lib/keygen.js,490,step,cipher.final(),,,
+lib/keygen.js,564,call,"generateKeyPair_(...args, callback)",,,crypto.generateKeyPair imported under another name
+lib/keygen.js,578,call,generateKeyPairSync_(...args),,,crypto.generateKeyPairSync imported under another name
+lib/protocol/utils.js,191,call,"crypto.createMac('poly1305', Buffer.allocUnsafe(32))",Poly1305,,probe for support; the result is thrown away

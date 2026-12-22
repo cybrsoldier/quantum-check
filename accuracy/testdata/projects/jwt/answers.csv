@@ -1,0 +1,8 @@
+file,line,kind,code,method,detail,note
+rsa_utils.go,27,call,x509.ParsePKCS1PrivateKey(block.Bytes),RSA,,PKCS#1 keys are always RSA
+rsa_utils.go,28,call,x509.ParsePKCS8PrivateKey(block.Bytes),,,
+rsa_utils.go,59,call,"x509.DecryptPEMBlock(block, []byte(password))",,,
+rsa_utils.go,63,call,x509.ParsePKCS1PrivateKey(blockDecrypted),RSA,,PKCS#1 keys are always RSA
+rsa_utils.go,64,call,x509.ParsePKCS8PrivateKey(blockDecrypted),,,
+rsa_utils.go,90,call,x509.ParsePKIXPublicKey(block.Bytes),,,
+rsa_utils.go,94,call,x509.ParsePKCS1PublicKey(block.Bytes),RSA,,PKCS#1 keys are always RSA

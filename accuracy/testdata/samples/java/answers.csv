@@ -1,0 +1,94 @@
+file,line,kind,code,method,detail,note
+bookshop/CardVault.java,14,outside,"TRANSFORMATION = ""AES/GCM/NoPadding""",,,value for a call in another line
+bookshop/CardVault.java,20,call,"SecretKeyFactory.getInstance(""PBKDF2WithHmacSHA512"")",PBKDF2,256;SHA-512,
+bookshop/CardVault.java,21,step,factory.generateSecret(new PBEKeySpec(,PBKDF2,256;SHA-512,
+bookshop/CardVault.java,22,call,"new SecretKeySpec(derived, ""AES"")",AES,256,
+bookshop/CardVault.java,27,call,Cipher.getInstance(TRANSFORMATION),AES,256;GCM,method from a constant in this file
+bookshop/CardVault.java,28,step,"cipher.init(Cipher.ENCRYPT_MODE, vaultKey)",AES,256;GCM,
+bookshop/CardVault.java,29,step,cipher.updateAAD(,AES,256;GCM,
+bookshop/CardVault.java,30,step,cipher.doFinal(,AES,256;GCM,
+bookshop/StaffTokenService.java,25,call,Jwts.SIG.ES256.keyPair().build(),ECC,P-256;SHA-256,ES256
+bookshop/StaffTokenService.java,26,call,Jwts.parser().verifyWith(keys.getPublic()).build(),ECC,P-256,JWT
+bookshop/StaffTokenService.java,29,call,Algorithm.HMAC512(partnerSecret),HMAC,SHA-512,
+bookshop/StaffTokenService.java,30,call,JWT.require(partnerAlgorithm),HMAC,SHA-512,JWT
+bookshop/StaffTokenService.java,38,outside,Jwts.builder(),,,starts a JWT; the key comes later
+bookshop/StaffTokenService.java,43,call,".signWith(keys.getPrivate(), Jwts.SIG.ES256)",ECC,P-256;SHA-256,ES256; the same line builds the token
+bookshop/StaffTokenService.java,47,step,parser.parseSignedClaims(token),ECC,P-256,JWT
+bookshop/StaffTokenService.java,52,step,partnerVerifier.verify(partnerToken),HMAC,SHA-512,JWT
+clinic/LegacyLabImporter.java,23,trap,Analyses des patients,,,French word
+clinic/LegacyLabImporter.java,41,call,"SecretKeyFactory.getInstance(""DESede"")",3DES,,
+clinic/LegacyLabImporter.java,42,step,factory.generateSecret(new DESedeKeySpec(sharedKey)),3DES,,
+clinic/LegacyLabImporter.java,43,call,"Cipher.getInstance(""DESede/CBC/PKCS5Padding"")",3DES,CBC,
+clinic/LegacyLabImporter.java,44,step,"cipher.init(Cipher.DECRYPT_MODE, key",3DES,CBC,
+clinic/LegacyLabImporter.java,45,step,cipher.doFinal(raw,3DES,CBC,
+clinic/LegacyLabImporter.java,50,call,DigestUtils.md5Hex(,MD5,,
+clinic/LegacyLabImporter.java,54,call,"new HmacUtils(HmacAlgorithms.HMAC_SHA_256, sharedKey)",HMAC,SHA-256,
+clinic/PartnerConnections.java,21,setting,"SSLContext.getInstance(""TLSv1.3"")",TLS,1.3,
+clinic/PartnerConnections.java,22,step,"this.context.init(clinicKeys, null, null)",TLS,1.3,
+clinic/PartnerConnections.java,27,setting,"parameters.setProtocols(new String[] {""TLSv1.3""})",TLS,1.3,
+clinic/PartnerConnections.java,28,setting,TLS_AES_256_GCM_SHA384,AES,128;256;GCM,cipher suites
+clinic/PartnerConnections.java,28,setting,TLS_AES_256_GCM_SHA384,SHA-2,SHA-256;SHA-384,cipher suites
+clinic/PartnerConnections.java,29,setting,"""x25519""",X25519,,key agreement group for TLS
+clinic/PartnerConnections.java,29,setting,"""secp384r1""",ECC,P-384,key agreement group for TLS
+clinic/PartnerConnections.java,39,step,"context.getSocketFactory().createSocket(host, 8443)",TLS,,opens the TLS socket
+clinic/PartnerConnections.java,40,setting,"socket.setEnabledProtocols(new String[] {""TLSv1"", ""TLSv1.2""})",TLS,1.0;1.2,
+clinic/PartnerConnections.java,41,step,socket.startHandshake(),TLS,1.0;1.2,
+clinic/PartnerConnections.java,42,name,"""TLSv1"".equals(",TLS,1.0,comparison
+clinic/ReferralEnvelope.java,32,call,"KeyPairGenerator.getInstance(""EC"")",ECC,P-256,
+clinic/ReferralEnvelope.java,33,step,"generator.initialize(new ECGenParameterSpec(""secp256r1""))",ECC,P-256,also chooses the curve
+clinic/ReferralEnvelope.java,34,step,generator.generateKeyPair(),ECC,P-256,
+clinic/ReferralEnvelope.java,39,call,RSAKey.parse(,RSA,,
+clinic/ReferralEnvelope.java,44,call,JWEAlgorithm.RSA_OAEP_256,RSA,OAEP;SHA-256,
+clinic/ReferralEnvelope.java,44,call,EncryptionMethod.A256GCM,AES,256;GCM,
+clinic/ReferralEnvelope.java,45,outside,"new EncryptedJWT(header, claims)",,,makes the letter that is encrypted below
+clinic/ReferralEnvelope.java,46,step,letter.encrypt(new RSAEncrypter(hospitalKey)),RSA,OAEP;SHA-256,
+clinic/ReferralEnvelope.java,52,outside,SignedJWT.parse(answer),,,only reads the text; the check is below
+clinic/ReferralEnvelope.java,53,name,JWSAlgorithm.ES256.equals(,ECC,P-256;SHA-256,comparison
+clinic/ReferralEnvelope.java,56,step,signed.verify(new ECDSAVerifier(,ECC,P-256;SHA-256,only ES256 gets this far
+clinic/ReferralEnvelope.java,64,call,"CertificateFactory.getInstance(""X.509"").generateCertificate(in)",,X.509,loads a certificate; the caller reads an RSA key from it
+clinic/WebSecurityConfig.java,37,call,"new DelegatingPasswordEncoder(""argon2""",Argon2,,method for new passwords
+clinic/WebSecurityConfig.java,38,call,Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8(),Argon2,,
+clinic/WebSecurityConfig.java,39,call,new BCryptPasswordEncoder(12),bcrypt,12,work factor
+clinic/WebSecurityConfig.java,40,call,Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8(),PBKDF2,,
+clinic/WebSecurityConfig.java,47,call,"new TokenBasedRememberMeServices(key, users, RememberMeTokenAlgorithm.SHA256)",SHA-2,SHA-256,
+clinic/WebSecurityConfig.java,49,call,services.setMatchingAlgorithm(RememberMeTokenAlgorithm.MD5),MD5,,chooses the method for old cookies
+clinic/WebSecurityConfig.java,55,outside,NimbusJwtDecoder.withJwkSetUri(keysUrl),,,the method is on the next line
+clinic/WebSecurityConfig.java,56,setting,.jwsAlgorithm(SignatureAlgorithm.RS256),RSA,SHA-256,
+game/MatchHandshake.java,23,call,"KeyPairGenerator.getInstance(""X25519"").generateKeyPair()",X25519,,
+game/MatchHandshake.java,25,call,"KeyPairGenerator.getInstance(""ML-KEM"")",ML-KEM,768,
+game/MatchHandshake.java,26,step,lattice.initialize(NamedParameterSpec.ML_KEM_768),ML-KEM,768,also chooses the size
+game/MatchHandshake.java,27,step,lattice.generateKeyPair(),ML-KEM,768,
+game/MatchHandshake.java,36,call,"KeyAgreement.getInstance(""XDH"")",X25519,,the key pair is X25519
+game/MatchHandshake.java,37,step,agreement.init(curveKeys.getPrivate()),X25519,,
+game/MatchHandshake.java,38,step,"agreement.doPhase(serverKey, true)",X25519,,
+game/MatchHandshake.java,39,step,agreement.generateSecret(),X25519,,
+game/MatchHandshake.java,41,call,"KEM.getInstance(""ML-KEM"")",ML-KEM,768,
+game/MatchHandshake.java,42,step,kem.newDecapsulator(latticeKeys.getPrivate()).decapsulate(encapsulation),ML-KEM,768,
+game/MatchHandshake.java,44,call,"MessageDigest.getInstance(""SHA3-256"")",SHA-3,SHA3-256,
+game/MatchHandshake.java,45,step,digest.update(first),SHA-3,SHA3-256,
+game/MatchHandshake.java,46,step,digest.digest(second.getEncoded()),SHA-3,SHA3-256,
+game/MatchHandshake.java,46,call,new SecretKeySpec(,ChaCha20,256,
+game/MatchHandshake.java,50,trap,lobbyHash(String playerName),,,own function that spreads players over lobbies
+parcel/ArchiveSealer.java,23,call,"KeyPairGenerator.getInstance(""ML-DSA"", PROVIDER)",ML-DSA,65,
+parcel/ArchiveSealer.java,24,step,generator.initialize(MLDSAParameterSpec.ml_dsa_65),ML-DSA,65,also chooses the size
+parcel/ArchiveSealer.java,25,step,generator.generateKeyPair(),ML-DSA,65,
+parcel/ArchiveSealer.java,29,call,"Signature.getInstance(""ML-DSA"", PROVIDER)",ML-DSA,65,
+parcel/ArchiveSealer.java,30,step,signer.initSign(sealKeys.getPrivate()),ML-DSA,65,
+parcel/ArchiveSealer.java,31,step,signer.update(checksum(proof)),ML-DSA,65,
+parcel/ArchiveSealer.java,32,step,signer.sign(),ML-DSA,65,
+parcel/ArchiveSealer.java,36,call,new Blake2bDigest(256),BLAKE2,256,
+parcel/ArchiveSealer.java,37,step,"digest.update(proof, 0, proof.length)",BLAKE2,256,
+parcel/ArchiveSealer.java,39,step,"digest.doFinal(out, 0)",BLAKE2,256,
+parcel/ArchiveSealer.java,45,call,new ChaCha20Poly1305(),ChaCha20,Poly1305,
+parcel/ArchiveSealer.java,46,step,"cipher.init(true, new AEADParameters(",ChaCha20,Poly1305,
+parcel/ArchiveSealer.java,48,step,cipher.processBytes(,ChaCha20,Poly1305,
+parcel/ArchiveSealer.java,49,step,"cipher.doFinal(out, written)",ChaCha20,Poly1305,
+parcel/CustomsDeclarationSigner.java,30,name,"algorithm.startsWith(""SHA1"")",SHA-1,,comparison
+parcel/CustomsDeclarationSigner.java,33,call,Signature.getInstance(algorithm),,,name comes from the settings file
+parcel/CustomsDeclarationSigner.java,34,step,signature.initSign(officeKey),,,name comes from the settings file
+parcel/CustomsDeclarationSigner.java,35,step,signature.update(,,,name comes from the settings file
+parcel/CustomsDeclarationSigner.java,36,step,signature.sign(),,,name comes from the settings file
+parcel/CustomsDeclarationSigner.java,41,call,"MessageDigest.getInstance(settings.getProperty(""manifest.digest"", ""SHA-256""))",SHA-2,SHA-256,default; the settings file can change it
+parcel/CustomsDeclarationSigner.java,42,step,digest.digest(,SHA-2,SHA-256,default; the settings file can change it
+parcel/CustomsDeclarationSigner.java,43,outside,"HexFormat.ofDelimiter("":"").formatHex(value)",,,encoding
+parcel/CustomsDeclarationSigner.java,47,trap,record RecipientSignature(,,,pen drawing

@@ -1,0 +1,84 @@
+file,line,kind,code,method,detail,note
+bookshop/internal/accounts/password.go,38,call,argon2.IDKey(,Argon2,Argon2id,
+bookshop/internal/accounts/password.go,44,outside,rand.Read(salt),,,random numbers
+bookshop/internal/accounts/password.go,55,call,pbkdf2.Key(sha256.New,PBKDF2,SHA-256,
+bookshop/internal/accounts/password.go,64,call,bcrypt.CompareHashAndPassword(,bcrypt,,
+bookshop/internal/accounts/password.go,80,call,bcrypt.GenerateFromPassword(,bcrypt,,
+bookshop/internal/orders/download_link.go,35,call,jwt.ParseRSAPrivateKeyFromPEM(,RSA,,
+bookshop/internal/orders/download_link.go,43,call,jwt.ParseRSAPublicKeyFromPEM(,RSA,,
+bookshop/internal/orders/download_link.go,52,call,jwt.NewWithClaims(jwt.SigningMethodRS256,RSA,SHA-256,JWT with RS256
+bookshop/internal/orders/download_link.go,62,step,token.SignedString(,RSA,SHA-256,signs the JWT with RS256
+bookshop/internal/orders/download_link.go,67,call,jwt.ParseWithClaims(,RSA,SHA-256,"JWT, RS256 is checked on the next line"
+bookshop/internal/orders/download_link.go,68,name,"t.Method.Alg() != ""RS256""",RSA,SHA-256,only compared
+clinic/export/insurer.go,19,trap,Des    string,,,short for description
+clinic/export/insurer.go,26,trap,c.Des,,,short for description
+clinic/export/insurer.go,28,call,md5.Sum(,MD5,,
+clinic/export/insurer.go,33,call,x509.ParsePKCS1PublicKey(,RSA,,
+clinic/export/insurer.go,37,call,rsa.EncryptOAEP(,RSA,OAEP;SHA-1,
+clinic/export/insurer.go,37,call,sha1.New(),SHA-1,,hash for the OAEP padding
+clinic/export/insurer.go,41,call,des.NewTripleDESCipher(,3DES,,mode is chosen further down
+clinic/export/insurer.go,48,call,cipher.NewCBCEncrypter(,3DES,CBC,
+clinic/gateway/server.go,16,call,tls.LoadX509KeyPair(,,,"loads a certificate and its key, the key type is not shown"
+clinic/gateway/server.go,20,outside,&tls.Config{,,,only holds settings that are in other lines
+clinic/gateway/server.go,22,setting,tls.VersionTLS13,TLS,1.3,lowest version
+clinic/gateway/server.go,24,setting,tls.X25519MLKEM768,ML-KEM,768,hybrid with X25519
+clinic/gateway/server.go,24,setting,tls.X25519MLKEM768,X25519,,hybrid with ML-KEM
+clinic/gateway/server.go,25,setting,tls.CurveP256,ECC,P-256,ECDH
+clinic/gateway/server.go,42,call,srv.ListenAndServeTLS(,TLS,1.3,version is in the options above
+clinic/gateway/server.go,48,outside,&tls.Config{,,,only holds settings that are in other lines
+clinic/gateway/server.go,50,setting,tls.VersionTLS10,TLS,1.0,lowest version
+clinic/gateway/server.go,51,setting,tls.TLS_RSA_WITH_AES_128_CBC_SHA,RSA,,cipher suite
+clinic/gateway/server.go,51,setting,tls.TLS_RSA_WITH_AES_128_CBC_SHA,AES,128;CBC,cipher suite
+clinic/gateway/server.go,51,setting,tls.TLS_RSA_WITH_AES_128_CBC_SHA,SHA-1,,cipher suite
+clinic/records/seal.go,15,outside,sha512.New384,,,value for a call in another line
+clinic/records/seal.go,31,call,hkdf.Key(newHash,HKDF,256;SHA-384,hash is the variable above
+clinic/records/seal.go,35,call,aes.NewCipher(key),AES,256,the key has 32 bytes
+clinic/records/seal.go,39,call,cipher.NewGCM(block),AES,256;GCM,
+clinic/records/seal.go,48,outside,rand.Read(nonce),,,random numbers
+clinic/records/seal.go,51,step,aead.Seal(,AES,256;GCM,
+clinic/records/seal.go,63,step,aead.Open(,AES,256;GCM,
+game/assets/pack.go,24,trap,Signature string,,,a picture for the credits
+game/assets/pack.go,34,call,ed25519.NewKeyFromSeed(,Ed25519,,
+game/assets/pack.go,35,call,ed25519.Sign(,Ed25519,,
+game/assets/pack.go,39,call,ed25519.Verify(,Ed25519,,
+game/assets/pack.go,51,call,blake2b.Sum256(,BLAKE2,256,BLAKE2b
+game/assets/pack.go,60,outside,crc32.ChecksumIEEE(,,,plain checksum
+game/match/handshake.go,23,outside,*mlkem.DecapsulationKey768,,,type of a field
+game/match/handshake.go,28,outside,io.ReadFull(rand.Reader,,,"random numbers, used as the private key for X25519"
+game/match/handshake.go,31,call,curve25519.X25519(,X25519,,makes the public key
+game/match/handshake.go,35,call,mlkem.GenerateKey768(),ML-KEM,768,
+game/match/handshake.go,39,step,decap.EncapsulationKey(),ML-KEM,768,
+game/match/handshake.go,45,call,curve25519.X25519(,X25519,,
+game/match/handshake.go,49,step,c.decap.Decapsulate(,ML-KEM,768,
+game/match/handshake.go,58,call,hkdf.New(sha256.New,HKDF,SHA-256,
+game/match/handshake.go,59,step,"io.ReadFull(kdf, key)",HKDF,256;SHA-256,reads the derived key
+game/match/handshake.go,62,call,chacha20poly1305.New(,ChaCha20,256;Poly1305,
+parcel/devices/enroll.go,24,call,ecdsa.GenerateKey(elliptic.P384(),ECC,P-384,
+parcel/devices/enroll.go,33,setting,x509.ECDSAWithSHA384,ECC,SHA-384,
+parcel/devices/enroll.go,38,call,x509.CreateCertificate(,ECC,P-384;SHA-384,signed with the key made above
+parcel/devices/enroll.go,42,call,x509.ParseCertificate(,ECC,P-384,the certificate made above
+parcel/devices/enroll.go,51,call,x509.ParseCertificateRequest(,,,"loads a public key, its type is not shown"
+parcel/devices/enroll.go,55,step,csr.CheckSignature(),,,method comes from the request
+parcel/devices/enroll.go,58,name,csr.PublicKeyAlgorithm != x509.ECDSA,ECC,,only compared
+parcel/devices/enroll.go,69,call,x509.CreateCertificate(,ECC,P-384,signed with the key from NewAuthority
+parcel/dispatch/upload.go,21,outside,ssh.Config{,,,only holds settings that are in other lines
+parcel/dispatch/upload.go,23,setting,mlkem768x25519-sha256,ML-KEM,768,hybrid with X25519
+parcel/dispatch/upload.go,23,setting,mlkem768x25519-sha256,X25519,,hybrid with ML-KEM
+parcel/dispatch/upload.go,23,setting,mlkem768x25519-sha256,SHA-2,SHA-256,
+parcel/dispatch/upload.go,24,setting,ecdh-sha2-nistp384,ECC,P-384,ECDH
+parcel/dispatch/upload.go,24,setting,ecdh-sha2-nistp384,SHA-2,SHA-384,
+parcel/dispatch/upload.go,26,setting,aes256-ctr,AES,256;CTR,
+parcel/dispatch/upload.go,27,setting,hmac-sha2-256-etm@openssh.com,HMAC,SHA-256,
+parcel/dispatch/upload.go,36,call,ssh.ParsePrivateKey(,,,SSH; the key type is not shown
+parcel/dispatch/upload.go,40,call,knownhosts.New(,,,SSH; loads the public keys of the hosts
+parcel/dispatch/upload.go,44,outside,&ssh.ClientConfig{,,,only holds settings that are in other lines
+parcel/dispatch/upload.go,47,call,ssh.PublicKeys(signer),,,SSH; login with the loaded key
+parcel/dispatch/upload.go,50,setting,ssh.KeyAlgoED25519,Ed25519,,host key type
+parcel/dispatch/upload.go,54,call,ssh.Dial(,SSH,,
+parcel/webhook/verify.go,26,name,sha1.New,SHA-1,,table of allowed methods
+parcel/webhook/verify.go,27,name,sha256.New,SHA-2,SHA-256,table of allowed methods
+parcel/webhook/verify.go,28,name,sha512.New,SHA-2,SHA-512,table of allowed methods
+parcel/webhook/verify.go,57,outside,hex.DecodeString(,,,encoding
+parcel/webhook/verify.go,61,call,hmac.New(digests[p.Digest],HMAC,,name of the hash comes from partners.json
+parcel/webhook/verify.go,62,step,mac.Write(body),HMAC,,name of the hash comes from partners.json
+parcel/webhook/verify.go,63,step,"hmac.Equal(mac.Sum(nil), want)",HMAC,,name of the hash comes from partners.json

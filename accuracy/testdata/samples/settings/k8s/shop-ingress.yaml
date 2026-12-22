@@ -1,0 +1,64 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: shop-web
+  namespace: shop
+spec:
+  secretName: shop-web-tls
+  duration: 2160h
+  renewBefore: 360h
+  dnsNames:
+    - books.example.com
+    - www.books.example.com
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
+  signatureAlgorithm: ECDSAWithSHA384
+  issuerRef:
+    name: public-issuer
+    kind: ClusterIssuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: supplier-feed
+  namespace: shop
+spec:
+  secretName: supplier-feed-tls
+  commonName: feed.books.example.com
+  dnsNames:
+    - feed.books.example.com
+  privateKey:
+    algorithm: RSA
+    size: 2048
+  issuerRef:
+    name: internal-issuer
+    kind: Issuer
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop-web
+  namespace: shop
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    nginx.ingress.kubernetes.io/proxy-ssl-protocols: "TLSv1.2 TLSv1.3"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - books.example.com
+      secretName: shop-web-tls
+  rules:
+    - host: books.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: shop-web
+                port:
+                  number: 8443

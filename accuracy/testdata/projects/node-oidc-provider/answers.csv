@@ -1,0 +1,11 @@
+file,line,kind,code,method,detail,note
+lib/helpers/jwt.js,54,call,new CompactSign(Buffer.from(...)),,,
+lib/helpers/jwt.js,56,step,new CompactSign(...).setProtectedHeader(...).sign(key),,,
+lib/helpers/jwt.js,161,call,"compactVerify(jwt, key, { algorithms })",,,
+lib/helpers/jwt.js,196,call,new CompactEncrypt(Buffer.from(cleartext)),,,
+lib/helpers/jwt.js,198,step,new CompactEncrypt(...).setProtectedHeader(...).encrypt(key),,,
+lib/helpers/jwt.js,211,call,"compactDecrypt(jwe, key, options)",,,
+lib/models/id_token.js,191,call,"crypto.hash(digest, payload[claim], 'buffer')",,,
+lib/models/id_token.js,192,call,crypto.createHash(...digest),,,
+lib/models/id_token.js,192,step,crypto.createHash(...digest).update(payload[claim]),,,
+lib/models/id_token.js,192,step,crypto.createHash(...digest).update(...).digest(),,,

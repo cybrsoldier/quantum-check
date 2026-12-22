@@ -1,0 +1,43 @@
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: game-gateway
+  namespace: game
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 443
+        name: https-lobby
+        protocol: HTTPS
+      hosts:
+        - lobby.game.example.com
+      tls:
+        mode: SIMPLE
+        credentialName: lobby-cert
+        minProtocolVersion: TLSV1_2
+        maxProtocolVersion: TLSV1_3
+        cipherSuites:
+          - ECDHE-ECDSA-CHACHA20-POLY1305
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: lobby
+  namespace: game
+spec:
+  hosts:
+    - lobby.game.example.com
+  gateways:
+    - game-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /api
+      route:
+        - destination:
+            host: lobby-api
+            port:
+              number: 8080
+      timeout: 10s

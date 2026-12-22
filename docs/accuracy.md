@@ -8,6 +8,23 @@ We ran Quantum Check on well known open source projects and compared the results
 
 Use it as a fast first look, not as proof that nothing is left.
 
+## Measure it yourself
+
+[The accuracy folder](../accuracy) has 100 small files with 653 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
+
+```sh
+go run ./accuracy -list
+```
+
+AI models that knew nothing about Quantum Check wrote the files and the answers. In the first measurement, before any correction:
+
+| Version | Calls of a library, right | All places, right | A wrong method | False alarms |
+| --- | --- | --- | --- | --- |
+| 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 5 | 0 |
+| The version after it | 148 of 276 (54%) | 239 of 653 (37%) | 5 | 0 |
+
+It misses most settings for TLS in code, password hashing, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
+
 ## Direct calls of libraries, after version 0.10.0
 
 The version after 0.10.0 lists many more calls of cryptographic libraries in Python, Go, Java, JavaScript and TypeScript. We took 12 projects that the tool had not seen: PyJWT, pyHanko, community.crypto, golang-jwt, cert-manager, age, java-jwt, PDFBox, webauthn4j, ssh2, node-oidc-provider and SimpleWebAuthn. An AI reader that had not seen the results of the tool read 56 files picked at random, and wrote down 51 calls that are made on the name of a library, such as `hashlib.new(name)`.
