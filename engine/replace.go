@@ -28,6 +28,7 @@ const (
 	newerTLS    = "TLS 1.3, which post quantum key exchange needs, or TLS 1.2 at least"
 	sshSHA2     = "remove it, and use SSH methods with SHA-256 or stronger"
 	modernSuite = "remove it, and use cipher suites with AES-GCM or ChaCha20-Poly1305"
+	onChain     = "the method that your blockchain moves to; until then, keep this check in a part that can be replaced"
 	largerRSA   = "an RSA key of 3072 bits or more as a stopgap, then "
 )
 
@@ -35,7 +36,7 @@ const (
 // empty for a finding that needs no change, or that is not about one method.
 func Replacement(item Observation) string {
 	if item.Result != AtRisk && item.Result != Unknown || NamesNewMethod(item) ||
-		item.Reason == DraftReason || item.Reason == HybridReason || NewMethod(item.Algorithm) || item.Purpose == "dependency_inventory" ||
+		item.Reason == DraftReason || item.Reason == HybridReason || item.Reason == PairingReason || NewMethod(item.Algorithm) || item.Purpose == "dependency_inventory" ||
 		item.IgnoredBy == "code" || item.Kind == Named || item.Kind == Inventory {
 		return ""
 	}
@@ -86,6 +87,10 @@ func Replacement(item Observation) string {
 	switch parameter := strings.ToLower(item.Parameter); {
 	case item.Purpose == "key_establishment" || parameter == "x25519" || parameter == "x448":
 		return first + exchange
+	case Signs(item) && item.Source == "solidity_source":
+		return onChain
+	case Signs(item) && parameter == "secp256k1":
+		return first + signature + ", or on a blockchain the method that it moves to"
 	case Signs(item) || parameter == "ed25519" || parameter == "ed448":
 		return first + signature
 	}

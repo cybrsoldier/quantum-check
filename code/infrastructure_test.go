@@ -240,6 +240,7 @@ func TestNewKindsAreReadLast(t *testing.T) {
 		files[name] = "apiVersion: v1\nkind: ConfigMap\ndata:\n  a: |\n" + strings.Repeat("    text\n", 300)
 	}
 	files["a/b.c"], files["a/c.php"], files["a/d.tf"] = strings.Repeat("/* text */\n", 200), "<?php\n"+strings.Repeat("// text\n", 200), strings.Repeat("# text\n", 200)
+	files["a/e.sol"] = strings.Repeat("// text\n", 380)
 	run := scanFiles(t, files, options)
 	if len(run.Observations) != 1 || run.Observations[0].Algorithm != "RSA" || len(run.Coverage.Skipped) == 0 {
 		t.Errorf("%d findings, gaps %+v", len(run.Observations), run.Coverage.Skipped)

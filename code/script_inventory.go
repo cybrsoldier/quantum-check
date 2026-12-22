@@ -59,6 +59,7 @@ var scriptMade, scriptPlaces = func() (calls map[string]sourceRule, places map[s
 	add(nacl, "hash", listed("SHA-512", "hash"))
 
 	add("module:elliptic.", "ec eddsa", sourceRule{})
+	addScriptWallets(add)
 	calls["module:node-rsa"] = atRisk("RSA", "", "unknown", classicalRSA)
 	for _, module := range []string{"module:bcrypt.", "module:bcryptjs."} {
 		add(module, "hash hashSync compare compareSync", derives("bcrypt"))
@@ -121,7 +122,7 @@ var scriptMade, scriptPlaces = func() (calls map[string]sourceRule, places map[s
 	}
 	for names, curve := range map[string]sourceRule{
 		"p256 nist.p256": {algorithm: "ECC", parameter: "P-256", bits: 256}, "p384 nist.p384": {algorithm: "ECC", parameter: "P-384", bits: 384},
-		"p521 nist.p521": {algorithm: "ECC", parameter: "P-521", bits: 521}, "secp256k1 schnorr": {algorithm: "ECC", parameter: "secp256k1", bits: 256},
+		"p521 nist.p521": {algorithm: "ECC", parameter: "P-521", bits: 521}, "secp256k1 schnorr secp256k1.schnorr": {algorithm: "ECC", parameter: "secp256k1", bits: 256},
 		"ed25519": {algorithm: "Ed25519"}, "ed448": {algorithm: "ECC", parameter: "ed448"},
 		"x25519": {algorithm: "X25519"}, "x448": {algorithm: "ECC", parameter: "x448"},
 	} {
@@ -155,10 +156,10 @@ const (
 
 // nobleUses are the calls on a curve of @noble/curves.
 var nobleUses = map[string]sourceRule{
-	"sign verify signAsync verifyAsync":                   {purpose: "signature", reason: classicalSignature},
-	"getSharedSecret":                                     {purpose: "key_establishment", reason: classicalAgreement},
+	"sign verify signAsync verifyAsync signSync recoverPublicKey recoverPublicKeyAsync": {purpose: "signature", reason: classicalSignature},
+	"getSharedSecret": {purpose: "key_establishment", reason: classicalAgreement},
 	"keygen utils.randomPrivateKey utils.randomSecretKey": {purpose: "key_generation", reason: jsKeyGeneration},
-	"getPublicKey":                                        {purpose: engine.KeyLoading, reason: classicalKeyLoaded},
+	"getPublicKey": {purpose: engine.KeyLoading, reason: classicalKeyLoaded},
 }
 
 // scriptPath is how the table above writes a name of a package:
@@ -372,7 +373,7 @@ type onlyMoreKey struct{}
 // moreScript reads a file of JavaScript once more, for the calls that its own
 // reader leaves out.
 func moreScript(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool) {
-	for _, hint := range [...]string{"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/"} {
+	for _, hint := range [...]string{"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/", "ethers", "viem", "web3", "secp256k1"} {
 		if bytes.Contains(content, []byte(hint)) {
 			items, overflow, _ := boundedSource(context.WithValue(ctx, onlyMoreKey{}, true), "javascript")(content, limit)
 			return items, overflow

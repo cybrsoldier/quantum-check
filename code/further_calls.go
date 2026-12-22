@@ -29,7 +29,15 @@ const derived = "derived"
 // in update on a signature or a MAC.
 var furtherVerbs = map[string]map[string]string{
 	"python": {"sign": "signature", "verify": "signature", "exchange": "key_establishment", "encrypt": "encryption", "decrypt": "encryption",
-		"public_key": derived},
+		"public_key": derived,
+		// The packages ecdsa, eth-account, eth-keys and coincurve.
+		"sign_deterministic": "signature", "sign_digest": "signature", "sign_digest_deterministic": "signature", "verify_digest": "signature",
+		"sign_message": "signature", "sign_transaction": "signature", "sign_typed_data": "signature", "sign_authorization": "signature", "unsafe_sign_hash": "signature",
+		"sign_msg": "signature", "sign_msg_hash": "signature", "sign_msg_non_recoverable": "signature", "sign_msg_hash_non_recoverable": "signature",
+		"verify_msg": "signature", "verify_msg_hash": "signature", "sign_recoverable": "signature", "sign_schnorr": "signature",
+		"ecdh": "key_establishment", "generate_sharedsecret": "key_establishment", "generate_sharedsecret_bytes": "key_establishment",
+		"get_verifying_key": derived,
+	},
 	"java": {
 		"sign": "signature", "verify": "signature", "initSign": "signature", "initVerify": "signature",
 		"update": "", "doFinal": "", "init": "",
@@ -55,6 +63,10 @@ var furtherVerbs = map[string]map[string]string{
 	"typescript": {
 		"sign": "signature", "verify": "signature", "computeSecret": "key_establishment", "generateKeys": "key_generation",
 		"update": "", "final": "",
+		// Wallets of ethers and accounts of viem.
+		"signMessage": "signature", "signMessageSync": "signature", "signTransaction": "signature", "signTypedData": "signature", "_signTypedData": "signature",
+		"signAuthorization": "signature", "authorize": "signature", "authorizeSync": "signature", "signDigest": "signature",
+		"computeSharedSecret": "key_establishment",
 	},
 }
 

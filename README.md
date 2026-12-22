@@ -27,7 +27,7 @@
 quantum-check code ./my-project
 ```
 
-- **Reads your code** in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP
+- **Reads your code** in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++, PHP and Solidity
 - **Looks into software without its source code:** Java archives, .NET libraries, and programs written in Go, C, C++ and Rust
 - **Reads what is around it:** dependency files, certificates, keys, server settings, Terraform, Kubernetes and Helm files, and container images
 - **Checks your website, SSH server and mail servers** for post quantum key exchange with ML-KEM
@@ -214,7 +214,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 
 | Area | What it reads |
 | --- | --- |
-| **Code** | JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP, with login tokens (JWT) and Web Crypto |
+| **Code** | JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++, PHP and Solidity, with login tokens (JWT) and Web Crypto |
 | **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle`, `go.mod`, `.csproj`, `packages.lock.json`, `Cargo.toml`, `Cargo.lock` and `composer.json`. It says which libraries offer post quantum methods |
 | **Certificates and keys** | Certificates and public keys: small RSA keys, SHA-1 signatures and dates that have passed or end within 30 days. For a private key it only notes that the file is there |
 | **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |

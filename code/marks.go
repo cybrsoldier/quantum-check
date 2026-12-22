@@ -69,6 +69,10 @@ func fileContext(name string) string {
 		if sourceLanguage(base) == "c" && (lower == "3rdparty" || lower == "thirdparty") {
 			return "vendored"
 		}
+		// Foundry keeps what a project uses in lib, as in lib/solady/src/utils.
+		if extension == ".sol" && lower == "lib" && i+3 < len(parts) && (parts[i+2] == "src" || parts[i+2] == "contracts") {
+			return "vendored"
+		}
 		// A package of tests, as in shop_integration_tests or nginx-testdata.
 		if slices.ContainsFunc(testEndings, func(end string) bool { return strings.HasSuffix(lower, end) }) {
 			return "test"
@@ -99,6 +103,10 @@ func fileContext(name string) string {
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
 		if strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") {
 			return "test"
+		}
+	case ".sol":
+		if strings.HasSuffix(stem, ".t") {
+			return "test" // As in Vault.t.sol, for Foundry.
 		}
 	}
 	return ""
@@ -158,6 +166,8 @@ func sourceLanguage(name string) string {
 		return "c"
 	case ".php":
 		return "php"
+	case ".sol":
+		return "solidity"
 	}
 	return ""
 }

@@ -301,6 +301,9 @@ func shareOf(run *engine.Run, credit bool) shared {
 	if coverage.Excluded != 0 {
 		out.Checked = append(out.Checked, many(coverage.Excluded, "entry is", "entries are")+" of a kind that this check does not read, or were left out on purpose.")
 	}
+	if words := coverage.NotReadWords(); words != "" {
+		out.Checked = append(out.Checked, "Among them is source code that this version does not read: "+words+". This report says nothing about it.")
+	}
 	reasons := map[string]int{}
 	for _, skip := range coverage.Skipped {
 		at, known := reasons[skip.Reason]

@@ -13,6 +13,7 @@ A signature protects from the moment someone checks it. A recording of today doe
 | Certificates inside your own company | ML-DSA is possible where every program on both sides knows it. Try it apart from the live system first |
 | Software, firmware and documents that must be trusted for many years | Plan ML-DSA or SLH-DSA beside the signature of today |
 | Software or firmware that you already sign with LMS or XMSS | Keep it if one system does all the signing and counts every signature. Each signature uses up a part of the key, and a part that signs twice can let others forge signatures. NIST asks that the key stays inside a hardware module. Never copy it or restore it from a backup to sign again. For anything else, take ML-DSA or SLH-DSA |
+| Smart contracts and wallets on a blockchain | Nothing to swap yet, because the chain decides which signatures it can check. Ethereum has only drafts for ML-DSA today (EIP-8051 and EIP-8355). Write down which contracts check signatures themselves. In a new contract, keep that check in a part that can be replaced: let the account check it (ERC-1271), or a verifier contract (ERC-7913). Decide who may replace it, because that person could let a false signature pass |
 | Short lived things, such as login tokens | Write down where they are made and checked. Wait until your library and your partners have the new method |
 
 A second signature beside the old one breaks nothing: old programs go on with the old one, and new programs check both. This makes one for a file:
@@ -47,4 +48,6 @@ Read on 20 December 2026.
 - [RFC 9881: ML-DSA in certificates](https://www.rfc-editor.org/rfc/rfc9881.html)
 - [NIST FIPS 204: ML-DSA](https://csrc.nist.gov/pubs/fips/204/final)
 - [NIST SP 800-208: LMS and XMSS](https://csrc.nist.gov/pubs/sp/800/208/final), read on 22 December 2026
+- [EIP-8051](https://eips.ethereum.org/EIPS/eip-8051) and [EIP-8355](https://eips.ethereum.org/EIPS/eip-8355): drafts for ML-DSA on Ethereum, read on 22 December 2026
+- [ERC-1271](https://eips.ethereum.org/EIPS/eip-1271): signatures of accounts that are contracts, and [ERC-7913](https://eips.ethereum.org/EIPS/eip-7913): verifier contracts, read on 22 December 2026
 - [OpenSSL: pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/)

@@ -171,5 +171,8 @@ func Comment(run *engine.Run, folder string) []byte {
 	if gaps := len(run.Coverage.Skipped); gaps != 0 {
 		fmt.Fprintf(&out, "\nParts that could not be checked: %d. The report names them.\n", gaps)
 	}
+	if words := run.Coverage.NotReadWords(); words != "" {
+		fmt.Fprintf(&out, "\nSource code that this version does not read: %s.\n", words)
+	}
 	return []byte(out.String())
 }
