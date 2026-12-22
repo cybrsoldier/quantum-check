@@ -18,7 +18,7 @@ func TestOpenSSLInC(t *testing.T) {
 	checkBound(t, "input.c", []boundCase{
 		{"RSA", rsa + "int f(RSA *k, BIGNUM *e) { return RSA_generate_key_ex(k, 2048, e, NULL); }\n", []string{"2 RSA 2048 key_generation at_risk"}},
 		{"RSA over lines", rsa + "int f(RSA *k, BIGNUM *e) {\n  return RSA_generate_key_ex(k, /* bits */ 3072, e,\n    NULL);\n}\n", []string{"3 RSA 3072 key_generation at_risk"}},
-		{"a size from a macro", rsa + "#define BITS 2048\nint f(void) { return RSA_generate_key_ex(k, BITS, e, NULL); }\n", []string{"3 RSA key_generation at_risk"}},
+		{"a size from a macro", rsa + "#define BITS 2048\nint f(void) { return RSA_generate_key_ex(k, BITS, e, NULL); }\n", []string{"3 RSA 2048 key_generation at_risk"}},
 		{"a number with its type", rsa + "int f(void) { k = EVP_RSA_gen(4096UL); }\n", []string{"2 RSA 4096 key_generation at_risk"}},
 		{"signature with an old hash", rsa + "int f(void) { return RSA_sign(NID_sha1, m, n, s, &l, k) && RSA_verify(NID_sha256, m, n, s, l, k); }\n",
 			[]string{"2 RSA signature at_risk", "2 SHA-1 signature at_risk", "2 RSA signature at_risk"}},

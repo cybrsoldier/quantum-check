@@ -422,11 +422,11 @@ func goKeySize(rule sourceRule, call *ast.CallExpr, imports map[string]string) s
 			rule.bits = keySize(size.Value)
 		}
 	case "ECC":
-		curve, ok := call.Args[0].(*ast.CallExpr)
-		if !ok {
-			break
+		value := call.Args[0]
+		if curve, called := value.(*ast.CallExpr); called {
+			value = curve.Fun
 		}
-		name, ok := curve.Fun.(*ast.SelectorExpr)
+		name, ok := value.(*ast.SelectorExpr) // Without brackets it comes from withValues.
 		if !ok {
 			break
 		}

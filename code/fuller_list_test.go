@@ -127,7 +127,7 @@ func TestPythonFullerList(t *testing.T) {
 		{"other modules", "from company import serialization\nfrom shop.signing import SigningKey\nserialization.load_pem_private_key(d)\nSigningKey.generate()\n", nil},
 	})
 	checkNames(t, "a.py", []boundCase{
-		{"a curve picked first", from + "asymmetric\nfrom cryptography.hazmat.primitives.asymmetric import ec\ncurve = ec.SECP384R1()\nkey = ec.generate_private_key(curve)\n", []string{"4 ECC key_generation", "3 named ECC P-384 unknown"}},
+		{"a curve picked first", from + "asymmetric\nfrom cryptography.hazmat.primitives.asymmetric import ec\ncurve = ec.SECP384R1()\nkey = ec.generate_private_key(curve)\n", []string{"4 ECC P-384 key_generation", "3 named ECC P-384 unknown"}},
 	})
 }
 
