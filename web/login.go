@@ -189,5 +189,10 @@ func (n network) page(ctx context.Context, address *url.URL, options LoginOption
 			return login.Page{}, fmt.Errorf("the page has more than %d bytes; raise --max-page-bytes to read it", options.MaxPageBytes)
 		}
 	}
+	if ctx.Err() != nil {
+		// A server can end its page properly when this side ends the connection,
+		// so half a page would look whole.
+		return login.Page{}, late(unread)
+	}
 	return out, nil
 }

@@ -278,6 +278,35 @@ func TestLoginStaysOnPublicServers(t *testing.T) {
 	}
 }
 
+// slowClose is a connection that needs a moment to close, as a busy one does.
+type slowClose struct{ net.Conn }
+
+func (c slowClose) Close() error {
+	time.Sleep(100 * time.Millisecond)
+	return c.Conn.Close()
+}
+
+// When the time is up, the check says goodbye to the server. A server can use
+// that moment to end its page properly, and half a page then looks whole.
+func TestHalfAPageIsLate(t *testing.T) {
+	for _, limit := range []int64{0, 1} { // With room to spare, and just full.
+		p, transport := startProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("{"))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		})
+		dial := transport.dial
+		transport.dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := dial(ctx, network, address)
+			return slowClose{conn}, err
+		}
+		run, err := checkLogin(t, "https://login.example.com", transport, LoginOptions{AnswerTimeout: 200 * time.Millisecond, MaxPageBytes: limit})
+		if gap := loginGap(run); err != nil || !strings.Contains(gap, "did not answer in time") || len(p.asked()) != 1 {
+			t.Errorf("limit %d: %v, gap %q, %d requests", limit, err, gap, len(p.asked()))
+		}
+	}
+}
+
 func TestLoginAnswers(t *testing.T) {
 	const good = "https://login.example.com/keys"
 	for _, tc := range []struct {
