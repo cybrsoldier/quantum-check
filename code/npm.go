@@ -31,9 +31,9 @@ type npmLock struct {
 }
 
 var cryptoPackages = []string{
-	"@noble/ciphers", "@noble/curves", "@noble/hashes", "@noble/post-quantum",
-	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "crystals-kyber-js", "elliptic", "hash.js",
-	"jose", "jsrsasign", "jsonwebtoken", "md5", "mlkem", "node-forge", "sha1", "tweetnacl",
+	"@noble/ciphers", "@noble/curves", "@noble/hashes", "@noble/post-quantum", "@noble/secp256k1",
+	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "crystals-kyber-js", "elliptic", "ethers", "hash.js",
+	"jose", "jsrsasign", "jsonwebtoken", "md5", "mlkem", "node-forge", "secp256k1", "sha1", "tweetnacl", "viem", "web3",
 }
 
 // newMethodPackages offer ML-KEM, ML-DSA, SLH-DSA, LMS or XMSS. Having one in a project

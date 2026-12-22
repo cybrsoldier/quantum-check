@@ -99,8 +99,9 @@ type scanner struct {
 	listed        *listedFiles // Nil without a list.
 	folder        string       // Where root is.
 	later         []laterFile
-	last          bool  // The files of later are read now.
-	probe         *bool // Only says if a file would be read.
+	last          bool           // The files of later are read now.
+	probe         *bool          // Only says if a file would be read.
+	unread        map[string]int // Files in languages that no reader knows.
 	system        systemNotes
 	java          *javaFollower    // What the Java files say about each other.
 	crates        *crateModules    // The names that Rust modules give to crates.
@@ -215,7 +216,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		run.Limitations = append(run.Limitations, programLimits...)
 	}
 	run.Limitations = append(run.Limitations,
-		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
+		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++, PHP and Solidity, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
 		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
@@ -249,6 +250,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		s.work.fileBytes += uint(s.readBytes)
 	}
 	s.systemReport()
+	run.Coverage.NotRead = s.unreadList()
 	if s.listed != nil {
 		s.finishList()
 	} else if run.Coverage.Checked == 0 {
@@ -455,7 +457,7 @@ func readLast(name string) bool {
 		return true
 	}
 	switch sourceLanguage(name) {
-	case "c", "php", "kubernetes":
+	case "c", "php", "solidity", "kubernetes":
 		return true
 	}
 	return false
@@ -560,6 +562,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(s.ctx, "c")
 		case ".php":
 			scan = boundedSource(s.ctx, "php")
+		case ".sol":
+			scan = boundedSource(s.ctx, "solidity")
 		case ".go":
 			scan = s.contextParser(scanGoSource)
 		case ".yaml", ".yml":
@@ -572,6 +576,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			s.run.Skip(s.locator(name), "source or archive type is outside the selected parser scope")
 		default:
 			s.run.Coverage.Excluded++
+			s.noteUnread(name)
 		}
 	}
 	settings = settings && scan == nil

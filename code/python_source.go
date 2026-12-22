@@ -108,6 +108,9 @@ var pythonCurvePlace = map[string]int{
 	pythonAsymmetric + "ec.EllipticCurvePublicKey.from_encoded_point": 0,
 	pythonAsymmetric + "ec.derive_private_key":                        1,
 	pythonAsymmetric + "ec.EllipticCurvePublicNumbers":                2,
+	"ecdsa.VerifyingKey.from_public_key_recovery":                     2,
+	"ecdsa.VerifyingKey.from_public_key_recovery_with_digest":         2,
+	"ecdsa.ECDH": 0,
 }
 
 func pythonRules(path string, arguments []sourceArgument) []sourceRule {
@@ -142,6 +145,9 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 		if text, plain := argument(arguments, "curve", place); plain {
 			rule.parameter, rule.bits = pythonCurve(text)
 		}
+	}
+	if len(arguments) == 0 && (path == "coincurve.PrivateKey" || path == "coincurve.keys.PrivateKey") {
+		return []sourceRule{walletMade} // Without a value it makes a new key.
 	}
 	if strings.HasPrefix(path, "hmac.") {
 		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one counts.

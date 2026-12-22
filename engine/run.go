@@ -19,7 +19,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.14"
+	RuleVersion = "version-three.15"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -41,6 +41,11 @@ const (
 
 // EncryptionReason marks a call that encrypts with a public key, or decrypts.
 const EncryptionReason = "classical public key encryption in supported source syntax"
+
+// PairingReason marks a calculation on a curve that is made for pairings, as
+// in the check of a short proof on a blockchain. There is no method that simply
+// takes its place.
+const PairingReason = "calculation on a classical elliptic curve, as in the check of a proof or a signature, in supported source syntax"
 
 // SigningKeyReason marks a call that reads a key which is only for signatures.
 const SigningKeyReason = "classical signing key loaded in supported source syntax"
@@ -184,11 +189,38 @@ type Observation struct {
 }
 
 type Coverage struct {
-	Visited  int    `json:"visited"`
-	Selected int    `json:"selected"`
-	Checked  int    `json:"checked"`
-	Excluded int    `json:"excluded"`
-	Skipped  []Skip `json:"skipped,omitempty"`
+	Visited  int        `json:"visited"`
+	Selected int        `json:"selected"`
+	Checked  int        `json:"checked"`
+	Excluded int        `json:"excluded"`
+	Skipped  []Skip     `json:"skipped,omitempty"`
+	NotRead  []Language `json:"not_read,omitempty"` // Source code among the excluded files, the most files first.
+}
+
+// Language is a programming language that this version does not read.
+type Language struct {
+	Name  string `json:"language"`
+	Files int    `json:"files"`
+}
+
+// NotReadWords names these languages, as in "12 Swift files and 1 Ruby file".
+// It is empty when there are none.
+func (c Coverage) NotReadWords() string {
+	var words strings.Builder
+	for i, language := range c.NotRead {
+		switch {
+		case i == 0:
+		case i == len(c.NotRead)-1:
+			words.WriteString(" and ")
+		default:
+			words.WriteString(", ")
+		}
+		fmt.Fprintf(&words, "%d %s file", language.Files, language.Name)
+		if language.Files != 1 {
+			words.WriteString("s")
+		}
+	}
+	return words.String()
 }
 
 // WholeTree is the locator of a gap that stopped the whole check of a folder.
@@ -432,7 +464,7 @@ var (
 	secretEnding = regexp.MustCompile(`(?:^|/)\.env|\.(?:env|pem|key|p12|pfx)s?(?:[^a-z]|$)|\.key(?:store|pair|tab|ring)$|\.npmrc`)
 	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
 	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
-	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php)$`)
+	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php|sol)$`)
 )
 
 // SensitiveName says if a name suggests a secret. Source code that works with

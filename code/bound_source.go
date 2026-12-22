@@ -143,6 +143,8 @@ type boundSource struct {
 	read      uint
 	headers   map[string]bool // In C, the libraries that the file includes.
 	php       phpState
+	sol       solidityState
+	web3      bool // The file imports the package web3.
 
 	onlyMore     bool // In JavaScript, only the calls that its own reader leaves out.
 	certificates bool // In C#, the file uses the certificates of .NET.
@@ -153,7 +155,7 @@ type boundSource struct {
 	uses     []furtherUse
 	braces   []int
 
-	open   []openBracket // In C and PHP, the brackets that are open at this place.
+	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
 }
 
@@ -183,6 +185,9 @@ func within(module, name string) string {
 // bind keeps an imported name when it belongs to a library we know. Any other
 // import gives the name another meaning.
 func (s *boundSource) bind(name, path string) {
+	if module := strings.TrimPrefix(path, "module:"); module == "web3" || strings.HasPrefix(module, "web3.") {
+		s.web3 = true
+	}
 	if !s.library(path) {
 		s.hide(name)
 		s.started = true
@@ -270,6 +275,9 @@ func (s *boundSource) collect() {
 		return
 	case "php":
 		s.collectPHP()
+		return
+	case "solidity":
+		s.collectSolidity()
 		return
 	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
@@ -365,6 +373,9 @@ func (s *boundSource) collect() {
 // judged says if a call can be one to look at.
 func (s *boundSource) judged(name, first, end string, attribute bool, last string) bool {
 	if _, known := csharpCertificateKeys[end]; known && s.certificates && (attribute || name != end) {
+		return true
+	}
+	if _, known := s.accountCall(name, end); known {
 		return true
 	}
 	if name == end {
@@ -473,9 +484,14 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		return s.cRules(call)
 	case "php":
 		return s.phpRules(call)
+	case "solidity":
+		return s.solidityRules(call)
 	}
 	s.callAt = call.begin
 	if rule, known := s.certificateKey(call); known {
+		return []sourceRule{rule}
+	}
+	if rule, known := s.accountCall(call.name, call.name[1+strings.LastIndexByte(call.name, '.'):]); known {
 		return []sourceRule{rule}
 	}
 	first, _, _ := strings.Cut(call.name, ".")
@@ -601,8 +617,11 @@ func plainOwner(name string) string {
 // cue keeps the matches by text, without knowing what a name stands for. It
 // also gives the text, which can say more, as in AES/GCM/NoPadding.
 func (s *boundSource) cue(call sourceCall) (algorithm, text string) {
-	if s.language == "c" {
+	switch s.language {
+	case "c":
 		return s.cCue(call), ""
+	case "solidity":
+		return s.solidityCue(call), ""
 	}
 	owner := plainOwner(call.name)
 	if !cueOwners[s.language][owner] {

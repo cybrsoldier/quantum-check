@@ -72,6 +72,15 @@ func TestFileContext(t *testing.T) {
 		"src/SpeedTest.php":                                   "",
 		"tests/KeyTest.php":                                   "test",
 		"vendor/acme/keys/src/Key.php":                        "vendored",
+		"src/Vault.t.sol":                                     "test",
+		"src/Vault.sol":                                       "",
+		"script/Deploy.s.sol":                                 "",
+		"lib/solady/src/utils/ECDSA.sol":                      "vendored",
+		"lib/openzeppelin-contracts/contracts/access/A.sol":   "vendored",
+		"packages/a/lib/solmate/src/tokens/ERC20.sol":         "vendored",
+		"src/lib/ECDSA.sol":                                   "",
+		"contracts/lib/math/ECDSA.sol":                        "",
+		"lib/keys/src/key.js":                                 "",
 	} {
 		if got := fileContext(name); got != want {
 			t.Errorf("%s: got %q, want %q", name, got, want)

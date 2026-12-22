@@ -48,6 +48,10 @@ func TestLongNamesStayQuick(t *testing.T) {
 		"PHP uses":                      {"php", "<?php " + many(size, "use phpseclib3\\A%d;\n")},
 		"PHP use with many names":       {"php", "<?php use phpseclib3" + repeat("\\a", size/2) + "\\{" + many(size/2, "b%d,") + "};"},
 		"PHP many calls":                {"php", "<?php " + repeat("md5($x);", size)},
+		"Solidity names":                {"solidity", "using a" + repeat(".a", size/4) + " for x; a" + repeat(".a", size/4) + ".recover(s);" + repeat("b", size/4) + ".recover(s); library " + repeat("c", size/4) + " {}"},
+		"Solidity imports":              {"solidity", "import {" + many(size/2, "b%d,") + "c} from \"" + repeat("a/", size/2) + "ECDSA.sol\";"},
+		"Solidity many calls":           {"solidity", repeat("ecrecover(h);", size)},
+		"Solidity many recovers":        {"solidity", "import \"a/ECDSA.sol\"; using ECDSA for bytes32;" + repeat("h.recover(s);", size)},
 		"C# namespaces":                 {"csharp", many(size/2, "using Org.BouncyCastle.A%d;\n") + repeat("new RSACng();\n", size/2)},
 		"Java packages":                 {"java", many(size/2, "import java.security.a%d.*;\n") + repeat("a.getInstance(b);\n", size/2)},
 	} {

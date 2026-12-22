@@ -38,6 +38,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 
 	if readsFiles(run.Mode) {
 		fmt.Fprintf(&output, "Found: %s\n", totalWords(run.Totals()))
+		if words := run.Coverage.NotReadWords(); words != "" {
+			fmt.Fprintf(&output, "Not read: %s. This version does not read source code of this kind, so this report says nothing about it.\n", words)
+		}
 	}
 
 	writeSSH(&output, run)

@@ -38,7 +38,12 @@ func TestReplacement(t *testing.T) {
 		{Observation{Source: "server_settings", Purpose: "protocol_configuration", Algorithm: "RC4", Reason: "RC4 cipher option configured; build support", Result: AtRisk}, "remove it, and use cipher suites with AES-GCM or ChaCha20-Poly1305"},
 		{Observation{Source: "server_settings", Purpose: "mac", Algorithm: "MD5", Reason: "MD5 option configured; build support", Result: AtRisk}, "HMAC-SHA-256"},
 		{Observation{Source: "server_settings", Purpose: "protocol_configuration", Algorithm: "SHA-1", Reason: "SHA-1 based SSH option configured; build support", Result: AtRisk}, "remove it, and use SSH methods with SHA-256 or stronger"},
+		// A blockchain decides which signatures it can check.
+		{Observation{Source: "java_source", Algorithm: "ECC", Parameter: "secp256k1", Bits: 256, Purpose: "signature", Result: AtRisk}, "ML-DSA-65 (FIPS 204), or on a blockchain the method that it moves to"},
+		{Observation{Source: "solidity_source", Algorithm: "ECC", Parameter: "P-256", Bits: 256, Purpose: "signature", Result: AtRisk}, "the method that your blockchain moves to; until then, keep this check in a part that can be replaced"},
+		{Observation{Source: "java_source", Algorithm: "ECC", Parameter: "secp256k1", Bits: 256, Purpose: "key_generation", Result: AtRisk}, "ML-KEM-768 (FIPS 203) if it encrypts or exchanges keys, or ML-DSA-65 (FIPS 204) if it signs"},
 		// Nothing to replace.
+		{Observation{Source: "solidity_source", Algorithm: "ECC", Parameter: "BN254", Purpose: "unknown", Reason: PairingReason, Result: AtRisk}, ""},
 		{Observation{Algorithm: "ML-KEM", Result: Unknown, Reason: NewMethodReason}, ""},
 		{Observation{Algorithm: "Kyber", Result: Unknown, Reason: DraftReason}, ""},
 		{Observation{Algorithm: "X25519", Result: Unknown, Reason: HybridReason}, ""},

@@ -8,6 +8,8 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
+- [Check smart contracts and wallets](#check-smart-contracts-and-wallets)
+- [Languages that are not read](#languages-that-are-not-read)
 - [Save an inventory file (CBOM)](#save-an-inventory-file-cbom)
 - [Change what the report found](#change-what-the-report-found)
 - [Use the result in your own scripts (JSON)](#use-the-result-in-your-own-scripts-json)
@@ -109,6 +111,34 @@ A call in C or C++ counts when the same file includes a header of its library: O
 In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, and the tokens of `firebase/php-jwt`. A call on a variable, such as `$rsa->sign($text)`, is not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
+
+## Check smart contracts and wallets
+
+In Solidity files (`.sol`) it finds where a contract checks a signature:
+
+- `ecrecover`, and the hashes `keccak256`, `sha256` and `ripemd160` for the inventory
+- the same work at a fixed address of the chain, as in `address(1).staticcall(data)` or `staticcall(gas(), 0x100, ...)` in assembly. The addresses for proofs on the curves BN254 and BLS12-381 are read too
+- `ECDSA`, `SignatureChecker`, `P256`, `RSA` and `WebAuthn` of OpenZeppelin and Solady, also after `using ECDSA for bytes32`
+- contracts that are built on one that checks signatures, such as `ERC20Permit`, `ERC20Votes` and `SignerECDSA`, and the `ERC20` of Solady and Solmate, which has `permit` in it
+
+A library with one of these names that comes from a file with another name is `unknown`, and you decide. The address for large numbers (`modexp`) is not listed, because it is used for much more than RSA. A contract that asks another contract, as with `permit` on a token, is not read either. The same goes for a call on a fixed address that also sends money or sets a limit, as in `address(1).staticcall{gas: 5000}(data)`.
+
+Files that end in `.t.sol` are tests. In a Foundry project, `lib/<name>/src` and `lib/<name>/contracts` are copied libraries. Both are listed and do not count, unless you ask for them.
+
+For wallets it reads the calls of `ethers`, `viem`, `web3`, `secp256k1` and `@noble/secp256k1` in JavaScript and TypeScript, and of `eth-account`, `eth-keys`, `web3`, `coincurve` and `ecdsa` in Python. It also lists these libraries in dependency files.
+
+A blockchain decides which signatures it can check, so a contract cannot simply change to a new method. What you can do now is in `quantum-check fix signatures`.
+
+## Languages that are not read
+
+When a folder has source code in a language that this version does not read, such as Swift, Kotlin or Ruby, the report says so right after the line `Found`:
+
+```text
+Found: nothing
+Not read: 12 Swift files and 3 Kotlin files. This version does not read source code of this kind, so this report says nothing about it.
+```
+
+It is a note and no gap, so the exit code stays the same. In the JSON report it is `coverage.not_read`. Files of a container image are not counted this way.
 
 ## Save an inventory file (CBOM)
 

@@ -16,6 +16,8 @@ var steps = []struct{ kind, text string }{
 	{"agreement", "Key exchange: start here if the data must stay private for many years. It can be recorded today and read later."},
 	{"key", "RSA and elliptic curve keys: find out what each one protects. Keys that protect data come before keys that only sign."},
 	{"signature", "Signatures: plan the move to ML-DSA or SLH-DSA. Begin with what must be trusted for many years, such as signed software."},
+	{"contract", "Smart contracts: the blockchain decides which signatures it can check. List the contracts that check one, and keep that check in a part that can be replaced."},
+	{"proof", "Proofs on elliptic curves, as in a zk-SNARK: ask the makers of the proof system for their plan. Proofs that use only hashes, such as STARKs, do not have this weakness."},
 	{"unknown", "Unknown: ask someone who knows this code what each one is for."},
 }
 
@@ -44,8 +46,12 @@ func stepFor(item engine.Observation) string {
 		return "old"
 	}
 	switch {
+	case item.Reason == engine.PairingReason:
+		return "proof"
 	case item.Purpose == "key_establishment" || item.Parameter == "x25519" || item.Parameter == "x448":
 		return "agreement"
+	case engine.Signs(item) && item.Source == "solidity_source":
+		return "contract"
 	case engine.Signs(item):
 		return "signature"
 	}

@@ -273,6 +273,7 @@ func addPythonInventory(calls map[string]sourceRule) {
 	add("rsa.", "encrypt decrypt", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1))
 	add("ecdsa.", "SigningKey.from_pem SigningKey.from_der SigningKey.from_string SigningKey.from_secret_exponent "+
 		"VerifyingKey.from_pem VerifyingKey.from_der VerifyingKey.from_string VerifyingKey.from_public_point", atRisk("ECC", "", "", "").loaded())
+	addPythonWallets(add)
 	add("paramiko.", "RSAKey RSAKey.from_private_key RSAKey.from_private_key_file", atRisk("RSA", "", "", "").loaded())
 	add("paramiko.", "ECDSAKey ECDSAKey.from_private_key ECDSAKey.from_private_key_file", atRisk("ECC", "", "", "").loaded())
 	add("paramiko.", "Ed25519Key Ed25519Key.from_private_key Ed25519Key.from_private_key_file", atRisk("Ed25519", "", "", "").loaded())

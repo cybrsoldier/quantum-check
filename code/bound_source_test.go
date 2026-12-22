@@ -360,6 +360,14 @@ func TestBoundSourceStaysQuick(t *testing.T) {
 		"PHP short calls":          {"a.php", "<?php " + fill("md5(")},
 		"PHP classes":              {"a.php", "<?php " + fill("class A{") + fill("}")},
 		"PHP namespaces":           {"a.php", "<?php " + fill("namespace a;use phpseclib3\\Crypt\\RSA;")},
+		"Solidity nested calls":    {"a.sol", "import \"a/ECDSA.sol\"; using ECDSA for bytes32; " + fill("ecrecover(") + fill("h.recover(")},
+		"Solidity assembly":        {"a.sol", "assembly { " + fill("staticcall(gas(), 1, ")},
+		"Solidity blocks":          {"a.sol", fill("assembly {") + fill("}")},
+		"Solidity contracts":       {"a.sol", numbered("contract A%d is ERC20Permit(1), ERC20Votes {}\n", size/48)},
+		"Solidity own libraries":   {"a.sol", fill("library ECDSA { function recover() { ECDSA.recover(h); } }\n")},
+		"Solidity using for":       {"a.sol", numbered("using A%d.ECDSA for bytes32;", size/64) + fill("h.recover(s);")},
+		"Solidity constants":       {"a.sol", fill("constant ") + numbered("constant A%d = 1;", size/32) + fill("address(A1).call(")},
+		"Solidity open imports":    {"a.sol", fill("import {a, b as c, ")},
 		"PHP joined texts":         {"a.php", "<?php " + fill("'a'.\"b\".")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -390,13 +398,14 @@ func FuzzBoundSource(f *testing.F) {
 		"use ring::{signature::{self, KeyPair as _}};\n/* /* */ */ let a: &'a str = r#\"\"#; signature::EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)",
 		"#include <openssl/rsa.h>\n#if 0\n'\n#endif\n#define A \\\n1\nint f() { return ::RSA_sign(NID_sha1, R\"x(\n)x\", 1'0, L\"RSA\", f(a)); }",
 		"a <?php use function a\\{b, c as d}; use phpseclib3\\Crypt\\RSA; new \\A(<<<'B'\n x\n B, c: 1); RSA::createKey(1) ?> b <?= openssl_pkey_new(['a' => [1], 'b' => \\C]);",
+		"import {ECDSA as E} from \"a/ECDSA.sol\"; library P256 { using E for *; } contract A is ERC20Permit(1), B { uint constant X = address(1); assembly (\"a\") { staticcall(gas(), X, 1) } h.recover(s); address(6).call(x) }",
 		"type H = Hmac<Sha1>; Hmac::<md5::Md5>::new_from_slice(k); RsaPrivateKey::new(&mut rng, 2048usize); b'\\''",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
 		lines := 1 + strings.Count(source, "\n") + strings.Count(source, "\r")
-		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust", "c", "php"} {
+		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust", "c", "php", "solidity"} {
 			items, _, gap := boundedSource(context.Background(), language)([]byte(source), 50)
 			if gap != "" {
 				t.Fatalf("%s: %s", language, gap)

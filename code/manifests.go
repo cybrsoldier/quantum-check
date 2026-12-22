@@ -17,6 +17,7 @@ var pythonCrypto = map[string]bool{
 	"cryptography": true, "pycryptodome": true, "pycryptodomex": true, "pyopenssl": true,
 	"pynacl": true, "bcrypt": true, "pyjwt": true, "passlib": true,
 	"liboqs-python": true, "pqcrypto": true, "hsslms": true, "pyhsslms": true,
+	"coincurve": true, "ecdsa": true, "eth-account": true, "eth-keys": true, "web3": true,
 }
 
 var pythonDependency = regexp.MustCompile(`^([A-Za-z0-9_.-]+)(?:\[[a-zA-Z0-9_.,-]+\])?\s*((?:[=<>!~][0-9A-Za-z.*,=<>!~ -]+)?)$`)
@@ -309,7 +310,8 @@ func scanPipfileLockContext(ctx context.Context, raw []byte, limit int) ([]engin
 	}
 	var items []engine.Observation
 	// Fixed iteration order avoids unstable reports.
-	for _, name := range []string{"bcrypt", "cryptography", "hsslms", "passlib", "pycryptodome", "pycryptodomex", "pyhsslms", "pyjwt", "pynacl", "pyopenssl"} {
+	for _, name := range []string{"bcrypt", "coincurve", "cryptography", "ecdsa", "eth-account", "eth-keys", "hsslms", "passlib",
+		"pycryptodome", "pycryptodomex", "pyhsslms", "pyjwt", "pynacl", "pyopenssl", "web3"} {
 		if item, ok := doc.Default[name]; ok {
 			items = append(items, declaredDependency("python_pipfile_lock", name, strings.TrimLeft(item.Version, "="), "lockfile_recorded"))
 		}

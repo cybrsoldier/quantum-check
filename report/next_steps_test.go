@@ -30,6 +30,8 @@ func TestNextSteps(t *testing.T) {
 		{risk("ECC", "ed448", "key_generation"), "signature"},
 		{risk("Ed25519", "", "key_generation"), "signature"},
 		{risk("DSA", "", "key_generation"), "signature"},
+		{engine.Observation{Source: "solidity_source", Algorithm: "ECC", Parameter: "secp256k1", Purpose: "signature", Result: engine.AtRisk}, "contract"},
+		{engine.Observation{Algorithm: "ECC", Parameter: "BN254", Purpose: "unknown", Result: engine.AtRisk, Reason: engine.PairingReason}, "proof"},
 		{risk("SHA-1", "", "signature"), "old"},
 		{risk("legacy TLS", "", "protocol_configuration"), "old"},
 		{engine.Observation{Algorithm: "SHA-256", Purpose: "unknown", Result: engine.Unknown}, "unknown"},
