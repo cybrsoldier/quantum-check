@@ -21,20 +21,20 @@ AI models that knew nothing about Quantum Check wrote the files and the answers.
 | Version | Calls of a library, right | All places, right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- |
 | 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 1 | 0 |
-| The version after it | 148 of 276 (54%) | 239 of 653 (37%) | 1 | 0 |
+| 0.11.0, before the corrections | 148 of 276 (54%) | 239 of 653 (37%) | 1 | 0 |
 
 We changed some rules of the count after the first results. [The folder says which](../accuracy#what-these-numbers-can-tell-you).
 
 It misses most settings for TLS in code, most places with Argon2 and HMAC, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
 
-## Direct calls of libraries, after version 0.10.0
+## Direct calls of libraries, version 0.11.0
 
-The version after 0.10.0 lists many more calls of cryptographic libraries in Python, Go, Java, JavaScript and TypeScript. We took 12 projects that the tool had not seen: PyJWT, pyHanko, community.crypto, golang-jwt, cert-manager, age, java-jwt, PDFBox, webauthn4j, ssh2, node-oidc-provider and SimpleWebAuthn. An AI reader that had not seen the results of the tool read 56 files picked at random, and wrote down 51 calls that are made on the name of a library, such as `hashlib.new(name)`.
+Version 0.11.0 lists many more calls of cryptographic libraries in Python, Go, Java, JavaScript and TypeScript. We took 12 projects that the tool had not seen: PyJWT, pyHanko, community.crypto, golang-jwt, cert-manager, age, java-jwt, PDFBox, webauthn4j, ssh2, node-oidc-provider and SimpleWebAuthn. An AI reader that had not seen the results of the tool read 56 files picked at random, and wrote down 51 calls that are made on the name of a library, such as `hashlib.new(name)`.
 
 | Version | Calls shown | Of these, with the name of the method |
 | --- | --- | --- |
 | 0.10.0 | 12 of 51 | 9 |
-| The new one, before any correction | 34 of 51 | 20 |
+| 0.11.0, before any correction | 34 of 51 | 20 |
 
 For the other 14 calls the report says that a person has to look there, because the method is not clear from the code.
 
@@ -45,7 +45,7 @@ For the other 14 calls the report says that a person has to look there, because 
 - The program in [the accuracy folder](../accuracy) is stricter, because one report counts there only once. With it the new version shows 39 of the 51 calls and 9 of the 37 later steps.
 - On the 12 projects and 16 others, every line that 0.10.0 reported is still reported with the same method.
 
-## Compiled programs, after version 0.10.0
+## Compiled programs, version 0.11.0
 
 We compiled those files of [the accuracy folder](../accuracy) that need no other library: 28 findings in Go, 8 in Java and 14 in C#. Then we checked the finished programs and compared the result with a check of the source code.
 
