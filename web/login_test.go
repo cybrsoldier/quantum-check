@@ -316,12 +316,16 @@ func TestLoginAnswers(t *testing.T) {
 			w.Header().Set("Content-Length", "100")
 			_, _ = w.Write([]byte("x"))
 		}, LoginOptions{}, "could not be read to its end", 1},
-		{"silent", func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, LoginOptions{AnswerTimeout: 200 * time.Millisecond}, "did not answer in time", 1},
+		{"cut off when just full", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("x"))
+		}, LoginOptions{MaxPageBytes: 1}, "could not be read to its end", 1},
+		{"silent", func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, LoginOptions{AnswerTimeout: time.Second}, "did not answer in time", 1},
 		{"slow page", func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("{"))
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
-		}, LoginOptions{AnswerTimeout: 200 * time.Millisecond}, "did not answer in time", 1},
+		}, LoginOptions{AnswerTimeout: time.Second}, "did not answer in time", 1},
 		{"closed", func(w http.ResponseWriter, r *http.Request) { panic(http.ErrAbortHandler) }, LoginOptions{}, "did not answer as a website", 1},
 		{"no list of keys", pages(good, []string{"RS256"}), LoginOptions{}, "its keys could not be read", 2},
 	} {
@@ -448,18 +452,20 @@ func (c slowToClose) Close() error {
 // TestLoginPageCutByTime has a server that ends its page as soon as the check
 // gives up. Half a page can then look like a whole one.
 func TestLoginPageCutByTime(t *testing.T) {
-	p, transport := startProvider(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("{"))
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
-	})
-	dial := transport.dial
-	transport.dial = func(ctx context.Context, kind, address string) (net.Conn, error) {
-		conn, err := dial(ctx, kind, address)
-		return slowToClose{conn}, err
-	}
-	run, err := checkLogin(t, "https://login.example.com", transport, LoginOptions{AnswerTimeout: 200 * time.Millisecond})
-	if err != nil || !strings.Contains(loginGap(run), "did not answer in time") || len(p.asked()) != 1 || run.Status(false) != 2 {
-		t.Errorf("%v, gap %q, %d requests", err, loginGap(run), len(p.asked()))
+	for _, limit := range []int64{0, 1} { // With room to spare, and just full.
+		p, transport := startProvider(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("{"))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		})
+		dial := transport.dial
+		transport.dial = func(ctx context.Context, kind, address string) (net.Conn, error) {
+			conn, err := dial(ctx, kind, address)
+			return slowToClose{conn}, err
+		}
+		run, err := checkLogin(t, "https://login.example.com", transport, LoginOptions{AnswerTimeout: time.Second, MaxPageBytes: limit})
+		if err != nil || !strings.Contains(loginGap(run), "did not answer in time") || len(p.asked()) != 1 || run.Status(false) != 2 {
+			t.Errorf("limit %d: %v, gap %q, %d requests", limit, err, loginGap(run), len(p.asked()))
+		}
 	}
 }
