@@ -316,7 +316,7 @@ func TestCutSettingsAreGaps(t *testing.T) {
 func TestOpenTemplatesStayQuick(t *testing.T) {
 	started := time.Now()
 	run := scanFiles(t, map[string]string{"a.yaml": "apiVersion: v1\nkind: ConfigMap\ndata:\n  a: x\n" + strings.Repeat("    \"{{\n", 500_000)}, Defaults())
-	if spent := time.Since(started); spent > 5*time.Second {
+	if spent := time.Since(started); spent > timeFactor*5*time.Second {
 		t.Errorf("took %s with the gaps %+v", spent, run.Coverage.Skipped)
 	}
 }

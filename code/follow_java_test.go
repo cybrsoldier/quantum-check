@@ -187,7 +187,7 @@ func TestJavaFollowingStaysQuick(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
 			followed(t, map[string]string{"A.java": source}, Defaults())
-			if took := time.Since(start); took > 5*time.Second {
+			if took := time.Since(start); took > timeFactor*5*time.Second {
 				t.Errorf("took %v", took)
 			}
 		})

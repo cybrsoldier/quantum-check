@@ -212,7 +212,7 @@ func TestImportsOfAProgramForWindows(t *testing.T) {
 	if !seen["bcrypt.dll BCryptOpenAlgorithmProvider"] || len(seen) != 2 {
 		t.Errorf("%v", seen)
 	}
-	if spent := time.Since(started); spent > 5*time.Second {
+	if spent := time.Since(started); spent > timeFactor*5*time.Second {
 		t.Errorf("it took %s", spent)
 	}
 }
