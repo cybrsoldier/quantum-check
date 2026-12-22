@@ -122,7 +122,7 @@ func TestNewMethodsInGo(t *testing.T) {
 			[]string{"4 ML-KEM 768 key_generation unknown", "4 Dilithium 3 key_generation unknown", "4 Kyber 512 key_establishment unknown", "4 SLH-DSA key_generation unknown"}},
 		{"TLS settings", file(`"crypto/tls"`, "_ = &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.MLKEM1024}}"), []string{"4 X25519MLKEM768 key_establishment unknown", "4 ML-KEM 1024 key_establishment unknown"}},
 		{"together with a draft", file(`"crypto/ecdh"; "github.com/cloudflare/circl/kem/kyber/kyber768"`, "ecdh.X25519(); kyber768.Scheme()"), []string{"4 X25519 key_establishment unknown", "4 Kyber 768 key_establishment unknown"}},
-		{"only its types", file(`"crypto/ecdh"; "crypto/mlkem"`, "var pk *mlkem.EncapsulationKey768; pk.Encapsulate(); ecdh.X25519()"), []string{"4 X25519 key_establishment unknown"}},
+		{"only its types", file(`"crypto/ecdh"; "crypto/mlkem"`, "var pk *mlkem.EncapsulationKey768; pk.Encapsulate(); ecdh.X25519()"), []string{"4 X25519 key_establishment unknown", "4 ML-KEM 768 key_establishment unknown"}},
 		{"only a TLS setting", file(`"crypto/ecdh"; "crypto/tls"`, "if id != tls.X25519MLKEM768 { ecdh.P256() }"), []string{"4 X25519MLKEM768 key_establishment unknown", "4 ECC P-256 key_establishment at_risk"}},
 		{"another tls", "package a\nimport \"crypto/tls\"\nfunc f(tls fake) { _ = tls.X25519MLKEM768 }\n", []string{"3 X25519MLKEM768 key_establishment unknown"}},
 		{"by name", file(`"github.com/cloudflare/circl/kem/schemes"; s "github.com/cloudflare/circl/sign/schemes"; "github.com/cloudflare/circl/kem/hybrid"`, "schemes.ByName(\"ML-KEM-768\"); s.ByName(\"ML-DSA-65\"); s.ByName(\"Ed448\"); schemes.ByName(x); schemes.ByName(\"X25519MLKEM768\"); hybrid.X25519MLKEM768()"),

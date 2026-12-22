@@ -831,6 +831,9 @@ func (g *goValueReader) simple(value ast.Expr, inList bool) (string, bool) {
 			return value.Value, value.Value[0] == '"' && len(value.Value) <= longestValue && valueOfInterest.MatchString(value.Value)
 		}
 	case *ast.SelectorExpr:
+		if _, group := goGroups[value.Sel.Name]; group {
+			return "", false // It is a finding where it is named, and needs no second one.
+		}
 		if pkg, plain := value.X.(*ast.Ident); plain && valueOfInterest.MatchString(pkg.Name+value.Sel.Name) {
 			return pkg.Name + "." + value.Sel.Name, true
 		}

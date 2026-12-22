@@ -43,10 +43,32 @@ type jsRules struct {
 	declared        map[*js.Var]int          // How often var or let gives each name a value.
 	pending         map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
 	held            map[*js.Var]sourceRule
+	fields          map[string]int          // How many values this.name gets in the file.
+	fieldCalls      map[*js.CallExpr]string // this.name = call()
+	fieldHeld       map[string]sourceRule
+	fieldUses       []jsFieldUse
 	findings        []engine.Observation
 	limit           int
 	overflow        bool
 	collect         bool
+}
+
+// A jsFieldUse is this.name.verb(...).
+type jsFieldUse struct {
+	name string
+	verb js.IExpr
+}
+
+// ownField is the name in this.name.
+func ownField(value js.IExpr) string {
+	dot, ok := value.(*js.DotExpr)
+	if !ok {
+		return ""
+	}
+	if this, ok := dot.X.(*js.LiteralExpr); !ok || this.TokenType != js.ThisToken {
+		return ""
+	}
+	return methodName(dot.Y)
 }
 
 func scanJavaScript(source []byte, limit int) ([]engine.Observation, bool, string) {
@@ -79,7 +101,7 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 	rules := jsRules{
 		ctx:    ctx,
 		source: input.Bytes(), imports: make(map[string]string), requires: make(map[*js.Var]string),
-		limit: limit, collect: true,
+		limit: limit, collect: true, fields: map[string]int{},
 	}
 	js.Walk(&rules, tree)
 	for variable := range rules.requires {
@@ -89,6 +111,11 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 	}
 	rules.collect = false
 	js.Walk(&rules, tree)
+	for _, use := range rules.fieldUses {
+		if held, known := rules.fieldHeld[use.name]; known {
+			rules.furtherOn(held, use.verb)
+		}
+	}
 	rules.setLocations()
 	if ctx.Err() != nil {
 		return nil, false, jsDeadlineGap
@@ -112,6 +139,9 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 		case *js.BinaryExpr:
 			if isAssignment(n.Op) {
 				r.change(n.X)
+				if name := ownField(n.X); name != "" {
+					r.fields[name]++
+				}
 			}
 		case *js.UnaryExpr:
 			if n.Op == js.PreIncrToken || n.Op == js.PreDecrToken || n.Op == js.PostIncrToken || n.Op == js.PostDecrToken {
@@ -145,15 +175,27 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 		if variable, named := assign.X.(*js.Var); named && r.held != nil {
 			delete(r.held, rootVar(variable)) // It gets another value.
 		}
+		if call, called := assign.Y.(*js.CallExpr); called && r.fields[ownField(assign.X)] == 1 {
+			if r.fieldCalls == nil {
+				r.fieldCalls, r.fieldHeld = map[*js.CallExpr]string{}, map[string]sourceRule{}
+			}
+			r.fieldCalls[call] = ownField(assign.X)
+		}
 	}
 	if call, ok := node.(*js.CallExpr); ok {
 		before := len(r.findings)
 		r.inspect(call)
-		if variable := r.pending[call]; variable != nil && len(r.findings) > before {
+		variable, field := r.pending[call], r.fieldCalls[call]
+		if (variable != nil || field != "") && len(r.findings) > before {
 			item := r.findings[len(r.findings)-1]
 			if item.Algorithm != "" {
-				r.held[variable] = sourceRule{algorithm: item.Algorithm, parameter: item.Parameter, bits: item.Bits,
+				rule := sourceRule{algorithm: item.Algorithm, parameter: item.Parameter, bits: item.Bits,
 					purpose: item.Purpose, result: item.Result, reason: item.Reason}
+				if variable != nil {
+					r.held[variable] = rule
+				} else {
+					r.fieldHeld[field] = rule
+				}
 			}
 		} else if len(r.findings) == before {
 			r.further(call)
@@ -169,18 +211,27 @@ func (r *jsRules) further(call *js.CallExpr) {
 	if !ok {
 		return
 	}
-	variable, ok := dot.X.(*js.Var)
-	if !ok {
+	if name := ownField(dot.X); name != "" {
+		if _, verb := furtherVerbs["typescript"][methodName(dot.Y)]; verb {
+			r.fieldUses = append(r.fieldUses, jsFieldUse{name, dot.Y})
+		}
 		return
 	}
-	held, known := r.held[rootVar(variable)]
-	purpose, verb := furtherVerbs["typescript"][methodName(dot.Y)]
-	if !known || !verb {
+	if variable, ok := dot.X.(*js.Var); ok {
+		if held, known := r.held[rootVar(variable)]; known {
+			r.furtherOn(held, dot.Y)
+		}
+	}
+}
+
+func (r *jsRules) furtherOn(held sourceRule, method js.IExpr) {
+	purpose, verb := furtherVerbs["typescript"][methodName(method)]
+	if !verb {
 		return
 	}
 	if rule, shown := furtherRule(held, purpose); shown {
 		var site []byte
-		switch name := dot.Y.(type) {
+		switch name := method.(type) {
 		case js.LiteralExpr:
 			site = name.Data
 		case *js.LiteralExpr:

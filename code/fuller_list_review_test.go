@@ -65,7 +65,7 @@ func TestWhatTheReviewOfTheFullerListFound(t *testing.T) {
 		{"one cipher", "import org.bouncycastle.crypto.engines.*;\nimport org.bouncycastle.crypto.modes.*;\nclass A { Object a = new GCMBlockCipher(new AESEngine());\n Object b = new GCMBlockCipher(engine); }\n",
 			[]string{"3 AES encryption unknown", "4 encryption unknown"}},
 		{"one RSA key", "import java.security.*;\nimport java.security.spec.*;\nclass A { void f() { KeyPairGenerator r = KeyPairGenerator.getInstance(\"RSA\");\n r.initialize(new RSAKeyGenParameterSpec(3072, e)); } }\n",
-			[]string{"3 RSA key_generation at_risk"}},
+			[]string{"3 RSA 3072 key_generation at_risk"}},
 	})
 	checkBound(t, "a.go", []boundCase{
 		{"HPKE with a curve", "package a\nimport (\"crypto/ecdh\"; \"crypto/hpke\")\nvar a = hpke.DHKEM(ecdh.X25519())\nvar b = hpke.DHKEM(ecdh.P256())\nvar c = hpke.DHKEM(curve)\n",

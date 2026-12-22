@@ -155,6 +155,11 @@ type boundSource struct {
 	uses     []furtherUse
 	braces   []int
 
+	fields    []assignment // self.key = value and this.key = value
+	fieldUses []furtherUse // self.key.sign(data) and this.key.sign(data)
+	withValue int          // In Python, where the value after with starts.
+	classBody int          // In Python, how far the class that is read now is moved in, or nextLine.
+
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
 }
@@ -282,6 +287,7 @@ func (s *boundSource) collect() {
 	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
+	s.fields, s.fieldUses, s.classBody, s.withValue = nil, nil, 0, 0
 	var file meanings = &javaNames{}
 	switch s.language {
 	case "python":
@@ -310,6 +316,7 @@ func (s *boundSource) collect() {
 			continue
 		}
 		at.word = s.word(token)
+		member := s.classMember(at.word, last, token.start, previous)
 		// In Rust, a word after :: is part of a path, and one after a dot is not.
 		attribute := previous.kind == '.' && before.kind != '.' && (s.language != "rust" || previous.end-previous.start == 1)
 		if !attribute && s.statement(at.word, last, previous) {
@@ -317,6 +324,11 @@ func (s *boundSource) collect() {
 			continue
 		}
 		s.started = true
+		if s.language == "python" && (previous.kind == lineToken || last == "async") {
+			if s.withValue = 0; at.word == "with" {
+				s.withValue = token.end
+			}
+		}
 		if at.word == "require" && !attribute && s.language == "typescript" {
 			if method, found := s.requiredCall(); found {
 				s.calls = append(s.calls, sourceCall{start: method.start, arguments: s.peek().end, name: "require." + s.word(method)})
@@ -340,14 +352,15 @@ func (s *boundSource) collect() {
 		}
 		switch first, verb, dotted := strings.Cut(name, "."); {
 		case !attribute && name == at.word && s.peek().kind != '.':
-			s.noteAssignment(name, token.start, previous)
-		case called && !attribute && dotted && !strings.Contains(verb, "."):
-			s.noteUse(first, verb, token.start)
-		case called && !attribute && first == "this" && (s.language == "csharp" || s.language == "java"):
-			// this.key.SignData(...) is key.SignData(...) on a field.
-			if field, method, two := strings.Cut(verb, "."); two && !strings.Contains(method, ".") {
-				s.noteUse(field, method, token.start)
+			before := len(s.assigned)
+			if s.noteAssignment(name, token.start, previous); member && len(s.assigned) > before {
+				s.fields = append(s.fields, s.assigned[before]) // self.key and this.key reach it.
 			}
+			if last == "as" && s.withValue != 0 {
+				s.assigned = append(s.assigned, assignment{name, token.start, s.withValue, true}) // with make() as key:
+			}
+		case !attribute && dotted:
+			s.noteMember(first, verb, token.start, called)
 		case called && attribute && !dotted:
 			if receiver, start := s.receiver(previous.start); receiver != "" {
 				s.noteUse(receiver, name, start)
@@ -731,6 +744,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			return append(found, inventory...), overflow, gap
 		}
 		made := map[int]sourceRule{}
+		places := map[int]int{} // In found, by where the call starts.
 		for _, call := range source.calls {
 			if ctx.Err() != nil {
 				break
@@ -744,16 +758,25 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				return !rule.listed() && rule.reason != engine.NamedReason && (rule.algorithm != "" || rule.purpose != "unknown" && rule.purpose != "") && rule.result != ""
 			}); i >= 0 {
 				made[call.begin] = rules[i]
+			} else if i := slices.IndexFunc(rules, sourceRule.follows); i >= 0 && rules[i].reason != engine.NamedReason {
+				made[call.begin] = rules[i]
 			}
 			for _, rule := range rules {
 				if rule.open() || rule.wraps || rule.reason == engine.NamedReason {
 					loose.add(&source, call, rule, line, limit)
 					continue // What stands around it can say more.
 				}
-				loose.inside(call, rule)
+				for _, around := range loose.inside(call, rule) {
+					if _, known := made[around]; !known && rule.follows() {
+						made[around] = rule // Cipher(algorithms.AES(key), mode) works with AES.
+					}
+				}
 				item := rule.observation(language, line)
 				if language == "python" && !rule.listed() && rule.purpose == "unknown" && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
+				}
+				if item.Kind != engine.Inventory && item.Algorithm == made[call.begin].algorithm {
+					places[call.begin] = len(found)
 				}
 				if !add(item) {
 					return finish(true, "")
@@ -765,6 +788,11 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			if algorithm, text := source.cue(call); algorithm != "" {
 				item := sourceName(language, algorithm, text, line)
 				item.Mode, item.Padding = javaCipher(text)
+				if item.Kind == engine.Inventory {
+					rule := listed(item.Algorithm, item.Purpose)
+					rule.parameter, rule.bits, rule.variant, rule.mode, rule.padding = item.Parameter, item.Bits, item.Variant, item.Mode, item.Padding
+					made[call.begin] = rule
+				}
 				if language == "python" && item.Kind != engine.Inventory && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
 				}
@@ -781,11 +809,30 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 		if loose.full {
 			return finish(true, "")
 		}
-		for _, use := range source.further(made, breaks) {
+		refine := func(start int, rule sourceRule) bool {
+			at, known := places[start]
+			if !known || found[at].Algorithm != rule.algorithm || found[at].Bits != 0 || found[at].Parameter != "" {
+				return false
+			}
+			found[at].Bits, found[at].Parameter = rule.bits, rule.parameter
+			return true
+		}
+		entries := map[lineEntry]bool{}
+		for _, item := range inventory {
+			entries[sameEntry(item)] = true
+		}
+		for _, use := range source.further(made, breaks, refine) {
 			if ctx.Err() != nil {
 				break
 			}
 			item := use.rule.observation(language, 1+sort.SearchInts(breaks, use.start))
+			if item.Kind == engine.Inventory {
+				if same := sameEntry(item); !entries[same] {
+					entries[same] = true
+					add(item)
+				}
+				continue
+			}
 			if !sameFinding(found, item) && !add(item) {
 				return finish(true, "")
 			}

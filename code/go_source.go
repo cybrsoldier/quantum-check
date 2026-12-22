@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -185,6 +186,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 	outer := map[ast.Expr]string{}  // What the call around a size such as mldsa.MLDSA65() is for.
 	compared := map[ast.Expr]bool{} // A size after case or beside == is only a name.
 	blocks := map[string]bool{}     // Names that got their last value from aes.NewCipher.
+	made := map[ast.Expr]sourceRule{}
 	ast.Inspect(file, func(node ast.Node) bool {
 		if overflow || ctx.Err() != nil {
 			return false
@@ -205,6 +207,8 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return true
 		}
 		switch outside := node.(type) {
+		case *ast.FuncDecl:
+			clear(blocks) // The same name is another value in the next function.
 		case *ast.AssignStmt:
 			for i, left := range outside.Lhs {
 				if name, is := left.(*ast.Ident); is {
@@ -260,7 +264,8 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 				rule.result, rule.reason = engine.Unknown, twoMeanings
 			}
 			hybrid = hybrid || rule.algorithm == "ML-KEM" && rule.reason == newMethodNamed
-			item = goKeySize(rule, call, imports).observation("go", line)
+			made[call] = goKeySize(rule, call, imports)
+			item = made[call].observation("go", line)
 		case path == "crypto/hmac":
 			hash := goMACHash(call, imports, hidden)
 			if sel.Sel.Name != "New" {
@@ -273,6 +278,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 				}
 				rule = goHMAC(call, imports, hidden)
 				rule.unsure = hidden[pkg.Name]
+				made[call] = rule
 				if len(inventory) <= limit {
 					inventory = append(inventory, rule.observation("go", line))
 				}
@@ -282,6 +288,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			if hidden[pkg.Name] {
 				rule.result, rule.reason = engine.Unknown, twoMeanings
 			}
+			made[call] = rule
 			item = rule.observation("go", line)
 		case path == "crypto/tls" && goNames[sel.Sel.Name]:
 			return true
@@ -304,7 +311,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			}
 			if rule.listed() || rule.reason == engine.NamedReason {
 				rule.unsure = hidden[pkg.Name]
-				if !(rule.reason == engine.NamedReason && curved[call]) && len(inventory) <= limit {
+				if made[call] = rule; !(rule.reason == engine.NamedReason && curved[call]) && len(inventory) <= limit {
 					inventory = append(inventory, rule.observation("go", line)) // It takes no room from the findings.
 				}
 				return true
@@ -313,7 +320,8 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 				rule.result, rule.reason = engine.Unknown, twoMeanings
 			}
 			hybrid = hybrid || rule.algorithm == "ML-KEM"
-			item = goKeySize(rule, call, imports).observation("go", line)
+			made[call] = goKeySize(rule, call, imports)
+			item = made[call].observation("go", line)
 		case goCrypto[path] != "":
 			item = sourceName("go", goCrypto[path], "", line)
 			if path+"."+sel.Sel.Name == "crypto/des.NewTripleDESCipher" {
@@ -321,8 +329,10 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			}
 			item.Variant = goVariants[path+"."+sel.Sel.Name]
 			if item.Kind == engine.Inventory {
+				made[call] = listed(item.Algorithm, item.Purpose)
 				if hidden[pkg.Name] {
 					item.Reason = twoMeanings
+					delete(made, call)
 				}
 				if len(inventory) <= limit {
 					inventory = append(inventory, item)
@@ -339,6 +349,29 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		found = append(found, item)
 		return true
 	})
+	if ctx.Err() == nil && !overflow {
+		steps := goSteps{imports: imports, hidden: hidden, made: made}
+		same := map[lineEntry]bool{}
+		for _, item := range append(slices.Clip(found), inventory...) {
+			same[sameEntry(item)] = true
+		}
+		steps.add = func(rule sourceRule, _ *ast.CallExpr, verb *ast.Ident) {
+			item := rule.observation("go", fset.PositionFor(verb.Pos(), false).Line)
+			switch entry := sameEntry(item); {
+			case same[entry]:
+			case item.Kind == engine.Inventory:
+				if same[entry] = true; len(inventory) <= limit {
+					inventory = append(inventory, item)
+				}
+			case len(found) == limit:
+				overflow = true
+			default:
+				same[entry] = true
+				found = append(found, item)
+			}
+		}
+		steps.read(file)
+	}
 	if ctx.Err() != nil {
 		return append(found, inventory...), false, sourceDeadlineGap
 	}
