@@ -108,6 +108,16 @@ var profiles = []profile{
 	{"classical-comparison", tls.VersionTLS12, []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521}},
 }
 
+// PublicRoots gives the public authorities that this program trusts, from the
+// list of Mozilla.
+func PublicRoots() (*x509.CertPool, error) {
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(embedded.MozillaCACertificatesPEM())) {
+		return nil, ErrTrustStore
+	}
+	return roots, nil
+}
+
 // Scan performs the local public check after the caller obtains explicit authorization.
 func Scan(ctx context.Context, host string, timeout time.Duration, run *engine.Run) error {
 	return ScanWithAddressPolicy(ctx, host, timeout, run, nil)
@@ -120,9 +130,9 @@ func ScanWithAddressPolicy(ctx context.Context, host string, timeout time.Durati
 	if canonical, err := ParseTarget(host); err != nil || canonical != host || timeout <= 0 {
 		return ErrTarget
 	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM([]byte(embedded.MozillaCACertificatesPEM())) {
-		return ErrTrustStore
+	roots, err := PublicRoots()
+	if err != nil {
+		return err
 	}
 	dialer := new(net.Dialer)
 	transport := network{

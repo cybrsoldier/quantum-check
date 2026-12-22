@@ -89,6 +89,14 @@ quantum-check ssh --authorized server.example.com
 quantum-check mail --authorized example.com
 ```
 
+**5. Ask if the browser change of 15 March 2027 is about you.** On that day Chrome, Edge, Firefox and Apple stop trusting public certificate authorities with a P-256 key. This looks at your files and your site together:
+
+```sh
+quantum-check p256 --authorized ./my-project www.example.com
+```
+
+It answers yes, not sure or not found, and lists where else you use P-256. [More](docs/using.md#check-for-p-256)
+
 That is all. There is no account, no key and nothing to set up. Put any options before the folder or the name.
 
 Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/check) on the Cyber Soldier site does the website check in your browser. Our server makes the connections there, not your computer.
@@ -230,6 +238,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | **Check software you bought** or only have as a program | Give the file or its folder: `quantum-check program --show-paths app.jar`. [More](docs/using.md#check-software-without-its-source-code) |
 | **Make one list** of what you and your suppliers use | Put the lists in a folder: `quantum-check merge --html all.html lists`. [More](docs/using.md#join-the-lists-of-your-suppliers) |
 | **Plan your move** to post quantum cryptography | Start with `weak today`, go on with `at risk from quantum`, then sort the `unknown` list with your team |
+| **Know if browsers will refuse your certificate** from 15 March 2027 on | Run `quantum-check p256 --authorized ./my-project www.example.com`. [More](docs/using.md#check-for-p-256) |
 | **Make a change** that the report suggests | Run `quantum-check fix nginx`, or the name the report gives you. [All guides](fixes) |
 | **Show the result** to someone who does not read code | Save one page to share: `quantum-check code --html report.html ./my-project`. [More](docs/using.md#make-a-report-to-share) |
 | **See what changed** since last month | Compare two reports: `quantum-check diff old.json new.json`. [More](docs/using.md#see-what-changed-between-two-checks) |
@@ -386,6 +395,13 @@ No. You can run it and read the list. For the `unknown` findings, it helps to as
 <summary><b>It found RSA. Am I in danger today?</b></summary>
 
 RSA with a good key size is still widely used, and no known quantum computer can break it today. See it as something to plan, not a reason to panic. Start with data that must stay private for many years. An old setting such as TLS 1.1, or an RSA key below 2048 bits, is different: it is weak already, so fix it soon.
+
+</details>
+
+<details>
+<summary><b>Is my website affected by the P-256 change in Chrome, Edge and Firefox?</b></summary>
+
+Only if a public certificate authority above your certificate has a P-256 key. Your own key may be P-256. Run `quantum-check p256 --authorized www.example.com` to find out, and `quantum-check fix p256` for what to do. The day is 15 March 2027.
 
 </details>
 

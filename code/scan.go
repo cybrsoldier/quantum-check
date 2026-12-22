@@ -57,6 +57,15 @@ type Options struct {
 	// MaxProgramBytes is the largest program that is read. Zero selects the default.
 	MaxProgramBytes int64
 
+	// P256 is for quantum-check p256. It keeps each certificate with its
+	// finding, shows the place of one when ShowPaths is set, and lists the
+	// server settings that name P-256.
+	P256 bool
+
+	// CertificateFile is read as a certificate, whatever its name says. Only
+	// for quantum-check p256, when somebody names one file.
+	CertificateFile string
+
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 }
 
@@ -466,6 +475,10 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		s.metadata(name, entry, kind)
 		return
 	}
+	if s.options.P256 && (name == s.options.CertificateFile || moreCertificates[strings.ToLower(path.Ext(name))]) {
+		s.metadata(name, entry, "certificate")
+		return
+	}
 	var scan func([]byte, int) ([]engine.Observation, bool, string)
 	namedSettings := namedServerSettings(name)
 	extension := path.Ext(name)
@@ -608,7 +621,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	findingsLeft := s.options.MaxFindings - len(s.run.Observations)
 	if settings {
 		var recognized bool
-		observations, overflow, recognized = scanServerSettingsContext(s.ctx, content, findingsLeft)
+		observations, overflow, recognized = scanServerSettingsContext(s.ctx, content, findingsLeft, s.options.P256)
 		if s.ctx.Err() != nil && reason == "" {
 			reason = sourceDeadlineGap
 		}
@@ -840,6 +853,9 @@ func (r contextReader) Read(data []byte) (int, error) {
 	return r.input.Read(data)
 }
 
+// moreCertificates are endings that only quantum-check p256 reads.
+var moreCertificates = map[string]bool{".cert": true, ".chain": true, ".ca-bundle": true}
+
 func (s *scanner) metadata(name string, entry os.DirEntry, kind string) {
 	if s.probe != nil {
 		*s.probe = true
@@ -905,6 +921,11 @@ func (s *scanner) material(name, locator string, item engine.Observation) {
 		return
 	}
 	item.Locator = locator
+	if !s.options.P256 {
+		item.Certificate = nil
+	} else if item.Signature != "" && s.options.ShowPaths && engine.PlainPath(name) {
+		item.Locator = name // A certificate is public, also in a file that ends in .pem.
+	}
 	if item.Signature != "" {
 		item.FileExtension = strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
 	}

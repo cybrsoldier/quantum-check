@@ -191,7 +191,7 @@ func readSiteSettings(ctx context.Context, input *io.LimitedReader, size, probeB
 	}
 	// The final line may be partial. Give only complete lines to the detector.
 	sample := prefix[:bytes.LastIndexByte(prefix, '\n')+1]
-	if _, _, recognized := scanServerSettingsContext(ctx, sample, 0); !recognized {
+	if _, _, recognized := scanServerSettingsContext(ctx, sample, 0, false); !recognized {
 		clear(prefix)
 		if probeLimit < probeBytes {
 			return nil, false, fileByteBudgetGap, ctx.Err()

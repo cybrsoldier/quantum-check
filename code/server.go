@@ -31,11 +31,11 @@ func namedServerSettings(name string) bool {
 const apacheImplicitSSLv2Reason = "depends on the Apache version (2.4 removed SSLv2)"
 
 func scanServerSettings(raw []byte, limit int) ([]engine.Observation, bool, bool) {
-	return scanServerSettingsContext(context.Background(), raw, limit)
+	return scanServerSettingsContext(context.Background(), raw, limit, false)
 }
 
-func scanServerSettingsContext(ctx context.Context, raw []byte, limit int) ([]engine.Observation, bool, bool) {
-	work := parseWork{ctx: ctx}
+func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 bool) ([]engine.Observation, bool, bool) {
+	work := parseWork{ctx: ctx, p256: p256}
 	var items []engine.Observation
 	var recognized bool
 	lineNumber := 0
@@ -64,7 +64,7 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int) ([]en
 				}
 				items = append(items, engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Confidence: "CONFIRMED",
 					Purpose: purpose, Algorithm: f.algorithm, ProtocolVersion: f.version, Result: f.result, Line: lineNumber,
-					Reason: reason, Fix: settingsOf(directive)})
+					Reason: reason, Fix: settingsOf(directive), Parameter: f.parameter, Bits: f.bits})
 			}
 		}
 	}
@@ -135,6 +135,13 @@ type serverFinding struct {
 	reason    string
 	purpose   string
 	version   string
+	parameter string
+	bits      int
+}
+
+// p256Setting is a list that names P-256. Only quantum-check p256 asks for it.
+func p256Setting(purpose string) serverFinding {
+	return serverFinding{algorithm: "ECC", parameter: "P-256", bits: 256, purpose: purpose, result: engine.AtRisk, reason: "P-256 named by the configured directive"}
 }
 
 func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) {
@@ -404,8 +411,13 @@ func openSSLRisks(work *parseWork, value string) cipherRisks {
 // groupFindings reads the key exchange groups of NGINX, Apache and OpenSSL.
 func groupFindings(work *parseWork, value string) []serverFinding {
 	var names []string
+	p256 := false
 	for name := range settingValues(work, value) {
 		for part := range strings.SplitSeq(name, "/") { // OpenSSL 3.5 separates groups of one kind with a slash.
+			switch strings.ToLower(strings.Trim(part, "*?")) {
+			case "prime256v1", "secp256r1", "p-256":
+				p256 = work.p256
+			}
 			for _, known := range []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"} {
 				if strings.EqualFold(strings.Trim(part, "*?"), known) {
 					names = append(names, known)
@@ -413,7 +425,11 @@ func groupFindings(work *parseWork, value string) []serverFinding {
 			}
 		}
 	}
-	return hybrids(names)
+	found := hybrids(names)
+	if p256 {
+		found = append(found, p256Setting("key_establishment"))
+	}
+	return found
 }
 
 // hybrids gives one finding for each new method, however often it is named.
@@ -440,6 +456,7 @@ func sshFindings(work *parseWork, value, kind string) []serverFinding {
 	var risks cipherRisks
 	var sha1, hmacSHA1 bool
 	var newMethods []string
+	var p256Exchange, p256Signs bool
 	for name := range settingValues(work, value) {
 		if strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") || strings.HasPrefix(name, "^") {
 			continue
@@ -463,6 +480,11 @@ func sshFindings(work *parseWork, value, kind string) []serverFinding {
 				newMethods = append(newMethods, "ML-KEM")
 			case "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com":
 				newMethods = append(newMethods, "NTRU Prime")
+			case "ecdh-sha2-nistp256":
+				p256Exchange = work.p256
+			case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp256-cert-v01@openssh.com",
+				"sk-ecdsa-sha2-nistp256@openssh.com", "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com":
+				p256Signs = work.p256
 			}
 		}
 	}
@@ -470,6 +492,12 @@ func sshFindings(work *parseWork, value, kind string) []serverFinding {
 		found := hybrids(newMethods)
 		if sha1 {
 			found = append(found, serverFinding{algorithm: "SHA-1", result: engine.AtRisk, reason: "SHA-1 based SSH option configured"})
+		}
+		if p256Exchange {
+			found = append(found, p256Setting("key_establishment"))
+		}
+		if p256Signs {
+			found = append(found, p256Setting("signature"))
 		}
 		return found
 	}

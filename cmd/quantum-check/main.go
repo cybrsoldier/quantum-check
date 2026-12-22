@@ -135,6 +135,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
 	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
 	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
+	fmt.Fprintln(w, "       quantum-check p256 [flags] <folder, certificate file or site> ...")
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check merge [flags] <list or folder of lists> ...")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
@@ -220,6 +221,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return mergeLists(args[1:], stdout, stderr, &active.publisher)
 	case "rules":
 		return testRules(ctx, args[1:], stdout, stderr)
+	case "p256":
+		return checkP256(ctx, args[1:], stdout, stderr, executable, active, scanWebsite)
 	case "mcp":
 		return serveMCP(ctx, args[1:], os.Stdin, stdout, stderr, executable)
 	case "code", "image", "program", "web", "ssh", "mail":

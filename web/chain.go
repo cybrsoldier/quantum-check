@@ -16,12 +16,10 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
-// p256Note is about a plan of the browsers, and no finding. Chrome and Firefox
-// say it on their own pages, read on 20 December 2026:
-// blog.google/security/keeping-https-connections-safe-in-chrome and
-// groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c. It is
-// about the keys of authorities. The key of the website itself may be P-256.
-const p256Note = "a certificate authority in this chain has a P-256 key; Chrome and Firefox say that they stop trusting such public chains on 15 March 2027, so ask for a certificate from another chain before that day"
+// p256Note is about a plan of the browsers, and no finding. They say it on
+// their own pages, which fixes/p256.md names. It is about the keys of
+// authorities. The key of the website itself may be P-256.
+const p256Note = "a certificate authority in this chain has a P-256 key; Chrome, Edge, Firefox and Apple say that they stop trusting such public chains on 15 March 2027, so ask for a certificate from another chain before that day; quantum-check fix p256 shows how"
 
 // A longer name is cut. Anybody can have written it.
 const longestName = 1000
@@ -32,16 +30,17 @@ const longestName = 1000
 func addChains(out *engine.TLSObservation, served []*x509.Certificate, verified [][]*x509.Certificate) {
 	out.ServedChain = links(served)
 	for i, chain := range verified {
-		if candidate := links(chain); i == 0 || !hasP256Authority(candidate) {
+		if candidate := links(chain); i == 0 || !HasP256Authority(candidate) {
 			out.VerifiedChain = candidate
-			if !hasP256Authority(candidate) {
+			if !HasP256Authority(candidate) {
 				return
 			}
 		}
 	}
 }
 
-func hasP256Authority(chain []engine.CertificateLink) bool {
+// HasP256Authority says if a certificate above the first one has a P-256 key.
+func HasP256Authority(chain []engine.CertificateLink) bool {
 	for i, link := range chain {
 		if i != 0 && link.Parameter == "P-256" {
 			return true
@@ -52,7 +51,7 @@ func hasP256Authority(chain []engine.CertificateLink) bool {
 
 // everyChainHasP256 relies on the order in addChains.
 func everyChainHasP256(entry engine.TLSObservation) bool {
-	return hasP256Authority(entry.VerifiedChain)
+	return HasP256Authority(entry.VerifiedChain)
 }
 
 func links(chain []*x509.Certificate) []engine.CertificateLink {

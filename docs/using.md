@@ -20,6 +20,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check an SSH server](#check-an-ssh-server)
 - [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
 - [Read the certificate chain](#read-the-certificate-chain)
+- [Check for P-256](#check-for-p-256)
 - [Check a very large project](#check-a-very-large-project)
 - [Exit codes, for scripts](#exit-codes-for-scripts)
 - [Check that your download is really ours](#check-that-your-download-is-really-ours)
@@ -315,7 +316,39 @@ Some servers accept only a real name in the greeting. `--mail-name mail.example.
 
 `web` and `mail` list the certificates up to the trusted root, with the method, the size and the days left of each one. The names in them are left out. `--certificate-names` adds them.
 
-The report has a note when an authority in the chain of a website has a P-256 key. [Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/) and [Firefox](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c) say that they stop trusting such public chains on 15 March 2027. The key of the website itself may stay P-256 for this rule. The note does not change a result or the exit code.
+The report has a note when an authority in the chain of a website has a P-256 key. The large browsers stop trusting such public chains on 15 March 2027. The note does not change a result or the exit code. The next part has a check for this alone.
+
+## Check for P-256
+
+```sh
+quantum-check p256 ./my-project
+quantum-check p256 --authorized www.example.com
+quantum-check p256 --authorized --show-paths ./my-project fullchain.pem www.example.com
+```
+
+[Chrome](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o), [Edge](https://blogs.windows.com/msedgedev/2026/12/04/post-quantum-certificate-changes-coming-to-microsoft-edge/), [Firefox](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c) and [Apple](https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62) stop trusting public certificate authorities with a P-256 key on 15 March 2027. The first part of the result says if a certificate of yours comes from one:
+
+| Answer | What it means |
+| --- | --- |
+| `YES` | Every chain that was found from the certificate to a public root has an authority with a P-256 key. Get another certificate before that day |
+| `NOT SURE` | Something is missing, such as the certificate of the authority, or a site did not answer. The list says what |
+| `NOT FOUND` | Certificates were read, and none is known to be affected |
+| `NOTHING TO LOOK AT` | There was no certificate of a site in the files |
+
+The second part lists other places with P-256: keys, SSH keys, server settings, Terraform, Kubernetes and code. The browser rule is not about them. The third part says what could not be checked. `quantum-check fix p256` says what to do.
+
+What to know about the result:
+
+- Certificates in all the folders and files that you name are put together to chains. A link to a file is followed when you name it, as in the `live` folder of Certbot. Inside a folder, links are not followed.
+- Only certificates for websites get an answer in the first part. One for mail, programs or code signing is in the second part when its public authority has a P-256 key.
+- A PKCS#12 file (`.p12` or `.pfx`) is not opened, and the third part says so.
+- A certificate alone can still say something. The [rules for public authorities](https://github.com/cabforum/servercert/blob/main/docs/BR.md) allow a signature with ECDSA and SHA-256 only from a P-256 key, so such a certificate is `NOT SURE` until its authority is there.
+- The public authorities are those on the list of Mozilla inside this program. The lists of Chrome, Edge and Apple differ a little.
+- A certificate authority of your own is counted as private. Chrome says that it does not block those.
+- `--show-paths` also shows the name of a file that has a certificate when the name suggests a secret, such as `fullchain.pem`, because a certificate is public. Other files with such a name keep their short code. A file that you name yourself is shown as you wrote it.
+- The other checks do not list a server setting that only names P-256. This one does.
+- It opens websites on port 443, but no mail server, no SSH server and no container image. Use `mail` and `ssh` for those.
+- A finding does not change the exit code, unless you add `--fail-on-affected`. Then `YES` ends with 1. Something that is not sure or was not checked ends with 2, unless you add `--allow-unknown`.
 
 ## Check a container image
 
