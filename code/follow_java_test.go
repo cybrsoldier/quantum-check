@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -185,11 +184,7 @@ func TestJavaFollowingStaysQuick(t *testing.T) {
 		"signs":            "class A { void a() { " + strings.Repeat("a<b>c[d]e=f->g;", size) + "} }",
 	} {
 		t.Run(name, func(t *testing.T) {
-			start := time.Now()
-			followed(t, map[string]string{"A.java": source}, Defaults())
-			if took := time.Since(start); took > timeFactor*5*time.Second {
-				t.Errorf("took %v", took)
-			}
+			quick(t, func() { followed(t, map[string]string{"A.java": source}, Defaults()) })
 		})
 	}
 }

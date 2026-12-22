@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cybrsoldier/quantum-check/cbom"
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -375,16 +374,12 @@ func TestBoundSourceStaysQuick(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(folder, sample[0]), []byte(sample[1]), 0600); err != nil {
 				t.Fatal(err)
 			}
-			started := time.Now()
-			run := engine.NewRun("code", "synthetic", "test")
-			if err := Scan(context.Background(), folder, Defaults(), run); err != nil {
-				t.Fatal(err)
-			}
-			took := time.Since(started)
-			t.Logf("%s, %d findings", took, len(run.Observations))
-			if took > timeFactor*5*time.Second {
-				t.Fatalf("took %s", took)
-			}
+			quick(t, func() {
+				run := engine.NewRun("code", "synthetic", "test")
+				if err := Scan(context.Background(), folder, Defaults(), run); err != nil {
+					t.Fatal(err)
+				}
+			})
 		})
 	}
 }
