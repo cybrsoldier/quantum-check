@@ -131,7 +131,7 @@ func (s *boundSource) requiredCall() (sourceToken, bool) {
 		return sourceToken{}, false
 	}
 	method := look.next()
-	if method.kind != wordToken || !s.wanted[look.word(method)] || look.peek().kind != '(' {
+	if method.kind != wordToken || !(nodeCalls[look.word(method)] || scriptKnown("crypto."+look.word(method))) || look.peek().kind != '(' {
 		return sourceToken{}, false
 	}
 	s.sourceCursor = look
@@ -168,7 +168,16 @@ func (s *boundSource) scriptConstant() bool {
 		module, plain = "crypto", len(bound) == 1 && bound[0] == "crypto" && !s.hidden[look.word(token)] &&
 			(next == wordToken || strings.IndexByte("\x00;,)}", next) >= 0)
 	} else {
+		single := token.kind == wordToken && len(names) == 1 && names[0].name == ""
 		module, plain = look.required()
+		// const EC = require('elliptic').ec
+		for plain && single && len(names[0].name) < longestName && look.accept('.') {
+			part := look.next()
+			if part.kind != wordToken {
+				return false
+			}
+			names[0].name = strings.TrimPrefix(names[0].name+"."+look.word(part), ".")
+		}
 	}
 	if next := look.peek().kind; !plain || strings.IndexByte(".(?[", next) >= 0 {
 		return false

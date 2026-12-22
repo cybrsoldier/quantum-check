@@ -568,18 +568,28 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		}
 	} else {
 		observations, overflow, reason = scan(content, findingsLeft)
-		observations, inventory = splitInventory(observations)
+		if reason != jsEncodingGap && !overflow && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
+			var more []engine.Observation
+			more, overflow = moreScript(s.ctx, content, findingsLeft-len(observations))
+			if observations = append(observations, more...); usesNewAgreement(observations) {
+				besideNewMethod(observations) // The two readers see half of the file each.
+			}
+		}
+		var curves []engine.Observation
+		observations, inventory, curves = splitInventory(observations)
 		if reason == notKubernetes {
 			s.run.Coverage.Selected--
 			s.run.Coverage.Excluded++
 			return
 		}
 		if language := sourceLanguage(name); language != "" && !infrastructure(language) && !overflow {
-			uses, names := namedMethods(s.ctx, content, language, observations)
+			all, names := namedMethods(s.ctx, content, language, observations, s.options.MaxFindings)
+			uses, more, _ := splitInventory(all) // The list takes no room from the findings.
 			room := findingsLeft - len(observations)
 			overflow = len(uses) > room
 			observations = append(observations, uses[:min(len(uses), room)]...)
-			named = names
+			inventory = append(withoutOpen(inventory, all), more...)
+			named = append(names, withoutSame(curves, append(slices.Clip(observations), names...))...)
 			sort.SliceStable(observations, func(i, j int) bool { return observations[i].Line < observations[j].Line })
 		}
 	}
@@ -638,16 +648,55 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	}
 }
 
-// splitInventory takes out what is there for the inventory only.
-func splitInventory(found []engine.Observation) (counted, inventory []engine.Observation) {
+// splitInventory takes out what is there for the inventory only, and what is
+// only named.
+func splitInventory(found []engine.Observation) (counted, inventory, named []engine.Observation) {
 	for _, item := range found {
-		if item.Kind == engine.Inventory {
+		switch item.Kind {
+		case engine.Inventory:
 			inventory = append(inventory, item)
-		} else {
+		case engine.Named:
+			named = append(named, item)
+		default:
 			counted = append(counted, item)
 		}
 	}
-	return counted, inventory
+	return counted, inventory, named
+}
+
+// withoutOpen leaves out a call that names no method when another reader found
+// the method on the line, as in jwtVerify(token, key, {algorithms: ['ES256']}).
+func withoutOpen(inventory, uses []engine.Observation) []engine.Observation {
+	type use struct {
+		line    int
+		purpose string
+	}
+	seen := map[use]bool{}
+	for _, item := range uses {
+		if item.Algorithm != "" {
+			seen[use{item.Line, item.Purpose}] = true
+		}
+	}
+	return slices.DeleteFunc(inventory, func(item engine.Observation) bool { return item.Algorithm == "" && seen[use{item.Line, item.Purpose}] })
+}
+
+// withoutSame leaves out a name that a finding on the line says already, or
+// that is there twice.
+func withoutSame(names, found []engine.Observation) []engine.Observation {
+	type method struct {
+		line                 int
+		algorithm, parameter string
+	}
+	seen := map[method]bool{}
+	for _, item := range found {
+		seen[method{item.Line, item.Algorithm, item.Parameter}] = true
+	}
+	return slices.DeleteFunc(names, func(item engine.Observation) bool {
+		key := method{item.Line, item.Algorithm, item.Parameter}
+		again := seen[key]
+		seen[key] = true
+		return again
+	})
 }
 
 func (s *scanner) readFile(name string, limit int64, settings, siteDirectory bool) ([]byte, string) {

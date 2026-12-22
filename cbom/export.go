@@ -395,10 +395,14 @@ func Build(run *engine.Run) ([]byte, error) {
 	}
 	tlsRefs := make(map[string]string)
 	parts := certificateParts{signatures: map[string]string{}}
-	named := 0
+	named, open := 0, 0
 	for _, entry := range run.Observations {
 		if entry.Kind == engine.Named && !run.CountNames {
 			named++ // A name in a list is no method in use, so it is no asset.
+			continue
+		}
+		if engine.MethodNotNamed(entry) {
+			open++ // An entry needs a method.
 			continue
 		}
 		if item, ok := componentFor(entry); ok {
@@ -413,6 +417,9 @@ func Build(run *engine.Run) ([]byte, error) {
 	}
 	if named != 0 {
 		doc.Properties = append(doc.Properties, detail("namedOnly", strconv.Itoa(named)))
+	}
+	if open != 0 {
+		doc.Properties = append(doc.Properties, detail("methodNotInCode", strconv.Itoa(open)))
 	}
 	authorities := chainParts{}
 	for i, entry := range run.TLS {

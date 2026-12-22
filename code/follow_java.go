@@ -880,8 +880,26 @@ func followedRules(class, value string) []sourceRule {
 		}
 		return rules
 	case "javax.crypto.SecretKeyFactory":
-		if strings.HasPrefix(name, "PBKDF2") {
+		switch {
+		case strings.HasPrefix(name, "PBKDF2"):
 			return []sourceRule{listed("PBKDF2", "key_derivation")}
+		case strings.HasPrefix(name, "PBE"):
+			return []sourceRule{listed("PBE", "key_derivation")}
+		}
+		return nil
+	case "javax.crypto.KeyGenerator":
+		if owner := map[bool]string{true: "javax.crypto.Mac", false: "javax.crypto.Cipher"}[strings.HasPrefix(name, "HMAC")]; name != "RSA" {
+			if rules := followedRules(owner, value); len(rules) != 0 {
+				rules[0].purpose = "key_generation"
+				return rules[:1]
+			}
+		}
+	case "java.security.AlgorithmParameters", "java.security.AlgorithmParameterGenerator":
+		switch name {
+		case "EC":
+			return []sourceRule{curveNamed("", 0)}
+		case "AES", "GCM":
+			return []sourceRule{listed("AES", "encryption").in(strings.ToLower(strings.TrimPrefix(name, "AES")))}
 		}
 		return nil
 	case "javax.crypto.Cipher":
@@ -921,6 +939,18 @@ func hashNamed(name string) []sourceRule {
 		return []sourceRule{listed("SHA-"+plain[3:], "hash")}
 	case "SHA3224", "SHA3256", "SHA3384", "SHA3512":
 		return []sourceRule{listed("SHA3-"+plain[4:], "hash")}
+	case "SHAKE128", "SHAKE256", "RIPEMD160":
+		return []sourceRule{listed(map[string]string{"SHAKE128": "SHAKE128", "SHAKE256": "SHAKE256", "RIPEMD160": "RIPEMD-160"}[plain], "hash")}
+	case "SHA512224", "SHA512256": // In Node.js and Python.
+		return []sourceRule{listed("SHA-512/"+plain[6:], "hash")}
+	case "SM3", "WHIRLPOOL":
+		return []sourceRule{listed(map[string]string{"SM3": "SM3", "WHIRLPOOL": "Whirlpool"}[plain], "hash")}
+	case "BLAKE2B512", "BLAKE2S256":
+		return []sourceRule{listed("BLAKE2"+strings.ToLower(plain[6:7]), "hash")}
+	case "BLAKE2B", "BLAKE2S":
+		return []sourceRule{listed("BLAKE2"+strings.ToLower(plain[6:]), "hash")}
+	case "MD2", "MD4":
+		return []sourceRule{hashRule(plain)}
 	}
 	return nil
 }
@@ -955,7 +985,15 @@ func (s *scanner) followed() {
 			byFile[item.Locator] = append(byFile[item.Locator], item)
 		}
 	}
-	left, named := 0, map[spot]map[string]bool{}
+	left, named, directly := 0, map[spot]map[string]bool{}, map[spot]bool{}
+	listedAt := map[spot]map[string]bool{}
+	for _, item := range s.inventory {
+		where := spot{item.Locator, item.Line}
+		if listedAt[where] == nil {
+			listedAt[where] = map[string]bool{}
+		}
+		listedAt[where][item.Algorithm] = true
+	}
 	for _, shown := range items {
 		item, direct := shown.Observation, shown.use.direct
 		where := spot{item.Locator, item.Line}
@@ -981,7 +1019,7 @@ func (s *scanner) followed() {
 		shown.use.call.file.where.annotate(&item)
 		switch {
 		case item.Kind == engine.Inventory:
-			if of(func(other engine.Observation) bool { return other.Algorithm == item.Algorithm }) >= 0 {
+			if of(func(other engine.Observation) bool { return other.Algorithm == item.Algorithm }) >= 0 || listedAt[where][item.Algorithm] {
 				continue
 			}
 			s.inventory = append(s.inventory, item)
@@ -1002,10 +1040,15 @@ func (s *scanner) followed() {
 			named[where] = map[string]bool{}
 		}
 		named[where][item.Algorithm] = true
+		directly[where] = directly[where] || direct
 	}
 	// A name that a helper is given is used, and not only named.
 	s.names = slices.DeleteFunc(s.names, func(item engine.Observation) bool {
 		return item.Source == "java_source" && named[spot{item.Locator, item.Line}][item.Algorithm]
+	})
+	// Nor is a method open when the constant that names it was found.
+	s.inventory = slices.DeleteFunc(s.inventory, func(item engine.Observation) bool {
+		return item.Source == "java_source" && item.Algorithm == "" && directly[spot{item.Locator, item.Line}]
 	})
 	if left != 0 || s.java.full {
 		s.run.Limitations = append(s.run.Limitations, "Some calls of helper functions in Java were not followed, because there are too many. --max-findings sets how many findings there is room for.")

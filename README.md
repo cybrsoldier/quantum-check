@@ -166,6 +166,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 | `named, not seen in use` | A list, a setting or a comparison names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
 | `also used, for a full inventory` | A call to a method such as AES or SHA-256. It is there so that your list is full, and it does not count | Nothing |
+| `used, but the method is not clear from the code` | A call that signs, encrypts or reads a key, where only the key or a value says which method it is. It does not count. Some calls of this kind were `unknown` in earlier versions, such as `Signature.getInstance(name)`. They still are, and they count | For a full list, find out which keys or names this place is given |
 | `not counted` | Findings in tests, examples and copied libraries, and those you marked as checked | Nothing, unless one is used for real |
 
 **Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. RSA in certificates and key files is listed under `unknown`, and so is an MD5 or SHA-1 hash in code, because a checksum is not a weakness.
@@ -337,6 +338,7 @@ We would rather say clearly what it cannot tell you than have you find out later
 
 - **It can point at code nobody uses.** It sees the code, not what runs.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
+- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found only in some languages.
 - **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, the Rust crates of RustCrypto, aws-lc-rs, pqcrypto and liboqs, and the main parts of CIRCL.
 - **A suggested replacement is a starting point.** It follows the published standards, but it does not know your system, your partners or the rules you must follow.
 - **It decides what is test code by names.** A folder named `test` or `examples` that holds real code is not counted. Below `src/main`, and in Java and Kotlin package folders such as `com/example/app`, folder names like these are part of your product, so findings there count. Use `--include-tests` for a project where they still hold real code.

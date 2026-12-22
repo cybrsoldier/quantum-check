@@ -62,6 +62,17 @@ const Inventory = "INVENTORY"
 // use is safe, because a call does not show that.
 const InventoryReason = "listed for a full inventory; its key size, its mode and how it is used are not judged"
 
+// These are the reasons of a call that uses a method when the code does not say
+// which one, or gives a name that is not known here. It is in the list so that a person can look there.
+const (
+	KeyReason       = "the key says which method this is, and the code does not; look at the keys that are used here"
+	ChosenReason    = "the method is chosen while the program runs; look at where its name comes from"
+	OtherNameReason = "the code gives a name that this version does not know; look up which method it is"
+)
+
+// MethodNotNamed says if a finding is such a call.
+func MethodNotNamed(item Observation) bool { return item.Kind == Inventory && item.Algorithm == "" }
+
 // Signs says if a finding is about signatures only.
 func Signs(item Observation) bool {
 	switch item.Parameter {

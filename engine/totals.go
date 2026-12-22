@@ -13,7 +13,8 @@ type Totals struct {
 	Libraries  int `json:"libraries"`             // Entries of dependency files, and packages in an image.
 	Named      int `json:"only_named"`            // With --count-names they count too.
 	Inventory  int `json:"for_the_inventory"`
-	NotCounted int `json:"not_counted"` // In tests, examples and copied libraries, or ignored.
+	Open       int `json:"method_not_in_code"` // Calls whose key or whose value says the method.
+	NotCounted int `json:"not_counted"`        // In tests, examples and copied libraries, or ignored.
 }
 
 // Totals counts the findings of a check of files.
@@ -24,6 +25,8 @@ func (r *Run) Totals() Totals {
 		switch {
 		case item.Kind == Named && plain:
 			out.Named++
+		case MethodNotNamed(item) && plain:
+			out.Open++
 		case item.Kind == Inventory && plain:
 			out.Inventory++
 		case !r.Counts(item):

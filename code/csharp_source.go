@@ -14,6 +14,8 @@ import (
 const (
 	dotnet       = "System.Security.Cryptography"
 	bouncyCastle = "Org.BouncyCastle"
+
+	identityTokens = "Microsoft.IdentityModel.Tokens"
 )
 
 // A csharpClass is a class of .NET or Bouncy Castle whose calls name a method.

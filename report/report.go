@@ -72,11 +72,13 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		// that it is in use. Here it gets its own part, so it is not taken for a
 		// risk. What could not be read follows the unknown part. What does not
 		// count comes last.
-		const weakToday, quantum, newMethod, named, inventory, notCounted = "weak today", "at risk from quantum", "new_method", "named, not seen in use", "also used, for a full inventory", "not counted"
+		const weakToday, quantum, newMethod, named, inventory, open, notCounted = "weak today", "at risk from quantum", "new_method", "named, not seen in use", "also used, for a full inventory", "used, but the method is not clear from the code", "not counted"
 		part := func(observation engine.Observation) string {
 			switch {
 			case observation.Kind == engine.Named && !observation.Ignored && observation.Context == "" && !run.CountNames:
 				return named
+			case engine.MethodNotNamed(observation) && !observation.Ignored && observation.Context == "":
+				return open
 			case observation.Kind == engine.Inventory && !observation.Ignored && observation.Context == "":
 				return inventory
 			case !run.Counts(observation):
@@ -94,7 +96,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		for _, observation := range run.Observations {
 			used[part(observation)] = true
 		}
-		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, named, inventory, notCounted} {
+		for _, verdict := range []string{engine.Ready, weakToday, quantum, newMethod, engine.Unknown, named, inventory, open, notCounted} {
 			if !used[verdict] {
 				continue
 			}
@@ -107,6 +109,9 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			}
 			if verdict == inventory {
 				fmt.Fprintf(&output, "  Methods such as AES and SHA-256. They do not change the exit code. This check does not judge their key size, mode or use.\n")
+			}
+			if verdict == open {
+				fmt.Fprintf(&output, "  Each line says why. For a full list, a person has to look at these places. They do not change the exit code.\n")
 			}
 			for _, observation := range run.Observations {
 				if part(observation) == verdict {
@@ -150,7 +155,7 @@ func totalWords(totals engine.Totals) string {
 		name  string
 	}{
 		{totals.Calls, "used in code"}, {totals.Files, "in files and settings"}, {totals.Libraries, "libraries"},
-		{totals.Named, "only named"}, {totals.Inventory, "for the inventory"}, {totals.NotCounted, "not counted"},
+		{totals.Named, "only named"}, {totals.Inventory, "for the inventory"}, {totals.Open, "with an unclear method"}, {totals.NotCounted, "not counted"},
 	} {
 		if kind.count != 0 {
 			words = append(words, fmt.Sprintf("%d %s", kind.count, kind.name))
@@ -216,6 +221,9 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	reason := " · " + observation.Reason
 	if observation.Kind == engine.Inventory {
 		reason = "" // The part says it once for all of them.
+		if engine.MethodNotNamed(observation) {
+			reason = " · " + observation.Reason
+		}
 		if observation.Mode != "" {
 			purpose += " · " + strings.ToUpper(observation.Mode)
 		}

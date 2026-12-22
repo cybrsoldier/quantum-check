@@ -18,6 +18,13 @@ func (r sourceRule) in(mode string) sourceRule {
 	return r
 }
 
+// wrapping marks a call such as Hash(SHA256()) or new RsaSecurityKey(
+// RSA.Create(2048)), where a call inside says it all.
+func (r sourceRule) wrapping() sourceRule {
+	r.wraps = true
+	return r
+}
+
 // A listedClass is a class with the calls on it. An empty member stands for
 // new Class(...).
 type listedClass struct {
@@ -63,8 +70,14 @@ var csharpInventory = []listedClass{
 	{"RC2CryptoServiceProvider", "", weakCipher("RC2")},
 }
 
-// bouncyInventory has the same for the classes of Bouncy Castle.
+// bouncyInventory has the same for the classes of Bouncy Castle and of the
+// token library of .NET.
 var bouncyInventory = []csharpClass{
+	{identityTokens, "RsaSecurityKey", "", atRisk("RSA", "", "", "").loaded().wrapping()},
+	{identityTokens, "ECDsaSecurityKey", "", atRisk("ECC", "", "", "").loaded().wrapping()},
+	{identityTokens, "SymmetricSecurityKey", "", listed("HMAC", engine.KeyLoading)},
+	{identityTokens, "X509SecurityKey", "", byKey(engine.KeyLoading)},
+	{identityTokens, "JsonWebKey", "Create", byKey(engine.KeyLoading)},
 	{bouncyCastle + ".Crypto.Digests", "MD5Digest", "", hashRule("MD5")},
 	{bouncyCastle + ".Crypto.Digests", "Sha1Digest", "", hashRule("SHA-1")},
 	{bouncyCastle + ".Crypto.Digests", "Sha224Digest", "", listed("SHA-224", "hash")},
@@ -222,7 +235,51 @@ func addPythonInventory(calls map[string]sourceRule) {
 		add(library+"Protocol.KDF.", "scrypt", listed("scrypt", "key_derivation"))
 	}
 
+	// The method is in the key, or in a call or a name that is given.
+	add(pythonPrimitives+"serialization.", "load_pem_private_key load_pem_public_key load_der_private_key load_der_public_key "+
+		"load_ssh_private_key load_ssh_public_key load_ssh_public_identity pkcs12.load_key_and_certificates pkcs12.load_pkcs12", byKey(engine.KeyLoading))
+	add("OpenSSL.crypto.", "load_privatekey load_publickey", byKey(engine.KeyLoading))
+	add("OpenSSL.crypto.", "sign verify", byKey("signature"))
+	add(pythonPrimitives, "hashes.Hash", chosen("hash").wrapping())
+	add(pythonPrimitives, "ciphers.Cipher", chosen("encryption").wrapping())
+	add("hashlib.", "new file_digest", chosen("hash"))
+	add("bcrypt.", "checkpw", listed("bcrypt", "key_derivation"))
+	for name, size := range pythonCurves {
+		calls[pythonAsymmetric+"ec."+name] = curveNamed(size.name, size.bits)
+	}
+
+	// PyNaCl.
+	add("nacl.signing.", "SigningKey.generate", atRisk("Ed25519", "", "key_generation", jsKeyGeneration))
+	add("nacl.signing.", "SigningKey VerifyKey", atRisk("Ed25519", "", "signature", classicalSignature).loading())
+	add("nacl.public.", "PrivateKey.generate", atRisk("X25519", "", "key_generation", jsKeyGeneration))
+	add("nacl.public.", "PrivateKey PublicKey", atRisk("X25519", "", engine.KeyLoading, classicalKeyLoaded))
+	add("nacl.public.", "Box SealedBox", atRisk("X25519", "", "key_establishment", classicalAgreement))
+	add("nacl.secret.", "SecretBox", listed("XSalsa20-Poly1305", "encryption"))
+	add("nacl.secret.", "Aead", listed("XChaCha20-Poly1305", "encryption"))
+	add("nacl.hash.", "sha256", listed("SHA-256", "hash"))
+	add("nacl.hash.", "sha512", listed("SHA-512", "hash"))
+	add("nacl.hash.", "blake2b", listed("BLAKE2b", "hash"))
+
 	// Keys that are read and not made.
+	for _, library := range []string{"Crypto.", "Cryptodome."} {
+		add(library+"PublicKey.", "RSA.import_key RSA.importKey RSA.construct", atRisk("RSA", "", "", "").loaded())
+		add(library+"PublicKey.", "DSA.import_key DSA.importKey DSA.construct", atRisk("DSA", "", "", "").loaded())
+		add(library+"PublicKey.", "ECC.import_key ECC.construct", atRisk("ECC", "", engine.KeyLoading, classicalKeyLoaded))
+		add(library+"Signature.", "DSS.new eddsa.new", byKey("signature"))
+	}
+	add("rsa.", "PrivateKey PublicKey PrivateKey.load_pkcs1 PublicKey.load_pkcs1 PublicKey.load_pkcs1_openssl_pem PublicKey.load_pkcs1_openssl_der",
+		atRisk("RSA", "", "", "").loaded())
+	add("rsa.", "sign verify sign_hash", atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1))
+	add("rsa.", "encrypt decrypt", atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1))
+	add("ecdsa.", "SigningKey.from_pem SigningKey.from_der SigningKey.from_string SigningKey.from_secret_exponent "+
+		"VerifyingKey.from_pem VerifyingKey.from_der VerifyingKey.from_string VerifyingKey.from_public_point", atRisk("ECC", "", "", "").loaded())
+	add("paramiko.", "RSAKey RSAKey.from_private_key RSAKey.from_private_key_file", atRisk("RSA", "", "", "").loaded())
+	add("paramiko.", "ECDSAKey ECDSAKey.from_private_key ECDSAKey.from_private_key_file", atRisk("ECC", "", "", "").loaded())
+	add("paramiko.", "Ed25519Key Ed25519Key.from_private_key Ed25519Key.from_private_key_file", atRisk("Ed25519", "", "", "").loaded())
+	add("paramiko.", "PKey.from_path PKey.from_private_key PKey.from_private_key_file PKey.from_type_string", byKey(engine.KeyLoading))
+	add(pythonAsymmetric, "dh.DHPublicNumbers dh.DHPrivateNumbers", diffieHellman(0))
+	add(pythonAsymmetric, "dsa.DSAPublicNumbers dsa.DSAPrivateNumbers dsa.DSAParameterNumbers", atRisk("DSA", "", "", "").loaded())
+	add(pythonAsymmetric, "dsa.generate_parameters", atRisk("DSA", "", "key_generation", jsKeyGeneration))
 	add(pythonAsymmetric, "rsa.RSAPublicNumbers rsa.RSAPrivateNumbers", atRisk("RSA", "", "", "").loaded())
 	add(pythonAsymmetric, "ec.EllipticCurvePublicNumbers ec.EllipticCurvePrivateNumbers ec.derive_private_key ec.EllipticCurvePublicKey.from_encoded_point",
 		atRisk("ECC", "", engine.KeyLoading, classicalKeyLoaded))
@@ -259,4 +316,16 @@ func modeNamed(text string) string {
 		return strings.ToLower(mode)
 	}
 	return ""
+}
+
+type curveSize struct {
+	name string
+	bits int
+}
+
+// pythonCurves are the curves of cryptography that are classes.
+var pythonCurves = map[string]curveSize{
+	"SECP192R1": {"P-192", 192}, "SECP224R1": {"P-224", 224}, "SECP256R1": {"P-256", 256}, "SECP384R1": {"P-384", 384}, "SECP521R1": {"P-521", 521},
+	"SECP256K1": {"secp256k1", 256}, "BrainpoolP256R1": {"brainpoolP256r1", 256}, "BrainpoolP384R1": {"brainpoolP384r1", 384},
+	"BrainpoolP512R1": {"brainpoolP512r1", 512},
 }

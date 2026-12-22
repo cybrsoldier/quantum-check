@@ -79,7 +79,7 @@ var ruleLanguages = func() map[string]ruleLanguage {
 	script := ruleLanguage{syntax: "typescript",
 		builtIn: func(call string) bool {
 			method, node := strings.CutPrefix(call, "crypto.")
-			return node && wantedCalls["typescript"][method] || strings.HasPrefix(call, "module:@noble/post-quantum")
+			return node && nodeCalls[method] || scriptMade[scriptPath(call)].result == engine.AtRisk || strings.HasPrefix(call, "module:@noble/post-quantum")
 		},
 		key: func(library, call string) string {
 			if isNodeCrypto(library) {
@@ -87,19 +87,21 @@ var ruleLanguages = func() map[string]ruleLanguage {
 			}
 			return "module:" + call
 		}}
+	// A finding that counts as a risk stays one, whatever a file says.
+	counts := func(rule sourceRule) bool { return rule.result == engine.AtRisk || rule.reason == newMethodNamed }
 	return map[string]ruleLanguage{
-		"python": {syntax: "python", key: asWritten, whole: true, builtIn: func(call string) bool { return pythonJudged[call] }},
+		"python": {syntax: "python", key: asWritten, whole: true, builtIn: func(call string) bool { return pythonJudged[call] || counts(pythonCalls[call]) }},
 		"java": {syntax: "java", key: asWritten, first: true, builtIn: func(call string) bool {
 			owner, found := strings.CutSuffix(call, ".getInstance")
-			return found && javaClasses[owner]
+			return found && javaClasses[owner] || counts(javaMade[call])
 		}},
-		"csharp": {syntax: "csharp", key: asWritten, first: true, builtIn: func(call string) bool { return csharpJudged[call] }},
+		"csharp": {syntax: "csharp", key: asWritten, first: true, builtIn: func(call string) bool { return csharpJudged[call] || counts(csharpCalls[call]) }},
 		"rust": {syntax: "rust", first: true, whole: true, builtIn: func(call string) bool { _, known := rustCalls[call]; return known },
 			key: func(_, call string) string { return strings.ReplaceAll(call, "::", ".") }},
 		"go": {syntax: "go", key: asWritten, builtIn: func(call string) bool {
 			_, known := goCalls[call]
 			end := strings.LastIndexByte(call, '.')
-			return known || end > 0 && goCrypto[call[:end]] != ""
+			return known || end > 0 && goCrypto[call[:end]] != "" || counts(goInventory[call])
 		}},
 		"javascript": script,
 		"typescript": script,

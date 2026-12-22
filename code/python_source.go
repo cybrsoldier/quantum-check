@@ -3,6 +3,7 @@
 package code
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -94,6 +95,13 @@ var pythonModules = func() map[string]bool {
 // foundByName are the calls that the match by text finds, as in hashlib.md5(x).
 var foundByName = wordSet("hashlib.md5 hashlib.sha1 hashlib.sha256 hashlib.sha512")
 
+// pythonCurvePlace is where these calls take their curve.
+var pythonCurvePlace = map[string]int{
+	pythonAsymmetric + "ec.EllipticCurvePublicKey.from_encoded_point": 0,
+	pythonAsymmetric + "ec.derive_private_key":                        1,
+	pythonAsymmetric + "ec.EllipticCurvePublicNumbers":                2,
+}
+
 func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 	rule, known := pythonCalls[path]
 	if !known {
@@ -108,6 +116,23 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 		}
 		if rule, known = postQuantumMethod(arguments[0].text); !known {
 			return nil
+		}
+	}
+	if strings.HasPrefix(path, "hashlib.") && rule.open() {
+		// hashlib.new("sha3_256", data), and hashlib.file_digest(file, "sha256").
+		name, place := "name", 0
+		if path == "hashlib.file_digest" {
+			name, place = "digest", 1
+		}
+		text, plain := argument(arguments, name, place)
+		if quoted := slices.ContainsFunc(arguments, func(one sourceArgument) bool { return one.quoted && one.text == text }); !plain || !quoted && !strings.HasPrefix(text, "hashlib.") {
+			return []sourceRule{rule}
+		}
+		return orOtherName(hashNamed(strings.ToUpper(strings.ReplaceAll(strings.TrimPrefix(text, "hashlib."), "_", "-"))), "hash")
+	}
+	if place, takes := pythonCurvePlace[path]; takes {
+		if text, plain := argument(arguments, "curve", place); plain {
+			rule.parameter, rule.bits = pythonCurve(text)
 		}
 	}
 	if strings.HasPrefix(path, "hmac.") {

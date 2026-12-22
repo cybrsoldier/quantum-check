@@ -21,7 +21,7 @@ func (s *boundSource) javaImport() bool {
 		return true
 	}
 	// This class comes before one from import java.security.*.
-	if !javaClasses[path] && (javaClasses["java.security."+name] || javaClasses["javax.crypto."+name]) {
+	if !javaLibrary(path) && !s.library(path) && javaShort[name] {
 		s.hidden[name] = true
 	}
 	s.bind(name, path)
@@ -119,7 +119,7 @@ func (javaNames) see(s *boundSource, token sourceToken, at place) {
 	}
 	switch at.last {
 	case "class", "interface", "enum", "record":
-		if javaClasses["java.security."+at.word] || javaClasses["javax.crypto."+at.word] {
+		if javaShort[at.word] {
 			s.hidden[at.word] = true
 		}
 	}

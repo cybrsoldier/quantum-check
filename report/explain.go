@@ -54,6 +54,8 @@ func Explain(item engine.Observation) Explanation {
 		explained.Why = append(explained.Why, "A large quantum computer could break it. Data that is recorded today could be read later.")
 	}
 	switch {
+	case engine.MethodNotNamed(item):
+		explained.Why = append(explained.Why, "The code uses a method here, and it is not clear which one. It does not count. For a full list, find out which keys or names this place is given.")
 	case item.Kind == engine.Inventory:
 		explained.Why = append(explained.Why, "It is there so that the list of what the code uses is full. It does not count, and there is nothing to do.")
 	case item.Kind == engine.Named:

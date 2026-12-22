@@ -8,6 +8,23 @@ We ran Quantum Check on well known open source projects and compared the results
 
 Use it as a fast first look, not as proof that nothing is left.
 
+## Direct calls of libraries, after version 0.10.0
+
+The version after 0.10.0 lists many more calls of cryptographic libraries in Python, Go, Java, JavaScript and TypeScript. We took 12 projects that the tool had not seen: PyJWT, pyHanko, community.crypto, golang-jwt, cert-manager, age, java-jwt, PDFBox, webauthn4j, ssh2, node-oidc-provider and SimpleWebAuthn. An AI reader that had not seen the results of the tool read 56 files picked at random, and wrote down 51 calls that are made on the name of a library, such as `hashlib.new(name)`.
+
+| Version | Calls shown | Of these, with the name of the method |
+| --- | --- | --- |
+| 0.10.0 | 12 of 51 | 9 |
+| The new one, before any correction | 34 of 51 | 20 |
+
+For the other 14 calls the report says that a person has to look there, because the method is not clear from the code.
+
+- The reader left 34 more places open, such as `padding.PSS()`, because our question did not settle if they count. They are not in these numbers.
+- This is a small sample. The Java files in it had no such call, so it says nothing about Java.
+- The 51 calls do not include later steps on an object, as in `key.sign(data)`. The new version showed 14 of the 37 that the reader wrote down.
+- We added some libraries after this count. The new version now shows 40 of the 51, but it has seen these files, so 34 is the figure to trust.
+- On the 12 projects and 16 others, every line that 0.10.0 reported is still reported with the same method.
+
 ## Second check, version 0.9.0
 
 A version just before the release reported 1,346 findings, 662 of them in tests and examples.

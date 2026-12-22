@@ -175,6 +175,20 @@ func webMethod(call, text string, argument int) (sourceRule, bool) {
 		rule = atRisk("X25519", "", "key_establishment", classicalAgreement)
 	case "X448":
 		rule = atRisk("ECC", "x448", "key_establishment", classicalAgreement)
+	case "SHA-256", "SHA-384", "SHA-512", "SHA3-256", "SHA3-384", "SHA3-512", "CSHAKE128", "CSHAKE256", "TURBOSHAKE128", "TURBOSHAKE256":
+		return listed(name, "hash"), purpose == "digest"
+	case "AES-GCM", "AES-CBC", "AES-CTR", "AES-OCB", "AES-KW":
+		rule = listed("AES", "encryption").in(strings.ToLower(name[4:]))
+		if name == "AES-KW" {
+			rule = listed("AES", "key_wrap")
+		}
+		return webListed(rule, purpose), purpose != "digest"
+	case "CHACHA20-POLY1305":
+		return webListed(listed("ChaCha20-Poly1305", "encryption"), purpose), purpose != "digest"
+	case "HMAC":
+		return webListed(listed("HMAC", "mac"), purpose), purpose != "digest"
+	case "PBKDF2", "HKDF":
+		return webListed(listed(name, "key_derivation"), purpose), purpose != "digest"
 	case "SHA-1":
 		switch {
 		case purpose == "digest":
@@ -201,6 +215,15 @@ func webMethod(call, text string, argument int) (sourceRule, bool) {
 		return rule.loading(), true
 	}
 	return rule, true
+}
+
+// webListed gives a method of the list the purpose of a call that makes or
+// reads a key.
+func webListed(rule sourceRule, purpose string) sourceRule {
+	if purpose == "key_generation" || purpose == engine.KeyLoading {
+		rule.purpose = purpose
+	}
+	return rule
 }
 
 // plainNames are the names that say by themselves which method they mean. They
@@ -302,6 +325,8 @@ type nameBracket struct {
 	makes    bool // PrivateKey::random of the crate ssh-key makes a key.
 	signs    bool // newSignatureMethod of Java's XML signatures.
 	hash     int  // The SHA-1 in it, plus one.
+	opened   int  // Where the name of a call of Web Crypto is, plus one.
+	before   int  // How many methods were there before it.
 }
 
 // startsStatement are words that no type has in it, so a type that had no
@@ -480,7 +505,7 @@ func methodKey(key string) bool {
 
 // Every name above has one of these parts.
 var nameParts = func() (parts [][]byte) {
-	for _, part := range strings.Fields("256 384 512 224 25519 448 sha1 SHA1 sha-1 SHA-1 md5 MD5 dsa DSA Dsa rsa RSA kem KEM Kem yber YBER ilithium ILITHIUM phincs PHINCS ecdh ECDH dss diffie sntrup OAEP Rsa") {
+	for _, part := range strings.Fields("256 384 512 224 25519 448 sha1 SHA1 sha-1 SHA-1 md5 MD5 dsa DSA Dsa rsa RSA kem KEM Kem yber YBER ilithium ILITHIUM phincs PHINCS ecdh ECDH dss diffie sntrup OAEP Rsa subtle") {
 		parts = append(parts, []byte(part))
 	}
 	return parts
@@ -489,7 +514,7 @@ var nameParts = func() (parts [][]byte) {
 // namedMethods reads the names in a source file. The findings of the other
 // rules are given, so that no line shows one method twice. The uses come
 // first, and then each other name once.
-func namedMethods(ctx context.Context, content []byte, language string, known []engine.Observation) (uses, names []engine.Observation) {
+func namedMethods(ctx context.Context, content []byte, language string, known []engine.Observation, limit int) (uses, names []engine.Observation) {
 	if !slices.ContainsFunc(nameParts, func(part []byte) bool { return bytes.Contains(content, part) }) {
 		return nil, nil // Most files, and quicker than reading them again.
 	}
@@ -505,7 +530,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 	var found []namedMethod
 	library := false
 	open := []nameBracket{{}}
-	more := 0
+	more, opens := 0, 0
 	last, lastWhole, before := "", "", ""
 	importing, declares, looping := false, false, false
 	sshKeys := language == "rust" && (bytes.Contains(content, []byte("ssh_key")) || bytes.Contains(content, []byte("russh")))
@@ -595,7 +620,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 						}
 					}
 					found = append(found, namedMethod{start: token.start, text: text, rule: rule, used: true})
-					if here.first == 0 && rule.algorithm != "SHA-1" {
+					if here.first == 0 && rule.algorithm != "SHA-1" && !rule.listed() {
 						here.first = len(found)
 						applyWeb(found, here)
 					}
@@ -653,6 +678,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				switch {
 				case language == "typescript" && webCalls[last] != "" && strings.HasSuffix(strings.TrimSuffix(lastWhole, "."+last), "subtle"):
 					next.call, next.web = last, true
+					next.opened, next.before = previous.start+1, len(found)
 				case jwtCalls[last]:
 					next.call, next.web = last, false
 				default:
@@ -671,6 +697,11 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			} else if len(open) > 1 {
 				inner := open[len(open)-1]
 				open = open[:len(open)-1]
+				if inner.opened != 0 && len(found) == inner.before && opens <= limit {
+					opens++
+					// The method is a variable: subtle.sign(algorithm, key, data).
+					found = append(found, namedMethod{start: inner.opened - 1, rule: chosen(webPurpose(inner.call)), used: true})
+				}
 				if outer := &open[len(open)-1]; outer.arms && token.kind == '}' && language == "rust" && c.startsArm() {
 					outer.pattern, outer.maps = true, false // An arm that is a block needs no comma.
 				}
@@ -780,6 +811,12 @@ func finishNames(ctx context.Context, content []byte, language string, found []n
 			}
 		}
 	}
+	// HMAC with SHA-1 is one method and not two.
+	old := map[int]bool{}
+	for _, item := range uses {
+		old[item.Line] = old[item.Line] || item.Purpose == "mac" && item.Algorithm == "SHA-1"
+	}
+	uses = slices.DeleteFunc(uses, func(item engine.Observation) bool { return item.Algorithm == "HMAC" && old[item.Line] })
 	for _, item := range uses {
 		seen[method{item.Line, item.Algorithm}] = true
 	}
