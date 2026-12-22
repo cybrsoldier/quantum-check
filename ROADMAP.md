@@ -4,11 +4,27 @@ This is what we plan to build next. Plans can change, and there are no dates. To
 
 ## Next
 
+### More guides for changes
+
+Guides for C#, Rust, PHP and C, in the same form as [those for other languages](fixes): what to change, how to test it and how to undo it.
+
+### Kotlin
+
+Reading Kotlin source code. Today the report only says that such files are there.
+
 ### Step by step guides on the website
 
 Guides that walk through common tasks from start to end, such as checking your first project, reading the report, adding the check to a pipeline, and making the changes it suggests.
 
 ## Done
+
+### A skill for AI coding tools
+
+A text that teaches an AI coding tool to check a project, explain the list and make one change at a time after your yes. See [The skill](docs/mcp.md#the-skill). It is part of version 0.13.0 and later.
+
+### Official dates and a badge
+
+`--dates` compares your findings with the dates that NIST, the IETF, the European Union and the United Kingdom have published, and `--badge` saves a small picture with the counts. Both are part of version 0.13.0 and later.
 
 ### A server for AI coding tools
 

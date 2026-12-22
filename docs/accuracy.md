@@ -8,6 +8,22 @@ We ran Quantum Check on well known open source projects and compared the results
 
 Use it as a fast first look, not as proof that nothing is left.
 
+## What it cannot tell you
+
+- **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
+- **A compiled program shows less than its source code.** Names that are put together while it runs, scrambled code and native code made from Java or .NET are not visible. [What it can see](using.md#check-software-without-its-source-code)
+- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. In Java it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
+- **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
+- **A `ready` website is about that one connection.** It says nothing about the servers behind it.
+- **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
+- **It can point at code nobody uses.** It sees the code, not what runs.
+- **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
+- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found only in some languages.
+- **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, the Rust crates of RustCrypto, aws-lc-rs, pqcrypto and liboqs, and the main parts of CIRCL.
+- **A suggested replacement is a starting point.** It follows the published standards, but it does not know your system, your partners or the rules you must follow.
+- **It decides what is test code by names.** A folder named `test` or `examples` that holds real code is not counted. Below `src/main`, and in Java and Kotlin package folders such as `com/example/app`, folder names like these are part of your product, so findings there count. Use `--include-tests` for a project where they still hold real code.
+- **An expired certificate is not `at_risk`.** The report gives the date and a next step. Many projects keep old certificates for tests, so you decide which ones matter.
+
 ## Measure it yourself
 
 [The accuracy folder](../accuracy) has 100 small files with 653 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<title id="t">Quantum Check in four steps</title>
+<desc id="d">A terminal with the made up bookshop Pebble Books. 1 The check finds legacy TLS in server/nginx.conf and RSA in two files. 2 The guide for nginx says which line to change. 3 The line is changed. 4 The second check says that the old TLS is gone and nothing is new.</desc>
+<style>.s{fill:#9fb0c0}.t{fill:#eaf0f7}.w{fill:#ff9a90}.q{fill:#f0b660}.g{fill:#6fdc9a}.c{fill:#36c6f4}.scene{opacity:0}.scene.one{opacity:1}@media (prefers-reduced-motion:no-preference){.scene{animation:show 22s infinite}.n1{animation-delay:0s}.n2{animation-delay:-16.5s}.n3{animation-delay:-11s}.n4{animation-delay:-5.5s}}@keyframes show{0%,23.5%{opacity:1}25%,98.5%{opacity:0}100%{opacity:1}}</style>
+<rect x="1" y="1" width="878" height="418" rx="14" fill="#111823" stroke="#2a3646" stroke-width="2"/>
+<circle cx="40" cy="38" r="13" fill="#2a3646"/><text x="40" y="43.5" font-size="15" font-weight="700" text-anchor="middle" class="s">1</text><text x="62" y="43.5" font-size="16" font-weight="600" class="s">Check</text>
+<circle cx="250" cy="38" r="13" fill="#2a3646"/><text x="250" y="43.5" font-size="15" font-weight="700" text-anchor="middle" class="s">2</text><text x="272" y="43.5" font-size="16" font-weight="600" class="s">Read the guide</text>
+<circle cx="460" cy="38" r="13" fill="#2a3646"/><text x="460" y="43.5" font-size="15" font-weight="700" text-anchor="middle" class="s">3</text><text x="482" y="43.5" font-size="16" font-weight="600" class="s">Change it</text>
+<circle cx="670" cy="38" r="13" fill="#2a3646"/><text x="670" y="43.5" font-size="15" font-weight="700" text-anchor="middle" class="s">4</text><text x="692" y="43.5" font-size="16" font-weight="600" class="s">Check again</text>
+<path d="M1 74h878" stroke="#2a3646" stroke-width="2"/>
+<g class="scene n1 one">
+<path d="M22 20h202v40h-202z" fill="#111823"/><circle cx="40" cy="38" r="13" fill="#36c6f4"/><text x="40" y="43.5" font-size="15" font-weight="800" text-anchor="middle" fill="#111823">1</text><text x="62" y="43.5" font-size="16" font-weight="700" class="t">Check</text><path d="M24 74h198" stroke="#36c6f4" stroke-width="4"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">quantum-check code --show-paths ./pebble-books</tspan></text>
+<text x="28" y="150" class="s">Found: 3 used in code · 3 in files and settings · 1 for the inventory</text>
+<text x="28" y="188" class="w">weak today</text>
+<text x="47.2" y="213" class="t">server/nginx.conf:4 · legacy TLS</text>
+<text x="28" y="251" class="q">at risk from quantum</text>
+<text x="47.2" y="276" class="t">api/receipts.py:4 · RSA</text>
+<text x="47.2" y="301" class="t">web/login.js:4 · RSA</text>
+</g>
+<text x="28" y="396" font-size="17" font-weight="600" class="c">The file and the line of each place.</text></g>
+<g class="scene n2">
+<path d="M232 20h202v40h-202z" fill="#111823"/><circle cx="250" cy="38" r="13" fill="#36c6f4"/><text x="250" y="43.5" font-size="15" font-weight="800" text-anchor="middle" fill="#111823">2</text><text x="272" y="43.5" font-size="16" font-weight="700" class="t">Read the guide</text><path d="M234 74h198" stroke="#36c6f4" stroke-width="4"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">quantum-check fix nginx</tspan></text>
+<text x="28" y="150" class="t"># nginx: post quantum key exchange on, old TLS off</text>
+<text x="28" y="188" class="s">**1. Turn TLS 1.0 and 1.1 off.** Put this line in the `http` part</text>
+<text x="28" y="226" class="g">ssl_protocols TLSv1.2 TLSv1.3;</text>
+<text x="28" y="264" class="s">## Test</text>
+<text x="28" y="289" class="s">nginx -t &amp;&amp; nginx -s reload</text>
+</g>
+<text x="28" y="396" font-size="17" font-weight="600" class="c">What to change, how to test it and how to undo it.</text></g>
+<g class="scene n3">
+<path d="M442 20h202v40h-202z" fill="#111823"/><circle cx="460" cy="38" r="13" fill="#36c6f4"/><text x="460" y="43.5" font-size="15" font-weight="800" text-anchor="middle" fill="#111823">3</text><text x="482" y="43.5" font-size="16" font-weight="700" class="t">Change it</text><path d="M444 74h198" stroke="#36c6f4" stroke-width="4"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">edit server/nginx.conf</tspan></text>
+<text x="47.2" y="150" class="s">listen 443 ssl;</text>
+<text x="47.2" y="175" class="s">server_name books.example;</text>
+<text x="28" y="200" class="w">- ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;</text>
+<text x="28" y="225" class="g">+ ssl_protocols TLSv1.2 TLSv1.3;</text>
+</g>
+<text x="28" y="396" font-size="17" font-weight="600" class="c">You decide. The tool never changes your files.</text></g>
+<g class="scene n4">
+<path d="M652 20h202v40h-202z" fill="#111823"/><circle cx="670" cy="38" r="13" fill="#36c6f4"/><text x="670" y="43.5" font-size="15" font-weight="800" text-anchor="middle" fill="#111823">4</text><text x="692" y="43.5" font-size="16" font-weight="700" class="t">Check again</text><path d="M654 74h198" stroke="#36c6f4" stroke-width="4"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">quantum-check diff before.json after.json</tspan></text>
+<text x="28" y="150" class="t">new: 0</text>
+<text x="28" y="188" class="t">changed: 0</text>
+<text x="28" y="226" class="g">gone: 1</text>
+<text x="47.2" y="251" class="t">server/nginx.conf:4 · legacy TLS</text>
+<text x="28" y="289" class="s">the same: 6</text>
+</g>
+<text x="28" y="396" font-size="17" font-weight="600" class="c">One place less. RSA is next on the list.</text></g>
+</svg>

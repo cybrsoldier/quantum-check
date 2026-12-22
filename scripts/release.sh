@@ -14,7 +14,7 @@ grep -q "^      \"version\": \"$version\",$" .claude-plugin/marketplace.json || 
   echo "Set the version to \"$version\" in .claude-plugin/marketplace.json first." >&2
   exit 1
 }
-for file in docs/mcp.md; do
+for file in README.md docs/mcp.md; do
   grep -q "cybrsoldier/quantum-check#v$version " "$file" || {
     echo "Set the version of the skill to \"$version\" in $file first." >&2
     exit 1
@@ -34,7 +34,7 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; d
   if [ "$os" = windows ]; then program=quantum-check.exe; fi
   mkdir "dist/$name"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "dist/$name/$program" ./cmd/quantum-check
-  cp -R README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md SECURITY.md CONTRIBUTING.md licenses docs examples skills "dist/$name/"
+  cp -R README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md SECURITY.md CONTRIBUTING.md CODE_OF_CONDUCT.md licenses docs examples skills "dist/$name/"
   mkdir "dist/$name/fixes"
   cp fixes/*.md "dist/$name/fixes/"
   if [ "$os" = windows ]; then
