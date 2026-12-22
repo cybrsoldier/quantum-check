@@ -435,3 +435,31 @@ func TestLoginReports(t *testing.T) {
 		})
 	}
 }
+
+// slowToClose waits between the goodbye and the end of a connection, so the
+// server has the time to end its page in between.
+type slowToClose struct{ net.Conn }
+
+func (c slowToClose) Close() error {
+	time.Sleep(100 * time.Millisecond)
+	return c.Conn.Close()
+}
+
+// TestLoginPageCutByTime has a server that ends its page as soon as the check
+// gives up. Half a page can then look like a whole one.
+func TestLoginPageCutByTime(t *testing.T) {
+	p, transport := startProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{"))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	dial := transport.dial
+	transport.dial = func(ctx context.Context, kind, address string) (net.Conn, error) {
+		conn, err := dial(ctx, kind, address)
+		return slowToClose{conn}, err
+	}
+	run, err := checkLogin(t, "https://login.example.com", transport, LoginOptions{AnswerTimeout: 200 * time.Millisecond})
+	if err != nil || !strings.Contains(loginGap(run), "did not answer in time") || len(p.asked()) != 1 || run.Status(false) != 2 {
+		t.Errorf("%v, gap %q, %d requests", err, loginGap(run), len(p.asked()))
+	}
+}
