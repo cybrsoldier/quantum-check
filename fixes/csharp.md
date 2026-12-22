@@ -35,7 +35,7 @@ Also remove `SslProtocols.Tls` and `SslProtocols.Tls11`. They are weak today.
 
 If your program stands behind IIS, nginx or a load balancer, the key exchange with visitors happens there.
 
-This protects what someone records today and wants to read later. The certificate stays as it is. When the other side does not know the new method, the connection still works, with the old key exchange.
+This protects what someone records today and wants to read later. The certificate stays as it is. When the other side does not know the new method, the connection normally still works, with the old key exchange. A few old servers and firewalls fail because the first message is larger, so test the ones that you depend on.
 
 **Your own data.** This makes keys and agrees on a secret with the classes in `System.Security.Cryptography`:
 
