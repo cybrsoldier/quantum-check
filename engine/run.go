@@ -371,6 +371,13 @@ func MatchKey(item Observation, path, content string) string {
 	if (algorithm == "DSA" || algorithm == "X25519") && publicMaterial[item.Source] {
 		algorithm = "unknown public key algorithm" // The name before 0.8.0, so that old baselines still match.
 	}
+	switch { // The names up to 0.10.0.
+	case algorithm == "3DES" && item.Source == "go_source":
+		algorithm = "DES"
+	case NewMethod(algorithm) && publicMaterial[item.Source]:
+		algorithm = "unknown public key algorithm"
+		item.Parameter = ""
+	}
 	digest := sha256.New()
 	for _, part := range []string{"quantum-check/v1", item.Source, algorithm, item.Parameter, item.Package, path, content} {
 		digest.Write([]byte(part))
