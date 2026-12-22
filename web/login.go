@@ -181,9 +181,7 @@ func (n network) page(ctx context.Context, address *url.URL, options LoginOption
 		return login.Page{}, errors.New("the answer was packed in a way that this check does not read, although it asks for a plain one")
 	}
 	limited := &io.LimitedReader{R: body, N: options.MaxPageBytes}
-	// A server can end its page at the moment when the time is up, so half a
-	// page can look like a whole one. The time decides, not the end of the page.
-	if out.Body, err = io.ReadAll(limited); err != nil || ctx.Err() != nil {
+	if out.Body, err = io.ReadAll(limited); err != nil {
 		return login.Page{}, late(unread)
 	}
 	if limited.N == 0 {
@@ -192,8 +190,8 @@ func (n network) page(ctx context.Context, address *url.URL, options LoginOption
 		}
 	}
 	if ctx.Err() != nil {
-		// A server can end its page properly when this side ends the connection,
-		// so half a page would look whole.
+		// A server can end its page at the moment when the time is up, so half a
+		// page can look like a whole one. The time decides, not the end of the page.
 		return login.Page{}, late(unread)
 	}
 	return out, nil
