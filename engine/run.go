@@ -19,7 +19,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.13"
+	RuleVersion = "version-three.14"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -27,6 +27,9 @@ var ErrStoppedByUser = errors.New("stopped by the user")
 
 // NewMethodReason marks a finding of such a method whose library is certain.
 const NewMethodReason = "post quantum method found by name; check on the running system that it is in use"
+
+// StatefulReason is the same for LMS and XMSS, whose keys are used up.
+const StatefulReason = "post quantum signature found by name; each signature uses up a part of the key, so check that the program that signs never uses a part twice"
 
 // These reasons say what to do by themselves.
 const (
@@ -85,15 +88,20 @@ func Signs(item Observation) bool {
 // NamesNewMethod says if a finding names a new method, so nobody has to find
 // out what it is.
 func NamesNewMethod(item Observation) bool {
-	return item.Reason == NewMethodReason || item.Reason == HybridSettingReason
+	return item.Reason == NewMethodReason || item.Reason == StatefulReason || item.Reason == HybridSettingReason
 }
 
+// Stateful says if this is a signature method of NIST SP 800-208. A part of its
+// key that signs twice can let others forge signatures. LMS is also the name for
+// HSS, and XMSS for its form with several trees.
+func Stateful(algorithm string) bool { return algorithm == "LMS" || algorithm == "XMSS" }
+
 // NewMethod says if this is a published post quantum standard (FIPS 203, 204
-// and 205), or a TLS key exchange that uses one. Code that names it shows no
+// and 205, and SP 800-208), or a TLS key exchange that uses one. Code that names it shows no
 // risk, and no proof that it is in use either.
 func NewMethod(algorithm string) bool {
 	switch algorithm {
-	case "ML-KEM", "ML-DSA", "SLH-DSA", "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024":
+	case "ML-KEM", "ML-DSA", "SLH-DSA", "LMS", "XMSS", "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024":
 		return true
 	}
 	return false
@@ -374,7 +382,7 @@ func MatchKey(item Observation, path, content string) string {
 	if (algorithm == "DSA" || algorithm == "X25519") && publicMaterial[item.Source] {
 		algorithm = "unknown public key algorithm" // The name before 0.8.0, so that old baselines still match.
 	}
-	switch { // The names up to 0.10.0.
+	switch { // The names up to 0.10.0, and up to 0.11.0 for LMS and XMSS.
 	case algorithm == "3DES" && item.Source == "go_source":
 		algorithm = "DES"
 	case NewMethod(algorithm) && publicMaterial[item.Source]:

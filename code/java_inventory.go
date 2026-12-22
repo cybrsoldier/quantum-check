@@ -95,6 +95,22 @@ var javaMade = func() map[string]sourceRule {
 		add(place, "MLDSAKeyPairGenerator", signs.making())
 		add(place, "MLDSASigner", signs)
 	}
+	// LMS and XMSS moved from a package of their own to the usual ones.
+	lms, xmss, trees := newMethod("LMS", "", "signature"), newMethod("XMSS", "", "signature"), newMethod("XMSS", "MT", "signature")
+	for _, place := range []string{"crypto.generators", "pqc.crypto.lms"} {
+		add(place, "LMSKeyPairGenerator HSSKeyPairGenerator", lms.making())
+	}
+	for _, place := range []string{"crypto.signers", "pqc.crypto.lms"} {
+		add(place, "LMSSigner LMSContextBasedSigner HSSSigner", lms)
+	}
+	for _, place := range []string{"crypto.generators", "pqc.crypto.xmss"} {
+		add(place, "XMSSKeyPairGenerator", xmss.making())
+		add(place, "XMSSMTKeyPairGenerator", trees.making())
+	}
+	for _, place := range []string{"crypto.signers", "pqc.crypto.xmss"} {
+		add(place, "XMSSSigner", xmss)
+		add(place, "XMSSMTSigner", trees)
+	}
 	prime := listed("NTRU Prime", "key_establishment")
 	add("pqc.crypto.ntruprime", "SNTRUPrimeKeyPairGenerator SNTRUPrimeKEMGenerator SNTRUPrimeKEMExtractor", prime)
 

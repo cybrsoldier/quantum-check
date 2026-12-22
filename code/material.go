@@ -283,27 +283,44 @@ func nameNewKey(item *engine.Observation, public []byte) bool {
 		return false
 	}
 	id := key.Method.Algorithm
-	if len(id) != 9 {
-		return false
-	}
 	name := ""
 	switch {
+	case id.Equal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 3, 17}): // RFC 9708 and RFC 9802.
+		name = "HSS"
+	case id.Equal(asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 34}): // RFC 9802.
+		name = "XMSS"
+	case id.Equal(asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 35}):
+		name = "XMSSMT"
+	case len(id) != 9:
+		return false
 	case id[:8].Equal(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3}):
 		name = newSignatureKeys[id[8]]
 	case id[:8].Equal(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4}):
 		name = newAgreementKeys[id[8]]
 	}
 	rule, known := postQuantumMethod(name)
-	known = known && len(key.Method.Parameters.FullBytes) == 0 && key.Key.BitLength == 8*newKeyLength(rule)
+	known = known && len(key.Method.Parameters.FullBytes) == 0 && key.Key.BitLength%8 == 0 && newKeyFits(rule, key.Key.BitLength/8)
 	if known {
 		item.Algorithm, item.Parameter, item.Bits, item.Result, item.Reason = rule.algorithm, rule.parameter, 0, rule.result, rule.reason
 	}
 	return known
 }
 
-// newKeyLength is how many bytes a public key of a new method has: FIPS 203
-// table 3, FIPS 204 table 2 and FIPS 205 table 2.
-func newKeyLength(rule sourceRule) int {
+// newKeyFits says if a public key of a new method can have this many bytes:
+// FIPS 203 table 3, FIPS 204 table 2 and FIPS 205 table 2. A key of HSS is the
+// number of levels, two types, 16 bytes and a hash (RFC 8554, sections 5.3 and
+// 6.1), and one of XMSS is a type and two hashes (RFC 8391, section 4.1.7).
+func newKeyFits(rule sourceRule, length int) bool {
+	switch rule.algorithm {
+	case "LMS":
+		return length == 28+24 || length == 28+32
+	case "XMSS":
+		return length == 4+2*24 || length == 4+2*32 || length == 4+2*64
+	}
+	return length == fixedKeyLength(rule)
+}
+
+func fixedKeyLength(rule sourceRule) int {
 	switch rule.algorithm + " " + rule.parameter {
 	case "ML-KEM 512":
 		return 800

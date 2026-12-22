@@ -183,7 +183,7 @@ func evidenceOf(run *engine.Run) evidence {
 		case item.Purpose == "key_establishment" || step == "agreement" || slices.Contains([]string{"X25519", "DH", "ML-KEM"}, item.Algorithm):
 			out.agreement++
 			out.agreementRisk += risk
-		case item.Purpose == "signature" || item.Purpose == "peer_authentication" || step == "signature" || slices.Contains([]string{"Ed25519", "DSA", "ML-DSA", "SLH-DSA"}, item.Algorithm):
+		case item.Purpose == "signature" || item.Purpose == "peer_authentication" || step == "signature" || slices.Contains([]string{"Ed25519", "DSA", "ML-DSA", "SLH-DSA", "LMS", "XMSS"}, item.Algorithm):
 			out.signature++
 			out.signatureRisk += risk
 		default:

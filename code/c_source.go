@@ -25,6 +25,8 @@ var cHeaders = []struct{ header, library string }{
 	{"mbedtls/", "mbedtls"}, {"psa/", "mbedtls"},
 	{"sodium.h", "sodium"}, {"sodium/", "sodium"},
 	{"oqs/", "oqs"},
+	{"hss.h", "hash-sigs"}, {"hss_verify.h", "hash-sigs"}, {"hss_verify_inc.h", "hash-sigs"}, {"hss_sign_inc.h", "hash-sigs"}, // LMS and HSS by Cisco.
+	{"xmss.h", "xmss-reference"}, // The code beside RFC 8391.
 	{"bcrypt.h", "windows"}, {"ncrypt.h", "windows"}, {"wincrypt.h", "windows"}, {"windows.h", "windows"},
 	{"commoncrypto/", "apple"},
 	{"qc3cci.h", "ibmi"},                               // The cryptographic services of IBM i.
@@ -252,11 +254,30 @@ var cCalls = func() map[string]cCall {
 		newMethod("Dilithium", "", "signature"), "", 0)
 	wolf("wc_sphincs_sign_msg wc_sphincs_verify_msg", newMethod("SPHINCS+", "", "signature"), "", 0)
 
+	lms, xmss, trees := newMethod("LMS", "", "signature"), newMethod("XMSS", "", "signature"), newMethod("XMSS", "MT", "signature")
+	wolf("wc_LmsKey_MakeKey", lms.making(), "", 0)
+	wolf("wc_LmsKey_Reload wc_LmsKey_ImportPubRaw", lms.loading(), "", 0)
+	wolf("wc_LmsKey_Sign wc_LmsKey_Verify", lms, "", 0)
+	wolf("wc_XmssKey_SetParamStr", xmss, "new", 1)
+	wolf("wc_XmssKey_MakeKey", xmss.making(), "", 0)
+	wolf("wc_XmssKey_Reload wc_XmssKey_ImportPubRaw wc_XmssKey_ImportPubRaw_ex", xmss.loading(), "", 0)
+	wolf("wc_XmssKey_Sign wc_XmssKey_Verify", xmss, "", 0)
+	add("mbedtls", "mbedtls_lms_generate_private_key", lms.making(), "", 0)
+	add("mbedtls", "mbedtls_lms_import_public_key", lms.loading(), "", 0)
+	add("mbedtls", "mbedtls_lms_sign mbedtls_lms_verify", lms, "", 0)
+	add("hash-sigs", "hss_generate_private_key", lms.making(), "", 0)
+	add("hash-sigs", "hss_load_private_key", lms.loading(), "", 0)
+	add("hash-sigs", "hss_generate_signature hss_sign_init hss_validate_signature hss_validate_signature_init", lms, "", 0)
+	add("xmss-reference", "xmss_keypair", xmss.making(), "", 0)
+	add("xmss-reference", "xmss_sign xmss_sign_open", xmss, "", 0)
+	add("xmss-reference", "xmssmt_keypair", trees.making(), "", 0)
+	add("xmss-reference", "xmssmt_sign xmssmt_sign_open", trees, "", 0)
+
 	for name, rule := range sodiumCalls {
 		add("sodium", "crypto_"+name, rule, "", 0)
 	}
 
-	add("oqs", "OQS_KEM_new OQS_SIG_new", sourceRule{reason: namedByArgument}, "new", 0)
+	add("oqs", "OQS_KEM_new OQS_SIG_new OQS_SIG_STFL_new", sourceRule{reason: namedByArgument}, "new", 0)
 	for _, size := range []string{"512", "768", "1024"} {
 		for _, name := range strings.Fields("new keypair encaps decaps") {
 			add("oqs", "OQS_KEM_ml_kem_"+size+"_"+name, newMethod("ML-KEM", size, "key_establishment"), "", 0)
@@ -853,7 +874,7 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 	case "cipher":
 		return oldCipher(text)
 	case "new":
-		for _, start := range []string{"OQS_KEM_alg_", "OQS_SIG_alg_", "WC_"} {
+		for _, start := range []string{"OQS_KEM_alg_", "OQS_SIG_alg_", "OQS_SIG_STFL_alg_", "WC_"} {
 			text = strings.TrimPrefix(text, start)
 		}
 		if strings.HasPrefix(text, "sphincs_") {

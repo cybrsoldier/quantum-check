@@ -15,7 +15,7 @@ var cargoPackages = func() map[string]string {
 	names := map[string]string{}
 	for _, name := range strings.Fields("rsa p256 p384 p521 k256 ecdsa ed25519-dalek x25519-dalek ring aws-lc-rs openssl " +
 		"md5 md-5 sha1 sha1_smol hmac ml-kem ml-dsa slh-dsa pqcrypto pqcrypto-mlkem pqcrypto-kyber pqcrypto-mldsa " +
-		"pqcrypto-dilithium pqcrypto-sphincsplus oqs jsonwebtoken dsa rustls rcgen") {
+		"pqcrypto-dilithium pqcrypto-sphincsplus oqs lms-signature hbs-lms xmss jsonwebtoken dsa rustls rcgen") {
 		names[strings.ReplaceAll(name, "_", "-")] = name
 	}
 	return names

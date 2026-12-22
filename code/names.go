@@ -464,7 +464,7 @@ func xmlSignature(text string) (sourceRule, bool) {
 			}
 		}
 	}
-	if !known || rule.purpose != "signature" || rule.reason == newMethodNamed {
+	if !known || rule.purpose != "signature" || engine.NewMethod(rule.algorithm) {
 		return rule, known && rule.purpose == "signature"
 	}
 	use := atRisk(rule.algorithm, "", "signature", classicalSignature)

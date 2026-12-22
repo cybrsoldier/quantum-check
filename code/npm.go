@@ -36,7 +36,7 @@ var cryptoPackages = []string{
 	"jose", "jsrsasign", "jsonwebtoken", "md5", "mlkem", "node-forge", "sha1", "tweetnacl",
 }
 
-// newMethodPackages offer ML-KEM, ML-DSA or SLH-DSA. Having one in a project
+// newMethodPackages offer ML-KEM, ML-DSA, SLH-DSA, LMS or XMSS. Having one in a project
 // does not show that the project uses them.
 var newMethodPackages = map[string]bool{
 	"@noble/post-quantum": true, "mlkem": true, "crystals-kyber-js": true,
@@ -46,6 +46,8 @@ var newMethodPackages = map[string]bool{
 	"pqcrypto-mlkem": true, "pqcrypto-kyber": true, "pqcrypto-mldsa": true, "pqcrypto-dilithium": true, "pqcrypto-sphincsplus": true,
 	"github.com/cloudflare/circl": true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
 	"liboqs": true, "wolfssl": true,
+	"hsslms": true, "pyhsslms": true, "lms-signature": true, "hbs-lms": true, "xmss": true,
+	"github.com/trailofbits/lms-go": true, "github.com/bwesterb/go-xmssmt": true,
 }
 
 var semver = regexp.MustCompile(`^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:-(?:alpha|beta|rc|next|canary|dev|preview)(?:[.-][0-9]{1,8}){0,3})?$`)

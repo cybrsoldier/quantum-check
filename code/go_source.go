@@ -112,6 +112,12 @@ var goCalls = func() map[string]sourceRule {
 	add("github.com/cloudflare/circl/kem/schemes", "ByName", sourceRule{reason: namedByArgument})
 	add("github.com/cloudflare/circl/sign/schemes", "ByName", sourceRule{reason: namedByArgument})
 	named("github.com/cloudflare/circl/sign/slhdsa", "GenerateKey SignDeterministic SignRandomized Verify", "SLH-DSA")
+	lms, xmss := newMethod("LMS", "", "signature"), newMethod("XMSS", "", "signature")
+	add("github.com/trailofbits/lms-go/lms/lms", "NewPrivateKey", lms.making())
+	add("github.com/trailofbits/lms-go/lms/lms", "NewPrivateKeyFromSeed NewPublicKey LmsPrivateKeyFromBytes LmsPublicKeyFromBytes", lms.loading())
+	add("github.com/bwesterb/go-xmssmt", "GenerateKeyPair", xmss.making())
+	add("github.com/bwesterb/go-xmssmt", "LoadPrivateKey LoadPrivateKeyFrom", xmss.loading())
+	add("github.com/bwesterb/go-xmssmt", "Sign Verify", xmss)
 	return calls
 }()
 
@@ -158,6 +164,9 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			continue
 		}
 		name := path[strings.LastIndexByte(path, '/')+1:]
+		if path == "github.com/bwesterb/go-xmssmt" {
+			name = "xmssmt" // The package has another name than its folder.
+		}
 		if folder := strings.TrimSuffix(path, "/"+name); more.modules[path] && goMajor.MatchString(name) {
 			name = folder[strings.LastIndexByte(folder, '/')+1:] // example.com/seal/v2 is seal.
 		}

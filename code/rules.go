@@ -88,7 +88,9 @@ var ruleLanguages = func() map[string]ruleLanguage {
 			return "module:" + call
 		}}
 	// A finding that counts as a risk stays one, whatever a file says.
-	counts := func(rule sourceRule) bool { return rule.result == engine.AtRisk || rule.reason == newMethodNamed }
+	counts := func(rule sourceRule) bool {
+		return rule.result == engine.AtRisk || rule.reason == newMethodNamed || rule.reason == statefulNamed
+	}
 	return map[string]ruleLanguage{
 		"python": {syntax: "python", key: asWritten, whole: true, builtIn: func(call string) bool { return pythonJudged[call] || counts(pythonCalls[call]) }},
 		"java": {syntax: "java", key: asWritten, first: true, builtIn: func(call string) bool {
