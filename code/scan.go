@@ -635,6 +635,11 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		if reason != jsEncodingGap && !overflow && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
 			var more []engine.Observation
 			more, overflow = moreScript(s.ctx, content, findingsLeft-len(observations))
+			more = slices.DeleteFunc(more, func(item engine.Observation) bool { // In a file with a mistake, both readers list createHash('sha256').
+				return item.Kind == engine.Inventory && item.Algorithm != "" && slices.ContainsFunc(observations, func(other engine.Observation) bool {
+					return other.Kind == item.Kind && other.Line == item.Line && other.Algorithm == item.Algorithm
+				})
+			})
 			if observations = append(observations, more...); usesNewAgreement(observations) {
 				besideNewMethod(observations) // The two readers see half of the file each.
 			}

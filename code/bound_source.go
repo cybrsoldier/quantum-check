@@ -524,9 +524,6 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 			if !strings.HasPrefix(path, "module:") && !(strings.HasPrefix(path, "crypto.") && !nodeCalls[path[len("crypto."):]]) {
 				rules = s.scriptRules(path, call, arguments)
 			}
-			if s.onlyMore && len(rules) != 0 && rules[0].reason == jsHashUncertain && strings.HasPrefix(rules[0].algorithm, "SHA-") && rules[0].algorithm != "SHA-1" {
-				rules = nil // createHash('sha256'), which counts in TypeScript only.
-			}
 			if s.onlyMore && len(rules) != 0 {
 				return nil
 			}
@@ -747,9 +744,9 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				continue
 			}
 			if algorithm, text := source.cue(call); algorithm != "" {
-				item := sourceCue(language, algorithm, line)
+				item := sourceName(language, algorithm, text, line)
 				item.Mode, item.Padding = javaCipher(text)
-				if language == "python" && source.notForSecurity(call) {
+				if language == "python" && item.Kind != engine.Inventory && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
 				}
 				if !add(item) {

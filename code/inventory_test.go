@@ -60,7 +60,7 @@ func TestPythonInventory(t *testing.T) {
 			[]string{"5 SHA-1 mac at_risk", "2 SHA-384 hash unknown", "3 HMAC-SHA-256 mac unknown", "4 HMAC mac unknown"}},
 		{"hashes by their own name", "from hashlib import md5, sha1 as old, sha256\na = md5(x)\nb = old(x)\nc = sha256(x)\n",
 			[]string{"2 MD5 unknown unknown", "3 SHA-1 unknown unknown", "4 SHA-256 hash unknown"}},
-		{"found by name as before", "import hashlib\na = hashlib.md5(x)\nb = hashlib.sha256(x)\n", []string{"2 MD5 unknown unknown", "3 SHA-256 unknown unknown"}},
+		{"found by name as before", "import hashlib\na = hashlib.md5(x)\nb = hashlib.sha256(x)\n", []string{"2 MD5 unknown unknown", "3 SHA-256 hash unknown"}},
 		{"a function of its own", "from hashlib import sha256\ndef md5(x): pass\nmd5(x)\n", nil},
 		{"PyCryptodome", "from Crypto.Cipher import AES, DES3\nfrom Crypto.Hash import SHA256\na = AES.new(k, AES.MODE_CBC, iv)\nb = DES3.new(k, m)\nc = SHA256.new(x)\n",
 			[]string{"4 3DES unknown unknown", "3 AES encryption unknown", "5 SHA-256 hash unknown"}},

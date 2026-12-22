@@ -60,7 +60,7 @@ func TestGoFullerList(t *testing.T) {
 	}
 	checkBound(t, "a.go", []boundCase{
 		{"ciphers and MACs", head("crypto/aes", "crypto/cipher", "crypto/hmac", "crypto/sha256") + "var a, _ = aes.NewCipher(k)\nvar b = hmac.New(sha256.New, k)\nvar c = hmac.Equal(x, y)\n",
-			[]string{"3 AES unknown unknown", "4 HMAC-SHA-256 mac unknown"}},
+			[]string{"3 AES encryption unknown", "4 HMAC-SHA-256 mac unknown"}},
 		{"keys of any kind", head("crypto/x509") + "var a, _ = x509.ParsePKCS8PrivateKey(d)\nvar b, _ = x509.ParsePKCS1PrivateKey(d)\nvar c, _ = x509.ParseECPrivateKey(d)\n",
 			[]string{"4 RSA key_loading at_risk", "5 ECC key_loading at_risk", "3 key_loading unknown"}},
 		{"HPKE", head("filippo.io/hpke") + "var a = hpke.MLKEM768P256()\nvar b, c, d = hpke.NewSender(k, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), n)\n",
@@ -121,7 +121,7 @@ func TestPythonFullerList(t *testing.T) {
 		{"keys of any kind", from + "serialization\na = serialization.load_pem_private_key(d, None)\nb = serialization.load_der_public_key(d)\n",
 			[]string{"2 key_loading unknown", "3 key_loading unknown"}},
 		{"hashes by name", "import hashlib\na = hashlib.new('sha256', d)\nb = hashlib.new('md5', d)\nc = hashlib.new(kind, d)\nd = hashlib.file_digest(f, 'sha256')\n",
-			[]string{"2 SHA-256 unknown unknown", "3 MD5 unknown unknown", "5 SHA-256 hash unknown", "4 hash unknown"}},
+			[]string{"3 MD5 unknown unknown", "2 SHA-256 hash unknown", "5 SHA-256 hash unknown", "4 hash unknown"}},
 		{"PyNaCl", "from nacl.signing import SigningKey\na = SigningKey.generate()\n", []string{"2 Ed25519 key_generation at_risk"}},
 		{"paramiko", "import paramiko\na = paramiko.RSAKey.from_private_key_file(f)\n", []string{"2 RSA key_loading at_risk"}},
 		{"other modules", "from company import serialization\nfrom shop.signing import SigningKey\nserialization.load_pem_private_key(d)\nSigningKey.generate()\n", nil},

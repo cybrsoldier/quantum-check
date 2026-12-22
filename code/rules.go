@@ -101,7 +101,10 @@ var ruleLanguages = func() map[string]ruleLanguage {
 		"go": {syntax: "go", key: asWritten, builtIn: func(call string) bool {
 			_, known := goCalls[call]
 			end := strings.LastIndexByte(call, '.')
-			return known || end > 0 && goCrypto[call[:end]] != "" || counts(goInventory[call])
+			if end > 0 && goCrypto[call[:end]] != "" && ofToday[goCrypto[call[:end]]] == "" {
+				return true
+			}
+			return known || counts(goInventory[call])
 		}},
 		"javascript": script,
 		"typescript": script,

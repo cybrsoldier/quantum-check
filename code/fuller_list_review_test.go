@@ -71,7 +71,7 @@ func TestWhatTheReviewOfTheFullerListFound(t *testing.T) {
 		{"HPKE with a curve", "package a\nimport (\"crypto/ecdh\"; \"crypto/hpke\")\nvar a = hpke.DHKEM(ecdh.X25519())\nvar b = hpke.DHKEM(ecdh.P256())\nvar c = hpke.DHKEM(curve)\n",
 			[]string{"3 X25519 key_establishment at_risk", "4 ECC P-256 key_establishment at_risk", "5 ECC key_establishment at_risk"}},
 		{"AES with a mode", "package a\nimport (\"crypto/aes\"; \"crypto/cipher\")\nfunc f() { b, _ := aes.NewCipher(k)\n g, _ := cipher.NewGCM(b)\n b = other()\n g, _ = cipher.NewGCM(b) }\n",
-			[]string{"3 AES unknown unknown", "4 AES encryption unknown", "6 encryption unknown"}},
+			[]string{"3 AES encryption unknown", "4 AES encryption unknown", "6 encryption unknown"}},
 		{"a key with its curve", "package a\nimport (\"crypto/ecdsa\"; \"crypto/elliptic\")\nvar a, _ = ecdsa.ParseRawPrivateKey(elliptic.P256(), d)\n", []string{"3 ECC P-256 key_loading at_risk"}},
 	})
 	checkNames(t, "b.go", []boundCase{

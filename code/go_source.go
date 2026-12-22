@@ -306,11 +306,20 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			hybrid = hybrid || rule.algorithm == "ML-KEM"
 			item = goKeySize(rule, call, imports).observation("go", line)
 		case goCrypto[path] != "":
-			item = sourceCue("go", goCrypto[path], line)
+			item = sourceName("go", goCrypto[path], "", line)
 			if path+"."+sel.Sel.Name == "crypto/des.NewTripleDESCipher" {
 				item.Algorithm = "3DES"
 			}
 			item.Variant = goVariants[path+"."+sel.Sel.Name]
+			if item.Kind == engine.Inventory {
+				if hidden[pkg.Name] {
+					item.Reason = twoMeanings
+				}
+				if len(inventory) <= limit {
+					inventory = append(inventory, item)
+				}
+				return true
+			}
 		default:
 			return true
 		}

@@ -117,7 +117,7 @@ func has(t *testing.T, run *engine.Run, want ...string) {
 func TestJavaClass(t *testing.T) {
 	class := compiled(t, "Keys.class")
 	want := []string{
-		"Keys.java:13 INFERRED RSA 2048 key_generation", "Keys.java:19 INFERRED ECC signature", "Keys.java:26 INFERRED AES unknown",
+		"Keys.java:13 INFERRED RSA 2048 key_generation", "Keys.java:19 INFERRED ECC signature", "Keys.java:26 INVENTORY AES encryption",
 		"Keys.java:34 INFERRED SHA-1 unknown", "Keys.java:41 INFERRED ECC key_generation", "Keys.java:50 INFERRED X25519 key_establishment",
 		"Keys.java:42 NAMED ECC P-256 unknown", "Keys.java:27 INVENTORY AES key_loading",
 	}

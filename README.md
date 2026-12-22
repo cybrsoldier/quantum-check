@@ -137,7 +137,7 @@ This is the result for [Pebble Books](examples/pebble-books), a small made up bo
 ```text
 Quantum Check 0.10.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
-Found: 4 used in code · 3 in files and settings
+Found: 3 used in code · 3 in files and settings · 1 for the inventory
 
 ready
 
@@ -154,9 +154,11 @@ at risk from quantum
 unknown
   server/nginx.conf:4 · TLS
   server/nginx.conf:4 · TLS
-  tools/checksum.go:7 · SHA-256
   web/login.js:7 · MD5
     Suggested replacement: SHA-256 or stronger, or for passwords a password hash such as Argon2id, scrypt or PBKDF2
+
+also used, for a full inventory
+  tools/checksum.go:7 · SHA-256
 
 next steps
   1. Old settings and hashes: they are weak already, so fix them soon.
@@ -203,7 +205,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | `RSA` in `login.js` | The login uses a classic key | Write down what the key protects and plan its change |
 | `RSA` in `receipts.py` | Python code makes an RSA key that signs receipts | Ask how long a receipt must stay valid, then plan its change |
 | `MD5` in `login.js` | An old method, but here it only names a picture | Make a note. It is not urgent |
-| `SHA-256` in `checksum.go` | A common method used to name backup files | Make a note |
+| `SHA-256` in `checksum.go` | A common method used to name backup files | Nothing. It is there so that the list is full |
 | `TLS` in `nginx.conf`, twice | The settings allow TLS 1.2 and TLS 1.3 | Check the live site with `quantum-check web` |
 
 </details>

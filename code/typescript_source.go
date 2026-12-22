@@ -360,6 +360,9 @@ func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sour
 		if !arguments[0].plain {
 			reason = jsArgumentComputed
 		}
+		if arguments[0].plain && ofToday[named] != "" {
+			return nil // createHash('sha256') is for the inventory.
+		}
 		return []sourceRule{{algorithm: named, purpose: "unknown", result: engine.Unknown, reason: reason}}
 	}
 	if !arguments[0].quoted || !arguments[0].plain {

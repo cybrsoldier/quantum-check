@@ -258,7 +258,8 @@ func TestBaselineFromVersion070(t *testing.T) {
 	}
 	output, _ := exec.Command(executable, testCLIMarker, "code", "--fail-on-risk", "--timeout", "2m", "--javascript-file-timeout", "1m",
 		"--baseline", "testdata/baseline-0.7.0.json", "../../examples/pebble-books").Output()
-	if !strings.Contains(string(output), "Compared with a baseline: 7 of 7 findings were already in it.") {
+	// It has seven, and SHA-256 is only for the inventory now.
+	if !strings.Contains(string(output), "Compared with a baseline: 6 of 6 findings were already in it.") {
 		t.Fatalf("%s", output)
 	}
 }
