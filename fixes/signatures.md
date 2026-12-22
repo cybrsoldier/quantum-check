@@ -12,6 +12,7 @@ A signature protects from the moment someone checks it. A recording of today doe
 | The certificate of a public website | Nothing to buy yet. The rules for public TLS certificates allow only RSA and elliptic curves today. Browsers and certificate authorities plan a new kind, Merkle Tree Certificates, from 2027 on. Make renewal automatic now: a certificate may last 200 days today, 100 days from 15 March 2027 and 47 days from 15 March 2029 |
 | Certificates inside your own company | ML-DSA is possible where every program on both sides knows it. Try it apart from the live system first |
 | Software, firmware and documents that must be trusted for many years | Plan ML-DSA or SLH-DSA beside the signature of today |
+| Software or firmware that you already sign with LMS or XMSS | Keep it if one system does all the signing and counts every signature. Each signature uses up a part of the key, and a part that signs twice can let others forge signatures. NIST asks that the key stays inside a hardware module. Never copy it or restore it from a backup to sign again. For anything else, take ML-DSA or SLH-DSA |
 | Short lived things, such as login tokens | Write down where they are made and checked. Wait until your library and your partners have the new method |
 
 A second signature beside the old one breaks nothing: old programs go on with the old one, and new programs check both. This makes one for a file:
@@ -45,4 +46,5 @@ Read on 20 December 2026.
 - [Let's Encrypt: post quantum certificates](https://letsencrypt.org/2026/06/03/pq-certs)
 - [RFC 9881: ML-DSA in certificates](https://www.rfc-editor.org/rfc/rfc9881.html)
 - [NIST FIPS 204: ML-DSA](https://csrc.nist.gov/pubs/fips/204/final)
+- [NIST SP 800-208: LMS and XMSS](https://csrc.nist.gov/pubs/sp/800/208/final), read on 22 December 2026
 - [OpenSSL: pkeyutl](https://docs.openssl.org/3.5/man1/openssl-pkeyutl/)

@@ -25,7 +25,7 @@ func TestPostQuantumNames(t *testing.T) {
 		if got := strings.TrimSpace(rule.algorithm + " " + rule.parameter); got != want || known != (want != "") {
 			t.Errorf("%s: got %q %v, want %q", text, got, known, want)
 		}
-		if known && (rule.result != engine.Unknown || (rule.reason == newMethodNamed) != engine.NewMethod(rule.algorithm)) {
+		if known && (rule.result != engine.Unknown || engine.NamesNewMethod(rule.observation("go", 1)) != engine.NewMethod(rule.algorithm)) {
 			t.Errorf("%s: %+v", text, rule)
 		}
 	}

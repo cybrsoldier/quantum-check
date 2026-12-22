@@ -39,6 +39,7 @@ var pythonCalls, pythonJudged = func() (map[string]sourceRule, map[string]bool) 
 		"hmac.digest":                atRisk("", "", "mac", jsLegacyHash),
 		"oqs.KeyEncapsulation":       {reason: namedByArgument},
 		"oqs.Signature":              {reason: namedByArgument},
+		"oqs.StatefulSignature":      {reason: namedByArgument},
 		"rsa.newkeys":                atRisk("RSA", "", "key_generation", jsKeyGeneration),
 		"ecdsa.SigningKey.generate":  atRisk("ECC", "", "key_generation", jsKeyGeneration),
 		"paramiko.RSAKey.generate":   atRisk("RSA", "", "key_generation", jsKeyGeneration),
@@ -56,6 +57,13 @@ var pythonCalls, pythonJudged = func() (map[string]sourceRule, map[string]bool) 
 			calls[pythonAsymmetric+module+size+"PrivateKey.from_seed_bytes"] = rule.loading()
 			calls[pythonAsymmetric+module+size+"PublicKey.from_public_bytes"] = rule.loading()
 		}
+	}
+	lms := newMethod("LMS", "", "signature")
+	for _, call := range []string{"hsslms.LMS_Priv", "hsslms.HSS_Priv", "hsslms.PersHSS_Priv", "pyhsslms.LmsPrivateKey", "pyhsslms.HssPrivateKey", "pyhsslms.HssLmsPrivateKey.genkey"} {
+		calls[call] = lms.making()
+	}
+	for _, call := range []string{"hsslms.LMS_Pub", "hsslms.HSS_Pub", "pyhsslms.LmsPublicKey", "pyhsslms.HssPublicKey", "pyhsslms.HssLmsPrivateKey", "pyhsslms.HssLmsPublicKey"} {
+		calls[call] = lms.loading()
 	}
 	for _, library := range []string{"Crypto.", "Cryptodome."} {
 		// Its Diffie-Hellman works with elliptic curves only.

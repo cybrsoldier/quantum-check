@@ -46,7 +46,7 @@ The first command runs the examples in the file. The second one checks a project
 | `finds` | At least one example that the rule must find |
 | `ignores` | At least one example that looks similar and must not be found |
 
-**Methods:** `RSA`, `RSA-PSS`, `DSA`, `DH`, `ECC`, `ECC P-256`, `ECC P-384`, `ECC P-521`, `ECC secp256k1`, `Ed25519`, `Ed448`, `X25519`, `X448`, `MD5`, `SHA-1`, `SHA-256`, `SHA-512`, `DES`, `3DES`, `RC4`, `AES`, and the new methods with or without their size, such as `ML-KEM-768`, `ML-DSA` and `SLH-DSA-SHA2-128s`.
+**Methods:** `RSA`, `RSA-PSS`, `DSA`, `DH`, `ECC`, `ECC P-256`, `ECC P-384`, `ECC P-521`, `ECC secp256k1`, `Ed25519`, `Ed448`, `X25519`, `X448`, `MD5`, `SHA-1`, `SHA-256`, `SHA-512`, `DES`, `3DES`, `RC4`, `AES`, and the new methods with or without their size, such as `ML-KEM-768`, `ML-DSA` and `SLH-DSA-SHA2-128s`. `LMS` and `XMSS` have no size here.
 
 **Purposes:** `key_generation`, `key_loading`, `signature`, `key_establishment`, `encryption`, `hash` and `mac`. A purpose that the method does not have is an error.
 

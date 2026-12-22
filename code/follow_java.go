@@ -115,7 +115,7 @@ type javaFollower struct {
 }
 
 // methodWords are in the names that Java has for methods.
-var methodWords = strings.Fields("RSA DSA DH EC ED X25519 X448 XDH DIFFIE SHA MD5 AES DES RC2 RC4 HMAC CHACHA POLY KEM KYBER DILITHIUM SPHINCS ML- FALCON BLOWFISH PBKDF RIJNDAEL")
+var methodWords = strings.Fields("RSA DSA DH EC ED X25519 X448 XDH DIFFIE SHA MD5 AES DES RC2 RC4 HMAC CHACHA POLY KEM KYBER DILITHIUM SPHINCS LMS HSS XMSS ML- FALCON BLOWFISH PBKDF RIJNDAEL")
 
 func namesMethod(text string) bool {
 	if len(text) > 64 {

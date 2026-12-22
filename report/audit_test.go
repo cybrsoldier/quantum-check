@@ -331,3 +331,13 @@ func TestEveryOfficialQuestionHasWords(t *testing.T) {
 		}
 	}
 }
+
+func TestStatefulKeysAreForSigning(t *testing.T) {
+	for _, name := range []string{"ML-DSA", "LMS", "XMSS"} {
+		run := engine.NewRun("code", "synthetic", "test")
+		run.Add(engine.Observation{Source: "go", Line: 1, Algorithm: name, Purpose: "key_generation", Kind: "INFERRED", Result: engine.Unknown, Reason: engine.StatefulReason})
+		if got := evidenceOf(run); got.signature != 1 || got.other != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}

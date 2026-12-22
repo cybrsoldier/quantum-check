@@ -16,7 +16,7 @@ import (
 var pythonCrypto = map[string]bool{
 	"cryptography": true, "pycryptodome": true, "pycryptodomex": true, "pyopenssl": true,
 	"pynacl": true, "bcrypt": true, "pyjwt": true, "passlib": true,
-	"liboqs-python": true, "pqcrypto": true,
+	"liboqs-python": true, "pqcrypto": true, "hsslms": true, "pyhsslms": true,
 }
 
 var pythonDependency = regexp.MustCompile(`^([A-Za-z0-9_.-]+)(?:\[[a-zA-Z0-9_.,-]+\])?\s*((?:[=<>!~][0-9A-Za-z.*,=<>!~ -]+)?)$`)
@@ -309,7 +309,7 @@ func scanPipfileLockContext(ctx context.Context, raw []byte, limit int) ([]engin
 	}
 	var items []engine.Observation
 	// Fixed iteration order avoids unstable reports.
-	for _, name := range []string{"bcrypt", "cryptography", "passlib", "pycryptodome", "pycryptodomex", "pyjwt", "pynacl", "pyopenssl"} {
+	for _, name := range []string{"bcrypt", "cryptography", "hsslms", "passlib", "pycryptodome", "pycryptodomex", "pyhsslms", "pyjwt", "pynacl", "pyopenssl"} {
 		if item, ok := doc.Default[name]; ok {
 			items = append(items, declaredDependency("python_pipfile_lock", name, strings.TrimLeft(item.Version, "="), "lockfile_recorded"))
 		}
@@ -402,6 +402,7 @@ var goPackages = map[string]bool{
 	"golang.org/x/crypto": true, "github.com/cloudflare/circl": true, "github.com/google/tink/go": true,
 	"github.com/tink-crypto/tink-go/v2": true, "filippo.io/age": true, "github.com/golang-jwt/jwt/v5": true,
 	"github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
+	"github.com/trailofbits/lms-go": true, "github.com/bwesterb/go-xmssmt": true,
 }
 
 func scanGoManifest(source string) func([]byte, int) ([]engine.Observation, bool, string) {

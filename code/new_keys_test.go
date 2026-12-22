@@ -24,6 +24,12 @@ func TestNewPublicKeysHaveNames(t *testing.T) {
 		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 20}, "SLH-DSA", "SHA2-128s", 32},
 		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 31}, "SLH-DSA", "SHAKE-256f", 64},
 		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4, 2}, "ML-KEM", "768", 1184},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 3, 17}, "LMS", "", 60},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 3, 17}, "LMS", "", 52},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 16, 3, 17}, "", "", 61},
+		{asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 34}, "XMSS", "", 68},
+		{asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 35}, "XMSS", "MT", 132},
+		{asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 6, 36}, "", "", 68},
 		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 32}, "", "", 32}, // A pre-hash form, which is another method.
 		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4}, "", "", 32},
 		{asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18}, "", "", 32}, // Too short to be a key.

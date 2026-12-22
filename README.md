@@ -174,7 +174,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | 🟢 `ready` | A server used or offered a method made to resist quantum computers. Only checks of servers give this, so it is empty for code | Nothing today. Check again after changes |
 | 🟠 `weak today` | It can be broken without a quantum computer, such as TLS 1.1 or an RSA key below 2048 bits | Change it soon |
 | 🔴 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
-| 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA or SLH-DSA | Check on the running system that it is really in use |
+| 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA, SLH-DSA, LMS or XMSS | Check on the running system that it is really in use. For LMS and XMSS, also check that the program that signs never uses a part of its key twice |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 | `named, not seen in use` | A list, a setting or a comparison names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
 | `also used, for a full inventory` | A call to a method such as AES or SHA-256. It is there so that your list is full, and it does not count | Nothing |
@@ -230,7 +230,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | A quantum computer could break these | RSA, Diffie-Hellman, DSA, elliptic curves such as ECDSA and ECDH, Ed25519, X25519 |
 | Old or weak today | MD5, SHA-1, DES, 3DES, RC4, SSL and old TLS versions |
 | Also listed | AES, SHA-256, HMAC, PBKDF2 and others |
-| New post quantum methods | ML-KEM, ML-DSA and SLH-DSA, with their early drafts Kyber, Dilithium and SPHINCS+ |
+| New post quantum methods | ML-KEM, ML-DSA and SLH-DSA, with their early drafts Kyber, Dilithium and SPHINCS+. Also LMS (with HSS) and XMSS, which are for signing software and firmware |
 
 ## Ways to use it
 

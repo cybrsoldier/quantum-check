@@ -75,6 +75,11 @@ var methodOIDs = map[string]string{
 	"SLH-DSA SHAKE-192f": "2.16.840.1.101.3.4.3.29",
 	"SLH-DSA SHAKE-256s": "2.16.840.1.101.3.4.3.30",
 	"SLH-DSA SHAKE-256f": "2.16.840.1.101.3.4.3.31",
+	// RFC 9708, section 4, for HSS and LMS, and RFC 9802, section 4. The hash
+	// and the sizes of the trees are in the key, so they have no level here.
+	"LMS":     "1.2.840.113549.1.9.16.3.17",
+	"XMSS":    "1.3.6.1.5.5.7.6.34",
+	"XMSS MT": "1.3.6.1.5.5.7.6.35",
 }
 
 // methodStrengths has the methods whose strength does not depend on a size
@@ -235,7 +240,7 @@ func primitiveOf(item engine.Observation) string {
 		return "kdf"
 	case "ML-KEM", "Kyber", "NTRU Prime":
 		return "kem"
-	case "ML-DSA", "SLH-DSA", "Dilithium", "SPHINCS+", "Ed25519", "DSA":
+	case "ML-DSA", "SLH-DSA", "LMS", "XMSS", "Dilithium", "SPHINCS+", "Ed25519", "DSA":
 		return "signature"
 	case "X25519", "DH":
 		return "key-agree"

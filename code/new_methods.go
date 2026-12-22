@@ -12,6 +12,7 @@ import (
 const (
 	newMethodNamed = engine.NewMethodReason
 	draftNamed     = engine.DraftReason
+	statefulNamed  = engine.StatefulReason
 )
 
 // The published standards and the drafts before them. Names are compared in
@@ -27,16 +28,24 @@ var postQuantumNames = []struct {
 	{regexp.MustCompile(`^KYBER(?:-?(512|768|1024))?$`), "Kyber", "key_establishment"},
 	{regexp.MustCompile(`^DILITHIUM(?:-?([235]))?$`), "Dilithium", "signature"},
 	{regexp.MustCompile(`^SPHINCS(?:\+|PLUS)(?:-(SHA2|SHAKE)-(128|192|256)([SF])(?:-SIMPLE)?)?$`), "SPHINCS+", "signature"},
+	// HSS puts several trees of LMS together, and a library often has one name
+	// for both. The rest of a name is the hash and the sizes of the trees.
+	{regexp.MustCompile(`^(?:HSS|(?:HSS[/-])?LMS(?:-(?:SHA256|SHAKE|SHAKE256)(?:-[NMHW]?[0-9]{1,3})*)?)$`), "LMS", "signature"},
+	{regexp.MustCompile(`^(?:SHA(?:256|512|KE128|KE256)WITH)?XMSS(?:[\^-]?(MT))?(?:-(?:SHA2|SHA256|SHA512|SHAKE|SHAKE128|SHAKE256)(?:[-/]H?[0-9]{1,3})*)?$`), "XMSS", "signature"},
 }
 
 // postQuantumMethod reads the name that a library uses for a new method.
 func postQuantumMethod(text string) (sourceRule, bool) {
-	if len(text) < 5 || len(text) > 48 {
+	if len(text) < 3 || len(text) > 48 {
 		return sourceRule{}, false
 	}
 	name := strings.ToUpper(strings.ReplaceAll(text, "_", "-"))
 	switch name[:2] { // Most other names end here.
-	case "ML", "SL", "KY", "DI", "SP":
+	case "ML", "SL", "KY", "DI", "SP", "LM", "HS", "XM":
+	case "SH": // SHA256withXMSS, and not every name of a hash.
+		if !strings.Contains(name, "WITHXMSS") {
+			return sourceRule{}, false
+		}
 	default:
 		return sourceRule{}, false
 	}
@@ -45,7 +54,10 @@ func postQuantumMethod(text string) (sourceRule, bool) {
 		if parts == nil {
 			continue
 		}
-		parameter := parts[1]
+		parameter := ""
+		if len(parts) > 1 {
+			parameter = parts[1]
+		}
 		if len(parts) == 4 && parameter != "" {
 			parameter += "-" + parts[2] + strings.ToLower(parts[3])
 		}
@@ -76,7 +88,10 @@ func (r sourceRule) loading() sourceRule {
 
 func newMethod(algorithm, parameter, purpose string) sourceRule {
 	reason := draftNamed
-	if engine.NewMethod(algorithm) {
+	switch {
+	case engine.Stateful(algorithm):
+		reason = statefulNamed
+	case engine.NewMethod(algorithm):
 		reason = newMethodNamed
 	}
 	return sourceRule{algorithm: algorithm, parameter: parameter, purpose: purpose, result: engine.Unknown, reason: reason}

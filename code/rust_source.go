@@ -119,6 +119,17 @@ var rustTypes = func() []rustType {
 		{"ml_dsa.MlDsa87", "key_gen key_gen_internal from_seed", rustNewMethod("ML-DSA-87"), "", 0},
 		{"slh_dsa.SigningKey", "new new_from_slice slh_keygen_internal", rustNewMethod("SLH-DSA"), "generic", 0},
 		{"slh_dsa.VerifyingKey", "new try_from", rustNewMethod("SLH-DSA"), "generic", 0},
+		{"lms_signature.lms.SigningKey", "new new_from_seed try_from", rustNewMethod("LMS"), "", 0},
+		{"lms_signature.lms.VerifyingKey", "new try_from", rustNewMethod("LMS"), "", 0},
+		{"hbs_lms.keygen", "", rustNewMethod("LMS"), "", 0},
+		{"hbs_lms.sign", "", rustNewMethod("LMS"), "", 0},
+		{"hbs_lms.sign_mut", "", rustNewMethod("LMS"), "", 0},
+		{"hbs_lms.verify", "", rustNewMethod("LMS"), "", 0},
+		{"hbs_lms.SigningKey", "from_bytes", rustNewMethod("LMS"), "", 0},
+		{"hbs_lms.VerifyingKey", "from_bytes", rustNewMethod("LMS"), "", 0},
+		{"xmss.KeyPair", "generate from_seed", rustNewMethod("XMSS"), "generic", 0},
+		{"xmss.SigningKey", "try_from", rustNewMethod("XMSS"), "generic", 0},
+		{"xmss.VerifyingKey", "try_from", rustNewMethod("XMSS"), "generic", 0},
 
 		// OpenSSL.
 		{"openssl.rsa.Rsa", "generate generate_with_e", rustRSAKey, "size", 0},
@@ -569,9 +580,12 @@ func rustPurpose(path string, rules []sourceRule) []sourceRule {
 		reads = reads || strings.HasPrefix(member, start)
 	}
 	switch owner {
-	case "slh_dsa.SigningKey":
+	case "slh_dsa.SigningKey", "lms_signature.lms.SigningKey":
 		makes = makes || member == "new"
-	case "slh_dsa.VerifyingKey", "aws_lc_rs.kem.DecapsulationKey", "aws_lc_rs.kem.EncapsulationKey":
+		reads = reads || member == "new_from_seed" || member == "try_from"
+	case "hbs_lms":
+		makes = makes || member == "keygen"
+	case "xmss.SigningKey", "xmss.VerifyingKey", "lms_signature.lms.VerifyingKey", "slh_dsa.VerifyingKey", "aws_lc_rs.kem.DecapsulationKey", "aws_lc_rs.kem.EncapsulationKey":
 		reads = reads || member == "new" || member == "try_from"
 	}
 	reads = reads || path == "slh_dsa.SigningKey.new_from_slice"
@@ -746,6 +760,11 @@ func (s *boundSource) rustGenericRules(path string, rule sourceRule, generic str
 	case strings.HasPrefix(path, "slh_dsa."):
 		if method, known := postQuantumMethod(slhName(name)); known {
 			return []sourceRule{method}
+		}
+		return []sourceRule{rule}
+	case strings.HasPrefix(path, "xmss."): // KeyPair::<XmssmtSha2_20_2_256>
+		if strings.HasPrefix(name, "Xmssmt") {
+			rule.parameter = "MT"
 		}
 		return []sourceRule{rule}
 	case strings.HasPrefix(path, "ecdsa."):
