@@ -205,6 +205,9 @@ func componentFor(observation engine.Observation) (component, bool) {
 	if len(observation.Risks) != 0 {
 		common = append(common, detail("risks", strings.Join(observation.Risks, ",")))
 	}
+	if observation.Through != "" {
+		common = append(common, detail("through", observation.Through))
+	}
 	if observation.RuleSource != "" {
 		common = append(common, detail("ruleSource", observation.RuleSource))
 	}
@@ -225,7 +228,7 @@ func componentFor(observation engine.Observation) (component, bool) {
 		part := component{Type: "library", Ref: observation.ID, Name: observation.Package, Properties: common, Evidence: place}
 		part.Properties = append(part.Properties, detail("relation", observation.Relation))
 		if observation.Version != "" {
-			if observation.Source == "npm_lockfile" {
+			if observation.Source == "npm_lockfile" || observation.Relation == "included" {
 				part.Version = observation.Version
 			} else {
 				part.Properties = append(part.Properties, detail("declaredVersion", observation.Version))
@@ -392,10 +395,14 @@ func Build(run *engine.Run) ([]byte, error) {
 	}
 	tlsRefs := make(map[string]string)
 	parts := certificateParts{signatures: map[string]string{}}
-	named := 0
+	named, open := 0, 0
 	for _, entry := range run.Observations {
 		if entry.Kind == engine.Named && !run.CountNames {
 			named++ // A name in a list is no method in use, so it is no asset.
+			continue
+		}
+		if engine.MethodNotNamed(entry) {
+			open++ // An entry needs a method.
 			continue
 		}
 		if item, ok := componentFor(entry); ok {
@@ -410,6 +417,9 @@ func Build(run *engine.Run) ([]byte, error) {
 	}
 	if named != 0 {
 		doc.Properties = append(doc.Properties, detail("namedOnly", strconv.Itoa(named)))
+	}
+	if open != 0 {
+		doc.Properties = append(doc.Properties, detail("methodNotInCode", strconv.Itoa(open)))
 	}
 	authorities := chainParts{}
 	for i, entry := range run.TLS {

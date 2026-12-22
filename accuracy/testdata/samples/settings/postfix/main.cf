@@ -1,0 +1,35 @@
+compatibility_level = 3.6
+myhostname = mail.example.org
+mydomain = example.org
+myorigin = $mydomain
+mydestination = $myhostname, localhost.$mydomain, localhost, $mydomain
+mynetworks = 127.0.0.0/8 10.40.0.0/16
+inet_interfaces = all
+inet_protocols = ipv4
+alias_maps = lmdb:/etc/postfix/aliases
+home_mailbox = Maildir/
+message_size_limit = 26214400
+
+# Incoming mail
+smtpd_banner = $myhostname ESMTP
+smtpd_tls_chain_files = /etc/postfix/certs/mail.pem
+smtpd_tls_security_level = may
+smtpd_tls_protocols = >=TLSv1
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_exclude_ciphers = aNULL, RC4, MD5
+smtpd_tls_fingerprint_digest = sha256
+smtpd_tls_loglevel = 1
+smtpd_tls_received_header = yes
+tls_eecdh_auto_curves = X25519, prime256v1
+
+# Outgoing mail
+relayhost = [relay.example.net]:587
+smtp_tls_security_level = encrypt
+smtp_tls_mandatory_protocols = >=TLSv1.3
+smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
+smtp_tls_loglevel = 1
+
+smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, defer_unauth_destination
+smtpd_recipient_restrictions = permit_mynetworks, reject_unknown_recipient_domain
+maximal_queue_lifetime = 3d
+bounce_queue_lifetime = 1d

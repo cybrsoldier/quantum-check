@@ -83,9 +83,9 @@ func TestWebCrypto(t *testing.T) {
 			[]string{"1 ECC P-384 key_generation", "2 RSA 1024 key_generation", "3 Ed25519 key_generation"}},
 		{"use and read a key", "crypto.subtle.sign({ name: 'RSASSA-PKCS1-v1_5' }, key, data);\ncrypto.subtle.importKey('spki', der, { name: 'RSA-PSS', hash: { name: 'SHA-1' } }, true, ['verify']);\ncrypto.subtle.deriveBits({ name: 'ECDH', public: other }, mine, 256);\ncrypto.subtle.encrypt({ name: 'RSA-OAEP' }, key, data);\n",
 			[]string{"1 RSA signature", "2 RSA rsa-pss key_loading", "3 ECC key_establishment", "4 RSA unknown"}},
-		{"old hash", "crypto.subtle.digest('SHA-1', data);\ncrypto.subtle.digest('SHA-256', data);\n", []string{"1 SHA-1 unknown"}},
+		{"old hash", "crypto.subtle.digest('SHA-1', data);\ncrypto.subtle.digest('SHA-256', data);\n", []string{"1 SHA-1 unknown", "2 SHA-256 hash"}},
 		{"new method", "crypto.subtle.generateKey({ name: 'ML-KEM-768' }, true, ['encapsulateKey']);\n", []string{"1 ML-KEM 768 key_generation"}},
-		{"AES", "crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);\n", nil},
+		{"AES", "crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);\n", []string{"1 AES key_generation"}},
 		{"another object", "keys.generateKey({ name: 'ECDSA' });\n", nil},
 	}
 	checkNames(t, "a.js", cases)
@@ -169,7 +169,7 @@ func TestNamesInHostileInput(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, language := range []string{"javascript", "typescript", "python", "java", "csharp", "rust", "go"} {
-				namedMethods(context.Background(), []byte(source), language, nil)
+				namedMethods(context.Background(), []byte(source), language, nil, 100)
 			}
 		})
 	}
@@ -232,7 +232,7 @@ func TestUseOrOnlyAName(t *testing.T) {
 func TestWebCryptoPurposes(t *testing.T) {
 	checkNames(t, "a.ts", []boundCase{
 		{"a wrapped key", "await crypto.subtle.unwrapKey('raw', w, priv, { name: 'RSA-OAEP' }, 'AES-GCM', true, u);\nawait crypto.subtle.unwrapKey('jwk', w, k, { name: 'AES-KW' }, { name: 'RSA-PSS', hash: 'SHA-256' }, true, u);\n",
-			[]string{"1 RSA unknown", "2 RSA rsa-pss key_loading"}},
+			[]string{"1 RSA unknown", "2 RSA rsa-pss key_loading", "1 AES key_loading", "2 AES key_wrap"}},
 		{"a MAC", "await crypto.subtle.sign({ name: 'HMAC', hash: 'SHA-1' }, k, d);\nawait crypto.subtle.sign({ hash: 'SHA-1', name: 'HMAC' }, k, d);\n", []string{"1 SHA-1 mac", "2 SHA-1 mac"}},
 	})
 }
@@ -317,10 +317,10 @@ func TestUsesThatLookLikeNames(t *testing.T) {
 
 func TestCallsFoundInTheSecondCheck(t *testing.T) {
 	checkNames(t, "a.go", []boundCase{
-		{"a MAC with an old hash", "package a\nimport (\n\"crypto/hmac\"\n\"crypto/sha1\"\n\"crypto/sha256\"\n)\nvar a = hmac.New(sha1.New, key)\nvar b = hmac.New(sha256.New, key)\nvar c = hmac.Equal(a, b)\n", []string{"7 SHA-1 mac"}},
+		{"a MAC with an old hash", "package a\nimport (\n\"crypto/hmac\"\n\"crypto/sha1\"\n\"crypto/sha256\"\n)\nvar a = hmac.New(sha1.New, key)\nvar b = hmac.New(sha256.New, key)\nvar c = hmac.Equal(a, b)\n", []string{"7 SHA-1 mac", "8 HMAC-SHA-256 mac"}},
 	})
 	checkNames(t, "A.java", []boundCase{
-		{"reading a key", "import java.security.*;\nclass A { void a() { KeyFactory.getInstance(\"RSA\");\n KeyFactory.getInstance(\"EC\");\n KeyFactory.getInstance(kind);\n KeyFactory.getInstance(\"ML-DSA-65\"); } }\n", []string{"2 RSA key_loading", "3 ECC key_loading", "5 ML-DSA 65 key_loading"}},
+		{"reading a key", "import java.security.*;\nclass A { void a() { KeyFactory.getInstance(\"RSA\");\n KeyFactory.getInstance(\"EC\");\n KeyFactory.getInstance(kind);\n KeyFactory.getInstance(\"ML-DSA-65\"); } }\n", []string{"2 RSA key_loading", "3 ECC key_loading", "5 ML-DSA 65 key_loading", "4 key_loading"}},
 	})
 	checkNames(t, "a.c", []boundCase{
 		{"mbedTLS without its header", "#include <stdlib.h>\nint f(void) { return mbedtls_rsa_gen_key(&rsa, f, &c, 2048, 65537); }\n", []string{"2 RSA 2048 key_generation"}},
@@ -380,7 +380,7 @@ func TestUsesThatStayUses(t *testing.T) {
 func TestManyUsesAreQuick(t *testing.T) {
 	source := "import io.jsonwebtoken.*;\nclass A { void a() {\n" + strings.Repeat("f.newSignatureMethod(SignatureMethod.RSA_X); x = SignatureAlgorithm.RS256;\n", 100_000) + "} }\n"
 	start := time.Now()
-	namedMethods(context.Background(), []byte(source), "java", nil)
+	namedMethods(context.Background(), []byte(source), "java", nil, 100)
 	if took := time.Since(start); took > 20*time.Second {
 		t.Errorf("took %v", took)
 	}

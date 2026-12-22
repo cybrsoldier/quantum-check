@@ -1,0 +1,30 @@
+# Client settings for the operations laptops
+
+Host release release.example.com
+    HostName release.example.com
+    User deploy
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes
+
+Host artifacts
+    HostName artifacts.example.com
+    User artifacts
+    Port 2222
+    ProxyJump release
+
+# Label printer controller in the old depot
+Host printer-*
+    HostName %h.depot.example.net
+    User operator
+    KexAlgorithms +diffie-hellman-group1-sha1
+    HostKeyAlgorithms +ssh-rsa
+    Ciphers +3des-cbc
+    MACs +hmac-md5
+    ConnectTimeout 20
+
+Host *
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+    AddKeysToAgent yes
+    StrictHostKeyChecking ask
+    ForwardAgent no

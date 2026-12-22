@@ -30,3 +30,18 @@ func TestSensitiveName(t *testing.T) {
 		}
 	}
 }
+
+// These got a better name after 0.10.0, and an old baseline still knows them.
+func TestMatchKeyAfterBetterNames(t *testing.T) {
+	for _, pair := range [][2]Observation{
+		{{Source: "go_source", Algorithm: "DES"}, {Source: "go_source", Algorithm: "3DES"}},
+		{{Source: "pem_certificate", Algorithm: "unknown public key algorithm"}, {Source: "pem_certificate", Algorithm: "ML-DSA", Parameter: "65"}},
+	} {
+		if MatchKey(pair[0], "a", "f") != MatchKey(pair[1], "a", "f") {
+			t.Errorf("%s is not found as %s", pair[1].Algorithm, pair[0].Algorithm)
+		}
+	}
+	if MatchKey(Observation{Source: "python_source", Algorithm: "DES"}, "a", "f") == MatchKey(Observation{Source: "python_source", Algorithm: "3DES"}, "a", "f") {
+		t.Error("two methods have one key")
+	}
+}

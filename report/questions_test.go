@@ -14,8 +14,8 @@ import (
 func TestOfficialQuestionCounts(t *testing.T) {
 	codes := []string{"ASD q09, q10, q16, q28", "AUSCERT q04, q05"}
 	for mode, want := range map[string]QuestionCounts{
-		"code": {Total: 39, Scan: 7, OtherScan: 0, Platform: 6, Input: 26, PlatformCodes: codes},
-		"web":  {Total: 39, Scan: 3, OtherScan: 4, Platform: 6, Input: 26, PlatformCodes: codes},
+		"code": {Total: 39, Scan: 8, OtherScan: 0, Platform: 6, Input: 25, PlatformCodes: codes},
+		"web":  {Total: 39, Scan: 3, OtherScan: 5, Platform: 6, Input: 25, PlatformCodes: codes},
 	} {
 		counts, err := officialQuestionCounts(mode)
 		if err != nil {

@@ -311,7 +311,7 @@ func (f jsWorkerFinding) observation(lexical bool, sourceBytes int) (engine.Obse
 		return zero, false
 	}
 	if lexical {
-		cue := sourceCue("javascript", f.Algorithm, f.Line)
+		cue := sourceName("javascript", f.Algorithm, "", f.Line)
 		return cue, f.Algorithm != "" && f.Line > 0 && f.Reason == cue.Reason && f.Result == cue.Result &&
 			f.Purpose == cue.Purpose && f.Parameter == "" && f.Bits == 0
 	}

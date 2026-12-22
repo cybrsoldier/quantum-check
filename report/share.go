@@ -22,11 +22,20 @@ import (
 //go:embed share.html
 var shareText string
 
+// The look that this report and the audit report share.
+//
+//go:embed style.html
+var styleText string
+
+// Style is the template "style", for a page of another package that should look
+// the same.
+func Style() string { return styleText }
+
 //go:embed picture.svg
 var pictureText string
 
 var (
-	shareTemplate   = template.Must(template.New("report").Parse(shareText))
+	shareTemplate   = template.Must(template.Must(template.New("report").Parse(shareText)).Parse(styleText))
 	pictureTemplate = template.Must(template.New("picture").Parse(pictureText))
 )
 
@@ -43,7 +52,7 @@ type shared struct {
 	Gaps                               []gap
 	Limits                             []string
 	NotCounted                         []string
-	Credit, Mail                       bool
+	Credit, Mail, Limited              bool
 }
 
 type figure struct {
@@ -60,9 +69,13 @@ type section struct {
 type group struct {
 	Method, Use, Why, Replace string
 	Places                    []string
+
+	// For the audit report: its name there, and the findings in it.
+	Ref   string
+	items []int
 }
 
-type connection struct{ Name, Exchange, Result, Certificate, Ends string }
+type connection struct{ Name, Exchange, Result, Certificate, Ends, Protocol string }
 
 type endDate struct{ Where, Who, Until, Note string }
 
@@ -145,9 +158,12 @@ func sentence(text string) string {
 	return strings.ToUpper(text[:1]) + text[1:]
 }
 
+// comparisonProfile is the connection with older methods only.
+const comparisonProfile = "classical-comparison"
+
 // profileWords says what each kind of connection offered.
 var profileWords = map[string]string{
-	"hybrid-tls13": "With a post quantum method offered", "classical-comparison": "With older methods only, to compare",
+	"hybrid-tls13": "With a post quantum method offered", comparisonProfile: "With older methods only, to compare",
 }
 
 func placeWords(item engine.Observation) string {
@@ -165,18 +181,24 @@ func shareOf(run *engine.Run, credit bool) shared {
 	}
 	if run.Mode == "image" {
 		out.Title, out.Scope = "Cryptography in this container image", "The files of a container image"
+	} else if run.Mode == "program" {
+		out.Title, out.Scope = "Cryptography in this software", "Compiled programs and the files that come with them"
 	} else if run.Mode != "code" {
 		out.Title, out.Scope = "Cryptography of "+run.Target, run.Target
 	}
 	counts, groups := map[string]int{}, map[string][]group{}
 	index := map[string]int{}
-	ignored, contexts, named := 0, 0, 0
-	for _, item := range run.Observations {
+	ignored, contexts, named, inventory, open := 0, 0, 0, 0, 0
+	for number, item := range run.Observations {
 		switch {
 		case item.Ignored:
 			ignored++
 		case item.Kind == engine.Named && !run.CountNames:
 			named++
+		case engine.MethodNotNamed(item) && item.Context == "":
+			open++
+		case item.Kind == engine.Inventory && item.Context == "":
+			inventory++
 		case !run.Counts(item):
 			contexts++
 		}
@@ -204,6 +226,7 @@ func shareOf(run *engine.Run, credit bool) shared {
 			places = item.OfferedNames
 		}
 		groups[part][at].Places = append(groups[part][at].Places, places...)
+		groups[part][at].items = append(groups[part][at].items, number)
 	}
 	offered := false
 	for _, entry := range run.TLS {
@@ -214,6 +237,7 @@ func shareOf(run *engine.Run, credit bool) shared {
 		if entry.Server != "" {
 			one.Name = entry.Server + ": " + strings.ToLower(one.Name[:1]) + one.Name[1:]
 		}
+		one.Protocol = strings.Trim(entry.Version+", "+entry.Cipher, ", ")
 		if one.Exchange == "" {
 			one.Exchange = "not seen"
 		}
@@ -288,8 +312,20 @@ func shareOf(run *engine.Run, credit bool) shared {
 		out.Gaps[at].Count++
 		out.Gaps[at].Places = append(out.Gaps[at].Places, skip.Locator)
 	}
-	if len(coverage.Skipped) != 0 {
+	stopped := slices.ContainsFunc(coverage.Skipped, func(gap engine.Skip) bool {
+		return gap.Locator == engine.WholeTree && gap.Reason != engine.NothingToCheck
+	})
+	switch {
+	case stopped:
+		out.Partial = "The check stopped before it saw every file, so this report is not complete."
+		out.Checked[0] = many(coverage.Checked, "file was", "files were") + " checked before it stopped. Nobody knows how many are left."
+	case len(coverage.Skipped) != 0:
 		out.Partial = many(len(coverage.Skipped), "part", "parts") + " could not be checked, so this report is not complete."
+	}
+	if run.ListedOnly {
+		out.Limited = true
+		out.Scope = "Only " + many(len(run.Listed), "listed file", "listed files") + " of a folder of source code"
+		out.Checked = append(out.Checked, "This check was limited to a list of files. The other files of the folder were not checked.")
 	}
 	if contexts != 0 {
 		out.NotCounted = append(out.NotCounted, many(contexts, "finding is", "findings are")+" in tests, examples or copied libraries.")
@@ -299,6 +335,12 @@ func shareOf(run *engine.Run, credit bool) shared {
 	}
 	if named != 0 {
 		out.NotCounted = append(out.NotCounted, many(named, "method is", "methods are")+" only named, in a list or a setting, and not seen in use.")
+	}
+	if inventory != 0 {
+		out.NotCounted = append(out.NotCounted, many(inventory, "use", "uses")+" of methods such as AES and SHA-256, which the text and JSON reports list for a full inventory.")
+	}
+	if open != 0 {
+		out.NotCounted = append(out.NotCounted, many(open, "call", "calls")+" where the method is not clear from the code. The text and JSON reports list the places, because a person has to look there for a full list.")
 	}
 	return out
 }

@@ -19,7 +19,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.12"
+	RuleVersion = "version-three.13"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -52,6 +52,26 @@ const Named = "NAMED"
 
 // NamedReason is the reason of such a finding.
 const NamedReason = "method named here and not seen in use; check if it is allowed or chosen at runtime"
+
+// Inventory is the kind of a method that a call uses and that is no finding to
+// act on by its name alone, such as AES or SHA-256. It is there so that the
+// list is full. It never counts.
+const Inventory = "INVENTORY"
+
+// InventoryReason is the reason of such a finding. It does not say that the
+// use is safe, because a call does not show that.
+const InventoryReason = "listed for a full inventory; its key size, its mode and how it is used are not judged"
+
+// These are the reasons of a call that uses a method when the code does not say
+// which one, or gives a name that is not known here. It is in the list so that a person can look there.
+const (
+	KeyReason       = "the key says which method this is, and the code does not; look at the keys that are used here"
+	ChosenReason    = "the method is chosen while the program runs; look at where its name comes from"
+	OtherNameReason = "the code gives a name that this version does not know; look up which method it is"
+)
+
+// MethodNotNamed says if a finding is such a call.
+func MethodNotNamed(item Observation) bool { return item.Kind == Inventory && item.Algorithm == "" }
 
 // Signs says if a finding is about signatures only.
 func Signs(item Observation) bool {
@@ -128,12 +148,19 @@ type Observation struct {
 	Risks      []string  `json:"risks,omitempty"` // weak_today, quantum or both, when the result is at_risk
 	Reason     string    `json:"reason"`
 
+	// Through is where the call of the library is, when a helper function in
+	// another place is given the method here.
+	Through string `json:"through,omitempty"`
+
 	// RuleSource names the rule file of a finding that no rule of Quantum Check
 	// made, from --rules.
 	RuleSource string `json:"rule_source,omitempty"`
 
 	// Authority says that a certificate is for a certificate authority.
 	Authority bool `json:"-"`
+
+	// Certificate is the certificate itself, only for quantum-check p256.
+	Certificate []byte `json:"-"`
 
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
@@ -313,10 +340,10 @@ func (r *Run) AtRisk() bool {
 }
 
 // Counts says if a finding counts as one in the code that is checked: it is
-// not ignored, not a name alone, and not in a test, example or copied library folder, unless
+// not ignored, not a name alone, not there for the inventory only, and not in a test, example or copied library folder, unless
 // those were asked for.
 func (r *Run) Counts(item Observation) bool {
-	if item.Ignored || item.Kind == Named && !r.CountNames {
+	if item.Ignored || item.Kind == Inventory || item.Kind == Named && !r.CountNames {
 		return false
 	}
 	if item.Context == "" {
@@ -347,6 +374,13 @@ func MatchKey(item Observation, path, content string) string {
 	if (algorithm == "DSA" || algorithm == "X25519") && publicMaterial[item.Source] {
 		algorithm = "unknown public key algorithm" // The name before 0.8.0, so that old baselines still match.
 	}
+	switch { // The names up to 0.10.0.
+	case algorithm == "3DES" && item.Source == "go_source":
+		algorithm = "DES"
+	case NewMethod(algorithm) && publicMaterial[item.Source]:
+		algorithm = "unknown public key algorithm"
+		item.Parameter = ""
+	}
 	digest := sha256.New()
 	for _, part := range []string{"quantum-check/v1", item.Source, algorithm, item.Parameter, item.Package, path, content} {
 		digest.Write([]byte(part))
@@ -357,17 +391,26 @@ func MatchKey(item Observation, path, content string) string {
 
 var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)
 
-// shownPath says if a path has only characters that are safe in every report.
-func shownPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }
+// PlainPath says if a path has only characters that are safe in every report.
+func PlainPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }
 
 // Locator keeps source names private by default. An explicit local display option
 // exposes only conventional relative paths and still hides known sensitive names.
 func Locator(path string, showPaths bool) string {
-	if showPaths && shownPath(path) && !SensitiveName(path) {
+	if showPaths && PlainPath(path) && !SensitiveName(path) {
 		return path
 	}
 	digest := sha256.Sum256([]byte(path))
 	return "file-" + hex.EncodeToString(digest[:8])
+}
+
+// LocatorIn is the locator of a source file that a compiled program names. The
+// file is not there, so a folder such as cmd/secret in its name hides nothing.
+func LocatorIn(program, file string, showPaths bool) string {
+	if showPaths && PlainPath(file) && !SensitiveName(program) {
+		return file
+	}
+	return Locator(file, false)
 }
 
 var hiddenPath = regexp.MustCompile(`^file-[0-9a-f]{16}$`)

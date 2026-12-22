@@ -8,6 +8,52 @@ We ran Quantum Check on well known open source projects and compared the results
 
 Use it as a fast first look, not as proof that nothing is left.
 
+## Measure it yourself
+
+[The accuracy folder](../accuracy) has 100 small files with 653 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
+
+```sh
+go run ./accuracy -list
+```
+
+AI models that knew nothing about Quantum Check wrote the files and the answers. Before we corrected the tool with the help of these files:
+
+| Version | Calls of a library, right | All places, right | Wrong names | False alarms |
+| --- | --- | --- | --- | --- |
+| 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 1 | 0 |
+| The version after it | 148 of 276 (54%) | 239 of 653 (37%) | 1 | 0 |
+
+We changed some rules of the count after the first results. [The folder says which](../accuracy#what-these-numbers-can-tell-you).
+
+It misses most settings for TLS in code, most places with Argon2 and HMAC, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
+
+## Direct calls of libraries, after version 0.10.0
+
+The version after 0.10.0 lists many more calls of cryptographic libraries in Python, Go, Java, JavaScript and TypeScript. We took 12 projects that the tool had not seen: PyJWT, pyHanko, community.crypto, golang-jwt, cert-manager, age, java-jwt, PDFBox, webauthn4j, ssh2, node-oidc-provider and SimpleWebAuthn. An AI reader that had not seen the results of the tool read 56 files picked at random, and wrote down 51 calls that are made on the name of a library, such as `hashlib.new(name)`.
+
+| Version | Calls shown | Of these, with the name of the method |
+| --- | --- | --- |
+| 0.10.0 | 12 of 51 | 9 |
+| The new one, before any correction | 34 of 51 | 20 |
+
+For the other 14 calls the report says that a person has to look there, because the method is not clear from the code.
+
+- The reader left 34 more places open, such as `padding.PSS()`, because our question did not settle if they count. They are not in these numbers.
+- This is a small sample. The Java files in it had no such call, so it says nothing about Java.
+- The 51 calls do not include later steps on an object, as in `key.sign(data)`. The new version showed 14 of the 37 that the reader wrote down.
+- We added some libraries after this count. The new version now shows 40 of the 51, but it has seen these files, so 34 is the figure to trust.
+- The program in [the accuracy folder](../accuracy) is stricter, because one report counts there only once. With it the new version shows 39 of the 51 calls and 9 of the 37 later steps.
+- On the 12 projects and 16 others, every line that 0.10.0 reported is still reported with the same method.
+
+## Compiled programs, after version 0.10.0
+
+We compiled those files of [the accuracy folder](../accuracy) that need no other library: 28 findings in Go, 8 in Java and 14 in C#. Then we checked the finished programs and compared the result with a check of the source code.
+
+- The check of the programs showed 49 of the 50 findings. The missing one is a setting for TLS in Go, which is only a number in the finished program.
+- In C# a program holds no lines, so there we compared the class and the method only.
+- This says how much is lost by looking at the program and not at its source code. It does not say how much both of them miss, and the numbers above do.
+- It is a small sample of small programs.
+
 ## Second check, version 0.9.0
 
 A version just before the release reported 1,346 findings, 662 of them in tests and examples.

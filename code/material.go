@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -204,6 +205,7 @@ func certificateObservation(der []byte, source string) (engine.Observation, stri
 		return engine.Observation{}, invalidCert
 	}
 	item := publicObservation(source, cert.PublicKey, cert.Raw)
+	nameNewKey(&item, cert.RawSubjectPublicKeyInfo)
 	item.NotBefore = cert.NotBefore.UTC().Format(engine.CertificateTime)
 	item.NotAfter = cert.NotAfter.UTC().Format(engine.CertificateTime)
 	item.Purpose = "peer_authentication"
@@ -211,6 +213,7 @@ func certificateObservation(der []byte, source string) (engine.Observation, stri
 	item.KeyFingerprint = hex.EncodeToString(key[:])
 	item.Subject, item.Issuer = distinguishedName(cert.Subject), distinguishedName(cert.Issuer)
 	item.Authority = cert.IsCA
+	item.Certificate = cert.Raw
 	item.Signature, item.SelfSigned = cert.SignatureAlgorithm.String(), bytes.Equal(cert.RawIssuer, cert.RawSubject)
 	return item, ""
 }
@@ -258,6 +261,72 @@ func publicObservation(source string, key any, encoded []byte) engine.Observatio
 		item.Result, item.Reason = engine.AtRisk, fmt.Sprintf("an RSA key of %d bits is weak today; replace it if it is in use", item.Bits)
 	}
 	return item
+}
+
+// The last numbers of the identifiers that NIST gave to the new signature
+// methods, in 2.16.840.1.101.3.4.3, and to ML-KEM, in 2.16.840.1.101.3.4.4.
+var (
+	newSignatureKeys = map[int]string{17: "ML-DSA-44", 18: "ML-DSA-65", 19: "ML-DSA-87",
+		20: "SLH-DSA-SHA2-128s", 21: "SLH-DSA-SHA2-128f", 22: "SLH-DSA-SHA2-192s", 23: "SLH-DSA-SHA2-192f", 24: "SLH-DSA-SHA2-256s", 25: "SLH-DSA-SHA2-256f",
+		26: "SLH-DSA-SHAKE-128s", 27: "SLH-DSA-SHAKE-128f", 28: "SLH-DSA-SHAKE-192s", 29: "SLH-DSA-SHAKE-192f", 30: "SLH-DSA-SHAKE-256s", 31: "SLH-DSA-SHAKE-256f"}
+	newAgreementKeys = map[int]string{1: "ML-KEM-512", 2: "ML-KEM-768", 3: "ML-KEM-1024"}
+)
+
+// nameNewKey names a post quantum key by the identifier in its public part.
+// Most certificate libraries do not know these keys yet.
+func nameNewKey(item *engine.Observation, public []byte) bool {
+	var key struct {
+		Method pkix.AlgorithmIdentifier
+		Key    asn1.BitString
+	}
+	if rest, err := asn1.Unmarshal(public, &key); err != nil || len(rest) != 0 {
+		return false
+	}
+	id := key.Method.Algorithm
+	if len(id) != 9 {
+		return false
+	}
+	name := ""
+	switch {
+	case id[:8].Equal(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3}):
+		name = newSignatureKeys[id[8]]
+	case id[:8].Equal(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 4}):
+		name = newAgreementKeys[id[8]]
+	}
+	rule, known := postQuantumMethod(name)
+	known = known && len(key.Method.Parameters.FullBytes) == 0 && key.Key.BitLength == 8*newKeyLength(rule)
+	if known {
+		item.Algorithm, item.Parameter, item.Bits, item.Result, item.Reason = rule.algorithm, rule.parameter, 0, rule.result, rule.reason
+	}
+	return known
+}
+
+// newKeyLength is how many bytes a public key of a new method has: FIPS 203
+// table 3, FIPS 204 table 2 and FIPS 205 table 2.
+func newKeyLength(rule sourceRule) int {
+	switch rule.algorithm + " " + rule.parameter {
+	case "ML-KEM 512":
+		return 800
+	case "ML-KEM 768":
+		return 1184
+	case "ML-KEM 1024":
+		return 1568
+	case "ML-DSA 44":
+		return 1312
+	case "ML-DSA 65":
+		return 1952
+	case "ML-DSA 87":
+		return 2592
+	}
+	switch {
+	case rule.algorithm != "SLH-DSA":
+		return 0
+	case strings.Contains(rule.parameter, "128"):
+		return 32
+	case strings.Contains(rule.parameter, "192"):
+		return 48
+	}
+	return 64
 }
 
 func sshString(raw []byte) ([]byte, []byte) {

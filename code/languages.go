@@ -56,6 +56,21 @@ func sourceCue(language, algorithm string, line int) engine.Observation {
 	}
 }
 
+// ofToday has the methods that are only listed, with what they do. A quantum
+// computer is no reason to replace them.
+var ofToday = map[string]string{"AES": "encryption", "SHA-256": "hash", "SHA-512": "hash", "HMAC-SHA-256": "mac"}
+
+// sourceName is a cue for a method that a call names. One of today is there for
+// the inventory and never counts. The text is what the code says. A signature
+// such as SHA256withRSA is more than its hash, so it stays a cue.
+func sourceName(language, algorithm, text string, line int) engine.Observation {
+	item := sourceCue(language, algorithm, line)
+	if purpose := ofToday[algorithm]; purpose != "" && !strings.Contains(strings.ToUpper(text), "WITH") {
+		item.Kind, item.Purpose, item.Reason = engine.Inventory, purpose, engine.InventoryReason
+	}
+	return item
+}
+
 const sourceDeadlineGap = "scan deadline reached during source parsing"
 
 func sourceLineBreaks(ctx context.Context, content []byte) []int {

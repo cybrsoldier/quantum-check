@@ -42,6 +42,7 @@ function plain(value) {
 function counts(report, item) {
   if (item.ignored) return false;
   if (item.context && !(report.counted_contexts || []).includes(item.context)) return false;
+  if (item.kind === 'INVENTORY') return false; // It is there for a full list.
   return item.kind !== 'NAMED' || report.count_names === true;
 }
 

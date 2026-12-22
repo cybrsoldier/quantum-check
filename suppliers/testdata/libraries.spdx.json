@@ -1,0 +1,31 @@
+{
+ "spdxVersion": "SPDX-2.3",
+ "SPDXID": "SPDXRef-DOCUMENT",
+ "name": "tide-agent",
+ "creationInfo": {
+  "created": "2026-09-01T00:00:00Z",
+  "creators": [
+   "Organization: Tide",
+   "Tool: maker-1.2"
+  ]
+ },
+ "packages": [
+  {
+   "SPDXID": "SPDXRef-a",
+   "name": "golang.org/x/crypto",
+   "versionInfo": "v0.31.0",
+   "externalRefs": [
+    {
+     "referenceCategory": "PACKAGE-MANAGER",
+     "referenceType": "purl",
+     "referenceLocator": "pkg:golang/golang.org/x/crypto@v0.31.0"
+    }
+   ]
+  },
+  {
+   "SPDXID": "SPDXRef-b",
+   "name": "openssl",
+   "versionInfo": "3.4.0"
+  }
+ ]
+}

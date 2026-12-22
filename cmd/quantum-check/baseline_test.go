@@ -258,7 +258,37 @@ func TestBaselineFromVersion070(t *testing.T) {
 	}
 	output, _ := exec.Command(executable, testCLIMarker, "code", "--fail-on-risk", "--timeout", "2m", "--javascript-file-timeout", "1m",
 		"--baseline", "testdata/baseline-0.7.0.json", "../../examples/pebble-books").Output()
-	if !strings.Contains(string(output), "Compared with a baseline: 7 of 7 findings were already in it.") {
+	// It has seven, and SHA-256 is only for the inventory now.
+	if !strings.Contains(string(output), "Compared with a baseline: 6 of 6 findings were already in it.") {
 		t.Fatalf("%s", output)
+	}
+}
+
+// Methods for the inventory are no findings to compare.
+func TestBaselineWithoutTheInventory(t *testing.T) {
+	root, baseline := t.TempDir(), filepath.Join(t.TempDir(), "baseline.json")
+	source := filepath.Join(root, "a.py")
+	check := func(args ...string) (string, string) {
+		var output, diagnostics bytes.Buffer
+		run(context.Background(), append([]string{"code"}, args...), &output, &diagnostics, "", nil)
+		return output.String(), diagnostics.String()
+	}
+	const key = "from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 2048)\n"
+	const hash = "from cryptography.hazmat.primitives import hashes\nh = hashes.SHA256()\n"
+	if err := os.WriteFile(source, []byte(key+hash), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, _ := check("--format", "json", root)
+	if err := os.WriteFile(baseline, []byte(report), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if output, _ := check("--baseline", baseline, root); !strings.Contains(output, "1 of 1 findings were already in it") {
+		t.Errorf("the inventory is in the count:\n%s", output)
+	}
+	if err := os.WriteFile(source, []byte(hash), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if output, diagnostics := check("--baseline", baseline, root); strings.Contains(output+diagnostics, "No finding of the baseline was found again") {
+		t.Errorf("a fix looks like a wrong folder: %s", diagnostics)
 	}
 }

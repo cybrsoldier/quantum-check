@@ -1,0 +1,2 @@
+file,line,kind,code,method,detail,note
+packages/server/src/helpers/iso/isoCrypto/digest.ts,20,step,"WebCrypto.subtle.digest(subtleAlgorithm, data)",,,"the global Web Crypto object, handed out by a project function"

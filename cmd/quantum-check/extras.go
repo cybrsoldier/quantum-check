@@ -22,6 +22,7 @@ import (
 // check ends for a program.
 type summaryOutput struct {
 	htmlPath, picturePath string
+	auditFolder           string
 	noCredit              bool
 	allowUnknown          bool
 }
@@ -29,7 +30,8 @@ type summaryOutput struct {
 func (o *summaryOutput) register(flags *flag.FlagSet) {
 	flags.StringVar(&o.htmlPath, "html", "", "save a report to share as one new HTML file")
 	flags.StringVar(&o.picturePath, "picture", "", "save a small summary as a new SVG picture")
-	flags.BoolVar(&o.noCredit, "no-credit", false, "leave out the line about Quantum Check at the end of the HTML report and the picture")
+	flags.StringVar(&o.auditFolder, "audit-pack", "", "save an audit report with its evidence in this new folder; turns on --show-paths")
+	flags.BoolVar(&o.noCredit, "no-credit", false, "leave out the line about Quantum Check at the end of the HTML reports and the picture")
 	flags.BoolVar(&o.allowUnknown, "allow-unknown", false, "end with code 0 and not 2 when something is unknown or could not be checked; the report still says so")
 }
 

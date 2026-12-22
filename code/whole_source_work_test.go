@@ -19,8 +19,8 @@ func TestWholeSourceScanWorkBound(t *testing.T) {
 	const maxUnitsPerByte = 9 // One unit per file byte, plus the existing eight-unit processing bound.
 	const fixedUnits = 32
 	const scriptPrefix = "import * as crypto from 'node:crypto'; "
-	const scriptSuffix = " crypto.createHash('sha256');"
-	const javaSuffix = " static Object digest() throws Exception { return MessageDigest.getInstance(\"SHA-256\"); } }"
+	const scriptSuffix = " crypto.createHash('sha1');"
+	const javaSuffix = " static Object digest() throws Exception { return MessageDigest.getInstance(\"SHA-1\"); } }"
 	const paragraph = "        The synthetic inventory digest is still awaiting review.\n"
 	javaDocumentation := strings.Repeat(paragraph, 30)
 	for _, tc := range []struct {
@@ -28,7 +28,7 @@ func TestWholeSourceScanWorkBound(t *testing.T) {
 		part                 func(int) string
 		regexp, jsx, java    bool
 		multiline            bool
-		algorithm            string // Of the one call, SHA-256 when it is empty.
+		algorithm            string // Of the one call, SHA-1 when it is empty.
 	}{
 		{
 			file: "Sample.ts", prefix: scriptPrefix, suffix: scriptSuffix,
@@ -47,7 +47,7 @@ func TestWholeSourceScanWorkBound(t *testing.T) {
 			file: "Sample.jsx", prefix: scriptPrefix, suffix: scriptSuffix,
 			part: func(int) string {
 				return "{ const short = /inv(?:entory)?/.test('inventory'); " +
-					"<section aria-label='Preview'><span>crypto.createHash('sha1')</span></section>; } "
+					"<section aria-label='Preview'><span>crypto.createHash('md5')</span></section>; } "
 			},
 			regexp: true, jsx: true,
 		},
@@ -88,7 +88,7 @@ func TestWholeSourceScanWorkBound(t *testing.T) {
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			var smallUnits uint
-			algorithm := cmp.Or(tc.algorithm, "SHA-256")
+			algorithm := cmp.Or(tc.algorithm, "SHA-1")
 			for _, size := range []int{large / 2, large} {
 				source := sizedSourceFixture(size, tc.prefix, tc.part, tc.suffix)
 				if len(source) != size || strings.ContainsAny(source, "\r\n") != tc.multiline {

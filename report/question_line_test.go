@@ -19,8 +19,8 @@ func TestTextReportShowsQuestionCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := out.String()
-	if !strings.Contains(text, "up to 7 of the 39 post quantum questions") || !strings.Contains(text, "6 more need") ||
-		!strings.Contains(text, "26 need your own answers") || strings.Contains(text, "coverage gaps") {
+	if !strings.Contains(text, "up to 8 of the 39 post quantum questions") || !strings.Contains(text, "6 more need") ||
+		!strings.Contains(text, "25 need your own answers") || strings.Contains(text, "coverage gaps") {
 		t.Fatalf("report:\n%s", text)
 	}
 	// The report names which questions need the platform.
@@ -41,7 +41,7 @@ func TestTextReportShowsQuestionCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "A website scan like this can give evidence for up to 3 of the 39") ||
-		!strings.Contains(out.String(), "A code scan can give evidence for 4 more.") {
+		!strings.Contains(out.String(), "A code scan can give evidence for 5 more.") {
 		t.Fatalf("web report:\n%s", out.String())
 	}
 

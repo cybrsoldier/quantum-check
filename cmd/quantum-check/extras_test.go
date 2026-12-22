@@ -21,7 +21,7 @@ func TestListsSummariesAndDiff(t *testing.T) {
 	}
 	const key = "from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 2048)\n"
 	write(filepath.Join(root, "a.py"), key)
-	write(filepath.Join(root, "b.go"), "package b\n\nimport \"crypto/sha256\"\n\nvar x = sha256.Sum256(nil)\n")
+	write(filepath.Join(root, "b.go"), "package b\n\nimport \"crypto/md5\"\n\nvar x = md5.Sum(nil)\n")
 	check := func(want int, args ...string) string {
 		t.Helper()
 		var output, diagnostics bytes.Buffer

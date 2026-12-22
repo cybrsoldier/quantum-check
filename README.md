@@ -28,10 +28,12 @@ quantum-check code ./my-project
 ```
 
 - **Reads your code** in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP
+- **Looks into software without its source code:** Java archives, .NET libraries, and programs written in Go, C, C++ and Rust
 - **Reads what is around it:** dependency files, certificates, keys, server settings, Terraform, Kubernetes and Helm files, and container images
 - **Checks your website, SSH server and mail servers** for post quantum key exchange with ML-KEM
 - **Gives the file, the line and a next step** for what it finds, with guides for common changes
 - **Writes a CBOM** (cryptography bill of materials) in the CycloneDX 1.7 format, SARIF and JSON reports, and one HTML report to share
+- **Joins the lists of your suppliers** with your own, from any tool that writes CycloneDX or SPDX, and says what to ask them
 - **Runs where you work:** GitHub Action, GitLab, Azure Pipelines, pre-commit, Visual Studio Code and [AI coding tools](docs/mcp.md). It can warn only about what is new
 
 ## What it is, in one minute
@@ -87,6 +89,14 @@ quantum-check ssh --authorized server.example.com
 quantum-check mail --authorized example.com
 ```
 
+**5. Ask if the browser change of 15 March 2027 is about you.** On that day Chrome, Edge, Firefox and Apple stop trusting public certificate authorities with a P-256 key. This looks at your files and your site together:
+
+```sh
+quantum-check p256 --authorized ./my-project www.example.com
+```
+
+It answers yes, not sure or not found, and lists where else you use P-256. [More](docs/using.md#check-for-p-256)
+
 That is all. There is no account, no key and nothing to set up. Put any options before the folder or the name.
 
 Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/check) on the Cyber Soldier site does the website check in your browser. Our server makes the connections there, not your computer.
@@ -127,6 +137,7 @@ This is the result for [Pebble Books](examples/pebble-books), a small made up bo
 ```text
 Quantum Check 0.10.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
+Found: 3 used in code · 3 in files and settings · 1 for the inventory
 
 ready
 
@@ -143,9 +154,11 @@ at risk from quantum
 unknown
   server/nginx.conf:4 · TLS
   server/nginx.conf:4 · TLS
-  tools/checksum.go:7 · SHA-256
   web/login.js:7 · MD5
     Suggested replacement: SHA-256 or stronger, or for passwords a password hash such as Argon2id, scrypt or PBKDF2
+
+also used, for a full inventory
+  tools/checksum.go:7 · SHA-256
 
 next steps
   1. Old settings and hashes: they are weak already, so fix them soon.
@@ -164,6 +177,8 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA or SLH-DSA | Check on the running system that it is really in use |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 | `named, not seen in use` | A list, a setting or a comparison names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
+| `also used, for a full inventory` | A call to a method such as AES or SHA-256. It is there so that your list is full, and it does not count | Nothing |
+| `used, but the method is not clear from the code` | A call that signs, encrypts or reads a key, where only the key or a value says which method it is. It does not count. Some calls of this kind were `unknown` in earlier versions, such as `Signature.getInstance(name)`. They still are, and they count | For a full list, find out which keys or names this place is given |
 | `not counted` | Findings in tests, examples and copied libraries, and those you marked as checked | Nothing, unless one is used for real |
 
 **Please read `unknown` too.** Code is marked `at_risk` only when the file itself brings in a library we know and the call says which method it uses. RSA in certificates and key files is listed under `unknown`, and so is an MD5 or SHA-1 hash in code, because a checksum is not a weakness.
@@ -190,7 +205,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | `RSA` in `login.js` | The login uses a classic key | Write down what the key protects and plan its change |
 | `RSA` in `receipts.py` | Python code makes an RSA key that signs receipts | Ask how long a receipt must stay valid, then plan its change |
 | `MD5` in `login.js` | An old method, but here it only names a picture | Make a note. It is not urgent |
-| `SHA-256` in `checksum.go` | A common method used to name backup files | Make a note |
+| `SHA-256` in `checksum.go` | A common method used to name backup files | Nothing. It is there so that the list is full |
 | `TLS` in `nginx.conf`, twice | The settings allow TLS 1.2 and TLS 1.3 | Check the live site with `quantum-check web` |
 
 </details>
@@ -205,6 +220,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |
 | **Cloud and Kubernetes** | Keys and TLS settings in Terraform, Kubernetes and Helm files. A value that comes from a variable is `unknown` |
 | **Container images** | The files inside an image that you saved with `docker save`. Nothing in it is run |
+| **Compiled programs** | The calls to known libraries in `.jar`, `.war` and `.class` files, .NET libraries and programs, and Go programs. For programs in C, C++ and Rust, the functions they take from OpenSSL and others, and the libraries they hold. Nothing is run |
 | **Websites** | Key exchange, TLS version, and the certificate with its chain and last day, on port 443 |
 | **SSH servers** | The key exchanges, host keys and old ciphers that the server offers. The check ends before any sign in |
 | **Mail servers** | The encryption of every server that receives mail for a domain. No mail is sent |
@@ -213,15 +229,18 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | --- | --- |
 | A quantum computer could break these | RSA, Diffie-Hellman, DSA, elliptic curves such as ECDSA and ECDH, Ed25519, X25519 |
 | Old or weak today | MD5, SHA-1, DES, 3DES, RC4, SSL and old TLS versions |
-| Also listed | AES, SHA-256 and others |
+| Also listed | AES, SHA-256, HMAC, PBKDF2 and others |
 | New post quantum methods | ML-KEM, ML-DSA and SLH-DSA, with their early drafts Kyber, Dilithium and SPHINCS+ |
 
 ## Ways to use it
 
 | You want to | Do this |
 | --- | --- |
-| **Answer a customer** who asks if you are ready | Check your code and your site, then say what you use, what you will change first and what you do not know yet |
+| **Answer a customer or an auditor** | Save one folder with a report, a table of every place, an inventory and draft answers to official questions: `quantum-check code --audit-pack audit ./my-project`. [More](docs/using.md#make-an-audit-pack) |
+| **Check software you bought** or only have as a program | Give the file or its folder: `quantum-check program --show-paths app.jar`. [More](docs/using.md#check-software-without-its-source-code) |
+| **Make one list** of what you and your suppliers use | Put the lists in a folder: `quantum-check merge --html all.html lists`. [More](docs/using.md#join-the-lists-of-your-suppliers) |
 | **Plan your move** to post quantum cryptography | Start with `weak today`, go on with `at risk from quantum`, then sort the `unknown` list with your team |
+| **Know if browsers will refuse your certificate** from 15 March 2027 on | Run `quantum-check p256 --authorized ./my-project www.example.com`. [More](docs/using.md#check-for-p-256) |
 | **Make a change** that the report suggests | Run `quantum-check fix nginx`, or the name the report gives you. [All guides](fixes) |
 | **Show the result** to someone who does not read code | Save one page to share: `quantum-check code --html report.html ./my-project`. [More](docs/using.md#make-a-report-to-share) |
 | **See what changed** since last month | Compare two reports: `quantum-check diff old.json new.json`. [More](docs/using.md#see-what-changed-between-two-checks) |
@@ -320,12 +339,13 @@ Want to see the parts inside? [How it is built](docs/how-it-is-built.md)
 
 ## How accurate is it?
 
-We checked it on 24 well known open source projects, 12 of them for version 0.9.0. The method it names is almost always right. It misses a lot: in the last check it showed 11% of the places that have to do with cryptography, and calls through a project's own functions are mostly not found. AI models did the checking, and no independent cryptographer has yet. [Read the results, mistakes included](docs/accuracy.md)
+We checked it on 24 well known open source projects, 12 of them for version 0.9.0. The method it names is almost always right. It misses a lot: in the last check it showed 11% of the places that have to do with cryptography, and calls through a project's own functions are mostly not found. AI models did the checking, and no independent cryptographer has yet. [Read the results, mistakes included](docs/accuracy.md), or [measure it yourself](accuracy)
 
 We would rather say clearly what it cannot tell you than have you find out later:
 
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 24 open source projects.
-- **It reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed.
+- **A compiled program shows less than its source code.** Names that are put together while it runs, scrambled code and native code made from Java or .NET are not visible. [What it can see](docs/using.md#check-software-without-its-source-code)
+- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. In Java it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
@@ -335,6 +355,7 @@ We would rather say clearly what it cannot tell you than have you find out later
 
 - **It can point at code nobody uses.** It sees the code, not what runs.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
+- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found only in some languages.
 - **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, the Rust crates of RustCrypto, aws-lc-rs, pqcrypto and liboqs, and the main parts of CIRCL.
 - **A suggested replacement is a starting point.** It follows the published standards, but it does not know your system, your partners or the rules you must follow.
 - **It decides what is test code by names.** A folder named `test` or `examples` that holds real code is not counted. Below `src/main`, and in Java and Kotlin package folders such as `com/example/app`, folder names like these are part of your product, so findings there count. Use `--include-tests` for a project where they still hold real code.
@@ -376,6 +397,13 @@ No. You can run it and read the list. For the `unknown` findings, it helps to as
 <summary><b>It found RSA. Am I in danger today?</b></summary>
 
 RSA with a good key size is still widely used, and no known quantum computer can break it today. See it as something to plan, not a reason to panic. Start with data that must stay private for many years. An old setting such as TLS 1.1, or an RSA key below 2048 bits, is different: it is weak already, so fix it soon.
+
+</details>
+
+<details>
+<summary><b>Is my website affected by the P-256 change in Chrome, Edge and Firefox?</b></summary>
+
+Only if a public certificate authority above your certificate has a P-256 key. Your own key may be P-256. Run `quantum-check p256 --authorized www.example.com` to find out, and `quantum-check fix p256` for what to do. The day is 15 March 2027.
 
 </details>
 

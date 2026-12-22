@@ -85,7 +85,7 @@ func (u unreadPlaces) has(locator string) bool {
 	if u.names[locator] || u.folders && HiddenLocator(locator) {
 		return true
 	}
-	if !shownPath(locator) {
+	if !PlainPath(locator) {
 		return false
 	}
 	for place := locator; ; place = path.Dir(place) {
@@ -151,7 +151,9 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 		if key := item.MatchKey; key != "" && from[key] > 0 {
 			from[key]--
 			fresh = false
-			known++
+			if item.Kind != Inventory { // It is a list, and nothing to compare.
+				known++
+			}
 		}
 		item.New = &fresh
 		if r.Gates(*item) && baseline.unread.has(item.Locator) {
@@ -175,7 +177,7 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 			continue
 		}
 		gone := Gone{Line: max(item.Line, 0), Locator: item.Locator, Algorithm: plainly(item.Algorithm)}
-		if !shownPath(gone.Locator) {
+		if !PlainPath(gone.Locator) {
 			gone.Locator, gone.Line = "unknown", 0
 		}
 		if item.Parameter != "" {

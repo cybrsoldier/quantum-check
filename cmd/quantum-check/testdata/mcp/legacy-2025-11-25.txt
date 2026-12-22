@@ -37,3 +37,7 @@
 < {"jsonrpc":"2.0","id":16,"result":{"content":[{"type":"text","text":"DEVICE is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
 > {"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":".","rules":["DEVICE"]}}}
 < {"jsonrpc":"2.0","id":17,"result":{"content":[{"type":"text","text":"DEVICE is not a file or a folder; give the path of a file or a folder"}],"isError":true}}
+> {"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"check_p256","arguments":{"path":".","include_tests":true,"timeout":"2m"}}}
+< {"jsonrpc":"2.0","id":41,"result":{"content":[{"type":"text","text":"ran: p256 --format json --show-paths --include-tests --timeout 2m -- ."}],"isError":false}}
+> {"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"check_p256","arguments":{"path":"www.example.com"}}}
+< {"jsonrpc":"2.0","id":42,"result":{"content":[{"type":"text","text":"there is no folder or file with this path"}],"isError":true}}

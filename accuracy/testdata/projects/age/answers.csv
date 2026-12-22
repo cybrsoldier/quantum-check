@@ -1,0 +1,16 @@
+file,line,kind,code,method,detail,note
+tag/tag.go,94,call,nistec.NewP256Point(),ECC,P-256,picks a curve
+tag/tag.go,94,step,nistec.NewP256Point().SetBytes(publicKey),ECC,P-256,loads a public key point; method named in the same chained expression
+tag/tag.go,98,call,hpke.DHKEM(ecdh.P256()),ECC,P-256,picks the key agreement and curve
+tag/tag.go,98,call,ecdh.P256(),ECC,P-256,picks a curve
+tag/tag.go,98,step,hpke.DHKEM(ecdh.P256()).NewPublicKey(p.Bytes()),ECC,P-256,method named in the same chained expression
+tag/tag.go,108,call,hpke.MLKEM768P256(),ML-KEM,768,picks the KEM and curve
+tag/tag.go,108,step,hpke.MLKEM768P256().NewPublicKey(publicKey),ML-KEM,768,method named in the same chained expression
+tag/tag.go,117,call,hpke.MLKEM768P256(),ML-KEM,768,"picks the KEM and curve, here only to compare its ID"
+tag/tag.go,135,call,sha256.Sum256(r.Bytes()),SHA-2,256,
+tag/tag.go,152,call,sha256.Sum256(tagRecipient),SHA-2,256,
+tag/tag.go,165,call,"hkdf.Extract(sha256.New, ikm, []byte(label))",HKDF,SHA-256,
+tag/tag.go,185,call,"hpke.NewSender(r.pk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), []byte(label))",ChaCha20,Poly1305,
+tag/tag.go,189,step,"s.Seal(nil, fileKey)",,,
+tag/tag.go,219,call,nistec.NewP256Point(),ECC,P-256,picks a curve
+tag/tag.go,219,step,nistec.NewP256Point().SetBytes(r.pk.Bytes()),ECC,P-256,loads a public key point; method named in the same chained expression

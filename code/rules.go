@@ -60,7 +60,9 @@ var noRules = &languageRules{}
 // language needs an entry here and a reader that asks rulesFor.
 type ruleLanguage struct {
 	syntax string // The reader that it shares.
-	// builtIn says if a call has a rule in this program.
+	// builtIn says if a call has a rule in this program that a file cannot
+	// change. A file can say more about a call of the inventory lists, such as
+	// AES or a hash, because those rules say little.
 	builtIn func(call string) bool
 	// key is how the reader writes a name of the library.
 	key func(library, call string) string
@@ -77,7 +79,7 @@ var ruleLanguages = func() map[string]ruleLanguage {
 	script := ruleLanguage{syntax: "typescript",
 		builtIn: func(call string) bool {
 			method, node := strings.CutPrefix(call, "crypto.")
-			return node && wantedCalls["typescript"][method] || strings.HasPrefix(call, "module:@noble/post-quantum")
+			return node && nodeCalls[method] || scriptMade[scriptPath(call)].result == engine.AtRisk || strings.HasPrefix(call, "module:@noble/post-quantum")
 		},
 		key: func(library, call string) string {
 			if isNodeCrypto(library) {
@@ -85,19 +87,24 @@ var ruleLanguages = func() map[string]ruleLanguage {
 			}
 			return "module:" + call
 		}}
+	// A finding that counts as a risk stays one, whatever a file says.
+	counts := func(rule sourceRule) bool { return rule.result == engine.AtRisk || rule.reason == newMethodNamed }
 	return map[string]ruleLanguage{
-		"python": {syntax: "python", key: asWritten, whole: true, builtIn: func(call string) bool { _, known := pythonCalls[call]; return known }},
+		"python": {syntax: "python", key: asWritten, whole: true, builtIn: func(call string) bool { return pythonJudged[call] || counts(pythonCalls[call]) }},
 		"java": {syntax: "java", key: asWritten, first: true, builtIn: func(call string) bool {
 			owner, found := strings.CutSuffix(call, ".getInstance")
-			return found && javaClasses[owner]
+			return found && javaClasses[owner] || counts(javaMade[call])
 		}},
-		"csharp": {syntax: "csharp", key: asWritten, first: true, builtIn: func(call string) bool { _, known := csharpCalls[call]; return known }},
+		"csharp": {syntax: "csharp", key: asWritten, first: true, builtIn: func(call string) bool { return csharpJudged[call] || counts(csharpCalls[call]) }},
 		"rust": {syntax: "rust", first: true, whole: true, builtIn: func(call string) bool { _, known := rustCalls[call]; return known },
 			key: func(_, call string) string { return strings.ReplaceAll(call, "::", ".") }},
 		"go": {syntax: "go", key: asWritten, builtIn: func(call string) bool {
 			_, known := goCalls[call]
 			end := strings.LastIndexByte(call, '.')
-			return known || end > 0 && goCrypto[call[:end]] != ""
+			if end > 0 && goCrypto[call[:end]] != "" && ofToday[goCrypto[call[:end]]] == "" {
+				return true
+			}
+			return known || counts(goInventory[call])
 		}},
 		"javascript": script,
 		"typescript": script,
@@ -226,7 +233,7 @@ func ruleMethod(name, purpose string) (sourceRule, error) {
 		case "key_generation":
 			fits, rule.reason = true, jsKeyGeneration
 		case engine.KeyLoading:
-			fits, rule.reason = true, "classical key loaded in supported source syntax"
+			fits, rule.reason = true, classicalKeyLoaded
 			if signs {
 				rule.reason = engine.SigningKeyReason
 			}

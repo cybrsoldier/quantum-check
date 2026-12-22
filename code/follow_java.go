@@ -1,0 +1,1059 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"context"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+// Many Java projects have one class that makes every cipher and signature,
+// as in Keys.signature(String name) { return Signature.getInstance(name); },
+// and name the method somewhere else, as in Keys.signature("Ed25519").
+//
+// Each Java file is read once more while the scan goes through the folder, and
+// only small facts of it are kept: its classes, its text constants, and the
+// calls with a text or a plain name. At the end the calls are followed: a
+// parameter that reaches getInstance makes its method a helper, and a call of
+// a helper with a method that is written out is a finding.
+//
+// A name is followed only when it is clear what it stands for. An object whose
+// type is not known, two classes of one name, or a parameter that gets another
+// value ends it.
+
+const (
+	followedCalls  = 20 // Calls that are kept for each finding there is room for.
+	followedRounds = 6  // Helpers that call helpers, and so on.
+	followedKinds  = 4  // Library calls that one parameter can reach.
+	followedDepth  = 16 // Brackets in brackets in an argument.
+	followedNames  = 8  // Classes above a class, and classes around it.
+)
+
+const constructor = "<init>"
+
+// javaSinks are the classes whose getInstance takes the name of a method.
+var javaSinks = func() map[string]bool {
+	sinks := wordSet("java.security.MessageDigest javax.crypto.Mac javax.crypto.SecretKeyFactory")
+	for class := range javaClasses {
+		sinks[class] = true
+	}
+	return sinks
+}()
+
+type javaFile struct {
+	locator  string
+	where    fileFacts
+	pack     string
+	imports  map[string]string // Class by its short name.
+	statics  map[string]string // Class by the name of a static member.
+	wild     []string          // Packages, and classes for their static members.
+	declares map[string]bool   // Short names of its classes.
+}
+
+type javaType struct {
+	name      string // With its package and the classes around it.
+	above     string // The class it extends, as it is written.
+	file      *javaFile
+	outer     *javaType
+	depth     int // Classes around it.
+	enum      bool
+	open      bool // A second class of this name was found.
+	constants map[string]string
+	fields    map[string]*javaField
+	methods   map[string][]*javaMethod
+}
+
+// A javaField can hold what a constructor is given.
+type javaField struct {
+	from  []javaParameter
+	other bool // It also gets another value.
+}
+
+type javaParameter struct {
+	method *javaMethod
+	place  int
+}
+
+type javaMethod struct {
+	class  *javaType
+	names  []string
+	text   []bool // The parameter is a String.
+	other  map[string]bool
+	reach  map[int][]javaReach
+	builds bool // It is a constructor.
+}
+
+// A javaReach is a call of the library that a parameter gets to.
+type javaReach struct{ class, place string }
+
+type javaArgument struct {
+	text  string
+	plain bool // A text in quotes.
+	name  bool // A name such as algorithm, this.algorithm or Names.RSA.
+}
+
+type javaCall struct {
+	file      *javaFile
+	class     *javaType
+	method    *javaMethod
+	callee    string
+	arguments []javaArgument
+	line      int
+}
+
+// javaFollower holds the facts of one scan.
+type javaFollower struct {
+	types map[string]*javaType
+	calls []javaCall
+	room  int
+	full  bool
+}
+
+// methodWords are in the names that Java has for methods.
+var methodWords = strings.Fields("RSA DSA DH EC ED X25519 X448 XDH DIFFIE SHA MD5 AES DES RC2 RC4 HMAC CHACHA POLY KEM KYBER DILITHIUM SPHINCS ML- FALCON BLOWFISH PBKDF RIJNDAEL")
+
+func namesMethod(text string) bool {
+	if len(text) > 64 {
+		return false
+	}
+	text = strings.ToUpper(text)
+	return slices.ContainsFunc(methodWords, func(word string) bool { return strings.Contains(text, word) })
+}
+
+// A javaScope is a pair of { }.
+type javaScope struct {
+	class  *javaType
+	method *javaMethod
+	body   bool // Right inside it are the members of the class.
+}
+
+type javaReader struct {
+	sourceCursor
+	follower *javaFollower
+	file     *javaFile
+	content  []byte
+	breaks   []int // Of the lines, once there is a call to keep.
+	scopes   []javaScope
+	next     *javaScope // What the next { opens.
+
+	static, final, given bool // In a member: its modifiers, and if it has a value.
+}
+
+// read keeps the facts of one file. where is called only when there is a call
+// that could become a finding.
+func (f *javaFollower) read(ctx context.Context, content []byte, locator string, where func(lines []int) fileFacts) {
+	masked, starts := sourceMask(ctx, content, "java")
+	if ctx.Err() != nil || masked == nil {
+		return
+	}
+	r := javaReader{
+		sourceCursor: sourceCursor{text: masked, code: starts, language: "java", work: &parseWork{ctx: ctx}, long: map[int]int{}},
+		follower:     f, content: content,
+		file: &javaFile{locator: locator, imports: map[string]string{}, statics: map[string]string{}, declares: map[string]bool{}},
+	}
+	first := len(f.calls)
+	r.walk()
+	if len(f.calls) == first {
+		return
+	}
+	var lines []int
+	for _, call := range f.calls[first:] {
+		lines = append(lines, call.line)
+	}
+	r.file.where = where(lines)
+}
+
+func (r *javaReader) top() javaScope {
+	if len(r.scopes) == 0 {
+		return javaScope{}
+	}
+	return r.scopes[len(r.scopes)-1]
+}
+
+func (r *javaReader) member() { r.static, r.final, r.given, r.next = false, false, false, nil }
+
+func (r *javaReader) walk() {
+	previous := sourceToken{kind: ';'}
+	last := ""
+	for {
+		token := r.sourceCursor.next()
+		word := ""
+		switch token.kind {
+		case 0:
+			return
+		case '@':
+			r.annotation()
+			continue // The word before it still comes before what follows.
+		case '{':
+			scope := r.top()
+			scope.body = false
+			if r.next != nil {
+				scope = *r.next
+			}
+			r.scopes = append(r.scopes, scope)
+			r.member()
+		case '}':
+			r.scopes = r.scopes[:max(0, len(r.scopes)-1)]
+			r.member()
+		case ';':
+			r.member()
+		case '=':
+			r.given = r.given || r.assigns(token)
+		case wordToken:
+			word = r.word(token)
+			token = r.see(token, word, last, previous)
+		}
+		previous, last = token, word
+	}
+}
+
+// near looks at what follows, but not far, so that a file with nothing but open
+// brackets is still quick to read.
+func (r *javaReader) near() sourceCursor {
+	look := r.sourceCursor
+	look.limited, look.left = true, 4*argumentBytes
+	return look
+}
+
+// take goes on from where a look ahead ended.
+func (r *javaReader) take(look sourceCursor) {
+	look.limited, look.left = false, 0
+	r.sourceCursor = look
+}
+
+// annotation moves past @Name(...), whose texts say nothing about calls.
+func (r *javaReader) annotation() {
+	if look := r.sourceCursor; look.acceptWord("interface") || r.peek().kind != wordToken {
+		return
+	}
+	r.dotted(r.sourceCursor.next())
+	if r.accept('(') {
+		for depth := 1; depth > 0; {
+			switch r.sourceCursor.next().kind {
+			case 0:
+				return
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+		}
+	}
+}
+
+func (r *javaReader) see(token sourceToken, word, last string, previous sourceToken) sourceToken {
+	scope := r.top()
+	if scope.class == nil {
+		switch {
+		case word == "package" && r.peek().kind == wordToken:
+			r.file.pack, _, _ = r.dotted(r.sourceCursor.next())
+			return token
+		case word == "import":
+			r.imported()
+			return token
+		}
+	}
+	if previous.kind != '.' && (word == "class" || word == "interface" || word == "enum" || word == "record") && r.declared(word) {
+		return token
+	}
+	if scope.class == nil {
+		return token
+	}
+	if scope.body && !r.given {
+		switch word {
+		case "static":
+			r.static = true
+		case "final":
+			r.final = true
+		case "String":
+			r.constant(scope.class)
+		default:
+			if r.peek().kind == '(' && previous.kind != '.' {
+				r.signature(scope.class, token, word, last)
+			}
+		}
+		return token
+	}
+	name, _, owner := r.dotted(token)
+	next := r.peek()
+	switch {
+	case next.kind == '(' && previous.kind != '.':
+		if last == "new" {
+			name = "new " + name
+		}
+		r.call(scope, name, owner)
+	case previous.kind == '.' || scope.method == nil:
+	case r.assigns(next):
+		r.assignment(scope, name, last, previous)
+	case name == word && (previous.kind == wordToken && !notDeclaring[last] && last != "instanceof" || previous.kind == '>' || previous.kind == ']') ||
+		next.kind == '-' && r.follows(next, '>'):
+		scope.method.other[name] = true // It declares a name of its own.
+	}
+	return sourceToken{kind: wordToken, start: token.start, end: next.start}
+}
+
+func (r *javaReader) imported() {
+	static := r.acceptWord("static")
+	if r.peek().kind != wordToken {
+		return
+	}
+	path, name, _ := r.dotted(r.sourceCursor.next())
+	switch all := r.accept('.') && r.accept('*'); {
+	case all:
+		r.file.wild = append(r.file.wild, path)
+	case static:
+		r.file.statics[name] = strings.TrimSuffix(path, "."+name)
+	default:
+		r.file.imports[name] = path
+	}
+}
+
+// declared reads class Name extends Other up to its {.
+func (r *javaReader) declared(kind string) bool {
+	look := r.near()
+	if look.peek().kind != wordToken {
+		return false
+	}
+	name := look.word(look.next())
+	if next := look.peek().kind; kind == "record" && next != '(' && next != '<' {
+		return false // A name such as record is allowed for anything else.
+	}
+	above := ""
+	for depth := 0; look.peek().kind != '{' || depth > 0; {
+		token := look.next()
+		switch token.kind {
+		case 0, ';', '=', '}':
+			return false
+		case '(', '<':
+			depth++
+		case ')', '>':
+			depth--
+		case wordToken:
+			word := look.word(token)
+			if word == "class" {
+				return false
+			}
+			if depth == 0 && word == "extends" && kind == "class" && look.peek().kind == wordToken {
+				above, _, _ = look.dotted(look.next())
+			}
+		}
+	}
+	r.take(look)
+	outer := r.top()
+	class := &javaType{name: name, above: above, file: r.file, outer: outer.class, enum: kind == "enum",
+		constants: map[string]string{}, fields: map[string]*javaField{}, methods: map[string][]*javaMethod{}}
+	if outer.class != nil {
+		class.depth = outer.class.depth + 1
+	}
+	switch {
+	case class.depth > followedNames: // Its whole name would be very long.
+	case outer.class != nil:
+		class.name = outer.class.name + "." + name
+		if !outer.body {
+			class.name += " " // A class inside a method has no name for others.
+		}
+	case r.file.pack != "":
+		class.name = r.file.pack + "." + name
+	}
+	r.file.declares[name] = true
+	if kind == "interface" {
+		class.constants[""] = "" // All its fields are constants.
+	}
+	if class.depth > followedNames {
+		class.open = true
+	} else if known := r.follower.types[class.name]; known != nil {
+		known.open, class.open = true, true
+	} else {
+		r.follower.types[class.name] = class
+	}
+	r.next = &javaScope{class: class, body: true}
+	return true
+}
+
+// constant reads String NAME = "text"; as a member of a class.
+func (r *javaReader) constant(class *javaType) {
+	look := r.sourceCursor
+	if look.peek().kind != wordToken {
+		return
+	}
+	name := look.word(look.next())
+	if !look.accept('=') {
+		return
+	}
+	value, plain := look.literal(look.next())
+	_, all := class.constants[""]
+	if plain && look.peek().kind == ';' && (r.static && r.final || all) {
+		class.constants[name] = value
+		return
+	}
+	class.field(name).other = true
+}
+
+func (t *javaType) field(name string) *javaField {
+	if t.fields[name] == nil {
+		t.fields[name] = &javaField{}
+	}
+	return t.fields[name]
+}
+
+// signature reads name(Type a, Type b) of a method up to its {. In an enum it
+// can also be a value such as RSA("ssh-rsa"), which calls the constructor.
+func (r *javaReader) signature(class *javaType, token sourceToken, name, last string) {
+	look := r.near()
+	look.next()
+	method := &javaMethod{class: class, other: map[string]bool{}, reach: map[int][]javaReach{}}
+	words, depth, text := 0, 0, false
+	word := ""
+	for done := false; !done; {
+		part := look.next()
+		switch part.kind {
+		case 0, stringToken, ';', '{', '(': // It is no list of parameters.
+			if class.enum {
+				r.call(javaScope{class: class}, "new "+class.name[1+strings.LastIndexByte(class.name, '.'):], token.start)
+			}
+			return
+		case '@':
+			if look.peek().kind == wordToken {
+				look.dotted(look.next())
+				if look.accept('(') {
+					for open := 1; open > 0; {
+						switch look.next().kind {
+						case 0:
+							return
+						case '(':
+							open++
+						case ')':
+							open--
+						}
+					}
+				}
+			}
+		case '<', '[':
+			depth++
+		case '>', ']':
+			depth--
+		case wordToken:
+			if depth == 0 {
+				before := word
+				if word = look.word(part); word != "final" {
+					words++
+					text = before == "String" && look.peek().kind != '.'
+				}
+			}
+		case ',', ')':
+			if depth > 0 {
+				continue
+			}
+			if words != 0 {
+				method.names, method.text = append(method.names, word), append(method.text, text)
+			}
+			words, word, text, done = 0, "", false, part.kind == ')'
+		}
+	}
+	for look.peek().kind == wordToken || look.peek().kind == '.' || look.peek().kind == ',' {
+		look.next() // throws GeneralSecurityException, IOException
+	}
+	if look.peek().kind != '{' {
+		if class.enum && look.peek().kind == ';' && last == "" {
+			r.call(javaScope{class: class}, "new "+class.name[1+strings.LastIndexByte(class.name, '.'):], token.start)
+		}
+		return
+	}
+	if class.name == name || strings.HasSuffix(class.name, "."+name) {
+		name, method.builds = constructor, true
+	}
+	class.methods[name] = append(class.methods[name], method)
+	r.take(look)
+	r.next = &javaScope{class: class, method: method}
+}
+
+// assignment keeps what a constructor gives a field, and which parameters get
+// another value.
+func (r *javaReader) assignment(scope javaScope, name, last string, previous sourceToken) {
+	method := scope.method
+	field, own := strings.CutPrefix(name, "this.")
+	if strings.Contains(field, ".") {
+		return
+	}
+	if !own {
+		if previous.kind == wordToken && !notDeclaring[last] || previous.kind == '>' || previous.kind == ']' || slices.Contains(method.names, name) {
+			method.other[name] = true
+			return
+		}
+	}
+	look := r.sourceCursor
+	look.next()
+	if value := look.next(); value.kind == wordToken && method.builds && look.peek().kind == ';' {
+		if place := slices.Index(method.names, look.word(value)); place >= 0 && method.text[place] {
+			scope.class.field(field).from = append(scope.class.field(field).from, javaParameter{method, place})
+			return
+		}
+	}
+	scope.class.field(field).other = true
+	if !own {
+		method.other[name] = true // It can be declared further up, as in String a, name;
+	}
+}
+
+func (r *javaReader) line(start int) int {
+	if r.breaks == nil {
+		r.breaks = append(sourceLineBreaks(r.work.ctx, r.content), len(r.content))
+	}
+	return 1 + sort.SearchInts(r.breaks, start)
+}
+
+// library says if a call is of a class of Java that this file imports.
+func (r *javaReader) library(callee string) bool {
+	class, found := strings.CutSuffix(callee, ".getInstance")
+	return found && !r.file.declares[class] && (javaSinks[class] || javaSinks[r.file.imports[class]] ||
+		r.file.imports[class] == "" && slices.ContainsFunc(r.file.wild, func(pack string) bool { return javaSinks[pack+"."+class] }))
+}
+
+// call keeps a call with an argument that can be followed.
+func (r *javaReader) call(scope javaScope, callee string, start int) {
+	look := r.sourceCursor
+	look.limited, look.left, look.peeked = true, argumentBytes, false
+	look.pos = r.peek().end
+	var arguments []javaArgument
+	useful := false
+	for look.peek().kind != ')' {
+		var value javaArgument
+		token := look.next()
+		switch token.kind {
+		case 0:
+			return // Too long to know how many there are.
+		case stringToken:
+			value.text, value.plain = look.literal(token)
+			value.plain = value.plain && namesMethod(value.text)
+		case wordToken:
+			value.text, _, _ = look.dotted(token)
+			value.name = true
+		}
+		depth := 0
+		if strings.IndexByte("([{", token.kind) >= 0 {
+			depth = 1
+		}
+		for ending := look.peek().kind; depth > 0 || ending != ',' && ending != ')'; ending = look.peek().kind {
+			value = javaArgument{} // More than one word, such as "SHA" + size.
+			switch look.next().kind {
+			case 0:
+				return
+			case '(', '[', '{':
+				if depth++; depth > followedDepth {
+					return
+				}
+			case ')', ']', '}':
+				depth--
+			}
+		}
+		useful = useful || value.plain || value.name && value.text != "null" && value.text != "this"
+		arguments = append(arguments, value)
+		if look.accept(',') && look.peek().kind == ')' {
+			return
+		}
+	}
+	if !useful || arguments[0].plain && r.library(callee) {
+		return // Signature.getInstance("Ed25519") is found where it stands.
+	}
+	if len(r.follower.calls) >= r.follower.room {
+		r.follower.full = true
+		return
+	}
+	r.follower.calls = append(r.follower.calls, javaCall{r.file, scope.class, scope.method, callee, arguments, r.line(start)})
+}
+
+// class gives the class of this scan, or the whole name of one of the library,
+// that a name stands for in a file.
+func (f *javaFollower) class(file *javaFile, inside *javaType, name string) (*javaType, string) {
+	if name == "" {
+		return nil, ""
+	}
+	first, rest, long := strings.Cut(name, ".")
+	if long {
+		rest = "." + rest
+	}
+	for step := 0; inside != nil && step < followedNames; inside, step = inside.outer, step+1 {
+		if known := f.types[inside.name+"."+first+rest]; known != nil {
+			return known.clear(), ""
+		}
+		if strings.HasSuffix(inside.name, "."+first) || inside.name == first {
+			if known := f.types[inside.name+rest]; known != nil {
+				return known.clear(), ""
+			}
+		}
+	}
+	if path := file.imports[first]; path != "" {
+		if known := f.types[path+rest]; known != nil {
+			return known.clear(), ""
+		}
+		return nil, path + rest
+	}
+	whole := first + rest
+	if file.pack != "" {
+		whole = file.pack + "." + whole
+	}
+	if known := f.types[whole]; known != nil {
+		return known.clear(), ""
+	}
+	if file.declares[first] {
+		return nil, ""
+	}
+	var found *javaType
+	library := ""
+	for _, pack := range file.wild {
+		if known := f.types[pack+"."+name]; known != nil {
+			if found != nil || library != "" {
+				return nil, "" // Two packages have it.
+			}
+			found = known.clear()
+		} else if javaSinks[pack+"."+name] {
+			if found != nil {
+				return nil, ""
+			}
+			library = pack + "." + name
+		}
+	}
+	if found != nil || library != "" {
+		return found, library
+	}
+	if known := f.types[name]; known != nil && long {
+		return known.clear(), ""
+	}
+	if long {
+		return nil, name
+	}
+	return nil, ""
+}
+
+// clear is the class, unless there are two of its name.
+func (t *javaType) clear() *javaType {
+	if t.open {
+		return nil
+	}
+	return t
+}
+
+// over is the class that a class extends.
+func (f *javaFollower) over(class *javaType) *javaType {
+	above, _ := f.class(class.file, class.outer, class.above)
+	return above
+}
+
+// method gives the one method that a call can mean, when it has a String at
+// this place.
+func (f *javaFollower) method(class *javaType, name string, count, place int) *javaMethod {
+	for step := 0; class != nil && step < followedNames; step++ {
+		var found *javaMethod
+		any := false
+		for _, method := range class.methods[name] {
+			if len(method.names) != count {
+				continue
+			}
+			any = true
+			if method.text[place] {
+				if found != nil {
+					return nil // Two of them take a text there.
+				}
+				found = method
+			}
+		}
+		if any || name == constructor {
+			return found
+		}
+		class = f.over(class)
+	}
+	return nil
+}
+
+// target gives what an argument of a call reaches: calls of the library, or
+// the method of this scan that takes it.
+func (f *javaFollower) target(call *javaCall, place int) (*javaMethod, string) {
+	count := len(call.arguments)
+	if name, made := strings.CutPrefix(call.callee, "new "); made {
+		class, _ := f.class(call.file, call.class, name)
+		return f.method(class, constructor, count, place), ""
+	}
+	switch call.callee {
+	case "this":
+		return f.method(call.class, constructor, count, place), ""
+	case "super":
+		return f.method(f.over(call.class), constructor, count, place), ""
+	}
+	dot := strings.LastIndexByte(call.callee, '.')
+	name := call.callee[dot+1:]
+	if dot < 0 {
+		for class, step := call.class, 0; class != nil && step < followedNames; class, step = class.outer, step+1 {
+			if found := f.method(class, name, count, place); found != nil || len(class.methods[name]) != 0 {
+				return found, ""
+			}
+		}
+		if owner := call.file.statics[name]; owner != "" {
+			return f.method(f.types[owner], name, count, place), ""
+		}
+		for _, owner := range call.file.wild {
+			if class := f.types[owner]; class != nil {
+				if found := f.method(class.clear(), name, count, place); found != nil {
+					return found, ""
+				}
+			}
+		}
+		return nil, ""
+	}
+	switch owner := call.callee[:dot]; owner {
+	case "this":
+		return f.method(call.class, name, count, place), ""
+	case "super":
+		return f.method(f.over(call.class), name, count, place), ""
+	default:
+		if first, _, _ := strings.Cut(owner, "."); call.method != nil && (call.method.other[first] || slices.Contains(call.method.names, first)) {
+			return nil, "" // A name of the method itself.
+		}
+		class, library := f.class(call.file, call.class, owner)
+		if name == "getInstance" && javaSinks[library] && place == 0 && count <= 2 {
+			return nil, library
+		}
+		return f.method(class, name, count, place), ""
+	}
+}
+
+// value gives the text of a constant.
+func (f *javaFollower) value(call *javaCall, name string) string {
+	dot := strings.LastIndexByte(name, '.')
+	if dot >= 0 {
+		first, _, _ := strings.Cut(name, ".")
+		if call.method != nil && (call.method.other[first] || slices.Contains(call.method.names, first)) {
+			return ""
+		}
+		class, _ := f.class(call.file, call.class, name[:dot])
+		return f.constant(class, name[dot+1:])
+	}
+	if call.method != nil && (call.method.other[name] || slices.Contains(call.method.names, name)) {
+		return ""
+	}
+	for class, step := call.class, 0; class != nil && step < followedNames; class, step = class.outer, step+1 {
+		if value := f.constant(class, name); value != "" || class.fields[name] != nil {
+			return value
+		}
+	}
+	if owner := call.file.statics[name]; owner != "" {
+		return f.constant(f.types[owner], name)
+	}
+	for _, owner := range call.file.wild {
+		if value := f.constant(f.types[owner], name); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func (f *javaFollower) constant(class *javaType, name string) string {
+	for step := 0; class != nil && !class.open && step < followedNames && name != ""; step++ {
+		if value := class.constants[name]; value != "" {
+			return value
+		}
+		class = f.over(class)
+	}
+	return ""
+}
+
+// sources are the parameters that an argument of a call can come from: one of
+// the method around it, or what the constructors give a field.
+func (f *javaFollower) sources(call *javaCall, name string) []javaParameter {
+	field, own := strings.CutPrefix(name, "this.")
+	if !own && call.method != nil {
+		if place := slices.Index(call.method.names, name); place >= 0 {
+			if call.method.other[name] || !call.method.text[place] {
+				return nil
+			}
+			return []javaParameter{{call.method, place}}
+		}
+		if call.method.other[name] {
+			return nil
+		}
+	}
+	if known := call.class.fields[field]; known != nil && !known.other {
+		return known.from
+	}
+	return nil
+}
+
+func (m *javaMethod) reaches(place int, reach javaReach) bool {
+	list := m.reach[place]
+	if len(list) == followedKinds || slices.ContainsFunc(list, func(known javaReach) bool { return known.class == reach.class }) {
+		return false
+	}
+	m.reach[place] = append(list, reach)
+	return true
+}
+
+// A javaUse is a method that is written out in a call of a helper, or in a
+// constant that a call of the library takes.
+type javaUse struct {
+	call   *javaCall
+	value  string
+	reach  javaReach
+	direct bool
+}
+
+// follow gives the uses, in the order of the scan.
+func (f *javaFollower) follow(ctx context.Context) []javaUse {
+	type step struct {
+		call   *javaCall
+		place  int
+		method *javaMethod
+		class  string
+	}
+	var steps []step
+	for i := range f.calls {
+		if i%1024 == 0 && ctx.Err() != nil {
+			return nil
+		}
+		call := &f.calls[i]
+		for place, value := range call.arguments {
+			if !value.plain && !value.name {
+				continue
+			}
+			if method, class := f.target(call, place); method != nil || class != "" {
+				steps = append(steps, step{call, place, method, class})
+			}
+		}
+	}
+	reached := func(item step) []javaReach {
+		if item.method != nil {
+			return item.method.reach[item.place]
+		}
+		return []javaReach{{item.class, placeOfLine(item.call.file.locator, item.call.line)}}
+	}
+	for round, more := 0, true; more && round < followedRounds && ctx.Err() == nil; round++ {
+		more = false
+		for _, item := range steps {
+			if value := item.call.arguments[item.place]; value.name {
+				for _, from := range f.sources(item.call, value.text) {
+					for _, reach := range reached(item) {
+						more = from.method.reaches(from.place, reach) || more
+					}
+				}
+			}
+		}
+	}
+	var uses []javaUse
+	for _, item := range steps {
+		value := item.call.arguments[item.place]
+		text := value.text
+		if value.name {
+			text = f.value(item.call, text)
+		} else if item.class != "" {
+			continue // Signature.getInstance("Ed25519") is found where it stands.
+		}
+		if text == "" {
+			continue
+		}
+		for _, reach := range reached(item) {
+			uses = append(uses, javaUse{item.call, text, reach, item.class != ""})
+		}
+	}
+	return uses
+}
+
+// followedRules is what a method shows at a call of the library.
+func followedRules(class, value string) []sourceRule {
+	name := strings.ToUpper(value)
+	switch class {
+	case "java.security.MessageDigest":
+		return hashNamed(name)
+	case "javax.crypto.Mac":
+		hash, isHMAC := strings.CutPrefix(name, "HMAC")
+		if !isHMAC {
+			return nil
+		}
+		rules := hashNamed(strings.TrimPrefix(hash, "-"))
+		for i := range rules {
+			rules[i].purpose = "mac"
+			if rules[i].algorithm != "MD5" {
+				rules[i].algorithm = "HMAC-" + rules[i].algorithm
+			}
+		}
+		return rules
+	case "javax.crypto.SecretKeyFactory":
+		switch {
+		case strings.HasPrefix(name, "PBKDF2"):
+			return []sourceRule{listed("PBKDF2", "key_derivation")}
+		case strings.HasPrefix(name, "PBE"):
+			return []sourceRule{listed("PBE", "key_derivation")}
+		}
+		return nil
+	case "javax.crypto.KeyGenerator":
+		if owner := map[bool]string{true: "javax.crypto.Mac", false: "javax.crypto.Cipher"}[strings.HasPrefix(name, "HMAC")]; name != "RSA" {
+			if rules := followedRules(owner, value); len(rules) != 0 {
+				rules[0].purpose = "key_generation"
+				return rules[:1]
+			}
+		}
+	case "java.security.AlgorithmParameters", "java.security.AlgorithmParameterGenerator":
+		switch name {
+		case "EC":
+			return []sourceRule{curveNamed("", 0)}
+		case "AES", "GCM":
+			return []sourceRule{listed("AES", "encryption").in(strings.ToLower(strings.TrimPrefix(name, "AES")))}
+		}
+		return nil
+	case "javax.crypto.Cipher":
+		method, _, _ := strings.Cut(name, "/")
+		mode, padding := javaCipher(name)
+		switch method {
+		case "RSA":
+		case "AES", "RIJNDAEL", "AES_128", "AES_192", "AES_256":
+			return []sourceRule{listed("AES", "encryption").in(mode).padded(padding)}
+		case "CHACHA20-POLY1305":
+			return []sourceRule{listed("ChaCha20-Poly1305", "encryption")}
+		case "CHACHA20", "CHACHA":
+			return []sourceRule{listed("ChaCha20", "encryption")}
+		case "DES":
+			return []sourceRule{weakCipher("DES").in(mode).padded(padding)}
+		case "DESEDE", "TRIPLEDES":
+			return []sourceRule{weakCipher("3DES").in(mode).padded(padding)}
+		case "RC4", "ARCFOUR", "ARC4":
+			return []sourceRule{weakCipher("RC4")}
+		case "RC2", "BLOWFISH":
+			return []sourceRule{weakCipher(map[string]string{"RC2": "RC2", "BLOWFISH": "Blowfish"}[method])}
+		default:
+			return nil
+		}
+	}
+	return (&boundSource{}).javaRules(class+".getInstance", []sourceArgument{{text: value, quoted: true, plain: true}})
+}
+
+// hashNamed reads SHA-256, SHA256, SHA-512/256 and SHA3-256.
+func hashNamed(name string) []sourceRule {
+	switch plain := strings.ReplaceAll(name, "-", ""); plain {
+	case "MD5":
+		return []sourceRule{hashRule("MD5")}
+	case "SHA", "SHA1":
+		return []sourceRule{hashRule("SHA-1")}
+	case "SHA224", "SHA256", "SHA384", "SHA512", "SHA512/224", "SHA512/256":
+		return []sourceRule{listed("SHA-"+plain[3:], "hash")}
+	case "SHA3224", "SHA3256", "SHA3384", "SHA3512":
+		return []sourceRule{listed("SHA3-"+plain[4:], "hash")}
+	case "SHAKE128", "SHAKE256", "RIPEMD160":
+		return []sourceRule{listed(map[string]string{"SHAKE128": "SHAKE128", "SHAKE256": "SHAKE256", "RIPEMD160": "RIPEMD-160"}[plain], "hash")}
+	case "SHA512224", "SHA512256": // In Node.js and Python.
+		return []sourceRule{listed("SHA-512/"+plain[6:], "hash")}
+	case "SM3", "WHIRLPOOL":
+		return []sourceRule{listed(map[string]string{"SM3": "SM3", "WHIRLPOOL": "Whirlpool"}[plain], "hash")}
+	case "BLAKE2B512", "BLAKE2S256":
+		return []sourceRule{listed("BLAKE2"+strings.ToLower(plain[6:7]), "hash")}
+	case "BLAKE2B", "BLAKE2S":
+		return []sourceRule{listed("BLAKE2"+strings.ToLower(plain[6:]), "hash")}
+	case "MD2", "MD4":
+		return []sourceRule{hashRule(plain)}
+	}
+	return nil
+}
+
+// followed adds what the calls of helpers show. A finding that there was no
+// room for is a note and no gap, because its file was read.
+func (s *scanner) followed() {
+	type spot struct {
+		locator string
+		line    int
+	}
+	at, byFile := map[spot][]int{}, map[string][]engine.Observation{}
+	for i, item := range s.run.Observations {
+		if item.Source == "java_source" {
+			at[spot{item.Locator, item.Line}] = append(at[spot{item.Locator, item.Line}], i)
+			byFile[item.Locator] = append(byFile[item.Locator], item)
+		}
+	}
+	type shown struct {
+		engine.Observation
+		use javaUse
+	}
+	var items []shown
+	for _, use := range s.java.follow(s.ctx) {
+		for _, rule := range followedRules(use.reach.class, use.value) {
+			item := rule.observation("java", use.call.line)
+			item.Locator = use.call.file.locator
+			if !use.direct {
+				item.Through = use.reach.place
+			}
+			items = append(items, shown{item, use})
+			byFile[item.Locator] = append(byFile[item.Locator], item)
+		}
+	}
+	left, named, directly := 0, map[spot]map[string]bool{}, map[spot]bool{}
+	listedAt := map[spot]map[string]bool{}
+	for _, item := range s.inventory {
+		where := spot{item.Locator, item.Line}
+		if listedAt[where] == nil {
+			listedAt[where] = map[string]bool{}
+		}
+		listedAt[where][item.Algorithm] = true
+	}
+	for _, shown := range items {
+		item, direct := shown.Observation, shown.use.direct
+		where := spot{item.Locator, item.Line}
+		known := at[where]
+		of := func(same func(engine.Observation) bool) int {
+			return slices.IndexFunc(known, func(i int) bool { return same(s.run.Observations[i]) })
+		}
+		if usesNewAgreement(byFile[item.Locator]) {
+			beside := []engine.Observation{item}
+			besideNewMethod(beside)
+			item = beside[0]
+		}
+		// The same call was found, but its file does not say the method.
+		computed := -1
+		if direct {
+			computed = of(func(other engine.Observation) bool { return other.Reason == jsArgumentComputed })
+		}
+		if computed >= 0 && item.Kind == engine.Inventory {
+			cue := sourceCue("java", item.Algorithm, item.Line) // As when it is written in the call.
+			cue.Locator, cue.Mode, cue.Padding = item.Locator, item.Mode, item.Padding
+			item = cue
+		}
+		shown.use.call.file.where.annotate(&item)
+		switch {
+		case item.Kind == engine.Inventory:
+			if of(func(other engine.Observation) bool { return other.Algorithm == item.Algorithm }) >= 0 || listedAt[where][item.Algorithm] {
+				continue
+			}
+			s.inventory = append(s.inventory, item)
+		case of(func(other engine.Observation) bool { return sameFinding([]engine.Observation{other}, item) }) >= 0:
+			continue
+		case computed >= 0:
+			old := &s.run.Observations[known[computed]]
+			item.ID, item.ObservedAt, item.Risks = old.ID, old.ObservedAt, engine.Risks(item)
+			*old = item
+		case len(s.run.Observations) >= s.options.MaxFindings:
+			left++
+			continue
+		default:
+			at[where] = append(known, len(s.run.Observations))
+			s.run.Add(item)
+		}
+		if named[where] == nil {
+			named[where] = map[string]bool{}
+		}
+		named[where][item.Algorithm] = true
+		directly[where] = directly[where] || direct
+	}
+	// A name that a helper is given is used, and not only named.
+	s.names = slices.DeleteFunc(s.names, func(item engine.Observation) bool {
+		return item.Source == "java_source" && named[spot{item.Locator, item.Line}][item.Algorithm]
+	})
+	// Nor is a method open when the constant that names it was found.
+	s.inventory = slices.DeleteFunc(s.inventory, func(item engine.Observation) bool {
+		return item.Source == "java_source" && item.Algorithm == "" && directly[spot{item.Locator, item.Line}]
+	})
+	if left != 0 || s.java.full {
+		s.run.Limitations = append(s.run.Limitations, "Some calls of helper functions in Java were not followed, because there are too many. --max-findings sets how many findings there is room for.")
+	}
+}
+
+// placeOfLine is how a place is written, as in Keys.java:12.
+func placeOfLine(locator string, line int) string { return locator + ":" + strconv.Itoa(line) }

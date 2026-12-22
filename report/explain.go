@@ -53,10 +53,16 @@ func Explain(item engine.Observation) Explanation {
 	if slices.Contains(risks, engine.Quantum) {
 		explained.Why = append(explained.Why, "A large quantum computer could break it. Data that is recorded today could be read later.")
 	}
-	switch item.Result {
-	case engine.Unknown:
+	switch {
+	case engine.MethodNotNamed(item):
+		explained.Why = append(explained.Why, "The code uses a method here, and it is not clear which one. It does not count. For a full list, find out which keys or names this place is given.")
+	case item.Kind == engine.Inventory:
+		explained.Why = append(explained.Why, "It is there so that the list of what the code uses is full. It does not count, and there is nothing to do.")
+	case item.Kind == engine.Named:
+		explained.Why = append(explained.Why, "The code only names it. Nothing shows that it is used, so it does not count unless you ask for that with --count-names.")
+	case item.Result == engine.Unknown:
 		explained.Why = append(explained.Why, "Quantum Check could not tell from the code alone what it is or what it protects. A person who knows the code should decide.")
-	case engine.Ready:
+	case item.Result == engine.Ready:
 		explained.Why = append(explained.Why, "A server used or offered a method made to resist quantum computers. Nothing to do today, but check again after changes.")
 	}
 	if item.Reason != "" {
@@ -69,7 +75,7 @@ func Explain(item engine.Observation) Explanation {
 		explained.Why = append(explained.Why, "It is marked as checked: "+period(item.IgnoreReason))
 	}
 	for _, kind := range stepsFor(item) {
-		if text := stepText(kind); text != "" {
+		if text := stepText(kind); text != "" && item.Kind != engine.Inventory && item.Kind != engine.Named {
 			explained.NextSteps = append(explained.NextSteps, text)
 		}
 	}

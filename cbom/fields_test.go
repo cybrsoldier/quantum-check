@@ -110,6 +110,7 @@ func TestAlgorithmFields(t *testing.T) {
 		{engine.Observation{Algorithm: "DSA", Bits: 4096, Purpose: "key_generation"}, "signature keygen,sign,verify - 0 1.2.840.10040.4.1"},
 		{engine.Observation{Algorithm: "DH", Bits: 4096, Purpose: "key_establishment"}, "key-agree keygen,keyderive 152 0 -"},
 		{engine.Observation{Algorithm: "AES", Purpose: "unknown"}, "block-cipher keygen,encrypt,decrypt - - -"},
+		{engine.Observation{Algorithm: "AES", Variant: "SIV", Purpose: "encryption"}, "ae keygen,encrypt,decrypt,tag - - -"},
 		{engine.Observation{Algorithm: "AES", Mode: "gcm", Purpose: "unknown"}, "ae keygen,encrypt,decrypt,tag - - -"},
 		{engine.Observation{Algorithm: "AES", Mode: "cbc", Padding: "pkcs5", Purpose: "unknown"}, "block-cipher keygen,encrypt,decrypt - - -"},
 		{engine.Observation{Algorithm: "asymmetric key", Purpose: "unknown"}, "unknown - - - -"},

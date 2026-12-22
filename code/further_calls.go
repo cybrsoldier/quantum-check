@@ -86,7 +86,7 @@ type typedName struct {
 }
 
 // notDeclaring are words before a name that do not declare it.
-var notDeclaring = wordSet("return throw case await yield else in is as out ref typeof nameof sizeof not and or when new assert")
+var notDeclaring = wordSet("return throw case await yield else in is as out ref typeof nameof sizeof not and or when new assert final")
 
 // declaring says if a token before a name declares the name.
 func (s *boundSource) declaring(previous sourceToken) bool {

@@ -1,0 +1,86 @@
+file,line,kind,code,method,detail,note
+bookshop/accounts.py,11,call,argon2.PasswordHasher(,Argon2,,
+bookshop/accounts.py,21,step,hasher.hash(password),Argon2,,
+bookshop/accounts.py,29,name,"""$argon2""",Argon2,,prefix of a stored hash
+bookshop/accounts.py,31,step,"hasher.verify(stored, password)",Argon2,,
+bookshop/accounts.py,38,call,bcrypt.checkpw(,bcrypt,,
+bookshop/accounts.py,48,call,hashlib.pbkdf2_hmac(,PBKDF2,SHA-1,hash is on the next line
+bookshop/accounts.py,58,call,hashlib.md5(,MD5,,for an avatar address
+bookshop/accounts.py,62,trap,def hash_tags(,,,finds #words in a review
+bookshop/partner_api.py,10,outside,"PARTNER_ALG = ""RS256""",,,value for a call in another line
+bookshop/partner_api.py,25,call,jwt.encode(,HMAC,SHA-256,JWT with HS256
+bookshop/partner_api.py,29,call,jwt.decode(,HMAC,SHA-256,JWT with HS256
+bookshop/partner_api.py,35,call,jwt.decode(,RSA,SHA-256,"JWT, method from PARTNER_ALG"
+bookshop/partner_api.py,37,name,Only RS256 tokens are accepted,RSA,SHA-256,error text
+bookshop/partner_api.py,45,call,hmac.new(,HMAC,SHA-512,
+clinic/archive_digest.py,12,name,"""aes-gcm"": AESGCM",AES,GCM,table of allowed methods
+clinic/archive_digest.py,13,name,"""chacha20"": ChaCha20Poly1305",ChaCha20,Poly1305,table of allowed methods
+clinic/archive_digest.py,27,call,"CIPHERS[config[""cipher""]](key)",,,name comes from the settings file
+clinic/archive_digest.py,31,call,hashlib.file_digest(,,,name comes from the settings file
+clinic/archive_digest.py,34,call,hmac.new(,HMAC,,hash comes from the settings file
+clinic/archive_digest.py,37,step,self.cipher.encrypt(,,,method comes from the settings file
+clinic/archive_digest.py,40,trap,description,,,text for the index
+clinic/archive_digest.py,42,outside,zlib.crc32(,,,
+clinic/archive_digest.py,43,trap,description,,,text for the index
+clinic/records_vault.py,25,call,HKDF(hashes.SHA256(),HKDF,SHA-256,
+clinic/records_vault.py,28,outside,os.urandom(,,,
+clinic/records_vault.py,30,call,AESGCM(self._record_key(patient_id)).encrypt(,AES,256;GCM,key of 32 bytes from HKDF
+clinic/records_vault.py,37,call,AESGCM(self._record_key(patient_id)),AES,256;GCM,key of 32 bytes from HKDF
+clinic/records_vault.py,39,step,aead.decrypt(,AES,256;GCM,
+clinic/records_vault.py,45,call,Cipher(algorithms.AES(,AES,CTR,
+clinic/records_vault.py,46,step,decryptor.update(row.body),AES,CTR,
+game/lobby_handshake.py,8,outside,"KEM_NAME = ""ML-KEM-768""",,,value for a call in another line
+game/lobby_handshake.py,18,call,oqs.KeyEncapsulation(,ML-KEM,768,name from KEM_NAME
+game/lobby_handshake.py,22,call,bindings.crypto_box_keypair(),X25519,,
+game/lobby_handshake.py,23,step,self._kem.generate_keypair(),ML-KEM,768,
+game/lobby_handshake.py,28,call,signing.VerifyKey(,Ed25519,,loads the key and checks the signature
+game/lobby_handshake.py,32,call,bindings.crypto_scalarmult(,X25519,,
+game/lobby_handshake.py,33,step,self._kem.decap_secret(,ML-KEM,768,
+game/lobby_handshake.py,34,call,hashlib.blake2b(,BLAKE2,BLAKE2b;256,
+game/lobby_handshake.py,35,call,secret.SecretBox(,XSalsa20,256;Poly1305,
+game/lobby_handshake.py,40,call,"oqs.Signature(""ML-DSA-65"")",ML-DSA,65,
+game/lobby_handshake.py,41,step,verifier.verify(,ML-DSA,65,
+game/savegame.py,19,call,scrypt(passphrase,scrypt,,
+game/savegame.py,23,outside,get_random_bytes(16),,,
+game/savegame.py,24,call,AES.new(,AES,256;GCM,key of 32 bytes from scrypt
+game/savegame.py,25,step,cipher.encrypt_and_digest(,AES,256;GCM,
+game/savegame.py,34,call,ARC4.new(,RC4,,
+game/savegame.py,36,call,DES3.new(,3DES,CBC,
+game/savegame.py,42,call,AES.new(,AES,256;GCM,key of 32 bytes from scrypt
+game/savegame.py,43,step,cipher.decrypt_and_verify(,AES,256;GCM,
+parcel/depot_upload.py,19,call,paramiko.SSHClient(),SSH,,
+parcel/depot_upload.py,20,step,client.load_system_host_keys(),SSH,,loads the known host keys
+parcel/depot_upload.py,21,call,paramiko.Ed25519Key.from_private_key_file(,Ed25519,,
+parcel/depot_upload.py,22,step,client.connect(,SSH,,
+parcel/depot_upload.py,34,call,paramiko.Transport(,SSH,,
+parcel/depot_upload.py,36,setting,"""diffie-hellman-group14-sha256""",DH,2048,group 14 has 2048 bits
+parcel/depot_upload.py,36,setting,"""diffie-hellman-group14-sha256""",SHA-2,SHA-256,
+parcel/depot_upload.py,37,setting,"""aes256-ctr""",AES,256;CTR,
+parcel/depot_upload.py,38,step,transport.connect(,SSH,,
+parcel/depot_upload.py,38,call,paramiko.RSAKey(,RSA,,
+parcel/label_signing.py,8,material,-----BEGIN PUBLIC KEY-----,ECC,P-256,read from the key itself
+parcel/label_signing.py,15,trap,class SignatureBox,,,place on a paper label
+parcel/label_signing.py,28,call,rsa.generate_private_key(,RSA,3072,
+parcel/label_signing.py,32,step,key.sign(,RSA,PSS;SHA-256,
+parcel/label_signing.py,36,call,serialization.load_pem_public_key(,ECC,P-256,key is in this file
+parcel/label_signing.py,38,step,tablet_key.verify(,ECC,P-256;SHA-256,
+parcel/label_signing.py,46,call,ec.generate_private_key(,ECC,P-384,
+parcel/label_signing.py,48,call,x509.CertificateSigningRequestBuilder(),ECC,P-384;SHA-384,makes and signs a certificate request
+parcel/tls.py,8,outside,ECDHE+AESGCM,,,value for a call in another line
+parcel/tls.py,14,call,ssl.SSLContext(,TLS,,version is on the next line
+parcel/tls.py,15,setting,ssl.TLSVersion.TLSv1_2,TLS,1.2,lowest version
+parcel/tls.py,16,setting,"set_ecdh_curve(""prime256v1"")",ECC,P-256,
+parcel/tls.py,17,step,context.load_cert_chain(,TLS,,key type is not shown
+parcel/tls.py,23,call,ssl.create_default_context(,TLS,,
+parcel/tls.py,24,setting,ssl.TLSVersion.TLSv1,TLS,1.0,lowest version
+parcel/tls.py,26,step,context.wrap_socket(,TLS,,
+parcel/tls.py,33,call,create_urllib3_context(,TLS,,cipher suites from DEPOT_CIPHERS
+requirements.txt,16,library,argon2-cffi,Argon2,,
+requirements.txt,17,library,bcrypt,bcrypt,,
+requirements.txt,18,library,PyJWT[crypto],JWT,,
+requirements.txt,21,library,cryptography,,,has many methods
+requirements.txt,22,library,paramiko,SSH,,
+requirements.txt,24,trap,hashids,,,short ids from numbers
+requirements.txt,27,library,liboqs-python,,,has many methods
+requirements.txt,28,library,pycryptodome,,,has many methods
+requirements.txt,29,library,PyNaCl,,,has many methods

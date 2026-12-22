@@ -5,6 +5,7 @@ package code
 import (
 	"bytes"
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -22,6 +23,7 @@ const (
 	classicalEncryption = engine.EncryptionReason
 	classicalRSA        = "classical RSA signature or encryption in supported source syntax"
 	classicalWithNew    = engine.HybridReason
+	classicalKeyLoaded  = "classical key loaded in supported source syntax"
 	twoMeanings         = "the file gives this name more than one meaning; confirm which one is used here"
 )
 
@@ -31,6 +33,8 @@ type sourceRule struct {
 	bits                                          int
 	variant, mode, padding                        string // When the code says so.
 	source                                        string // The rule file, when it is none of ours.
+	unsure                                        bool   // The name can stand for something else in this file.
+	wraps                                         bool   // The method is in a call inside of this one, if anywhere.
 }
 
 // The names of CycloneDX for the padding of RSA. It has none for PSS.
@@ -49,9 +53,64 @@ func atRisk(algorithm, parameter, purpose, reason string) sourceRule {
 	return sourceRule{algorithm: algorithm, parameter: parameter, purpose: purpose, result: engine.AtRisk, reason: reason}
 }
 
+// listed is the rule for a method of today that is there for a full inventory
+// and never counts, such as AES.
+func listed(algorithm, purpose string) sourceRule {
+	return sourceRule{algorithm: algorithm, purpose: purpose, result: engine.Unknown, reason: engine.InventoryReason}
+}
+
+func (r sourceRule) listed() bool { return r.reason == engine.InventoryReason || r.open() }
+
+// open says if a call uses a method that the code does not name.
+func (r sourceRule) open() bool {
+	return r.reason == engine.KeyReason || r.reason == engine.ChosenReason || r.reason == engine.OtherNameReason
+}
+
+// otherName is the same for a name that this version does not know.
+func otherName(purpose string) sourceRule {
+	return sourceRule{purpose: purpose, result: engine.Unknown, reason: engine.OtherNameReason}
+}
+
+// orOtherName gives such an entry when a name was not known.
+func orOtherName(rules []sourceRule, purpose string) []sourceRule {
+	if len(rules) == 0 {
+		return []sourceRule{otherName(purpose)}
+	}
+	return rules
+}
+
+// byKey is the rule for a call whose key says which method it is, as in
+// load_pem_private_key(data). It is listed and never counts.
+func byKey(purpose string) sourceRule {
+	return sourceRule{purpose: purpose, result: engine.Unknown, reason: engine.KeyReason}
+}
+
+// chosen is the same for a method whose name is not in the call, as in
+// Cipher.getInstance(name).
+func chosen(purpose string) sourceRule {
+	return sourceRule{purpose: purpose, result: engine.Unknown, reason: engine.ChosenReason}
+}
+
+// curveNamed is the rule for a curve that is only named, as in
+// curve = ec.SECP256R1().
+func curveNamed(parameter string, bits int) sourceRule {
+	return sourceRule{algorithm: "ECC", parameter: parameter, bits: bits, purpose: "unknown", result: engine.Unknown, reason: engine.NamedReason}
+}
+
 func (r sourceRule) observation(language string, line int) engine.Observation {
+	kind := "INFERRED"
+	if r.listed() {
+		kind = engine.Inventory
+	}
+	confidence := "INFERRED"
+	if r.reason == engine.NamedReason {
+		kind, confidence = engine.Named, "POSSIBLE"
+	}
+	if r.unsure {
+		r.reason = twoMeanings
+	}
 	return engine.Observation{
-		Source: language + "_source", Kind: "INFERRED", Confidence: "INFERRED", Purpose: r.purpose,
+		Source: language + "_source", Kind: kind, Confidence: confidence, Purpose: r.purpose,
 		Algorithm: r.algorithm, Parameter: r.parameter, Bits: r.bits, Line: line, Result: r.result, Reason: r.reason,
 		Variant: r.variant, Mode: r.mode, Padding: r.padding, RuleSource: r.source,
 	}
@@ -84,6 +143,9 @@ type boundSource struct {
 	read      uint
 	headers   map[string]bool // In C, the libraries that the file includes.
 	php       phpState
+
+	onlyMore     bool // In JavaScript, only the calls that its own reader leaves out.
+	certificates bool // In C#, the file uses the certificates of .NET.
 
 	assigned []assignment // Names that get a value, and calls on names, for further.
 	typed    []typedName
@@ -163,14 +225,14 @@ func (s *boundSource) library(path string) bool {
 	case "python":
 		return pythonModules[path]
 	case "java":
-		return javaClasses[path] || path == "java.security" || path == "javax.crypto"
+		return javaLibrary(path)
 	case "csharp":
 		return csharpLibrary(path)
 	case "rust":
 		return rustLibrary(path)
 	default:
 		method, named := strings.CutPrefix(path, "crypto.")
-		return path == "crypto" || named && s.wanted[method] || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
+		return path == "crypto" || named && nodeCalls[method] || scriptLibrary(path) || scriptKnown(path) || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
 	}
 }
 
@@ -302,10 +364,13 @@ func (s *boundSource) collect() {
 
 // judged says if a call can be one to look at.
 func (s *boundSource) judged(name, first, end string, attribute bool, last string) bool {
+	if _, known := csharpCertificateKeys[end]; known && s.certificates && (attribute || name != end) {
+		return true
+	}
 	if name == end {
 		// In C# a bare name is a class, as in new RSACng().
 		return !attribute && last != "def" && last != "function" && last != "class" && last != "fn" && s.imported(name) &&
-			(s.language != "csharp" || last == "new")
+			(s.language != "csharp" && !(s.language == "java" && s.wanted[name]) || last == "new")
 	}
 	if bound := s.names[first]; nobleCalls[end] && len(bound) != 0 && strings.HasPrefix(bound[0], "noble") {
 		return true
@@ -387,8 +452,7 @@ func (s *boundSource) known(path string) bool {
 		_, known := pythonCalls[path]
 		return known
 	case "java":
-		owner, found := strings.CutSuffix(path, ".getInstance")
-		return found && javaClasses[owner]
+		return javaKnown(path)
 	case "csharp":
 		_, found := csharpCalls[path]
 		return found
@@ -397,7 +461,7 @@ func (s *boundSource) known(path string) bool {
 		return found
 	default:
 		method, found := strings.CutPrefix(path, "crypto.")
-		return found && s.wanted[method] || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
+		return found && nodeCalls[method] || scriptKnown(path) || strings.HasPrefix(path, nobleName) || strings.HasPrefix(path, nobleModule)
 	}
 }
 
@@ -411,6 +475,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		return s.phpRules(call)
 	}
 	s.callAt = call.begin
+	if rule, known := s.certificateKey(call); known {
+		return []sourceRule{rule}
+	}
 	first, _, _ := strings.Cut(call.name, ".")
 	doubt := s.hidden[first]
 	var arguments []sourceArgument
@@ -432,12 +499,20 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		var rules []sourceRule
 		more := s.more.calls[path]
 		switch {
+		case more.source != "" && s.onlyMore:
+			return nil // The rules of files have a pass of their own.
 		case more.source != "":
 			rules = []sourceRule{more}
 		case s.language == "python":
+			if plainOwner(call.name) == "hashlib" && (foundByName[path] || path == "hashlib.new" && len(arguments) != 0 && algorithmName(arguments[0].text) != "") {
+				continue
+			}
 			rules = pythonRules(path, arguments)
+			if len(rules) == 1 && rules[0].algorithm == "AES" && strings.HasPrefix(path, pythonPrimitives+"ciphers.algorithms.") {
+				rules[0].mode = s.modeAfter(call)
+			}
 		case s.language == "java":
-			rules = s.javaRules(path, arguments)
+			rules = s.javaCall(path, call, arguments)
 		case s.language == "csharp":
 			rules = s.csharpRules(path, arguments)
 			if len(arguments) == 0 && len(rules) == 1 && rules[0].purpose == "key_generation" && s.filled(call) {
@@ -446,7 +521,15 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		case s.language == "rust":
 			rules = s.rustRules(path, call, arguments)
 		default:
-			rules = s.scriptRules(path, call, arguments)
+			if !strings.HasPrefix(path, "module:") && !(strings.HasPrefix(path, "crypto.") && !nodeCalls[path[len("crypto."):]]) {
+				rules = s.scriptRules(path, call, arguments)
+			}
+			if s.onlyMore && len(rules) != 0 {
+				return nil
+			}
+			if len(rules) == 0 {
+				rules = s.scriptMore(path, call, arguments)
+			}
 		}
 		switch {
 		case len(result) == 0:
@@ -456,8 +539,14 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		}
 	}
 	if doubt {
+		// A curve that is only named says nothing when the name can be another.
+		result = slices.DeleteFunc(slices.Clone(result), func(rule sourceRule) bool { return rule.reason == engine.NamedReason })
 		for i := range result {
-			result[i].result, result[i].reason = engine.Unknown, twoMeanings
+			if result[i].listed() {
+				result[i].unsure = true
+			} else {
+				result[i].result, result[i].reason = engine.Unknown, twoMeanings
+			}
 		}
 	}
 	return result
@@ -476,7 +565,7 @@ const notForSecurity = "marked usedforsecurity=False in the code, so it is not u
 
 // notForSecurity says if a hashlib call says that it is not for security.
 func (s *boundSource) notForSecurity(call sourceCall) bool {
-	if plainOwner(call.name) != "hashlib" {
+	if plainOwner(call.name) != "hashlib" && !slices.ContainsFunc(s.resolve(call.name), func(path string) bool { return strings.HasPrefix(path, "hashlib.") }) {
 		return false
 	}
 	text, plain := argument(s.callArguments(call.arguments, true), "usedforsecurity", -1)
@@ -548,11 +637,9 @@ func (s *boundSource) cue(call sourceCall) (algorithm, text string) {
 }
 
 var wantedCalls = map[string]map[string]bool{
-	"python": wordSet("md5 sha1 sha256 sha512 new generate_private_key"),
-	"java":   wordSet("getInstance"),
-	"typescript": wordSet("createHash createHmac createSign createVerify createECDH " +
-		"createDiffieHellman createDiffieHellmanGroup getDiffieHellman " +
-		"generateKeyPair generateKeyPairSync"),
+	"python":     wordSet("md5 sha1 sha256 sha512 new generate_private_key"),
+	"java":       wordSet("getInstance newInstance"),
+	"typescript": maps.Clone(nodeCalls),
 }
 
 func wordSet(words string) map[string]bool {
@@ -594,6 +681,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			names: map[string][]string{}, constants: map[string]javaConstant{}, headers: map[string]bool{}, wanted: wantedCalls[syntax],
 			more: rulesFor(ctx, syntax),
 		}
+		source.onlyMore = ctx.Value(onlyMoreKey{}) != nil
 		source.collect()
 		source.read += uint(len(masked))
 		if source.again {
@@ -602,8 +690,15 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			source.read += uint(len(masked))
 		}
 		breaks := sourceLineBreaks(ctx, content)
-		var found []engine.Observation
+		var found, inventory []engine.Observation
+		var loose looseCalls
 		add := func(item engine.Observation) bool {
+			if item.Kind == engine.Inventory || item.Kind == engine.Named {
+				if len(inventory) <= limit { // One more than there is room for shows that some are left out.
+					inventory = append(inventory, item) // It takes no room from the findings.
+				}
+				return true
+			}
 			if len(found) == limit {
 				return false
 			}
@@ -614,7 +709,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			if bound && usesNewAgreement(found) {
 				besideNewMethod(found)
 			}
-			return found, overflow, gap
+			return append(found, inventory...), overflow, gap
 		}
 		made := map[int]sourceRule{}
 		for _, call := range source.calls {
@@ -627,28 +722,45 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				rules = source.judge(call)
 			}
 			if i := slices.IndexFunc(rules, func(rule sourceRule) bool {
-				return (rule.algorithm != "" || rule.purpose != "unknown" && rule.purpose != "") && rule.result != ""
+				return !rule.listed() && rule.reason != engine.NamedReason && (rule.algorithm != "" || rule.purpose != "unknown" && rule.purpose != "") && rule.result != ""
 			}); i >= 0 {
 				made[call.begin] = rules[i]
 			}
 			for _, rule := range rules {
-				if !add(rule.observation(language, line)) {
-					return finish(true, "")
+				if rule.open() || rule.wraps || rule.reason == engine.NamedReason {
+					loose.add(&source, call, rule, line, limit)
+					continue // What stands around it can say more.
 				}
-			}
-			if len(rules) != 0 {
-				continue
-			}
-			if algorithm, text := source.cue(call); algorithm != "" {
-				item := sourceCue(language, algorithm, line)
-				item.Mode, item.Padding = javaCipher(text)
-				if language == "python" && source.notForSecurity(call) {
+				loose.inside(call, rule)
+				item := rule.observation(language, line)
+				if language == "python" && !rule.listed() && rule.purpose == "unknown" && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
 				}
 				if !add(item) {
 					return finish(true, "")
 				}
 			}
+			if len(rules) != 0 || source.onlyMore {
+				continue
+			}
+			if algorithm, text := source.cue(call); algorithm != "" {
+				item := sourceName(language, algorithm, text, line)
+				item.Mode, item.Padding = javaCipher(text)
+				if language == "python" && item.Kind != engine.Inventory && source.notForSecurity(call) {
+					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
+				}
+				if !add(item) {
+					return finish(true, "")
+				}
+			}
+		}
+		for _, one := range loose.items {
+			if !one.inside && !add(one.rule.observation(language, one.line)) {
+				return finish(true, "")
+			}
+		}
+		if loose.full {
+			return finish(true, "")
 		}
 		for _, use := range source.further(made, breaks) {
 			if ctx.Err() != nil {

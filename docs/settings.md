@@ -32,7 +32,8 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--scope-digest` | Empty | Record a SHA-256 digest of the approved scope in the JSON report. | All checks |
 | `--html` | Off | Save a report to share as one new HTML file. | All checks |
 | `--picture` | Off | Save a small summary with counts as a new SVG file. | All checks |
-| `--no-credit` | Off | Leave out the line about Quantum Check at the end of that report and in the picture. | Users of `--html` and `--picture` |
+| `--audit-pack` | Off | Save an audit report with its evidence in this folder: `report.html`, `findings.csv`, `result.json`, `inventory.cdx.json` and `checksums.txt`. Turns on `--show-paths`, because a finding without its place is no evidence. When one of these files is there already, the check does not start, so an earlier pack stays as it is. | All checks |
+| `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML reports and in the picture. | Users of `--html`, `--audit-pack` and `--picture` |
 | `--allow-unknown` | Off | End with exit code 0 and not 2 when something is unknown or could not be checked. With `--fail-on-risk`, a finding at risk that counts still gives 1. The report stays the same. | All checks |
 | `--only-files` | Off | Check only the files in this list, one path on each line or NUL separated. `-` reads standard input. The JSON report then has `"listed_files_only": true`. | Local code checks |
 | `--files-as-arguments` | Off | Check only the files named after the flags, in the folder you are in. Put `--` before the names. | pre-commit and scripts |
@@ -51,6 +52,36 @@ These belong to `quantum-check diff`:
 | `--format` | `text` | `json` prints the same result for a computer to read. |
 | `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
 
+These belong to `quantum-check merge`:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--format` | `text` | `json` prints the same result for a computer to read. |
+| `--html` | Off | Save a report to share as one new HTML file. |
+| `--cbom` | Off | Save all entries of all lists as one new CycloneDX 1.7 file. A list that does not follow the standard is in it as it is, and a note names it. |
+| `--csv` | Off | Save one row for each method, library and certificate of each list as a new file for a spreadsheet. |
+| `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML report. |
+
+These belong to `quantum-check p256`. It also takes `--authorized`, `--format`, `--show-paths`, `--include-tests`, `--include-vendored`, `--allow-unknown`, `--max-entries`, `--max-file-bytes`, `--max-total-bytes`, `--max-depth`, `--max-findings` and `--javascript-file-timeout`, which do the same as above:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--timeout` | 1 minute for a folder or file, 15 seconds for a site | Time for each one that you name. |
+| `--fail-on-affected` | Off | End with exit code 1 when a certificate was found that browsers refuse from 15 March 2027 on. |
+
+## Checks of compiled programs
+
+`quantum-check program` takes the settings of a local code check, and these. Some defaults are larger, because programs are larger than source code. Reaching a limit leaves a gap in the report, and the check goes on with what was read.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--max-program-bytes` | 512 MiB | Bytes of one program. Packed files that are in each other share it, because they are in memory together. Zero selects the default. |
+| `--timeout` | 10 minutes | Overall time of the check. |
+| `--max-entries` | 1,000,000 | Entries examined, with those in packed files. |
+| `--max-total-bytes` | 8 GiB | Bytes read across the check. |
+| `--max-depth` | 100 | Folder depth, with that in packed files. |
+| `--max-findings` | 100,000 | Observations kept in the report. |
+
 ## Image checks
 
 `quantum-check image` takes the settings of a local code check, and these. Some defaults are larger, because an image holds a whole system. Reaching a limit leaves a gap in the report, and the check goes on with what was read.
@@ -61,9 +92,11 @@ These belong to `quantum-check diff`:
 | `--max-image-entries` | 1,000,000 | Files, folders and links in all layers together. Zero selects the default. |
 | `--select` | The first image | The name, tag or platform of the image to check, such as `shop:1` or `linux/arm64`, when the file holds several. |
 | `--list-authorities` | Off | List every certificate authority that the system trusts. Without it the report gives only their number and methods. |
+| `--programs` | Off | Also look into compiled programs and Java archives in the image. |
+| `--max-program-bytes` | 512 MiB | Bytes of one program, with `--programs`. Zero selects the default. |
 | `--timeout` | 10 minutes | Overall time of the check. Layers are read twice. |
 | `--max-entries` | 1,000,000 | Entries examined in the joined image. |
-| `--max-total-bytes` | 512 MiB | Bytes of all files that are kept in memory to be checked. Files that nothing is looked for in are not kept. |
+| `--max-total-bytes` | 512 MiB, or 4 GiB with `--programs` | Bytes of all files that are kept in memory to be checked. Files that nothing is looked for in are not kept. |
 | `--max-depth` | 100 | Folder depth in the image. |
 | `--max-findings` | 100,000 | Observations kept in the report. |
 
@@ -110,7 +143,9 @@ A finding that does not count stays in the text and JSON reports, which say why.
 | Marked in the code | `quantum-check: ignore` in a comment on the line, or on a line with only a comment just above it, in source code, server settings, Terraform and YAML files. Text after a further colon is the reason. Comments inside JSX are not read, and findings in dependency files have no line to mark, so use the ignore file there | `"ignored": true`, `"ignored_by": "comment"`, `"ignore_reason"` | Suppressed, kind `inSource` |
 | Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. A date that cannot be read gives a note, and the mark goes on without an end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"` | Suppressed until that day |
 | Marked by the code | A Python `hashlib` call with `usedforsecurity=False`. The result stays `unknown` | `"ignored": true`, `"ignored_by": "code"`, `"ignore_reason"` | Not in it, because the result is `unknown` |
-| Named only | A clear name such as `RS256`, `ssh-rsa` or `SHA256withRSA` in quotes, or a constant such as `SecurityAlgorithms.RsaSha256`, that is only listed, compared or asked about, without a call that uses it. Each name is listed once for each file. Short words such as `RSA` are not read. `--count-names` counts them | `"kind": "NAMED"` | Not in it, because the result is `unknown` |
+| Named only | A clear name such as `RS256`, `ssh-rsa` or `SHA256withRSA` in quotes, or a constant such as `SecurityAlgorithms.RsaSha256`, that is only listed, compared or asked about, without a call that uses it. Each name is listed once for each file, and a curve such as `elliptic.P256()` on every line that has it. Short words such as `RSA` are not read. `--count-names` counts them | `"kind": "NAMED"` | Not in it, because the result is `unknown` |
+| For the inventory only | A call to a method such as AES, SHA-256, HMAC with SHA-256 or PBKDF2. It is there so that the list is full. The check does not judge its key size, its mode or its use. Up to version 0.10.0, the best known calls to AES and SHA-256 in Go, Java, Python and TypeScript were `unknown` and counted. A signature such as `SHA256withRSA` still counts | `"kind": "INVENTORY"` | Not in it, because the result is `unknown` |
+| Method not clear | A call that signs, encrypts, hashes or reads a key, and does not say with which method, such as `crypto.sign(null, data, key)` or `Cipher.getInstance(name)`. The reason says if the key decides it, a value decides it, or the code gives a name that this version does not know. For a full list, a person has to look there. Some calls of this kind are `unknown` as in earlier versions and count, such as `Signature.getInstance(name)`, and `createSign(name)` and `createHash(name)` of Node.js | `"kind": "INVENTORY"` without `algorithm` | Not in it, because the result is `unknown` |
 | Listed in `.quantum-check-ignore` | A pattern in that file at the top of the checked folder | `"ignored": true`, `"ignored_by": "file"`, `"ignore_reason"` | Suppressed, kind `external` |
 
 The first folder from the top decides, so `vendor/x/tests` is a copied library. Folder names below `src/main` say nothing, because that is the product. In Java, Kotlin, Scala and Groovy files, neither do the folders after `com`, `org`, `net` or `io`, which are package names as in `com/example/app`. Files in these languages are test code in `src/test`, and in other sets of test sources such as `src/testFixtures/java` and `src/androidTest/kotlin`. The folder you check is not part of the path, so checking `examples/shop` itself counts everything in it.
@@ -124,19 +159,33 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | Field | Meaning |
 | --- | --- |
 | `result` | `ready`, `at_risk` or `unknown` |
-| `purpose` | What the call does: `key_generation`, `key_loading` (it reads a key and makes none), `signature`, `key_establishment`, `mac`, or `unknown` |
+| `purpose` | What the call does: `key_generation`, `key_loading` (it reads a key and makes none), `signature`, `key_establishment`, `mac`, or `unknown`. For the inventory only also `hash`, `encryption`, `key_wrap` and `key_derivation` |
 | `risks` | For `at_risk`: `weak_today`, `quantum` or both |
 | `variant` | A close relative of the named method, such as `SHA-384` for SHA-512 code, or `pre-hash` for that form of ML-DSA |
+| `through` | The place of the library call, when the code gives the method to a helper function of its own, as in `Keys.java:12`. Java only |
+| `source` | How it was found, such as `java_source`. In compiled programs `java_program`, `dotnet_program`, `go_program` or `native_program` |
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
 | `protocol_version` | Such as `1.2` or `SSL 3.0` |
 | `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
 | `offered_names` | The names of the method in the list of an SSH server |
 | `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
 | `rule_source` | The name of the rule file that found it, when it was found by `--rules` and not by a rule of Quantum Check |
-| `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed` |
+| `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed`. In a compiled program, a library that is part of it with `included`, one that it loads when it starts with `loaded`, and one that it only names with `named` |
 | `fix` | The name of a guide for `quantum-check fix` |
 
-The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it.
+The JSON report of a code or image check ends with `totals`, and the text report has the same numbers in the line `Found`. Each finding is in one of them:
+
+| Field | What it counts |
+| --- | --- |
+| `used_in_code` | Calls in source code that count |
+| `in_files_and_settings` | Certificates, keys, and settings of servers and the cloud |
+| `libraries` | Entries of dependency files, and packages in an image |
+| `only_named` | Methods that a list or a setting names, without a call. They stay here with `--count-names` |
+| `for_the_inventory` | Calls to methods such as AES and SHA-256 that do not count |
+| `method_not_in_code` | Calls where the method is not clear from the code. They do not count |
+| `not_counted` | Findings in tests, examples and copied libraries, and those that are marked as checked |
+
+The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it. It also leaves out calls that do not say which method they use, because an entry needs a method, and gives their number as `quantum-check:methodNotInCode`.
 
 In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.
 

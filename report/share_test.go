@@ -66,7 +66,7 @@ func TestShareWithNothing(t *testing.T) {
 	for _, make := range []func(*engine.Run, bool) ([]byte, error){HTML, Picture} {
 		data, err := make(run, true)
 		if err != nil || !strings.Contains(string(data), "Nothing at risk was found in what was checked.") ||
-			!strings.Contains(string(data), "1 part could not be checked, so this report is not complete.") {
+			!strings.Contains(string(data), "The check stopped before it saw every file, so this report is not complete.") {
 			t.Errorf("%v\n%s", err, data)
 		}
 	}

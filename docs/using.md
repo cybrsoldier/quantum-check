@@ -3,6 +3,7 @@
 Each part stands alone, so open only the one you need. Every option and its default is in [Settings](settings.md). For pull requests, see [GitHub Action](github-action.md) and [GitLab and Azure Pipelines](other-pipelines.md).
 
 - [Make a report to share](#make-a-report-to-share)
+- [Make an audit pack](#make-an-audit-pack)
 - [See what changed between two checks](#see-what-changed-between-two-checks)
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
@@ -13,10 +14,13 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Save a SARIF file for other tools](#save-a-sarif-file-for-other-tools)
 - [Stop only on new problems (baseline)](#stop-only-on-new-problems-baseline)
 - [Mark a finding you have checked](#mark-a-finding-you-have-checked)
+- [Check software without its source code](#check-software-without-its-source-code)
+- [Join the lists of your suppliers](#join-the-lists-of-your-suppliers)
 - [Use it with Docker](#use-it-with-docker)
 - [Check an SSH server](#check-an-ssh-server)
 - [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
 - [Read the certificate chain](#read-the-certificate-chain)
+- [Check for P-256](#check-for-p-256)
 - [Check a very large project](#check-a-very-large-project)
 - [Exit codes, for scripts](#exit-codes-for-scripts)
 - [Check that your download is really ours](#check-that-your-download-is-really-ours)
@@ -31,6 +35,34 @@ quantum-check web --authorized --html website.html example.com
 The HTML file is for people who do not read code. It says what was checked and what was not, what is weak today, what a large quantum computer could break, which new methods are named, and what to do next. It is one file. It runs no script, loads nothing from the internet, and can be printed or read on a phone. The picture is a small summary with the same counts.
 
 Neither of them gives a grade, because a check of files says nothing certain about the whole system. File names are hidden unless you add `--show-paths`. The subject of a certificate is shown only with `--certificate-names`. A small line at the end names Quantum Check, and `--no-credit` leaves it out.
+
+## Make an audit pack
+
+```sh
+quantum-check code --audit-pack audit-2026-12 ./my-project
+```
+
+This saves one folder for the person who has to show what was checked. It works for a website, an SSH server and a mail server too.
+
+| File | What it holds |
+| --- | --- |
+| `report.html` | The report to read or print |
+| `findings.csv` | Every entry with its place, reason, step and official rule, for a spreadsheet |
+| `result.json` | The whole result, to compare with a later check |
+| `inventory.cdx.json` | The inventory (CBOM) |
+| `checksums.txt` | A checksum of each file, to see if one was changed by accident |
+
+The report says:
+
+- **What to change, in order**, with a date for each kind of work.
+- **Official rules.** What NIST, the IETF, the European Union, the NCSC in the United Kingdom and PCI say about the methods in your code, with the date, a link and the findings that belong to it.
+- **Official questions.** The ASD and AUSCERT lists that buyers send to their suppliers. Where this check has evidence, there is a draft answer and a note on what you have to add. The other questions are listed as yours.
+- **Findings and everything that was seen**, also the methods that are fine to keep, and the places where a person has to look.
+- **What was not checked**: files that could not be read, findings that your team accepted, with their reasons, and what this kind of check can never see.
+
+It never says that you meet a rule. Files alone cannot show that, so a person has to review the report before it goes to anybody. The names of files are in the pack, so look through it first when it leaves your company. Names in certificates are left out unless you add `--certificate-names`.
+
+Keep each pack. With `--baseline audit-2026-12/result.json`, the next one says what is new and what is gone.
 
 ## See what changed between two checks
 
@@ -179,6 +211,63 @@ A pattern without a slash matches a name anywhere. A pattern that ends with a sl
 
 A marked finding is never hidden. It is listed under **not counted** with its reason, and the JSON report gives `"ignored": true`.
 
+## Check software without its source code
+
+Much of the software in a company was bought, or only the finished program is left. This looks into it:
+
+```sh
+quantum-check program --show-paths app.jar
+quantum-check program --show-paths --html report.html ./server
+quantum-check image --programs --show-paths shop.tar
+```
+
+Give it one file or a folder. Nothing is started and nothing is unpacked to your disk. All reports work as for source code, also `--audit-pack`, `--cbom` and `--rules`.
+
+| Kind of program | What it shows |
+| --- | --- |
+| Java: `.jar`, `.war`, `.ear`, `.aar` and `.class`, also for Kotlin and Scala | Each call with its source file and line, as in `app.jar/com/acme/Keys.java:13`. Archives in archives are opened too |
+| .NET: libraries and programs | Each method with its class, as in `Acme.dll/Acme/Billing/Keys.cs`. A .NET program does not hold line numbers |
+| Go, also without its symbols | Each call with its source file and line, and the version of each library |
+| C, C++, Rust and others for Windows, Mac and Linux | The functions it takes from OpenSSL, Windows and other libraries, and the version of a library that is part of it. No lines |
+| `.whl`, `.nupkg` and `.zip` files | The source code, programs and settings in them |
+
+What to know about the result:
+
+- A compiled program shows less than its source code. In our samples most calls were found, but names that are put together while the program runs are not visible, and neither are calls by reflection.
+- These are not read yet: code that was scrambled or packed, native code made ahead of time from Java or .NET, .NET programs in one single file, Android DEX files and compiled Python.
+- A program that brings its own cryptography, as many in Rust do, shows its libraries and some known tables, such as those of AES and SHA-256. It does not show where they are used.
+- A key size is only given when it is certain. When it can change while the program runs, the finding has no size.
+- A library that is a file of its own often does not say its version. OpenSSL says its main number, such as 3.
+- Files with a password inside an archive are not read. The other files are, and the report names the gap.
+- `--timeout` and `--max-file-bytes` also hold for a program that was made to use up time or memory. What is left out is a gap in the report.
+- Libraries that were copied into the software are listed and do not count. `--include-vendored` counts them.
+- Read the license of bought software first. Some do not allow you to look inside.
+
+## Join the lists of your suppliers
+
+You can ask suppliers for a list of the cryptography in their software, a CBOM. Some send one, some send only a list of libraries (SBOM), and each tool writes it in its own way. This makes one list of all of them and your own reports:
+
+```sh
+quantum-check merge --html all.html --csv all.csv --cbom all.cdx.json lists
+```
+
+`lists` is a folder with JSON files. You can also name the files one by one. The name of a file is the name of its supplier, so `Harbor Mail.cdx.json` is Harbor Mail. To give another name, write `"Harbor Mail=list.json"`.
+
+It reads JSON reports of this tool, CycloneDX lists from any tool, and SPDX lists. All of them have to be JSON.
+
+The result says:
+
+- **Which method is in which software**, in one spelling. `SHA256withRSA` in one list and `RSA-2048` in another are both RSA. What is weak today and what a quantum computer could break comes first.
+- **Which libraries with cryptography** the lists name, with their versions.
+- **When certificates end.**
+- **What to ask each supplier**, because the list leaves it out: key sizes, a date, places in the software, or the methods, when it only names libraries.
+
+`--cbom` saves the entries of all lists in one CycloneDX file, below an entry for each supplier. Test code and examples in reports of this tool are left out, because customers do not get them. `--csv` saves a table for a spreadsheet.
+
+A list that cannot be read is named in the result, the others are joined, and the exit code is 2. That is also so for a file in the folder that was cut off or that is a list in another form than JSON, such as `.cdx.xml` or `.spdx`. Other JSON files in the folder, such as `package.json`, are only named.
+
+The result repeats what the lists say. Nobody checks if they are complete or true. To check a supplier's software yourself, [look into the program](#check-software-without-its-source-code).
+
 ## Use it with Docker
 
 This checks the folder you are in. The container can only read it, and it has no network:
@@ -227,7 +316,39 @@ Some servers accept only a real name in the greeting. `--mail-name mail.example.
 
 `web` and `mail` list the certificates up to the trusted root, with the method, the size and the days left of each one. The names in them are left out. `--certificate-names` adds them.
 
-The report has a note when an authority in the chain of a website has a P-256 key. [Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/) and [Firefox](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c) say that they stop trusting such public chains on 15 March 2027. The key of the website itself may stay P-256 for this rule. The note does not change a result or the exit code.
+The report has a note when an authority in the chain of a website has a P-256 key. The large browsers stop trusting such public chains on 15 March 2027. The note does not change a result or the exit code. The next part has a check for this alone.
+
+## Check for P-256
+
+```sh
+quantum-check p256 ./my-project
+quantum-check p256 --authorized www.example.com
+quantum-check p256 --authorized --show-paths ./my-project fullchain.pem www.example.com
+```
+
+[Chrome](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o), [Edge](https://blogs.windows.com/msedgedev/2026/12/04/post-quantum-certificate-changes-coming-to-microsoft-edge/), [Firefox](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c) and [Apple](https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62) stop trusting public certificate authorities with a P-256 key on 15 March 2027. The first part of the result says if a certificate of yours comes from one:
+
+| Answer | What it means |
+| --- | --- |
+| `YES` | Every chain that was found from the certificate to a public root has an authority with a P-256 key. Get another certificate before that day |
+| `NOT SURE` | Something is missing, such as the certificate of the authority, or a site did not answer. The list says what |
+| `NOT FOUND` | Certificates were read, and none is known to be affected |
+| `NOTHING TO LOOK AT` | There was no certificate of a site in the files |
+
+The second part lists other places with P-256: keys, SSH keys, server settings, Terraform, Kubernetes and code. The browser rule is not about them. The third part says what could not be checked. `quantum-check fix p256` says what to do.
+
+What to know about the result:
+
+- Certificates in all the folders and files that you name are put together to chains. A link to a file is followed when you name it, as in the `live` folder of Certbot. Inside a folder, links are not followed.
+- Only certificates for websites get an answer in the first part. One for mail, programs or code signing is in the second part when its public authority has a P-256 key.
+- A PKCS#12 file (`.p12` or `.pfx`) is not opened, and the third part says so.
+- A certificate alone can still say something. The [rules for public authorities](https://github.com/cabforum/servercert/blob/main/docs/BR.md) allow a signature with ECDSA and SHA-256 only from a P-256 key, so such a certificate is `NOT SURE` until its authority is there.
+- The public authorities are those on the list of Mozilla inside this program. The lists of Chrome, Edge and Apple differ a little.
+- A certificate authority of your own is counted as private. Chrome says that it does not block those.
+- `--show-paths` also shows the name of a file that has a certificate when the name suggests a secret, such as `fullchain.pem`, because a certificate is public. Other files with such a name keep their short code. A file that you name yourself is shown as you wrote it.
+- The other checks do not list a server setting that only names P-256. This one does.
+- It opens websites on port 443, but no mail server, no SSH server and no container image. Use `mail` and `ssh` for those.
+- A finding does not change the exit code, unless you add `--fail-on-affected`. Then `YES` ends with 1. Something that is not sure or was not checked ends with 2, unless you add `--allow-unknown`.
 
 ## Check a container image
 
@@ -245,7 +366,7 @@ What to know about the result:
 - Findings in folders of the system and of installed packages are listed and do not count. `--include-vendored` counts them.
 - The certificate authorities that the system trusts are one line with their number. `--list-authorities` lists each one.
 - A `.quantum-check-ignore` file inside the image is not used, because the image can come from somebody else.
-- Compiled programs and Java archives (`.jar`) are not opened.
+- Compiled programs and Java archives (`.jar`) are opened only with `--programs`. This takes more time and memory. [What it can see in them](#check-software-without-its-source-code)
 - Layers packed with zstd and the package database of RPM, as in Red Hat and Fedora, cannot be read. The report names them as gaps.
 - If the file holds several images, the first one is checked. Choose another with `--select linux/arm64` or its name.
 

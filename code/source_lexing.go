@@ -197,6 +197,7 @@ type parseWork struct {
 	ctx     context.Context
 	steps   uint
 	stopped bool
+	p256    bool // List server settings that name P-256 too.
 }
 
 func (w *parseWork) more() bool {

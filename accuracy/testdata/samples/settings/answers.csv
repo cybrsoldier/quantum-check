@@ -1,0 +1,115 @@
+file,line,kind,code,method,detail,note
+apache/sites-available/clinic-ssl.conf,13,setting,all -SSLv3 -TLSv1 -TLSv1.1,TLS,1.2;1.3,what is left after the versions that are turned off
+apache/sites-available/clinic-ssl.conf,14,setting,HIGH,,,a group of cipher suites
+apache/sites-available/clinic-ssl.conf,14,name,!MD5,MD5,,turned off
+apache/sites-available/clinic-ssl.conf,14,name,!3DES,3DES,,turned off
+apache/sites-available/clinic-ssl.conf,15,setting,X25519,X25519,,
+apache/sites-available/clinic-ssl.conf,15,setting,secp384r1,ECC,P-384,
+apache/sites-available/clinic-ssl.conf,27,setting,TLSv1.2,TLS,1.2,
+billing/composer.json,8,library,ext-openssl,,,has many methods
+billing/composer.json,10,library,defuse/php-encryption,,,method is not shown
+billing/composer.json,12,library,firebase/php-jwt,JWT,,
+billing/composer.json,14,trap,hashids/hashids,,,short ids from numbers
+billing/composer.json,16,library,phpseclib/phpseclib,,,has many methods
+clinic-api/pom.xml,32,library,bcprov-jdk18on,,,has many methods
+clinic-api/pom.xml,37,library,nimbus-jose-jwt,JWT,,
+clinic-api/pom.xml,42,library,spring-security-crypto,,,has many methods
+clinic-api/src/main/resources/application.yml,9,setting,TLSv1.3,TLS,1.3,
+clinic-api/src/main/resources/application.yml,10,setting,TLS_AES_256_GCM_SHA384,AES,256;GCM,
+clinic-api/src/main/resources/application.yml,10,setting,TLS_AES_256_GCM_SHA384,SHA-2,SHA-384,
+clinic-api/src/main/resources/application.yml,28,setting,RS256,RSA,SHA-256,
+clinic-api/src/main/resources/application.yml,28,setting,ES256,ECC,P-256;SHA-256,
+clinic-api/src/main/resources/application.yml,35,setting,argon2,Argon2,,
+clinic-api/src/main/resources/application.yml,37,setting,SHA-256,SHA-2,SHA-256,
+game-server/Cargo.toml,17,library,aes-gcm,AES,GCM,
+game-server/Cargo.toml,18,library,ed25519-dalek,Ed25519,,
+game-server/Cargo.toml,19,library,ml-kem,ML-KEM,,
+game-server/Cargo.toml,20,library,rustls,TLS,,
+game-server/Cargo.toml,21,library,sha2,SHA-2,,
+haproxy/haproxy.cfg,7,setting,tune.ssl.default-dh-param 2048,DH,2048,
+haproxy/haproxy.cfg,8,setting,ssl-min-ver TLSv1.0,TLS,1.0,lowest version
+haproxy/haproxy.cfg,9,setting,ECDHE-RSA-AES128-SHA,ECC,,ECDHE
+haproxy/haproxy.cfg,9,setting,ECDHE-RSA-AES128-SHA,RSA,,
+haproxy/haproxy.cfg,9,setting,ECDHE-RSA-AES128-SHA,AES,128;256;CBC,
+haproxy/haproxy.cfg,9,setting,ECDHE-RSA-AES128-SHA,SHA-1,,MAC of the suite
+haproxy/haproxy.cfg,9,setting,DHE-RSA-AES256-SHA,DH,,
+haproxy/haproxy.cfg,9,setting,ECDHE-RSA-DES-CBC3-SHA,3DES,CBC,
+haproxy/haproxy.cfg,29,trap,hash-type consistent,,,load balancing
+haproxy/haproxy.cfg,37,setting,ssl-min-ver TLSv1.2,TLS,1.2,lowest version
+haproxy/haproxy.cfg,38,setting,force-tlsv13,TLS,1.3,
+infra/aws/main.tf,2,setting,"""ECDSA""",ECC,P-384,curve is on the next line
+infra/aws/main.tf,3,setting,"""P384""",ECC,P-384,
+infra/aws/main.tf,8,setting,SYMMETRIC_DEFAULT,AES,256;GCM,what this key type stands for
+infra/aws/main.tf,15,setting,RSA_4096,RSA,4096,
+infra/aws/main.tf,21,setting,ML_DSA_65,ML-DSA,65,
+infra/aws/main.tf,27,trap,hash_key,,,key column of a table
+infra/aws/main.tf,45,setting,AES256,AES,256,
+infra/aws/main.tf,58,setting,ELBSecurityPolicy-TLS13-1-2-2021-06,TLS,1.2;1.3,versions that the policy allows
+infra/aws/main.tf,71,setting,ELBSecurityPolicy-2016-08,TLS,1.0;1.1;1.2,versions that the policy allows
+infra/shared/main.tf,17,setting,TLS1_2,TLS,1.2,lowest version
+infra/shared/main.tf,23,setting,"""RSA""",RSA,3072,size is on the next line
+infra/shared/main.tf,34,setting,TLS_1_1,TLS,1.1,lowest version
+infra/shared/main.tf,48,setting,EC_SIGN_P256_SHA256,ECC,P-256;SHA-256,
+k8s/game-gateway.yaml,19,setting,TLSV1_2,TLS,1.2,lowest version
+k8s/game-gateway.yaml,20,setting,TLSV1_3,TLS,1.3,highest version
+k8s/game-gateway.yaml,22,setting,ECDHE-ECDSA-CHACHA20-POLY1305,ECC,,ECDHE and ECDSA
+k8s/game-gateway.yaml,22,setting,ECDHE-ECDSA-CHACHA20-POLY1305,ChaCha20,Poly1305,
+k8s/shop-ingress.yaml,14,setting,algorithm: ECDSA,ECC,P-384,size is on the next line
+k8s/shop-ingress.yaml,17,setting,ECDSAWithSHA384,ECC,SHA-384,
+k8s/shop-ingress.yaml,33,setting,algorithm: RSA,RSA,2048,size is on the next line
+k8s/shop-ingress.yaml,47,setting,TLSv1.2 TLSv1.3,TLS,1.2;1.3,
+label-api/go.mod,6,library,github.com/ProtonMail/go-crypto,PGP,,
+label-api/go.mod,7,library,github.com/cloudflare/circl,,,has many methods
+label-api/go.mod,9,library,github.com/golang-jwt/jwt/v5,JWT,,
+label-api/go.mod,13,library,golang.org/x/crypto,,,has many methods
+label-api/go.mod,19,trap,github.com/cespare/xxhash/v2,,,"fast hash for tables, not cryptography"
+nginx/shop.conf,4,trap,hash $cookie_basket,,,spreads visitors over servers
+nginx/shop.conf,28,setting,TLSv1.2 TLSv1.3,TLS,1.2;1.3,
+nginx/shop.conf,29,setting,X25519MLKEM768,X25519,,hybrid with ML-KEM
+nginx/shop.conf,29,setting,X25519MLKEM768,ML-KEM,768,hybrid with X25519
+nginx/shop.conf,29,setting,prime256v1,ECC,P-256,
+nginx/shop.conf,30,setting,ECDHE-ECDSA-AES256-GCM-SHA384,ECC,,ECDHE and ECDSA
+nginx/shop.conf,30,setting,ECDHE-ECDSA-AES256-GCM-SHA384,AES,256;GCM,
+nginx/shop.conf,30,setting,ECDHE-ECDSA-AES256-GCM-SHA384,SHA-2,SHA-384,
+nginx/shop.conf,30,setting,ECDHE-RSA-AES256-GCM-SHA384,RSA,,
+nginx/shop.conf,30,setting,ECDHE-ECDSA-CHACHA20-POLY1305,ChaCha20,Poly1305,
+nginx/shop.conf,45,setting,TLSv1.3,TLS,1.3,
+parcel-worker/requirements.txt,16,library,argon2-cffi,Argon2,,
+parcel-worker/requirements.txt,17,library,PyJWT,JWT,,
+parcel-worker/requirements.txt,18,library,cryptography,,,has many methods
+parcel-worker/requirements.txt,19,library,paramiko,SSH,,
+parcel-worker/requirements.txt,20,library,python-gnupg,PGP,,
+postfix/main.cf,17,setting,>=TLSv1,TLS,1.0,lowest version
+postfix/main.cf,18,setting,>=TLSv1.2,TLS,1.2,lowest version
+postfix/main.cf,19,name,RC4,RC4,,turned off
+postfix/main.cf,19,name,MD5,MD5,,turned off
+postfix/main.cf,20,setting,sha256,SHA-2,SHA-256,
+postfix/main.cf,23,setting,X25519,X25519,,
+postfix/main.cf,23,setting,prime256v1,ECC,P-256,
+postfix/main.cf,28,setting,>=TLSv1.3,TLS,1.3,lowest version
+shop-web/package.json,13,library,@noble/post-quantum,,,has many methods
+shop-web/package.json,14,library,bcryptjs,bcrypt,,
+shop-web/package.json,17,library,jsonwebtoken,JWT,,
+shop-web/package.json,19,library,node-forge,,,has many methods
+shop-web/package.json,24,trap,signature_pad,,,draws a pen signature
+ssh/ssh_config,6,setting,id_ed25519,Ed25519,,key type from the file name
+ssh/ssh_config,19,setting,diffie-hellman-group1-sha1,DH,1024,group 1
+ssh/ssh_config,19,setting,diffie-hellman-group1-sha1,SHA-1,,
+ssh/ssh_config,20,setting,ssh-rsa,RSA,SHA-1,ssh-rsa signs with SHA-1
+ssh/ssh_config,21,setting,3des-cbc,3DES,CBC,
+ssh/ssh_config,22,setting,hmac-md5,HMAC,MD5,
+ssh/sshd_config,6,setting,ssh_host_ed25519_key,Ed25519,,key type from the file name
+ssh/sshd_config,7,setting,ssh_host_rsa_key,RSA,,key type from the file name
+ssh/sshd_config,9,setting,mlkem768x25519-sha256,ML-KEM,768,hybrid with X25519
+ssh/sshd_config,9,setting,mlkem768x25519-sha256,X25519,,hybrid with ML-KEM
+ssh/sshd_config,9,setting,mlkem768x25519-sha256,SHA-2,SHA-256;SHA-512,
+ssh/sshd_config,9,setting,diffie-hellman-group16-sha512,DH,4096,group 16
+ssh/sshd_config,10,setting,aes256-gcm@openssh.com,AES,256;GCM,
+ssh/sshd_config,10,setting,chacha20-poly1305@openssh.com,ChaCha20,Poly1305,
+ssh/sshd_config,11,setting,hmac-sha2-512-etm@openssh.com,HMAC,SHA-512,
+ssh/sshd_config,12,setting,ssh-ed25519,Ed25519,,
+ssh/sshd_config,12,setting,rsa-sha2-512,RSA,SHA-512,
+warehouse/Warehouse.Api.csproj,12,library,BCrypt.Net-Next,bcrypt,,
+warehouse/Warehouse.Api.csproj,13,library,BouncyCastle.Cryptography,,,has many methods
+warehouse/Warehouse.Api.csproj,18,library,SSH.NET,SSH,,
+warehouse/Warehouse.Api.csproj,20,library,System.IdentityModel.Tokens.Jwt,JWT,,

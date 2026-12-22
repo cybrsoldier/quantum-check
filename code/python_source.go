@@ -3,6 +3,7 @@
 package code
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -14,7 +15,8 @@ const pythonAsymmetric = "cryptography.hazmat.primitives.asymmetric."
 const namedByArgument = "method named by the first argument"
 
 // Calls that name a method, by the full name of the call.
-var pythonCalls = func() map[string]sourceRule {
+// pythonJudged has the calls that do not come from the inventory lists.
+var pythonCalls, pythonJudged = func() (map[string]sourceRule, map[string]bool) {
 	calls := map[string]sourceRule{
 		"cryptography.hazmat.primitives.hashes.MD5":             hashRule("MD5"),
 		"cryptography.hazmat.primitives.hashes.SHA1":            hashRule("SHA-1"),
@@ -68,10 +70,15 @@ var pythonCalls = func() map[string]sourceRule {
 		calls[library+"Cipher.PKCS1_OAEP.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingOAEP)
 		calls[library+"Cipher.PKCS1_v1_5.new"] = atRisk("RSA", "", "unknown", classicalEncryption).padded(paddingPKCS1)
 	}
+	judged := map[string]bool{}
+	for name := range calls {
+		judged[name] = true
+	}
+	addPythonInventory(calls)
 	for name := range calls {
 		wantedCalls["python"][name[1+strings.LastIndexByte(name, '.'):]] = true
 	}
-	return calls
+	return calls, judged
 }()
 
 // Every module on the way to one of these calls, and the calls themselves.
@@ -84,6 +91,16 @@ var pythonModules = func() map[string]bool {
 	}
 	return modules
 }()
+
+// foundByName are the calls that the match by text finds, as in hashlib.md5(x).
+var foundByName = wordSet("hashlib.md5 hashlib.sha1 hashlib.sha256 hashlib.sha512")
+
+// pythonCurvePlace is where these calls take their curve.
+var pythonCurvePlace = map[string]int{
+	pythonAsymmetric + "ec.EllipticCurvePublicKey.from_encoded_point": 0,
+	pythonAsymmetric + "ec.derive_private_key":                        1,
+	pythonAsymmetric + "ec.EllipticCurvePublicNumbers":                2,
+}
 
 func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 	rule, known := pythonCalls[path]
@@ -101,18 +118,42 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 			return nil
 		}
 	}
+	if strings.HasPrefix(path, "hashlib.") && rule.open() {
+		// hashlib.new("sha3_256", data), and hashlib.file_digest(file, "sha256").
+		name, place := "name", 0
+		if path == "hashlib.file_digest" {
+			name, place = "digest", 1
+		}
+		text, plain := argument(arguments, name, place)
+		if quoted := slices.ContainsFunc(arguments, func(one sourceArgument) bool { return one.quoted && one.text == text }); !plain || !quoted && !strings.HasPrefix(text, "hashlib.") {
+			return []sourceRule{rule}
+		}
+		return orOtherName(hashNamed(strings.ToUpper(strings.ReplaceAll(strings.TrimPrefix(text, "hashlib."), "_", "-"))), "hash")
+	}
+	if place, takes := pythonCurvePlace[path]; takes {
+		if text, plain := argument(arguments, "curve", place); plain {
+			rule.parameter, rule.bits = pythonCurve(text)
+		}
+	}
 	if strings.HasPrefix(path, "hmac.") {
-		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one is a finding.
+		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one counts.
 		name := "digestmod"
 		if path == "hmac.digest" {
 			name = "digest"
 		}
 		text, plain := argument(arguments, name, 2)
 		rule.algorithm = map[string]string{"md5": "MD5", "sha1": "SHA-1", "sha-1": "SHA-1"}[strings.ToLower(text)]
-		if !plain || rule.algorithm == "" {
-			return nil
+		if plain && rule.algorithm != "" {
+			return []sourceRule{rule}
 		}
-		return []sourceRule{rule}
+		if hash := hmacHashes[strings.ToLower(text)]; plain && hash != "" {
+			return []sourceRule{listed("HMAC-"+hash, "mac")}
+		}
+		return []sourceRule{listed("HMAC", "mac")} // The hash is not named here.
+	}
+	if strings.HasSuffix(path, ".Cipher.AES.new") {
+		text, _ := argument(arguments, "mode", 1)
+		rule.mode = modeNamed(text)
 	}
 	if strings.HasSuffix(path, ".dh.generate_parameters") {
 		if text, plain := argument(arguments, "key_size", 1); plain {

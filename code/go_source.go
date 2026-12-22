@@ -92,6 +92,7 @@ var goCalls = func() map[string]sourceRule {
 	for _, size := range []string{"512", "768", "1024"} {
 		named("crypto/mlkem", "GenerateKey"+size+" NewDecapsulationKey"+size+" NewEncapsulationKey"+size, "ML-KEM-"+size)
 		named("crypto/hpke", "MLKEM"+size+" MLKEM"+size+"X25519 MLKEM"+size+"P256 MLKEM"+size+"P384", "ML-KEM-"+size)
+		named("filippo.io/hpke", "MLKEM"+size+" MLKEM"+size+"X25519 MLKEM"+size+"P256 MLKEM"+size+"P384", "ML-KEM-"+size)
 		named("github.com/cloudflare/circl/kem/mlkem/mlkem"+size, "GenerateKeyPair NewKeyFromSeed Scheme", "ML-KEM-"+size)
 		named("github.com/cloudflare/circl/kem/kyber/kyber"+size, "GenerateKeyPair NewKeyFromSeed Scheme", "Kyber-"+size)
 	}
@@ -120,8 +121,10 @@ var goCallPackages = func() map[string]bool {
 		packages[path] = true
 	}
 	packages["crypto/hmac"] = true
-	for call := range goCalls {
-		packages[call[:strings.LastIndexByte(call, '.')]] = true
+	for _, calls := range []map[string]sourceRule{goCalls, goInventory} {
+		for call := range calls {
+			packages[call[:strings.LastIndexByte(call, '.')]] = true
+		}
 	}
 	return packages
 }()
@@ -167,10 +170,12 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		return nil, false, gap
 	}
 	hidden := goDeclared(ctx, file, imports)
-	var found []engine.Observation
+	var found, inventory []engine.Observation
 	overflow := false
+	curved := map[ast.Node]bool{}   // A curve that is part of a call with a finding of its own.
 	outer := map[ast.Expr]string{}  // What the call around a size such as mldsa.MLDSA65() is for.
 	compared := map[ast.Expr]bool{} // A size after case or beside == is only a name.
+	blocks := map[string]bool{}     // Names that got their last value from aes.NewCipher.
 	ast.Inspect(file, func(node ast.Node) bool {
 		if overflow || ctx.Err() != nil {
 			return false
@@ -191,6 +196,13 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return true
 		}
 		switch outside := node.(type) {
+		case *ast.AssignStmt:
+			for i, left := range outside.Lhs {
+				if name, is := left.(*ast.Ident); is {
+					value := outside.Rhs[min(i, len(outside.Rhs)-1)]
+					blocks[name.Name] = goPackage(value, imports) == "crypto/aes"
+				}
+			}
 		case *ast.CaseClause:
 			for _, value := range outside.List {
 				compared[value] = true
@@ -211,6 +223,11 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		pkg, ok := sel.X.(*ast.Ident)
 		if !ok || imports[pkg.Name] == "" {
 			return true
+		}
+		for _, value := range call.Args {
+			if path := imports[pkg.Name]; path+"."+sel.Sel.Name == "crypto/elliptic.GenerateKey" || path == "crypto/ecdsa" || curved[call] {
+				curved[value] = true
+			}
 		}
 		path, line := imports[pkg.Name], fset.PositionFor(call.Pos(), false).Line
 		rule, known := goCalls[path+"."+sel.Sel.Name]
@@ -237,7 +254,19 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			item = goKeySize(rule, call, imports).observation("go", line)
 		case path == "crypto/hmac":
 			hash := goMACHash(call, imports, hidden)
-			if sel.Sel.Name != "New" || hash == "" {
+			if sel.Sel.Name != "New" {
+				return true
+			}
+			if hash == "" {
+				if more.calls[path+".New"].source != "" {
+					item = more.calls[path+".New"].observation("go", line)
+					break
+				}
+				rule = goHMAC(call, imports, hidden)
+				rule.unsure = hidden[pkg.Name]
+				if len(inventory) <= limit {
+					inventory = append(inventory, rule.observation("go", line))
+				}
 				return true
 			}
 			rule = atRisk(hash, "", "mac", jsLegacyHash)
@@ -254,9 +283,43 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			}
 			hybrid = hybrid || rule.algorithm == "ML-KEM"
 			item = rule.observation("go", line)
+		case goInventory[path+"."+sel.Sel.Name].result != "":
+			rule = goInventory[path+"."+sel.Sel.Name]
+			if path == "crypto/cipher" && len(call.Args) != 0 {
+				if block, is := call.Args[0].(*ast.Ident); is && blocks[block.Name] {
+					rule = listed("AES", "encryption").in(rule.mode)
+				}
+			}
+			if sel.Sel.Name == "DHKEM" && len(call.Args) == 1 && goPackage(call.Args[0], imports) == "crypto/ecdh" {
+				return true // DHKEM(ecdh.X25519()) is one finding, with its curve.
+			}
+			if rule.listed() || rule.reason == engine.NamedReason {
+				rule.unsure = hidden[pkg.Name]
+				if !(rule.reason == engine.NamedReason && curved[call]) && len(inventory) <= limit {
+					inventory = append(inventory, rule.observation("go", line)) // It takes no room from the findings.
+				}
+				return true
+			}
+			if hidden[pkg.Name] {
+				rule.result, rule.reason = engine.Unknown, twoMeanings
+			}
+			hybrid = hybrid || rule.algorithm == "ML-KEM"
+			item = goKeySize(rule, call, imports).observation("go", line)
 		case goCrypto[path] != "":
-			item = sourceCue("go", goCrypto[path], line)
+			item = sourceName("go", goCrypto[path], "", line)
+			if path+"."+sel.Sel.Name == "crypto/des.NewTripleDESCipher" {
+				item.Algorithm = "3DES"
+			}
 			item.Variant = goVariants[path+"."+sel.Sel.Name]
+			if item.Kind == engine.Inventory {
+				if hidden[pkg.Name] {
+					item.Reason = twoMeanings
+				}
+				if len(inventory) <= limit {
+					inventory = append(inventory, item)
+				}
+				return true
+			}
 		default:
 			return true
 		}
@@ -268,12 +331,12 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		return true
 	})
 	if ctx.Err() != nil {
-		return found, false, sourceDeadlineGap
+		return append(found, inventory...), false, sourceDeadlineGap
 	}
 	if hybrid {
 		besideNewMethod(found)
 	}
-	return found, overflow, gap
+	return append(found, inventory...), overflow, gap
 }
 
 // goDraft says if a package holds the early draft of ML-KEM. Other libraries
@@ -327,9 +390,21 @@ func goSized(call *ast.CallExpr) bool {
 	return ok && goCalls["crypto/mldsa."+name.Sel.Name].parameter != ""
 }
 
+// goPackage is the package of the function that a value is a call of.
+func goPackage(value ast.Expr, imports map[string]string) string {
+	if call, is := value.(*ast.CallExpr); is {
+		if sel, is := call.Fun.(*ast.SelectorExpr); is {
+			if pkg, is := sel.X.(*ast.Ident); is {
+				return imports[pkg.Name]
+			}
+		}
+	}
+	return ""
+}
+
 // goKeySize adds the size or the curve when the call says it.
 func goKeySize(rule sourceRule, call *ast.CallExpr, imports map[string]string) sourceRule {
-	if rule.purpose != "key_generation" || len(call.Args) == 0 {
+	if rule.purpose != "key_generation" && rule.algorithm != "ECC" || len(call.Args) == 0 {
 		return rule
 	}
 	switch rule.algorithm {

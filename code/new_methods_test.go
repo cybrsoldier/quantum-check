@@ -70,7 +70,7 @@ func TestNewMethodsInJava(t *testing.T) {
 			[]string{"2 DH key_establishment unknown", "3 DH key_establishment unknown", "4 ML-KEM key_establishment unknown", "5 key_establishment unknown"}},
 		{"longer names", head + "class A { Object a = KeyAgreement.getInstance(\"X25519withSHA256KDF\"); Object b = KeyAgreement.getInstance(\"DHUwithSHA256KDF\"); Object c = KeyAgreement.getInstance(\"ECDHCwithSHA1KDF\"); Object d = Signature.getInstance(\"ML-DSA-65-WITH-SHA512\"); }\n",
 			[]string{"2 X25519 key_establishment at_risk", "2 DH key_establishment at_risk", "2 ECC key_establishment at_risk", "2 ML-DSA 65 signature unknown"}},
-		{"Bouncy Castle", head + "class A { Object a = KeyGenerator.getInstance(\"ML-KEM-768\", \"BC\"); Object b = KeyGenerator.getInstance(\"AES\"); Object c = KeyGenerator.getInstance(kind); }\n", []string{"2 ML-KEM 768 key_establishment unknown"}},
+		{"Bouncy Castle", head + "class A { Object a = KeyGenerator.getInstance(\"ML-KEM-768\", \"BC\"); Object b = KeyGenerator.getInstance(\"AES\"); Object c = KeyGenerator.getInstance(kind); }\n", []string{"2 ML-KEM 768 key_establishment unknown", "2 AES key_generation unknown", "2 key_generation unknown"}},
 		{"a class of its own", "import com.fake.KeyPairGenerator;\nclass A { Object a = KeyPairGenerator.getInstance(\"ML-KEM\"); }\n", []string{"2 ML-KEM unknown unknown"}},
 		{"a name that is not known", head + "class A { Object a = KEM.getInstance(name); Object b = KEM.getInstance(\"HQC\"); }\n", []string{"2 key_establishment unknown"}},
 	})
@@ -97,7 +97,7 @@ func TestNewMethodsInScripts(t *testing.T) {
 		{"a whole noble module with require", "const kem = require('@noble/post-quantum/ml-kem.js');\nkem.ml_kem1024.decapsulate(a, b);\n", []string{"2 ML-KEM 1024 key_establishment unknown"}},
 		{"another module", "import { ml_kem768 } from './ml-kem.js';\nimport { sign, ml_dsa65 } from '@company/post-quantum/ml-dsa.js';\nml_kem768.keygen(); ml_dsa65.sign(a); sign(b);\n", nil},
 		{"only imported", "import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';\nconst note = \"ml_kem768.keygen()\";\n", nil},
-		{"Node.js has sign too", "import { sign, verify } from 'crypto';\nsign('sha256', data, key); verify(null, data, key, mark);\n", nil},
+		{"Node.js has sign too", "import { sign, verify } from 'crypto';\nsign('sha256', data, key); verify(null, data, key, mark);\n", []string{"2 signature unknown"}},
 	}
 	checkBound(t, "input.ts", cases)
 	checkBound(t, "input.tsx", cases)

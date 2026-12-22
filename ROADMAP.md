@@ -12,7 +12,7 @@ Guides that walk through common tasks from start to end, such as checking your f
 
 ### A server for AI coding tools
 
-`quantum-check mcp` lets AI coding tools check a folder, explain a finding, compare two reports and look up the guide for a change, while they work. It runs on your computer and sends nothing anywhere. See [Use Quantum Check from an AI coding tool](docs/mcp.md). It comes with the next release.
+`quantum-check mcp` lets AI coding tools check a folder, explain a finding, compare two reports and look up the guide for a change, while they work. It runs on your computer and sends nothing anywhere. See [Use Quantum Check from an AI coding tool](docs/mcp.md). It is part of version 0.10.0 and later.
 
 ## Always welcome
 

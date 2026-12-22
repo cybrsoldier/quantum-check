@@ -1,0 +1,95 @@
+file,line,kind,code,method,detail,note
+bookshop/old-orders.js,9,call,TripleDES.decrypt(,3DES,ECB,
+bookshop/old-orders.js,13,call,PBKDF2(passphrase,PBKDF2,256;SHA-256,
+bookshop/old-orders.js,21,call,CryptoJS.HmacSHA512(,HMAC,SHA-512,
+bookshop/old-orders.js,32,call,CryptoJS.AES.encrypt(,AES,256,"the key comes from noteKey, 256 bits"
+bookshop/old-orders.js,35,call,CryptoJS.SHA1(,SHA-1,,
+bookshop/webhooks.js,6,outside,DIGEST = 'sha256',,,value for a call in another line
+bookshop/webhooks.js,9,material,-----BEGIN PUBLIC KEY-----,Ed25519,,the encoded key names the type
+bookshop/webhooks.js,13,call,crypto.createPublicKey(COURIER_KEY),Ed25519,,the key is a constant above
+bookshop/webhooks.js,18,call,"crypto.createHmac(DIGEST, secret)",HMAC,SHA-256,the hash is a constant above
+bookshop/webhooks.js,23,call,crypto.createHash('md5'),MD5,,
+bookshop/webhooks.js,27,call,"crypto.verify(null, body, courierKey, seal)",Ed25519,,the method follows from the key
+clinic/archive-seal.ts,39,call,x25519.keygen(),X25519,,
+clinic/archive-seal.ts,40,call,x25519.getSharedSecret(,X25519,,
+clinic/archive-seal.ts,41,call,ml_kem768.encapsulate(,ML-KEM,768,
+clinic/archive-seal.ts,43,call,hkdf(sha512,HKDF,256;SHA-512,
+clinic/archive-seal.ts,44,call,"gcm(key, FIRST).encrypt(record)",AES,256;GCM,the key has 32 bytes
+clinic/archive-seal.ts,50,call,ml_dsa65.sign(,ML-DSA,65,
+clinic/archive-seal.ts,55,call,ml_dsa65.verify(,ML-DSA,65,
+clinic/device-certificates.js,12,call,pki.certificateFromPem(,RSA,,this library reads RSA certificates only
+clinic/device-certificates.js,13,call,pki.decryptRsaPrivateKey(,RSA,,
+clinic/device-certificates.js,29,call,pki.rsa.generateKeyPair(,RSA,2048,
+clinic/device-certificates.js,30,outside,pki.createCertificate(),,,makes an empty object
+clinic/device-certificates.js,42,step,cert.sign(issuer.key,RSA,SHA-256,the issuer key is loaded as RSA
+clinic/device-certificates.js,48,call,md.sha1.create(),SHA-1,,
+clinic/device-certificates.js,56,step,issuer.cert.verify(cert),RSA,,certificates here are signed with the RSA issuer key
+clinic/letter-store.mjs,9,call,scryptSync(passphrase,scrypt,256,makes a key of 32 bytes
+clinic/letter-store.mjs,23,outside,randomBytes(12),,,random numbers
+clinic/letter-store.mjs,24,call,createCipheriv(,AES,256;GCM,
+clinic/letter-store.mjs,29,step,"cipher.update(letter.text, 'utf8'), cipher.final()",AES,256;GCM,
+clinic/letter-store.mjs,32,step,cipher.getAuthTag(),AES,256;GCM,
+clinic/letter-store.mjs,44,call,createDecipheriv('aes-256-gcm',AES,256;GCM,
+clinic/letter-store.mjs,45,step,decipher.setAuthTag(,AES,256;GCM,
+clinic/letter-store.mjs,46,step,decipher.update(record.body,AES,256;GCM,
+clinic/letter-store.mjs,51,call,createDecipheriv(scheme,,,name comes from the stored record
+clinic/letter-store.mjs,52,step,"reader.update(body), reader.final()",,,name comes from the stored record
+game/accounts.js,21,call,"bcrypt.hash(form.password, ROUNDS)",bcrypt,,cost 12
+game/accounts.js,26,trap,signature: form.signatureMove,,,a move in the game
+game/accounts.js,32,call,bcrypt.compare(,bcrypt,,
+game/accounts.js,36,call,jwt.sign(claims,RSA,SHA-256,JWT with RS256
+game/accounts.js,40,call,jwt.verify(ticket,RSA,SHA-256,JWT with RS256
+game/accounts.js,47,name,ticket_types: ['RS256'],RSA,SHA-256,only shown to readers
+game/accounts.js,53,call,jwt.sign({ from,,,JWT; the signature method comes from the settings file
+game/team-chat.ts,3,outside,"'AES-GCM', length: 256",,,value for a call in another line
+game/team-chat.ts,12,call,subtle.generateKey(,ECC,P-256,ECDH
+game/team-chat.ts,16,call,"importKey('raw', raw, { name: 'ECDH'",ECC,P-256,ECDH
+game/team-chat.ts,25,call,subtle.deriveBits({ name: 'ECDH',ECC,P-256,"ECDH, the curve follows from the keys above"
+game/team-chat.ts,26,call,"importKey('raw', shared, 'HKDF'",HKDF,,
+game/team-chat.ts,27,call,const bits = await subtle.deriveBits(,HKDF,256;SHA-256,
+game/team-chat.ts,37,call,"importKey('raw', bits, ROOM_KEY",AES,256;GCM,the method is a constant above
+game/team-chat.ts,50,outside,getRandomValues(,,,random numbers
+game/team-chat.ts,51,call,subtle.encrypt({ name: 'AES-GCM',AES,256;GCM,
+game/team-chat.ts,56,call,subtle.decrypt({ name: 'AES-GCM',AES,256;GCM,
+parcel/api-server.js,5,setting,tls.DEFAULT_MIN_VERSION = 'TLSv1.2',TLS,1.2,
+parcel/api-server.js,8,setting,minVersion: 'TLSv1.3',TLS,1.3,
+parcel/api-server.js,9,setting,TLS_AES_256_GCM_SHA384,AES,256;GCM,
+parcel/api-server.js,9,setting,TLS_AES_256_GCM_SHA384,SHA-2,SHA-384,
+parcel/api-server.js,10,setting,X25519MLKEM768,X25519,,also offered alone on this line
+parcel/api-server.js,10,setting,X25519MLKEM768,ML-KEM,768,together with X25519
+parcel/api-server.js,10,setting,P-256,ECC,P-256,ECDH
+parcel/api-server.js,18,setting,minVersion: 'TLSv1.1',TLS,1.1,
+parcel/api-server.js,19,setting,maxVersion: 'TLSv1.2',TLS,1.2,
+parcel/api-server.js,44,call,tls.connect(customsOptions,TLS,1.1;1.2,versions are in the options above
+parcel/api-server.js,45,trap,${parcel.des},,,short for destination
+parcel/api-server.js,53,call,https.createServer(,TLS,1.3,version is in the options above
+parcel/depot-sync.ts,20,setting,curve25519-sha256,X25519,SHA-256,SSH
+parcel/depot-sync.ts,20,setting,curve25519-sha256,SHA-2,SHA-256,SSH
+parcel/depot-sync.ts,21,setting,ssh-ed25519,Ed25519,,SSH
+parcel/depot-sync.ts,22,setting,aes256-gcm@openssh.com,AES,256;GCM,SSH
+parcel/depot-sync.ts,23,setting,hmac-sha2-256,HMAC,SHA-256,SSH
+parcel/depot-sync.ts,28,call,new Client(),SSH,,
+parcel/depot-sync.ts,31,step,client.connect({,SSH,,
+parcel/depot-sync.ts,41,call,nacl.sign.detached.verify(,Ed25519,,the only signature method of tweetnacl
+parcel/depot-sync.ts,45,name,entry.algorithm === 'md5',MD5,,only compared
+parcel/depot-sync.ts,48,call,crypto.createHash(entry.algorithm),,,name comes from the manifest
+parcel/depot-sync.ts,53,outside,crc32(frame),,,plain checksum
+parcel/identity.ts,13,call,createRemoteJWKSet(new URL(,,,"loads public keys, their type is not shown here"
+parcel/identity.ts,22,call,generateKeyPair('ES256',ECC,P-256;SHA-256,ES256 is ECDSA with P-256
+parcel/identity.ts,26,call,new SignJWT(,ECC,P-256;SHA-256,"JWT, ES256 is set on the next line"
+parcel/identity.ts,27,step,.setProtectedHeader({ alg: 'ES256',ECC,P-256;SHA-256,JWT
+parcel/identity.ts,33,step,.sign(privateKey),ECC,P-256;SHA-256,JWT
+parcel/identity.ts,37,call,jwtVerify(token,ECC,P-256;SHA-256,"JWT, ES256 in the options"
+parcel/identity.ts,37,call,jwtVerify(token,Ed25519,,"JWT, Ed25519 in the options"
+parcel/identity.ts,39,outside,'ES256',,,option of the call above
+parcel/identity.ts,49,call,"importSPKI(partnerPem, 'RSA-OAEP-256')",RSA,OAEP;SHA-256,
+parcel/identity.ts,50,call,new CompactEncrypt(address),RSA,OAEP;SHA-256,
+parcel/identity.ts,50,call,new CompactEncrypt(address),AES,256;GCM,
+parcel/label-signing.ts,17,trap,export interface Signature,,,a drawing on the screen
+parcel/label-signing.ts,23,call,ed25519.keygen(),Ed25519,,
+parcel/label-signing.ts,28,call,ed25519.sign(,Ed25519,,
+parcel/label-signing.ts,33,call,p256.verify(,ECC,P-256,ECDSA
+parcel/label-signing.ts,37,call,blake2b(label.bytes,BLAKE2,BLAKE2b;160,
+parcel/label-signing.ts,41,call,sha3_256.create(),SHA-3,SHA3-256,
+parcel/label-signing.ts,43,step,state.update(part),SHA-3,SHA3-256,
+parcel/label-signing.ts,45,step,state.digest(),SHA-3,SHA3-256,

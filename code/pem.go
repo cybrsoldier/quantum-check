@@ -274,8 +274,12 @@ func publicBlock(kind string, text []byte) (engine.Observation, string) {
 	} else {
 		key, err = x509.ParsePKIXPublicKey(block.Bytes)
 	}
+	item := publicObservation("pem_public_key", key, block.Bytes)
+	if kind == "PUBLIC KEY" && nameNewKey(&item, block.Bytes) {
+		return item, ""
+	}
 	if err != nil {
 		return engine.Observation{}, invalidKey
 	}
-	return publicObservation("pem_public_key", key, block.Bytes), ""
+	return item, ""
 }

@@ -36,7 +36,7 @@ const (
 func Replacement(item Observation) string {
 	if item.Result != AtRisk && item.Result != Unknown || NamesNewMethod(item) ||
 		item.Reason == DraftReason || item.Reason == HybridReason || NewMethod(item.Algorithm) || item.Purpose == "dependency_inventory" ||
-		item.IgnoredBy == "code" || item.Kind == Named {
+		item.IgnoredBy == "code" || item.Kind == Named || item.Kind == Inventory {
 		return ""
 	}
 	largest := item.Algorithm == "ECC" && item.Bits >= 512
@@ -93,7 +93,7 @@ func Replacement(item Observation) string {
 }
 
 // languageFixes are the guides for the source of a finding.
-var languageFixes = map[string]string{"go_source": "go", "java_source": "java", "javascript": "node", "javascript_source": "node", "typescript_source": "node", "python_source": "python"}
+var languageFixes = map[string]string{"go_source": "go", "java_source": "java", "go_program": "go", "java_program": "java", "javascript": "node", "javascript_source": "node", "typescript_source": "node", "python_source": "python"}
 
 // FixFor gives the name of the guide that says how to make the suggested
 // change, or nothing when there is no change or no guide for it.

@@ -23,6 +23,10 @@ type questionList struct {
 	Lists []struct {
 		Code      string `json:"code"`
 		Short     string `json:"short"`
+		Title     string `json:"title"`
+		Publisher string `json:"publisher"`
+		Published string `json:"published"`
+		Link      string `json:"link"`
 		Questions []struct {
 			Code    string   `json:"code"`
 			Support string   `json:"support"`
@@ -41,7 +45,7 @@ type QuestionCounts struct {
 }
 
 func officialQuestionCounts(mode string) (QuestionCounts, error) {
-	if mode == "image" {
+	if readsFiles(mode) {
 		mode = "code" // It reads the same kinds of files.
 	}
 	var file questionList
