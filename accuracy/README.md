@@ -14,13 +14,13 @@ Add `-list` to see each place that was missed and each wrong report.
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 276 | 151 (55%) | 14 | 111 | 31 of 52 |
-| Later steps with an object | 137 | 47 (34%) | 3 | 87 | 16 of 30 |
+| Calls of a library | 276 | 153 (55%) | 14 | 109 | 33 of 54 |
+| Later steps with an object | 137 | 51 (37%) | 3 | 83 | 17 of 34 |
 | Settings | 152 | 75 (49%) | 0 | 77 | 57 of 60 |
 | Methods that are only named | 24 | 4 (17%) | 0 | 20 | 1 of 1 |
 | Libraries in dependency files | 42 | 32 (76%) | 0 | 10 | none |
 | Certificates and public keys | 22 | 14 (64%) | 0 | 8 | 12 of 12 |
-| All | 653 | 323 (49%) | 17 | 313 | 117 of 155 |
+| All | 653 | 329 (50%) | 17 | 307 | 120 of 161 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -29,26 +29,26 @@ Wrong names: 1. False alarms: 0.
 | C and C++ | 54 | 20 (37%) | 1 | 33 | 9 of 10 | 0 | 0 |
 | C# | 65 | 31 (48%) | 0 | 34 | 11 of 13 | 0 | 0 |
 | Go | 69 | 39 (57%) | 3 | 27 | 10 of 12 | 0 | 0 |
-| Java | 84 | 46 (55%) | 6 | 32 | 19 of 27 | 0 | 0 |
+| Java | 84 | 49 (58%) | 6 | 29 | 19 of 30 | 0 | 0 |
 | JavaScript and TypeScript | 84 | 54 (64%) | 3 | 27 | 16 of 27 | 0 | 0 |
 | Certificates and public keys | 19 | 14 (74%) | 0 | 5 | 12 of 12 | 0 | 0 |
 | PHP | 42 | 17 (40%) | 2 | 23 | 6 of 6 | 0 | 0 |
-| Python | 74 | 43 (58%) | 2 | 29 | 10 of 18 | 1 | 0 |
-| Rust | 54 | 20 (37%) | 0 | 34 | 10 of 13 | 0 | 0 |
+| Python | 74 | 44 (59%) | 2 | 28 | 11 of 19 | 1 | 0 |
+| Rust | 54 | 22 (41%) | 0 | 32 | 12 of 15 | 0 | 0 |
 | Settings and dependency files | 108 | 39 (36%) | 0 | 69 | 14 of 17 | 0 | 0 |
-| All | 653 | 323 (49%) | 17 | 313 | 117 of 155 | 1 | 0 |
+| All | 653 | 329 (50%) | 17 | 307 | 120 of 161 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 276 | 144 (52%) | 2 | 130 | 31 of 52 |
-| Later steps with an object | 137 | 43 (31%) | 3 | 91 | 15 of 29 |
+| Calls of a library | 276 | 146 (53%) | 2 | 128 | 33 of 54 |
+| Later steps with an object | 137 | 47 (34%) | 3 | 87 | 16 of 33 |
 | Settings | 152 | 67 (44%) | 0 | 85 | 51 of 54 |
 | Methods that are only named | 24 | 0 (0%) | 0 | 24 | none |
 | Libraries in dependency files | 42 | 32 (76%) | 0 | 10 | none |
 | Certificates and public keys | 22 | 6 (27%) | 0 | 16 | 0 of 4 |
-| All | 653 | 292 (45%) | 5 | 356 | 97 of 139 |
+| All | 653 | 298 (46%) | 5 | 350 | 100 of 145 |
 
 Wrong names: 1. False alarms: 0.
 

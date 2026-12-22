@@ -191,9 +191,9 @@ java/bookshop/CardVault.java,20,call,PBKDF2 256;SHA-512,right,PBKDF2
 java/bookshop/CardVault.java,21,step,PBKDF2 256;SHA-512,right,PBKDF2
 java/bookshop/CardVault.java,22,call,AES 256,right,AES
 java/bookshop/CardVault.java,27,call,AES 256;GCM,right,AES gcm
-java/bookshop/CardVault.java,28,step,AES 256;GCM,missed,
-java/bookshop/CardVault.java,29,step,AES 256;GCM,missed,
-java/bookshop/CardVault.java,30,step,AES 256;GCM,missed,
+java/bookshop/CardVault.java,28,step,AES 256;GCM,right,AES gcm
+java/bookshop/CardVault.java,29,step,AES 256;GCM,right,AES gcm
+java/bookshop/CardVault.java,30,step,AES 256;GCM,right,AES gcm
 java/bookshop/StaffTokenService.java,25,call,ECC P-256;SHA-256,missed,
 java/bookshop/StaffTokenService.java,26,call,ECC P-256,missed,
 java/bookshop/StaffTokenService.java,29,call,HMAC SHA-512,missed,
@@ -449,7 +449,7 @@ python/game/lobby_handshake.py,33,step,ML-KEM 768,right,ML-KEM 768
 python/game/lobby_handshake.py,34,call,BLAKE2 BLAKE2b;256,right,BLAKE2b
 python/game/lobby_handshake.py,35,call,XSalsa20 256;Poly1305,right,XSalsa20-Poly1305
 python/game/lobby_handshake.py,40,call,ML-DSA 65,right,ML-DSA 65
-python/game/lobby_handshake.py,41,step,ML-DSA 65,missed,
+python/game/lobby_handshake.py,41,step,ML-DSA 65,right,ML-DSA 65
 python/game/savegame.py,19,call,scrypt,right,scrypt
 python/game/savegame.py,24,call,AES 256;GCM,right,AES gcm
 python/game/savegame.py,25,step,AES 256;GCM,right,AES gcm
@@ -498,9 +498,9 @@ rust/bookshop/src/accounts/password.rs,49,call,Argon2,missed,
 rust/bookshop/src/accounts/password.rs,50,step,Argon2,missed,
 rust/bookshop/src/auth/session.rs,30,call,ECC P-256,right,ECC
 rust/bookshop/src/auth/session.rs,31,call,ECC P-256,right,ECC
-rust/bookshop/src/auth/session.rs,43,call,ECC P-256;SHA-256,missed,
+rust/bookshop/src/auth/session.rs,43,call,ECC P-256;SHA-256,right,ECC 256 P-256
 rust/bookshop/src/auth/session.rs,44,call,ECC P-256;SHA-256,missed,
-rust/bookshop/src/auth/session.rs,48,call,ECC P-256;SHA-256,missed,
+rust/bookshop/src/auth/session.rs,48,call,ECC P-256;SHA-256,right,ECC 256 P-256
 rust/bookshop/src/auth/session.rs,51,call,ECC P-256;SHA-256,missed,
 rust/clinic/src/net/tls.rs,11,setting,AES 256;GCM,right,AES 256 gcm
 rust/clinic/src/net/tls.rs,11,setting,SHA-2 SHA-384,right,SHA-384

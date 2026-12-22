@@ -103,6 +103,7 @@ func TestValuesStay(t *testing.T) {
 		{"a calculation", "go", "package a\nconst bits = 1024\nfunc f() { use(bits / 8) }", ""},
 		{"a call with a value", "go", "package a\nvar h = sha1.New(x)\nfunc f() { use(h) }", ""},
 		{"two results", "go", "package a\nfunc f() { bits, err := size(); use(bits, err) }\nconst bits = 1024", ""},
+		{"a name that is reported where it stands", "go", "package a\nconst hybrid = tls.X25519MLKEM768\nfunc f() { use(hybrid) }", ""},
 		{"nothing of interest", "go", "package a\nconst port, name = 443, \"abc\"\nfunc f() { use(port, name) }", ""},
 
 		{"a parameter", "python", "bits = 1024\ndef f(bits):\n    use(bits)\n", ""},
@@ -123,6 +124,9 @@ func TestValuesStay(t *testing.T) {
 		{"a class without its name", "python", "class A:\n    alg = 'md5'\ndef g():\n    use(alg)\n", ""},
 		{"an object that changes", "python", "class A:\n    alg = 'md5'\n    def f(self, alg):\n        self.alg = alg\n    def g(self):\n        use(self.alg)\n", ""},
 		{"another object", "python", "class A:\n    alg = 'md5'\n    def g(self, other):\n        use(other.alg)\n", ""},
+		{"a field without its object", "python", "class A:\n    alg = 'md5'\n    def f(self):\n        use(alg)\n", ""},
+		{"used before", "python", "def f():\n    use(alg)\n    alg = 'md5'\n", ""},
+		{"another name", "python", "ALG = SHA1\nuse(ALG)\n", ""},
 		{"a condition", "python", "bits = 1024 if old else 2048\nuse(bits)\n", ""},
 		{"a method on it", "python", "alg = 'MD5'\nuse(alg.lower())\n", ""},
 		{"a format", "python", "alg = f'sha{x}'\nuse(alg)\n", ""},
@@ -141,6 +145,7 @@ func TestValuesStay(t *testing.T) {
 		{"a loop", "javascript", "const alg = 'md5';\nfor (const alg of list) use(alg);", ""},
 		{"a catch", "javascript", "const alg = 'md5';\ntry { } catch (alg) { use(alg); }", ""},
 		{"an entry of its own", "javascript", "const bits = 1024;\nuse({ bits: size });", ""},
+		{"a field without its object", "typescript", "class A {\n  static readonly ALG = 'md5';\n  f() { use(ALG); }\n}", ""},
 		{"an export", "javascript", "const alg = 'md5';\nexport { alg };", ""},
 		{"a template", "javascript", "const alg = `sha${x}`;\nuse(alg);", ""},
 		{"a parameter with a type", "typescript", "const alg = 'md5';\nfunction f(alg: string): void { use(alg); }", ""},
@@ -163,6 +168,7 @@ func TestValuesStay(t *testing.T) {
 		{"a parameter", "rust", "fn g() { let bits = 1024; }\nfn f(bits: usize) { use_it(bits) }", ""},
 		{"a pattern", "rust", "fn f() { let bits = 1024; if let Some(bits) = x { use_it(bits) } }", ""},
 		{"two definitions", "c", "#ifdef OLD\n#define BITS 1024\n#else\n#define BITS 3072\n#endif\nvoid f() { use(BITS); }", ""},
+		{"a number that is no size", "c", "#define PORT 443\nvoid f() { use(PORT); }", ""},
 		{"a definition with more", "c", "#define BITS 1024 * 2\nvoid f() { use(BITS); }", ""},
 		{"a definition with arguments", "c", "#define ALG(x) \"MD5\"\nvoid f() { use(ALG); }", ""},
 		{"a parameter", "c", "static const int bits = 1024;\nvoid f(int bits) { use(bits); }", ""},
@@ -175,6 +181,7 @@ func TestValuesStay(t *testing.T) {
 		{"a loop", "php", "$alg = 'md5';\nforeach ($list as $alg) { use_it($alg); }", ""},
 		{"a list", "php", "$alg = 'md5';\n[$a, $alg] = load();\nuse_it($alg);", ""},
 		{"a text with a name in it", "php", "$alg = \"sha$bits\";\nuse_it($alg);", ""},
+		{"defined twice", "php", "define('ALG', 'md5');\nif ($x) { define('ALG', 'sha1'); }\nuse_it(ALG);", ""},
 		{"by reference", "php", "$alg = 'md5';\nread_it(&$alg);\nuse_it($alg);", ""},
 	})
 }

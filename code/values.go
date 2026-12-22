@@ -28,17 +28,36 @@ import (
 // second value, no parameter and no variable of the same name. When this is
 // not sure, the name stays as it is.
 
-// valueLanguages are the languages that this part reads.
-var valueLanguages = wordSet("go javascript typescript python java csharp rust c php")
-
-// Each file that uses cryptography or TLS has one of these parts.
-var valueHints = [][]byte{[]byte("rypt"), []byte("ssl"), []byte("SSL"), []byte("Ssl"), []byte("tls"), []byte("TLS"), []byte("Tls"), []byte("hash"), []byte("Hash"),
-	[]byte("igest"), []byte("ecurity"), []byte("jwt"), []byte("jose"), []byte("rsa"), []byte("RSA")}
+// valueHints are parts of the names of libraries for cryptography and TLS, by
+// language. A file with none of them has no call that a constant matters to.
+var valueHints = func() map[string][][]byte {
+	hints := map[string][][]byte{}
+	for language, parts := range map[string]string{
+		"go":         "crypto hpke circl xmss lms-go",
+		"javascript": "crypto jose jwt webtoken nacl elliptic -rsa bcrypt forge @noble/ ethers viem web3 secp256k1 tls TLS https' https\" ssh",
+		"python":     "rypt ssl SSL tls TLS hashlib hmac jwt jose rsa. ecdsa oqs nacl ssh",
+		"java":       "ecurity rypt ssl SSL Tls jwt jose",
+		"csharp":     "rypt Ssl Tls Jwt IdentityModel",
+		"rust":       "rypt ring ssl tls rsa:: sha1 md5 md-5 webtoken dalek",
+		"c":          "rypt ssl SSL tls TLS EVP_ RSA_ keyhi sshkey",
+		"php":        "rypt ssl SSL hash md5 sha1 sodium JWT jwt",
+	} {
+		for _, part := range strings.Fields(parts) {
+			hints[language] = append(hints[language], []byte(part))
+		}
+	}
+	hints["typescript"] = hints["javascript"]
+	return hints
+}()
 
 // valueOfInterest matches a text or a name that can say something about a
-// method, a curve or a version. Others, such as an address, stay names.
-var valueOfInterest = regexp.MustCompile(`(?i)sha|md[245]|rsa|dsa|dh|ec|ed25519|ed448|x25519|x448|curve|aes|des|rc[24]|arc4|cbc|gcm|ctr|ccm|chacha|poly1305|blowfish|cast|idea|seed|camellia|` +
-	`tls|ssl|p-?(?:224|256|384|521)|prime|brainpool|ripemd|whirlpool|hmac|kdf|scrypt|argon|kem|kyber|dilithium|falcon|sphincs|xmss|lms|[rpe]s(?:256|384|512)|high|null|pkcs|oaep|pss`)
+// method, a curve or a version. Others, such as an address, stay names. The
+// short names in the second part must stand alone: description is not DES.
+var valueOfInterest = regexp.MustCompile(`(?i)sha-?_?[0-9]|sha-?(?:$|[^a-z0-9])|shake|keccak|md[245]|blake[23]|ripemd|whirlpool|hmac|kdf|scrypt|bcrypt|argon2|hash_|` +
+	`rsa(?:$|[^a-z]|es|ssa|sha|with)|dsa(?:$|[^a-z]|with)|ecdh|ecies|eddsa|25519|[dx]448|curve|secp|sect[0-9]|prime[0-9]|brainpool|[^a-z0-9]p-?(?:224|256|384|521)|^p-?(?:224|256|384|521)|` +
+	`aes(?:$|[^a-z]|gcm|ccm|cbc|wrap)|desede|3des|arc4|arcfour|chacha|salsa|poly1305|blowfish|camellia|(?:^|[^a-z])(?:cbc|gcm|ccm|ctr|ecb|cfb|ofb)(?:$|[^a-z])|` +
+	`tls|ssl|kem(?:$|[^a-z])|kyber|dilithium|falcon|sphincs|xmss|pkcs|oaep|[rpeh]s(?:256|384|512)|[ae]null|` +
+	`(?:^|[^a-z])(?:ec|dhe?|adh|edh|des|rc[24]|cast5?|idea|seed|lms|pss|high|null|xdh|gost|sm[234])(?:$|[^a-z])`)
 
 const (
 	longestValue = 1 << 11 // Of a text or a list, in bytes.
@@ -48,8 +67,8 @@ const (
 // withValues gives the file with the values of its constants in the places
 // that use them, or the file as it is.
 func withValues(ctx context.Context, content []byte, language string) []byte {
-	if !valueLanguages[language] || !slices.ContainsFunc(valueHints, func(hint []byte) bool { return bytes.Contains(content, hint) }) {
-		return content
+	if !slices.ContainsFunc(valueHints[language], func(hint []byte) bool { return bytes.Contains(content, hint) }) {
+		return content // Most files, and quicker than reading them again.
 	}
 	if language == "go" {
 		return goValues(ctx, content)
@@ -193,7 +212,8 @@ func (v *valueReader) usedAgain() bool {
 // valueNumber gives a size as a plain number. Others say nothing on their own.
 func valueNumber(text string) (string, bool) {
 	size, err := strconv.ParseUint(strings.ReplaceAll(strings.TrimRight(text, "uUlLn"), "_", ""), 0, 32)
-	if err != nil || size != 521 && (size < 128 || size > 1<<14 || size%8 != 0) {
+	known := size == 521 || size >= 512 && size <= 1<<14 && size%128 == 0 || slices.Contains([]uint64{128, 160, 192, 224, 256, 384}, size)
+	if err != nil || !known {
 		return "", false
 	}
 	return strconv.FormatUint(size, 10), true
@@ -220,10 +240,7 @@ func (v *valueReader) simple(c *sourceCursor) (string, bool) {
 		return valueNumber(c.word(token))
 	}
 	name, last, _ := c.dotted(token)
-	if look := *c; look.accept('(') {
-		if !look.accept(')') {
-			return "", false // f(x) can give anything.
-		}
+	if look := *c; look.accept('(') && look.accept(')') { // f(x) can give anything, and is no value here.
 		*c = look
 		if name == last && c.language != "c" {
 			return "", false
@@ -353,7 +370,7 @@ type valueBlock struct {
 // the meaning away.
 func (v *valueReader) declare(block *valueBlock, name string, value fileValue) {
 	if known := v.names[name]; known != nil {
-		known.shared = known.shared || known.start != value.start
+		known.shared = true
 		return
 	}
 	v.names[name] = &value
@@ -489,7 +506,7 @@ func (v *valueReader) assigned(here *valueBlock, words []string, starts []int, a
 		case at == 0:
 			value.bare = !here.class
 		case at == 1 && words[0] == "self" && before.kind == '.':
-			value.bare, value.member, value.to = false, true, len(v.text)
+			value.bare, value.member = false, true
 		default:
 			return
 		}
@@ -523,9 +540,6 @@ func (v *valueReader) assigned(here *valueBlock, words []string, starts []int, a
 	if value.text = text; fixed || here.class {
 		value.from = 0
 	}
-	if value.member {
-		value.from, value.to = 0, max(value.to, 0)
-	}
 	v.declare(here, name, value)
 }
 
@@ -545,7 +559,6 @@ func (v *valueReader) define(at int) {
 	} else if !valueOfInterest.MatchString(text) || text[0] != '"' && strings.ToUpper(text) != text && !strings.HasPrefix(text, "EVP_") {
 		return
 	}
-	v.words.see(name) // The name is not in the mask.
 	v.declare(&valueBlock{}, name, fileValue{text: strings.TrimSuffix(text, "()"), start: at + parts[2], to: len(v.text), bare: true})
 }
 
@@ -576,7 +589,7 @@ func (v *valueReader) follow() {
 	last := ""                    // The word right before this token.
 	owner, ownerAt := "", -1      // The word before a dot, and where it starts.
 	function, control := false, 0 // The next bracket has parameters. The one after an if has none.
-	lambda, loop, let := -1, false, false
+	lambda, loop := -1, false
 	var statement []string // In Python, the names in this statement, which can turn out to get a value.
 	share := func(names []string) {
 		for _, name := range names {
@@ -605,14 +618,12 @@ func (v *valueReader) follow() {
 				loop = true
 			case word == "in":
 				loop = false
-			case word == "let" && v.language == "rust":
-				let = true
 			case word == "if" || word == "while" || word == "switch" || word == "for" || word == "with" || word == "elseif":
 				control = 2
 			}
 			if value := v.names[word]; value != nil && token.start != value.start {
 				v.occurrence(value, valueOccurrence{word: word, token: token, next: next, before: before, previous: previous, last: last, owner: owner, ownerAt: ownerAt,
-					member: member, arrow: arrow, block: here, inLambda: lambda >= 0 && len(open) >= lambda, loop: loop, let: let})
+					member: member, arrow: arrow, block: here, inLambda: lambda >= 0 && len(open) >= lambda, loop: loop})
 				if !member {
 					if !here.value {
 						here.seen = append(here.seen, word)
@@ -659,7 +670,7 @@ func (v *valueReader) follow() {
 				lambda = -1
 			}
 		case '=':
-			if let = false; v.assigns(token) {
+			if v.assigns(token) {
 				here.value = true
 				if python && len(open) == 1 {
 					share(statement)
@@ -667,7 +678,7 @@ func (v *valueReader) follow() {
 				}
 			}
 		case ';', lineToken:
-			here.value, loop, let, function = false, false, false, false
+			here.value, loop, function = false, false, false
 			if here.kind != '(' {
 				here.seen = nil
 			}
@@ -692,7 +703,7 @@ type valueOccurrence struct {
 	ownerAt                       int
 	member, arrow                 bool
 	block                         *valueBlock
-	inLambda, loop, let           bool
+	inLambda, loop                bool
 }
 
 // changes says if a sign after a name gives it another value.
@@ -736,12 +747,10 @@ func (v *valueReader) occurrence(value *fileValue, at valueOccurrence) {
 		upper := strings.ToUpper(at.word) == at.word
 		switch {
 		case at.last != "" && !usedAfter[at.last],
-			at.loop, at.let, at.arrow && v.language != "php",
+			at.loop, at.arrow && v.language != "php",
 			at.inLambda && (previous == ',' || previous == '*'),
-			at.block.params && (previous == '(' || previous == ',' || previous == '*' || previous == '&' || previous == '.'),
 			(previous == '>' && v.text[max(0, at.previous.start-1)] != '=' || previous == ']' || previous == '*' || previous == '&' || previous == '?') && !upper && (v.language == "java" || v.language == "csharp" || v.language == "c"),
 			previous == '&' && v.language == "php",
-			next == ':' && at.block.kind == '(' && (script || v.language == "rust"),
 			next == ':' && v.language == "python" && at.block.kind == 0 && (previous == lineToken || previous == ';' || previous == 0),
 			v.language == "rust" && !upper && (previous == '|' && (next == '|' || next == ',') || previous == ',' && next == '|'):
 			value.shared = true
@@ -834,7 +843,7 @@ func (g *goValueReader) simple(value ast.Expr, inList bool) (string, bool) {
 		if _, group := goGroups[value.Sel.Name]; group {
 			return "", false // It is a finding where it is named, and needs no second one.
 		}
-		if pkg, plain := value.X.(*ast.Ident); plain && valueOfInterest.MatchString(pkg.Name+value.Sel.Name) {
+		if pkg, plain := value.X.(*ast.Ident); plain && valueOfInterest.MatchString(pkg.Name+"."+value.Sel.Name) {
 			return pkg.Name + "." + value.Sel.Name, true
 		}
 	case *ast.CallExpr:

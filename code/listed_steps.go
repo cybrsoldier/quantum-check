@@ -137,9 +137,7 @@ func (s *boundSource) setValue(rule sourceRule, use furtherUse) (sourceRule, boo
 				continue
 			}
 			if c.text[token.start] >= '0' && c.text[token.start] <= '9' {
-				if use.verb != "Mode" {
-					rule.bits = keySize(strings.TrimRight(word, "uUlL"))
-				}
+				rule.bits = keySize(strings.TrimRight(word, "uUlL"))
 				return rule, rule != before
 			}
 			_, last, _ := c.dotted(token)
@@ -152,8 +150,8 @@ func (s *boundSource) setValue(rule sourceRule, use furtherUse) (sourceRule, boo
 			if set := rule.set(last); set != before {
 				return set, true
 			}
-			if c.peek().kind != '(' {
-				return rule, false // A name whose value is not known here.
+			if !strings.Contains(last, "Spec") && !strings.Contains(last, "Curve") {
+				return rule, false // Any other name or call can give anything.
 			}
 		case '.':
 		default:

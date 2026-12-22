@@ -272,9 +272,6 @@ func (g *goSteps) shown(value goValue, call *ast.CallExpr, verb *ast.Ident) {
 }
 
 func (g *goSteps) show(value goValue, call *ast.CallExpr, verb *ast.Ident) {
-	if strings.Contains(objectVerbs["go"][verb.Name], derived) {
-		return
-	}
 	purpose, known := furtherVerbs["go"][verb.Name]
 	shown := false
 	var rule sourceRule
