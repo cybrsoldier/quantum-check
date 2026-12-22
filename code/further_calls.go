@@ -13,9 +13,10 @@ import (
 // A key or an object that a known call makes is often kept in a name and used
 // a few lines later, as in key = rsa.generate_private_key(...) and then
 // key.sign(...). Such a later call is found too, while the name keeps that
-// value: in the same block, and until the name gets another value.
+// value: in the same block, and until the name gets another value. A field, as
+// in self.key, counts in its whole class when it gets one value there.
 
-const furtherCall = "a further call on a key or object that a known call above made, in the same block"
+const furtherCall = "a further call on a key or object that a known call in this file made"
 
 // declaredCall is the reason for a call on a name whose declared type gives
 // the method, as in a field private readonly RSA key; and later key.SignData.
@@ -225,38 +226,6 @@ func (s *boundSource) usesObject(verb string) bool {
 	return known || objectVerbs[s.language][verb] != "" || setLater[s.language][verb]
 }
 
-const nextLine = -1
-
-// classMember says if a word that starts here can be the name of a field in
-// the body of a class, as in private readonly key = make().
-func (s *boundSource) classMember(word, last string, start int, previous sourceToken) bool {
-	switch s.language {
-	case "typescript":
-		return scriptMember[last]
-	case "python":
-		if previous.kind != lineToken {
-			return false
-		}
-		width := 0
-		for ; width < start && (s.text[start-1-width] == ' ' || s.text[start-1-width] == '\t'); width++ {
-		}
-		switch {
-		case s.classBody == nextLine:
-			s.classBody = width
-		case width < s.classBody:
-			s.classBody = 0 // The class has ended.
-		}
-		member := width != 0 && width == s.classBody
-		if word == "class" {
-			s.classBody = nextLine
-		}
-		return member
-	}
-	return false
-}
-
-var scriptMember = wordSet("private protected public readonly static")
-
 // noteMember looks at a longer name, such as key.sign( or self.key = value.
 func (s *boundSource) noteMember(first, rest string, start int, called bool) {
 	field, method, longer := strings.Cut(rest, ".")
@@ -272,8 +241,6 @@ func (s *boundSource) noteMember(first, rest string, start int, called bool) {
 			s.fieldUses = append(s.fieldUses, furtherUse{field, method, start, next.end})
 		}
 	case called || !s.assigns(next):
-	case own && !longer:
-		s.fields = append(s.fields, assignment{field, start, next.end, false})
 	case setLater[s.language][rest] && !longer:
 		s.noteUse(first, rest, start) // rsa.KeySize = 1024;
 	case own && setLater[s.language][method]:
@@ -281,49 +248,90 @@ func (s *boundSource) noteMember(first, rest string, start int, called bool) {
 	}
 }
 
-// onlyValues gives the fields that get one value in the whole file, as in
-// self.key = make() in one function and self.key.sign(data) in another one.
-// It tells where that value starts.
-func (s *boundSource) onlyValues() map[string]int {
-	const more = -1
-	values := map[string]int{}
-	note := func(name string, value int) {
-		if _, known := values[name]; known {
-			value = more
+// knownFields finds the fields that get one value in their class, when a known
+// call makes it, as in self.key = make() in one function and
+// self.key.sign(data) in another one.
+func (s *boundSource) knownFields(made map[int]sourceRule) *valueReader {
+	typed := s.language == "csharp" || s.language == "java"
+	if len(made) == 0 || len(s.fieldUses) == 0 && !(typed && len(s.uses) != 0) || s.language == "rust" {
+		return nil
+	}
+	cursor := s.sourceCursor
+	cursor.pos, cursor.depth, cursor.peeked = 0, 0, false
+	fields := newValueReader(cursor, s.text)
+	some := false
+	fields.makes = func(c *sourceCursor) (int, bool) {
+		start, whole := fields.wholeCall(c)
+		if whole {
+			_, whole = made[start]
+			some = some || whole
 		}
-		values[name] = value
+		return start, whole
 	}
-	for _, item := range s.fields {
-		note(item.name, s.valueStart(item.end))
+	fields.collect()
+	s.read += uint(len(s.text))
+	if !some {
+		return nil
 	}
-	if s.language == "csharp" || s.language == "java" {
-		// Here a field has no sign of its own, so a name that is declared
-		// twice, as a parameter or in a method too, is left out.
-		declared := map[string]int{}
-		for _, item := range s.bare {
-			if item.declared {
-				declared[item.name]++
+	fields.sourceCursor = cursor
+	fields.follow()
+	s.read += uint(len(s.text))
+	return fields
+}
+
+// field gives where the value of the field is made that is used here.
+func (v *valueReader) field(at int) (int, bool) {
+	if v == nil || v.reads[at] == nil || v.reads[at].shared {
+		return 0, false
+	}
+	return v.reads[at].made, true
+}
+
+// wholeCall reads new Name(...).more(), and says if the value is nothing else,
+// as in make() if old else other.
+func (v *valueReader) wholeCall(c *sourceCursor) (int, bool) {
+	look := *c
+	look.limited, look.left = true, argumentBytes
+	for look.acceptWord("new") || look.acceptWord("await") {
+	}
+	first := look.next()
+	if first.kind != wordToken {
+		return 0, false
+	}
+	skip := func(open, close byte) bool {
+		if !look.accept(open) {
+			return false
+		}
+		for depth := 1; depth > 0; {
+			switch look.next().kind {
+			case 0:
+				return false
+			case open:
+				depth++
+			case close:
+				depth--
 			}
 		}
-		for _, item := range s.assigned {
-			if item.declared {
-				note(item.name, more)
-			} else {
-				note(item.name, s.valueStart(item.end))
-			}
-		}
-		for name, times := range declared {
-			if times > 1 {
-				values[name] = more
-			}
-		}
+		return true
 	}
-	for name, value := range values {
-		if value == more {
-			delete(values, name)
-		}
+	look.dotted(first)
+	if !skip('(', ')') {
+		return 0, false
 	}
-	return values
+	for look.accept('.') {
+		if look.peek().kind != wordToken {
+			return 0, false
+		}
+		look.dotted(look.next())
+		skip('(', ')')
+	}
+	if v.language == "csharp" {
+		skip('{', '}') // new RSACng() { KeySize = 2048 }
+	}
+	if v.language == "typescript" && look.acceptWord("as") && look.peek().kind == wordToken {
+		look.dotted(look.next())
+	}
+	return first.start, v.ends(&look) && look.left > 0
 }
 
 // receiver is the name before the dot at this place, as in key of key.sign,
@@ -470,8 +478,8 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 	python := s.language == "python"
 	if python {
 		events = append(events, event{0, line, 0})
-		for _, at := range breaks {
-			events = append(events, event{at + 1, line, 0})
+		for _, at := range s.lines {
+			events = append(events, event{at, line, 0})
 		}
 	} else {
 		for _, at := range s.braces {
@@ -516,19 +524,47 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 	}
 
 	type binding struct {
-		rule          sourceRule
-		depth, indent int
-		typed         int  // Where the declaration with a type is, plus one, or 0.
-		made          int  // Where the call that made it starts, plus one, or 0.
-		fromType      bool // The rule is the one of the type.
+		rule     sourceRule
+		width    int  // Of the block that it is in.
+		typed    int  // Where the declaration with a type is, plus one, or 0.
+		made     int  // Where the call that made it starts, plus one, or 0.
+		fromType bool // The rule is the one of the type.
 	}
 	held := map[string]binding{}
-	only := s.onlyValues()
+	// The names of each block, so that the end of one does not look at all.
+	type block struct {
+		width int
+		names []string
+	}
+	var blocks []block
+	hold := func(name string, value binding) {
+		held[name] = value
+		at := len(blocks)
+		for at > 0 && blocks[at-1].width > value.width {
+			at-- // Only the parameters of a function are further in.
+		}
+		if at == 0 || blocks[at-1].width != value.width {
+			blocks = slices.Insert(blocks, at, block{width: value.width})
+			at++
+		}
+		blocks[at-1].names = append(blocks[at-1].names, name)
+	}
+	leave := func(width int) {
+		for len(blocks) != 0 && blocks[len(blocks)-1].width > width {
+			for _, name := range blocks[len(blocks)-1].names {
+				if held[name].width > width {
+					delete(held, name)
+				}
+			}
+			blocks = blocks[:len(blocks)-1]
+		}
+	}
+	fields := s.knownFields(made)
 	usedAt := map[int]furtherUse{}
 	for _, item := range s.uses {
 		usedAt[item.start] = item
 	}
-	depth, indent := 0, 0
+	width := 0 // In Python, how far the line is moved in. Otherwise, how many { are open.
 	var found []furtherFinding
 	show := func(value binding, use furtherUse) {
 		purpose, known := furtherVerbs[s.language][use.verb]
@@ -548,37 +584,32 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 		found = append(found, furtherFinding{rule, use.start})
 	}
 	for _, at := range events {
+		if !s.work.more() {
+			return nil
+		}
 		switch at.kind {
 		case line:
-			if width := s.indentation(at.position); width >= 0 {
-				indent = width
-				for name, value := range held {
-					if value.indent > width {
-						delete(held, name)
-					}
-				}
+			if indent := s.indentation(at.position); indent >= 0 {
+				width = indent
+				leave(width)
 			}
 		case typed:
 			item := s.typed[at.index]
-			bound := binding{rule: item.rule, depth: depth, indent: indent, typed: item.start + 1, fromType: true}
+			bound := binding{rule: item.rule, width: width, typed: item.start + 1, fromType: true}
 			if item.parameter {
-				bound.depth++ // Until the block of the method ends.
+				bound.width++ // Until the block of the method ends.
 			}
-			held[item.name] = bound
+			hold(item.name, bound)
 		case alone:
 			item := s.bare[at.index]
 			if value := held[item.name]; value.typed == 0 || item.declared {
 				delete(held, item.name) // Unless its type stays.
 			}
 		case opens:
-			depth++
+			width++
 		case closes:
-			depth = max(0, depth-1)
-			for name, value := range held {
-				if value.depth > depth {
-					delete(held, name)
-				}
-			}
+			width = max(0, width-1)
+			leave(width)
 		case assigned:
 			item := s.assigned[at.index]
 			value := s.valueStart(item.end)
@@ -600,17 +631,15 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 				known = false // Two values in a row, as in if and else: which one is used is not clear.
 			}
 			if known {
-				held[item.name] = binding{rule: rule, depth: depth, indent: indent, made: value + 1}
+				hold(item.name, binding{rule: rule, width: width, made: value + 1})
 			} else {
 				delete(held, item.name)
 			}
 		case used:
 			item := s.uses[at.index]
 			value, known := held[item.name]
-			if start, one := only[item.name]; one && (!known || value.fromType && value.rule.algorithm == "") {
-				if rule, clear := made[start]; clear {
-					value, known = binding{rule: rule, made: start + 1}, true
-				}
+			if start, one := fields.field(item.start); one && (!known || value.fromType && value.rule.algorithm == "") {
+				value, known = binding{rule: made[start], made: start + 1}, true
 			}
 			if !known || s.derives(item.verb) || aloneLater(item.name, item.start) {
 				continue
@@ -623,7 +652,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 					}
 					if rule.follows() {
 						show(value, item)
-					} else if !first && rule.reason != twoMeanings {
+					} else if !first && rule.reason != twoMeanings && rule.algorithm != "" {
 						if rule.reason = furtherCall; value.fromType {
 							rule.reason = declaredCall
 						}
@@ -636,10 +665,8 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 		}
 	}
 	for _, use := range s.fieldUses {
-		if start, one := only[use.name]; one && !s.derives(use.verb) {
-			if rule, known := made[start]; known {
-				show(binding{rule: rule}, use)
-			}
+		if start, one := fields.field(use.start); one && !s.derives(use.verb) {
+			show(binding{rule: made[start]}, use)
 		}
 	}
 	return found
@@ -658,6 +685,11 @@ type lineEntry struct {
 
 func sameEntry(item engine.Observation) lineEntry {
 	return lineEntry{item.Line, item.Bits, item.Algorithm, item.Parameter, item.Purpose, item.Mode}
+}
+
+// countingEntry is what makes two findings on a line the same.
+func countingEntry(item engine.Observation) lineEntry {
+	return lineEntry{item.Line, item.Bits, item.Algorithm, item.Parameter, item.Purpose, item.Result}
 }
 
 // sameFinding says if the same finding is on the line already.

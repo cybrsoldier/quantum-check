@@ -12,13 +12,13 @@ Use it as a fast first look, not as proof that nothing is left.
 
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
 - **A compiled program shows less than its source code.** Names that are put together while it runs, scrambled code and native code made from Java or .NET are not visible. [What it can see](using.md#check-software-without-its-source-code)
-- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. In Java it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
+- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. A key size in a constant of another file is not known. In Java it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 - **It can point at code nobody uses.** It sees the code, not what runs.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
-- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found only in some languages.
+- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found in Go, JavaScript, TypeScript, Python, Java and C#, when the key stays in the same file and it is clear which key is meant. A key that goes through a function of your own is not followed.
 - **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, the Rust crates of RustCrypto, aws-lc-rs, pqcrypto and liboqs, and the main parts of CIRCL.
 - **A suggested replacement is a starting point.** It follows the published standards, but it does not know your system, your partners or the rules you must follow.
 - **It decides what is test code by names.** A folder named `test` or `examples` that holds real code is not counted. Below `src/main`, and in Java and Kotlin package folders such as `com/example/app`, folder names like these are part of your product, so findings there count. Use `--include-tests` for a project where they still hold real code.
@@ -52,6 +52,27 @@ We looked at these files to see what was missing, so 44% is no fair measure for 
 - Every line that 0.13.0 reported is still reported, with the same method.
 - We read each new finding that is at risk. Nearly all of them are in tests, which often set an old version on purpose. A separate review with about 80 small samples found more mistakes than these projects did, such as code that takes RC4 out and was read as allowing it. They are corrected, and each one is a test now.
 - We had no larger projects in Java, C# and PHP for this. There we have only the made up samples.
+
+### Constants and later steps
+
+The same version also reads constants in the same file and later steps on an object. We counted before and after this change:
+
+| Kind of place | Places | Before | After |
+| --- | --- | --- | --- |
+| Calls of a library | 276 | 149 (54%) | 153 (55%) |
+| Later steps with an object | 137 | 16 (12%) | 51 (37%) |
+| Settings | 152 | 75 (49%) | 75 (49%) |
+| All places | 653 | 290 (44%) | 329 (50%) |
+
+- For 120 of the 161 places with a size it now shows the right size. Before, this was 101 of 133.
+- One name counts as wrong. That line sets a list of ciphers with two methods, and our answers have only one of them. We leave the answers as they are.
+- There is still no false alarm.
+
+Again we looked at these files first, so 50% is no fair measure for other code. We compared the two versions on seven folders of real source code, with the same libraries as above and the packages of a website:
+
+- Every finding that is at risk is still reported, with the same method. Four entries of the full inventory are gone. They named AES in the SSH library of Go, where the cipher comes from the caller and can be another one.
+- A separate review of the first draft found more than 20 mistakes that these folders did not show, such as a constant of one class that was used for another class. They are corrected, and the tests now have these cases.
+- A check of a folder with thousands of minified JavaScript files needs about a fifth more processor time.
 
 ## Direct calls of libraries, version 0.11.0
 

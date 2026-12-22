@@ -110,54 +110,64 @@ var setLater = map[string]map[string]bool{
 
 // setValue reads such a call or property, as in generator.initialize(1024),
 // generator.initialize(new ECGenParameterSpec("secp384r1")) or
-// aes.Mode = CipherMode.ECB, and gives what the object is afterwards.
+// aes.Mode = CipherMode.ECB, and gives what the object is afterwards. The
+// value counts only when nothing else belongs to it, as in 1024 * factor.
 func (s *boundSource) setValue(rule sourceRule, use furtherUse) (sourceRule, bool) {
 	c := s.lookahead(use.arguments)
 	defer func() { s.read += uint(argumentBytes - c.left) }()
+	ends := func() bool {
+		kind := c.peek().kind
+		return kind == ';' || kind == ',' || kind == ')'
+	}
 	before := rule
-	for depth := 0; ; {
+	inside := false // new ECGenParameterSpec(
+	for {
+		c.acceptWord("new")
 		token := c.next()
-		switch token.kind {
-		case 0, ';':
-			return rule, false
+		if token.kind == stringToken {
+			text, plain := c.literal(token)
+			rule = rule.set(text)
+			return rule, inside && plain && ends() && c.closesValue() && rule != before
+		}
+		if token.kind != wordToken {
+			return before, false
+		}
+		if word := c.word(token); word[0] >= '0' && word[0] <= '9' {
+			rule.bits = keySize(strings.TrimRight(word, "uUlL"))
+			sized := rule.algorithm == "" || asymmetric[rule.algorithm] || rule.listed()
+			return rule, sized && rule.parameter == "" && ends() && (!inside || c.closesValue()) && rule != before
+		}
+		name, last, _ := c.dotted(token)
+		if use.verb == "Mode" {
+			if strings.HasSuffix(name, "CipherMode."+last) && rule.algorithm != "" {
+				rule.mode = map[string]string{"CBC": "cbc", "ECB": "ecb", "CFB": "cfb", "OFB": "ofb"}[last]
+			}
+			return rule, rule.mode != "" && ends() && rule != before
+		}
+		if !inside && c.peek().kind == '(' && (strings.Contains(last, "Spec") || strings.Contains(last, "Curve")) {
+			c.next()
+			inside = true
+			continue
+		}
+		rule = rule.set(last)
+		return rule, ends() && (!inside || c.closesValue()) && rule != before
+	}
+}
+
+// closesValue says if the bracket that is open ends, and the value with it.
+func (c *sourceCursor) closesValue() bool {
+	for depth := 1; depth > 0; {
+		switch c.next().kind {
+		case 0:
+			return false
 		case '(':
 			depth++
-			continue
 		case ')':
-			if depth--; depth < 0 {
-				return rule, false
-			}
-			continue
-		case stringToken:
-			text, _ := c.literal(token)
-			return rule.set(text), rule.set(text) != before
-		case wordToken:
-			word := c.word(token)
-			if word == "new" {
-				continue
-			}
-			if c.text[token.start] >= '0' && c.text[token.start] <= '9' {
-				rule.bits = keySize(strings.TrimRight(word, "uUlL"))
-				return rule, rule != before
-			}
-			_, last, _ := c.dotted(token)
-			if use.verb == "Mode" {
-				if rule.algorithm != "" {
-					rule.mode = map[string]string{"CBC": "cbc", "ECB": "ecb", "CFB": "cfb", "OFB": "ofb"}[last]
-				}
-				return rule, rule.mode != "" && rule != before
-			}
-			if set := rule.set(last); set != before {
-				return set, true
-			}
-			if !strings.Contains(last, "Spec") && !strings.Contains(last, "Curve") {
-				return rule, false // Any other name or call can give anything.
-			}
-		case '.':
-		default:
-			return rule, false
+			depth--
 		}
 	}
+	kind := c.peek().kind
+	return kind == ';' || kind == ',' || kind == ')'
 }
 
 // set gives the rule with the curve or the parameter set that a name stands

@@ -13,6 +13,9 @@ import (
 // Ordinary source strings cannot mask later physical lines. Keep their bytes
 // available as rule arguments while marking their interiors as non-call sites.
 func sourceMask(ctx context.Context, content []byte, language string) ([]byte, []bool) {
+	if language == "javascript" {
+		language = "typescript" // Both are read the same way here, so one mask serves both.
+	}
 	keep, _ := ctx.Value(lastMaskKey{}).(*lastMask)
 	if keep == nil || len(content) == 0 {
 		return sourceMaskComments(ctx, content, language, func(int, int) {})

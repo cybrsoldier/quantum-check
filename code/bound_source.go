@@ -155,10 +155,10 @@ type boundSource struct {
 	uses     []furtherUse
 	braces   []int
 
-	fields    []assignment // self.key = value and this.key = value
 	fieldUses []furtherUse // self.key.sign(data) and this.key.sign(data)
-	withValue int          // In Python, where the value after with starts.
-	classBody int          // In Python, how far the class that is read now is moved in, or nextLine.
+	withValue int          // In Python, where the value after with starts, or the next one after a comma.
+	withDepth int
+	lines     []int // In Python, where a line starts that goes on with no bracket of the one before.
 
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
@@ -287,7 +287,7 @@ func (s *boundSource) collect() {
 	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
-	s.fields, s.fieldUses, s.classBody, s.withValue = nil, nil, 0, 0
+	s.fieldUses, s.withValue, s.lines = nil, 0, nil
 	var file meanings = &javaNames{}
 	switch s.language {
 	case "python":
@@ -308,6 +308,12 @@ func (s *boundSource) collect() {
 			if token.kind == '{' || token.kind == '}' {
 				s.braces = append(s.braces, token.start)
 			}
+			if token.kind == lineToken {
+				s.lines = append(s.lines, token.end)
+			}
+			if s.withValue != 0 && (token.kind == '(' && last == "with" || token.kind == ',' && s.depth == s.withDepth) {
+				s.withValue, s.withDepth = token.end, s.depth // with make() as a, make() as b:
+			}
 			file.see(s, token, at)
 			if token.kind == 0 {
 				return
@@ -316,7 +322,6 @@ func (s *boundSource) collect() {
 			continue
 		}
 		at.word = s.word(token)
-		member := s.classMember(at.word, last, token.start, previous)
 		// In Rust, a word after :: is part of a path, and one after a dot is not.
 		attribute := previous.kind == '.' && before.kind != '.' && (s.language != "rust" || previous.end-previous.start == 1)
 		if !attribute && s.statement(at.word, last, previous) {
@@ -326,7 +331,7 @@ func (s *boundSource) collect() {
 		s.started = true
 		if s.language == "python" && (previous.kind == lineToken || last == "async") {
 			if s.withValue = 0; at.word == "with" {
-				s.withValue = token.end
+				s.withValue, s.withDepth = token.end, s.depth
 			}
 		}
 		if at.word == "require" && !attribute && s.language == "typescript" {
@@ -352,10 +357,7 @@ func (s *boundSource) collect() {
 		}
 		switch first, verb, dotted := strings.Cut(name, "."); {
 		case !attribute && name == at.word && s.peek().kind != '.':
-			before := len(s.assigned)
-			if s.noteAssignment(name, token.start, previous); member && len(s.assigned) > before {
-				s.fields = append(s.fields, s.assigned[before]) // self.key and this.key reach it.
-			}
+			s.noteAssignment(name, token.start, previous)
 			if last == "as" && s.withValue != 0 {
 				s.assigned = append(s.assigned, assignment{name, token.start, s.withValue, true}) // with make() as key:
 			}
@@ -821,7 +823,12 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 		for _, item := range inventory {
 			entries[sameEntry(item)] = true
 		}
-		for _, use := range source.further(made, breaks, refine) {
+		later := source.further(made, breaks, refine)
+		counted := map[lineEntry]bool{}
+		for _, item := range found {
+			counted[countingEntry(item)] = true
+		}
+		for _, use := range later {
 			if ctx.Err() != nil {
 				break
 			}
@@ -833,8 +840,10 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				}
 				continue
 			}
-			if !sameFinding(found, item) && !add(item) {
-				return finish(true, "")
+			if entry := countingEntry(item); !counted[entry] {
+				if counted[entry] = true; !add(item) {
+					return finish(true, "")
+				}
 			}
 		}
 		if measured != nil {

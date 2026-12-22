@@ -639,8 +639,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	} else {
 		values = withValues(s.ctx, content, sourceLanguage(name))
 		observations, overflow, reason = scan(values, findingsLeft)
-		if reason != "" && len(values) != 0 && &values[0] != &content[0] && s.ctx.Err() == nil {
-			values = content // With the values in it, the syntax may not be clear.
+		if strings.HasSuffix(reason, "syntax could not be fully parsed") && len(values) != 0 && &values[0] != &content[0] && s.ctx.Err() == nil {
+			values = content // With the values in it, the syntax may not be clear. When the time was over, a second reading would only take more of it.
 			observations, overflow, reason = scan(values, findingsLeft)
 		}
 		if reason != jsEncodingGap && !overflow && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {

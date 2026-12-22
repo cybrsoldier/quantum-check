@@ -159,3 +159,10 @@ func TestLaterStepsStayQuick(t *testing.T) {
 		}
 	}
 }
+
+func writeFile(t *testing.T, folder, name, source string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(folder, name), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

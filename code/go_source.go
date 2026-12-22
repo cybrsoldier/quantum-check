@@ -350,7 +350,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		return true
 	})
 	if ctx.Err() == nil && !overflow {
-		steps := goSteps{imports: imports, hidden: hidden, made: made}
+		steps := goSteps{ctx: ctx, imports: imports, hidden: hidden, made: made}
 		same := map[lineEntry]bool{}
 		for _, item := range append(slices.Clip(found), inventory...) {
 			same[sameEntry(item)] = true
