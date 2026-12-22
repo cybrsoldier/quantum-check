@@ -1,0 +1,44 @@
+name: Restart jobs that had no computer
+# GitHub does not always have a Mac free. It gives up on a job after 15 minutes,
+# and the tests are then marked as failed although nothing was tested. This
+# starts such a job again. When a job had a computer and failed, it does nothing.
+on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: restart-${{ github.event.workflow_run.id }}
+jobs:
+  restart:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      actions: write
+    steps:
+      - name: Start them again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          TRIES: 10 # With the first one.
+        run: |
+          for _ in {1..220}; do # A minute each.
+            state=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '"\(.status) \(.conclusion) \(.run_attempt)"') || state=unread
+            read -r status conclusion try <<< "$state"
+            if [ "$status" != completed ]; then sleep 60; continue; fi
+            if [ "$conclusion" != failure ]; then echo "Try $try ended with $conclusion."; exit 0; fi
+
+            # Steps are listed only for a job that had a computer.
+            jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.steps | length) \(.name)"') || { sleep 60; continue; }
+            if [ -z "$jobs" ] || grep -qv '^0 ' <<< "$jobs"; then echo "A job had a computer and failed."; exit 0; fi
+
+            names=$(cut -d ' ' -f 2- <<< "$jobs" | paste -sd ',' -)
+            if [ "$try" -ge "$TRIES" ]; then echo "::warning::No computer after $try tries: $names"; exit 0; fi
+            echo "Try $try had no computer for: $names"
+            gh run rerun "$RUN" --failed || { echo "::warning::GitHub did not start it again: $names"; exit 0; }
+            sleep 60
+          done
+          echo "::warning::Still no result for run $RUN."
