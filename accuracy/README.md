@@ -77,7 +77,7 @@ The set has 100 files in 10 folders: ten programming languages, settings of serv
 | Version | Calls of a library, right | All places, right | All places in the inventory, right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- | --- |
 | 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 146 of 653 (22%) | 1 | 0 |
-| The version after it | 148 of 276 (54%) | 239 of 653 (37%) | 210 of 653 (32%) | 1 | 0 |
+| 0.11.0, before the corrections | 148 of 276 (54%) | 239 of 653 (37%) | 210 of 653 (32%) | 1 | 0 |
 
 - **We changed how we count after we had seen the first results.** At first 5 names counted as wrong. Then we decided that "elliptic curve" for X25519 is less exact and not wrong, which leaves 1. A review also made the count stricter and corrected 7 lines in the tables of answers. The numbers above are counted with the rules and answers of today. The right ones stayed the same, 170 and 239.
 - **The samples are made up.** They look like real projects, and real projects differ. The second measure below uses real code.
