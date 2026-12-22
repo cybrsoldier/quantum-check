@@ -24,21 +24,24 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
           TRIES: 10 # With the first one.
         run: |
+          refused=0
           for _ in {1..220}; do # A minute each.
             state=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '"\(.status) \(.conclusion) \(.run_attempt)"') || state=unread
             read -r status conclusion try <<< "$state"
             if [ "$status" != completed ]; then sleep 60; continue; fi
             if [ "$conclusion" != failure ]; then echo "Try $try ended with $conclusion."; exit 0; fi
 
-            # Steps are listed only for a job that had a computer.
+            # Without a computer, a job is cancelled before its first step.
             jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
-              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.steps | length) \(.name)"') || { sleep 60; continue; }
-            if [ -z "$jobs" ] || grep -qv '^0 ' <<< "$jobs"; then echo "A job had a computer and failed."; exit 0; fi
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(if .conclusion == "cancelled" and (.steps | length) == 0 and (.runner_id // 0) == 0 then "waited" else "failed" end) \(.name)"') || { sleep 60; continue; }
+            if [ -z "$jobs" ]; then echo "No job to start again."; exit 0; fi
+            if grep -qv '^waited ' <<< "$jobs"; then echo "A job failed for another reason."; exit 0; fi
 
-            names=$(cut -d ' ' -f 2- <<< "$jobs" | paste -sd ',' -)
+            names=$(cut -d ' ' -f 2- <<< "$jobs" | tr -cd '[:alnum:] ().\n-' | paste -sd ',' -)
             if [ "$try" -ge "$TRIES" ]; then echo "::warning::No computer after $try tries: $names"; exit 0; fi
             echo "Try $try had no computer for: $names"
-            gh run rerun "$RUN" --failed || { echo "::warning::GitHub did not start it again: $names"; exit 0; }
+            if gh run rerun "$RUN" --failed; then refused=0; else refused=$((refused + 1)); fi
+            if [ "$refused" = 3 ]; then echo "::warning::GitHub did not start it again: $names"; exit 0; fi
             sleep 60
           done
           echo "::warning::Still no result for run $RUN."

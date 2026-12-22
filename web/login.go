@@ -185,8 +185,10 @@ func (n network) page(ctx context.Context, address *url.URL, options LoginOption
 		return login.Page{}, late(unread)
 	}
 	if limited.N == 0 {
-		if more, _ := io.ReadFull(body, make([]byte, 1)); more != 0 {
+		if more, err := io.ReadFull(body, make([]byte, 1)); more != 0 {
 			return login.Page{}, fmt.Errorf("the page has more than %d bytes; raise --max-page-bytes to read it", options.MaxPageBytes)
+		} else if err != io.EOF {
+			return login.Page{}, late(unread)
 		}
 	}
 	if ctx.Err() != nil {
