@@ -11,18 +11,21 @@ import (
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var checkName = map[string]string{"web": "website", "ssh": "SSH", "mail": "mail"}
+var checkName = map[string]string{"web": "website", "ssh": "SSH", "mail": "mail", "login-system": "login system"}
 
-// serverSettings are the options of quantum-check ssh and quantum-check mail.
+// serverSettings are the options of quantum-check ssh, mail and login-system.
 type serverSettings struct {
-	ssh  web.SSHOptions
-	mail web.MailOptions
+	ssh   web.SSHOptions
+	mail  web.MailOptions
+	login web.LoginOptions
 }
 
 func registerServerFlags(flags *flag.FlagSet, stderr io.Writer, mode string) *serverSettings {
 	settings := &serverSettings{
 		ssh:  web.SSHOptions{Port: web.DefaultSSHPort},
 		mail: web.MailOptions{MaxServers: web.DefaultMailServers, Name: web.DefaultMailName},
+
+		login: web.LoginOptions{MaxPageBytes: web.DefaultPageBytes},
 	}
 	connect, answer := &settings.ssh.ConnectTimeout, &settings.ssh.AnswerTimeout
 	switch mode {
@@ -32,6 +35,9 @@ func registerServerFlags(flags *flag.FlagSet, stderr io.Writer, mode string) *se
 		connect, answer = &settings.mail.ConnectTimeout, &settings.mail.AnswerTimeout
 		registerBudget(flags, stderr, "max-mail-servers", &settings.mail.MaxServers, true, parseIntBudget, "mail servers checked for the domain")
 		flags.StringVar(&settings.mail.Name, "mail-name", web.DefaultMailName, "name that the check gives to the mail servers; a few accept only a real one")
+	case "login-system":
+		connect, answer = &settings.login.ConnectTimeout, &settings.login.AnswerTimeout
+		registerBudget(flags, stderr, "max-page-bytes", &settings.login.MaxPageBytes, true, parseInt64Budget, "maximum bytes of one page of the login system")
 	default:
 		return settings
 	}

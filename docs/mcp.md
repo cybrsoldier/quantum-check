@@ -72,13 +72,13 @@ The guides come with rules for the tool: make only the change in the guide, show
 
 ## Checks of servers
 
-The checks of a website, an SSH server and mail servers connect to other computers, so they are off unless you start the server with `--network`:
+The checks of a website, an SSH server, mail servers and a login system connect to other computers, so they are off unless you start the server with `--network`:
 
 ```json
 "args": ["mcp", "--network"]
 ```
 
-Then the tool also has `check_website`, `check_ssh` and `check_mail`. Each one still runs only when the call sets `authorized` to true, as the command needs `--authorized`. Check only what you own or have permission to check, and tell your tool so.
+Then the tool also has `check_website`, `check_ssh`, `check_mail` and `check_login_system`. Each one still runs only when the call sets `authorized` to true, as the command needs `--authorized`. Check only what you own or have permission to check, and tell your tool so.
 
 ## Good to know
 

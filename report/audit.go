@@ -86,7 +86,7 @@ type fact struct{ Name, Value string }
 // whenWords says when each kind of work is due. The dates are those of the
 // official rules in the report.
 var whenWords = map[string]string{
-	"old": "Now", "small": "Now", "expiry": "Now where the date has passed. For the others, before their end date",
+	"secret": "Today", "old": "Now", "small": "Now", "expiry": "Now where the date has passed. For the others, before their end date",
 	"agreement": "First of the work for quantum computers. Before the end of 2030 where the data is sensitive",
 	"key":       "Begin now to find out. The change itself before the end of 2030 where the risk is high, and 2035 for the rest",
 	"signature": "Before the end of 2030 where the risk is high, and 2035 for the rest",
@@ -101,7 +101,7 @@ func Audit(run *engine.Run, credit bool, fields string, files []PackFile) ([]byt
 	refs := groupRefs(&page.shared)
 	for i := range page.Sections {
 		for j := range page.Sections[i].Groups {
-			if run.Mode != "ssh" {
+			if !listsMethods(run.Mode) {
 				page.Sections[i].Groups[j].Places = placesByFile(run, page.Sections[i].Groups[j].items)
 			}
 		}
@@ -288,6 +288,9 @@ func workOf(run *engine.Run, refs map[int]string) []work {
 		}
 		if !readsFiles(run.Mode) {
 			text = strings.ReplaceAll(text, "this code", "this server")
+		}
+		if run.Mode == loginMode && step.kind == "signature" {
+			text = "plan the move to ML-DSA with the people who run the login system. Ask them from when your apps can use it, and test each app before that day."
 		}
 		list = append(list, work{Number: len(list) + 1, Name: name, Text: sentence(text), When: whenWords[step.kind], Count: len(items),
 			Methods: listWords(methods), Refs: refList(refs, items)})
@@ -507,6 +510,9 @@ func FindingsCSV(run *engine.Run) ([]byte, error) {
 			why = contextNote[item.Context]
 		case item.Kind == engine.Named:
 			why = "only named, not seen in use"
+			if run.Mode == loginMode {
+				why = loginNamed
+			}
 		case engine.MethodNotNamed(item):
 			why = "the method is not clear from the code, so a person has to look"
 		default:

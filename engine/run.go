@@ -298,25 +298,72 @@ type SSHObservation struct {
 	Reason       string   `json:"reason"`
 }
 
+// LoginObservation is what a login system publishes about its signatures
+// (OpenID Connect and OAuth). Nobody signs in for it.
+type LoginObservation struct {
+	Address   string         `json:"address"`
+	Standard  string         `json:"standard,omitempty"` // openid or oauth: whose settings page it is
+	Issuer    string         `json:"issuer,omitempty"`   // only when it differs from the address
+	Contacted []LoginContact `json:"contacted"`
+	Methods   []string       `json:"id_token_methods,omitempty"` // as the settings list them
+	KeysRead  bool           `json:"keys_read"`
+	Keys      []LoginKey     `json:"keys,omitempty"`
+	NewMethod string         `json:"ml_dsa"` // offered, started, not_offered or unknown
+	Result    string         `json:"signature_result"`
+	Reason    string         `json:"reason"`
+	Notes     []string       `json:"notes,omitempty"` // shown, and never counted
+}
+
+// LoginContact is one connection of a check of a login system.
+type LoginContact struct {
+	Page    string `json:"page"` // settings or keys
+	Server  string `json:"server"`
+	Address string `json:"address,omitempty"` // empty when no connection was made
+}
+
+// LoginKey is one key that a login system publishes. The key itself is not
+// kept, only its thumbprint (RFC 7638), which tells if it was changed.
+type LoginKey struct {
+	Use        string `json:"use"` // signature or encryption
+	Algorithm  string `json:"algorithm,omitempty"`
+	Parameter  string `json:"parameter,omitempty"`
+	Bits       int    `json:"key_bits,omitempty"`
+	Method     string `json:"method,omitempty"` // the name that the key gives
+	Thumbprint string `json:"thumbprint_sha256,omitempty"`
+	// SecretShown says that the page has a value where the secret part of the
+	// key would be.
+	SecretShown bool `json:"secret_shown,omitempty"`
+	// Count is set for entries that look the same and have no thumbprint.
+	Count int `json:"count,omitempty"`
+}
+
+// How far a login system is with ML-DSA.
+const (
+	LoginOffered    = "offered"     // It is in the list for login tokens, and there is a key for it.
+	LoginStarted    = "started"     // Only one of the two was seen.
+	LoginNotOffered = "not_offered" // Neither.
+)
+
 type Run struct {
-	SchemaVersion  string           `json:"schema_version"`
-	ID             string           `json:"id"`
-	Mode           string           `json:"mode"`
-	Target         string           `json:"target"`
-	Build          string           `json:"build"`
-	Rules          string           `json:"rules"`
-	SourceRevision string           `json:"source_revision,omitempty"`
-	ScopeDigest    string           `json:"scope_digest,omitempty"`
-	StartedAt      time.Time        `json:"started_at"`
-	EndedAt        time.Time        `json:"ended_at"`
-	Budgets        map[string]int64 `json:"budgets"`
-	Profiles       []string         `json:"profiles,omitempty"`
-	Coverage       Coverage         `json:"coverage"`
-	Observations   []Observation    `json:"observations"`
-	Gone           []Gone           `json:"gone,omitempty"` // Set only when a baseline was given.
-	TLS            []TLSObservation `json:"tls,omitempty"`
-	SSH            *SSHObservation  `json:"ssh,omitempty"`
-	Limitations    []string         `json:"limitations"`
+	SchemaVersion  string            `json:"schema_version"`
+	ID             string            `json:"id"`
+	Mode           string            `json:"mode"`
+	Target         string            `json:"target"`
+	Build          string            `json:"build"`
+	Rules          string            `json:"rules"`
+	SourceRevision string            `json:"source_revision,omitempty"`
+	ScopeDigest    string            `json:"scope_digest,omitempty"`
+	StartedAt      time.Time         `json:"started_at"`
+	EndedAt        time.Time         `json:"ended_at"`
+	Budgets        map[string]int64  `json:"budgets"`
+	Profiles       []string          `json:"profiles,omitempty"`
+	Coverage       Coverage          `json:"coverage"`
+	Observations   []Observation     `json:"observations"`
+	Gone           []Gone            `json:"gone,omitempty"` // Set only when a baseline was given.
+	TLS            []TLSObservation  `json:"tls,omitempty"`
+	SSH            *SSHObservation   `json:"ssh,omitempty"`
+	Login          *LoginObservation `json:"login_system,omitempty"`
+	Limitations    []string          `json:"limitations"`
 
 	// Counted holds the contexts that count as ordinary code, from
 	// --include-tests and --include-vendored.

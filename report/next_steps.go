@@ -10,6 +10,7 @@ import (
 
 // What to do about a kind of finding. The order is the order to do it in.
 var steps = []struct{ kind, text string }{
+	{"secret", "Published secret keys: anyone who sees one can use it, so have a new key made today and the old one taken away."},
 	{"old", "Old settings and hashes: they are weak already, so fix them soon."},
 	{"small", "Small keys: RSA, DSA or Diffie-Hellman below 2048 bits is weak already, so replace the ones in use soon."},
 	{"expiry", "Certificates that have expired or end soon: renew the ones in use. Old ones kept for tests can stay."},
@@ -37,6 +38,8 @@ func stepFor(item engine.Observation) string {
 		return "small"
 	}
 	switch item.Algorithm {
+	case engine.SecretShown:
+		return "secret"
 	case "X25519", "DH":
 		return "agreement"
 	case "DSA", "Ed25519":

@@ -4,7 +4,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 
 | Setting | Default | What it controls | Who it affects |
 | --- | --- | --- | --- |
-| `--timeout` | 1 minute for `code`, 2 minutes for `mail`, 15 seconds for a website or an SSH server | Overall scan time. For a site or server the same budget applies to DNS and every connection. | All checks |
+| `--timeout` | 1 minute for `code` and `login-system`, 2 minutes for `mail`, 15 seconds for a website or an SSH server | Overall scan time. For a site or server the same budget applies to DNS and every connection. | All checks |
 | `--max-entries` | 20,000 | Directory entries examined. A directory can be skipped when its contents cannot be enumerated within the budget. | Local code checks |
 | `--max-file-bytes` | 32 MiB | Maximum bytes for one selected input. It also bounds JavaScript worker requests. | Local code checks |
 | `--max-total-bytes` | 512 MiB | Maximum bytes read across the source check. C, C++, PHP, Solidity, Terraform and Kubernetes files are read last, so they never take the room of the others. | Local code checks |
@@ -37,11 +37,12 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--allow-unknown` | Off | End with exit code 0 and not 2 when something is unknown or could not be checked. With `--fail-on-risk`, a finding at risk that counts still gives 1. The report stays the same. | All checks |
 | `--only-files` | Off | Check only the files in this list, one path on each line or NUL separated. `-` reads standard input. The JSON report then has `"listed_files_only": true`. | Local code checks |
 | `--files-as-arguments` | Off | Check only the files named after the flags, in the folder you are in. Put `--` before the names. | pre-commit and scripts |
-| `--authorized` | Off | Say that you own the site or server, or have permission to check it. Without it no connection is made. | Website, SSH and mail checks |
+| `--authorized` | Off | Say that you own the site or server, or have permission to check it. For a login system, that your own apps use it, or that you have permission. Without it no connection is made. | Website, SSH, mail and login system checks |
 | `--port` | 22 | The port of the SSH server. | SSH checks |
-| `--connect-timeout` | 5 seconds | Time to reach one address of a server. Zero selects the default. | SSH and mail checks |
-| `--answer-timeout` | 15 seconds | Time for what the server then says on one connection. Some mail servers wait several seconds before they greet. Zero selects the default. | SSH and mail checks |
+| `--connect-timeout` | 5 seconds | Time to reach one address of a server. Zero selects the default. | SSH, mail and login system checks |
+| `--answer-timeout` | 15 seconds | Time for what the server then says on one connection. Some mail servers wait several seconds before they greet. Zero selects the default. | SSH, mail and login system checks |
 | `--max-mail-servers` | 10 | Servers of one domain that are checked, in the order of DNS. Further ones are a gap in the report. Zero selects the default. | Mail checks |
+| `--max-page-bytes` | 5 MiB | Bytes of one page of a login system. A larger page is a gap in the report. Zero selects the default. | Login system checks |
 | `--mail-name` | `quantum-check.invalid` | The name that the check gives to the mail servers. | Mail checks |
 | `--interrupt-cleanup-timeout` | 50 milliseconds | How long the second interrupt waits for best effort removal of an unfinished temporary CBOM before forced exit. | Local code and website checks writing a CBOM |
 
@@ -119,12 +120,13 @@ These belong to `quantum-check p256`. It also takes `--authorized`, `--format`, 
 | Names in an image | A name of more than 4,096 bytes, one with `..` in it and one that leads through more than 40 links are left out, as Linux would refuse them. The names of all files together can take 512 MiB, and one list of layers 16 MiB. The report says when one of these is reached. This keeps an image from pointing outside itself or filling the memory. | Image checks |
 | Text in GitHub warnings and comments | Line ends, `%`, `:` and `,` are escaped as GitHub asks, and characters that mean something in Markdown are replaced. A comment ends at about 60,000 characters, because GitHub takes 65,536. This keeps text from the checked code from becoming a command or a link. | Users of `--annotations` and `--comment` |
 
-Two more bounds belong to the checks of SSH and mail servers:
+More bounds belong to the checks of SSH servers, mail servers and login systems:
 
 | Control | Bound and reason | Who it affects |
 | --- | --- | --- |
 | SSH answer | A line has up to 255 characters, a packet up to 35,000 bytes and a method name up to 64 characters, as in RFC 4251 and RFC 4253. Up to 64 lines can come before the version and 8 messages before the list. This bounds what an untrusted server can make the check read. | SSH checks |
 | Mail answer | A line has up to 4,096 bytes and a reply up to 100 lines, which is more than RFC 5321 asks for. Text that comes after the server agreed to start encryption, and before it starts, ends the check, because anybody on the way could have added it. Port 25 only. | Mail checks |
+| Pages of a login system | Three requests at most, over `https` with a certificate that public authorities stand behind, and directly, without a proxy. For each request the name is looked up once, and the same address is then used. It must be a public one, also for the keys. A redirect is not followed. A server that packs its answer without being asked (gzip) is fine, and the limit is for the page after unpacking. Names from the pages are kept up to 200 characters, without spaces. The keys themselves are not kept, only their thumbprint (RFC 7638). This keeps a login system from sending the check into a private network or filling its memory. | Login system checks |
 
 ## Terraform, Kubernetes and Helm files
 
@@ -167,11 +169,13 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
 | `protocol_version` | Such as `1.2` or `SSL 3.0` |
 | `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
-| `offered_names` | The names of the method in the list of an SSH server |
+| `offered_names` | The names of the method in the list of an SSH server, or in the keys or the list of a login system |
 | `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
 | `rule_source` | The name of the rule file that found it, when it was found by `--rules` and not by a rule of Quantum Check |
 | `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed`. In a compiled program, a library that is part of it with `included`, one that it loads when it starts with `loaded`, and one that it only names with `named` |
 | `fix` | The name of a guide for `quantum-check fix` |
+
+The JSON report of a login system has `login_system`, with its `signature_result`, the servers in `contacted`, the `id_token_methods`, the `keys`, the `notes`, and `ml_dsa`, which is `offered`, `started` (seen in the list or among the keys, and nothing shows that apps can get it), `not_offered` or `unknown`. A key has `secret_shown` when the page has a value where its secret part would be.
 
 The JSON report of a code or image check ends with `totals`, and the text report has the same numbers in the line `Found`. Each finding is in one of them:
 

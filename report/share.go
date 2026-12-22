@@ -52,7 +52,7 @@ type shared struct {
 	Gaps                               []gap
 	Limits                             []string
 	NotCounted                         []string
-	Credit, Mail, Limited              bool
+	Credit, Mail, Limited, Pages       bool
 }
 
 type figure struct {
@@ -120,6 +120,10 @@ var sharedParts = []struct{ kind, name, text string }{
 	{"unknown", "Open questions", "The check cannot tell how these are used. Someone who knows the system has to say."},
 }
 
+// listsMethods says if a check of a server gives a list of methods, and not
+// connections.
+func listsMethods(mode string) bool { return mode == "ssh" || mode == loginMode }
+
 func partFor(run *engine.Run, item engine.Observation) string {
 	switch {
 	case !run.Counts(item):
@@ -174,10 +178,10 @@ func placeWords(item engine.Observation) string {
 }
 
 func shareOf(run *engine.Run, credit bool) shared {
-	website, server := len(run.Profiles) != 0, run.Mode == "ssh" // Mail counts as a website: both show connections.
+	website, server := len(run.Profiles) != 0, listsMethods(run.Mode) // Mail counts as a website: both show connections.
 	out := shared{
 		Title: "Cryptography in this code", Scope: "A folder of source code", Date: run.StartedAt.UTC().Format("2 January 2006, 15:04 UTC"),
-		Tool: "Quantum Check " + run.Build, Revision: run.SourceRevision, Limits: run.Limitations, Credit: credit, Mail: run.Mode == "mail",
+		Tool: "Quantum Check " + run.Build, Revision: run.SourceRevision, Limits: run.Limitations, Credit: credit, Mail: run.Mode == "mail", Pages: run.Mode == loginMode,
 	}
 	if run.Mode == "image" {
 		out.Title, out.Scope = "Cryptography in this container image", "The files of a container image"
@@ -254,8 +258,12 @@ func shareOf(run *engine.Run, credit bool) shared {
 	for _, count := range counts {
 		most = max(most, count)
 	}
+	parts := serverParts
+	if run.Mode == loginMode {
+		parts = loginParts
+	}
 	for _, part := range sharedParts {
-		if words, known := serverParts[part.kind]; known && server {
+		if words, known := parts[part.kind]; known && server {
 			part.name, part.text = words.name, words.text
 		}
 		width := counts[part.kind] * 100 / most
@@ -278,6 +286,8 @@ func shareOf(run *engine.Run, credit bool) shared {
 		out.Headline = mailHeadline(run)
 	case "ssh":
 		out.Headline = sshHeadline(run)
+	case loginMode:
+		out.Headline, out.Steps = loginHeadline(run), loginSteps(run)
 	}
 	if !website {
 		if !server {
@@ -296,8 +306,16 @@ func shareOf(run *engine.Run, credit bool) shared {
 		unit = "connections"
 	case "ssh", "mail":
 		unit = "servers"
+	case loginMode:
+		unit = "pages"
 	}
 	out.Checked = append(out.Checked, fmt.Sprintf("%d of %d selected %s were checked.", coverage.Checked, coverage.Selected, unit))
+	if run.Login != nil {
+		if words := progressWords(run.Login); words != "" {
+			out.Checked = append(out.Checked, words)
+		}
+		out.Checked = append(append(out.Checked, run.Login.Notes...), "Contacted: "+contactedWords(run.Login)+".")
+	}
 	if coverage.Excluded != 0 {
 		out.Checked = append(out.Checked, many(coverage.Excluded, "entry is", "entries are")+" of a kind that this check does not read, or were left out on purpose.")
 	}
@@ -336,7 +354,9 @@ func shareOf(run *engine.Run, credit bool) shared {
 	if ignored != 0 {
 		out.NotCounted = append(out.NotCounted, many(ignored, "finding is", "findings are")+" marked as accepted by the owners of the code.")
 	}
-	if named != 0 {
+	if named != 0 && run.Mode == loginMode {
+		out.NotCounted = append(out.NotCounted, many(named, "kind of key", "kinds of key")+" for ML-DSA, because "+loginNamed+".")
+	} else if named != 0 {
 		out.NotCounted = append(out.NotCounted, many(named, "method is", "methods are")+" only named, in a list or a setting, and not seen in use.")
 	}
 	if inventory != 0 {

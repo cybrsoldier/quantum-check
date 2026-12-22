@@ -109,7 +109,7 @@ tr{break-inside:avoid}td .soft{display:block;font-size:14px}
 {{if .Apart}}<h3 class="list">Seen and not counted</h3>
 <ul>{{range .Apart}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <h3 class="list">How far this check can see</h3>
-<p class="soft">It reads what is written in files, or what a server answers in one connection. It does not run your programs, and it does not see hardware, services that you call, or keys that arrive while a program runs. It can miss things in the files that it does read. It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
+<p class="soft">It reads what is written in files, or what a server answers in {{if .Pages}}a few requests{{else}}one connection{{end}}. It does not run your programs, and it does not see hardware, services that you call, or keys that arrive while a program runs. It can miss things in the files that it does read. It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
 <ul class="soft">{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
 
 <h2 id="repeat">How to repeat and verify this</h2>

@@ -44,6 +44,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	}
 
 	writeSSH(&output, run)
+	writeLogin(&output, run)
 	server, chains := "", map[string]bool{}
 	for _, entry := range run.TLS {
 		if entry.Server != server {
