@@ -330,3 +330,62 @@ func TestWindowsDevices(t *testing.T) {
 		}
 	}
 }
+
+// An AI coding tool gives the full path of the project, which a server in a
+// container cannot see. The answer has to say what to try, not only that it failed.
+func TestMCPSaysWhatToTryForAPathThatIsNotThere(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "home", "project")
+	there := t.TempDir()
+	server := &mcpServer{run: func(context.Context, []string, io.Writer, io.Writer) int { return 4 }, log: io.Discard}
+	for name, arguments := range map[string]map[string]any{
+		"scan_folder":         {"path": missing},
+		"scan_program":        {"path": missing},
+		"check_p256":          {"path": missing},
+		"compare_inventories": {"old": there, "new": missing},
+		"join_supplier_lists": {"lists": []any{there, missing}},
+	} {
+		for _, tool := range mcpTools {
+			if tool.name != name {
+				continue
+			}
+			if _, _, err := tool.run(server, context.Background(), arguments); err == nil || !strings.HasSuffix(err.Error(), notHere) {
+				t.Errorf("%s: %v", name, err)
+			}
+			delete(arguments, "new")
+			arguments["path"], arguments["old"], arguments["lists"] = there, there, []any{there}
+			if name == "compare_inventories" {
+				arguments["new"] = there
+			}
+			if _, _, err := tool.run(server, context.Background(), arguments); err == nil || strings.Contains(err.Error(), notHere) {
+				t.Errorf("%s with a path that is there: %v", name, err)
+			}
+		}
+	}
+}
+
+// server.json is the entry in the list of servers for AI coding tools. It has
+// to name this version, and the image that the list reads our name from.
+func TestServerListEntryNamesThisVersion(t *testing.T) {
+	data, err := os.ReadFile("../../server.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry struct {
+		Name     string
+		Version  string
+		Packages []struct{ Identifier string }
+	}
+	if err := json.Unmarshal(data, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Version != version || len(entry.Packages) != 1 || entry.Packages[0].Identifier != "ghcr.io/cybrsoldier/quantum-check:"+version {
+		t.Errorf("server.json is for %s with %v, and this is %s", entry.Version, entry.Packages, version)
+	}
+	image, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(image), `io.modelcontextprotocol.server.name="`+entry.Name+`"`) {
+		t.Errorf("the image does not have the name %s", entry.Name)
+	}
+}
