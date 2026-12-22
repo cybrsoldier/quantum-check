@@ -5,12 +5,15 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/csv"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cybrsoldier/quantum-check/cbom"
 	"github.com/cybrsoldier/quantum-check/code"
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -56,36 +60,44 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
+	files := filepath.Join(*folder, filepath.FromSlash(samples))
+	if *real != "" {
+		if err := getProjects(ctx, filepath.Join(*folder, filepath.FromSlash(projects)), *real, output); err != nil {
+			return err
+		}
+		files = *real
+	}
 	var reports []report
 	switch {
 	case *boms != "":
 		for name := range strings.SplitSeq(*boms, ",") {
-			more, err := cbomFile(name, answers)
+			more, lost, err := cbomFile(name, answers)
 			if err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
+			if lost != (left{}) {
+				fmt.Fprintf(output, "%s: %d entries do not say where they were seen, %d places are in no file that has answers, and %d places have a file and no line.\n\n", name, lost.noPlace, lost.noFile, lost.noLine)
+			}
 			reports = append(reports, more...)
 		}
-	case *real != "":
-		if err := getProjects(ctx, filepath.Join(*folder, filepath.FromSlash(projects), "projects.csv"), *real, output); err != nil {
-			return err
-		}
-		reports, err = scan(ctx, *real, answers)
 	default:
-		reports, err = scan(ctx, filepath.Join(*folder, filepath.FromSlash(samples)), answers)
+		reports, _, err = scan(ctx, files, answers)
 	}
 	if err != nil {
 		return err
 	}
-	found, alarms := judge(answers, reports)
-	if *real != "" {
-		alarms = nil // Not every place of these projects has an answer.
+	found, mistakes, err := score(files, answers, reports)
+	if err != nil {
+		return err
+	}
+	if *real != "" { // Not every place of these projects has an answer.
+		mistakes = nil
 	}
 	if *update {
 		if *real != "" || *boms != "" {
 			return errors.New("-update is for Quantum Check and the samples only")
 		}
-		return save(*folder, found, alarms)
+		return save(ctx, *folder, answers)
 	}
 	if *list {
 		for _, one := range found {
@@ -97,26 +109,37 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 				fmt.Fprintln(output)
 			}
 		}
-		for _, one := range alarms {
-			fmt.Fprintf(output, "%s:%d: false alarm: %s\n", one.File, one.Line, words(one.Name, one.Detail))
+		for _, one := range mistakes {
+			fmt.Fprintf(output, "%s:%d: %s: %s\n", one.File, one.Line, one.Kind, words(one.Name, one.Detail))
 		}
 		fmt.Fprintln(output)
 	}
-	_, err = io.WriteString(output, tables(found, alarms, *real == ""))
+	_, err = io.WriteString(output, tables(found, mistakes, *real == ""))
 	return err
 }
 
-func cbomFile(name string, answers []answer) ([]report, error) {
+// score reads which lines are imports, and compares.
+func score(folder string, answers []answer, reports []report) ([]result, []mistake, error) {
+	neutral, err := importLines(os.DirFS(folder), answers)
+	if err != nil {
+		return nil, nil, err
+	}
+	found, mistakes := judge(answers, reports, neutral)
+	return found, mistakes, nil
+}
+
+func cbomFile(name string, answers []answer) ([]report, left, error) {
 	file, err := os.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, left{}, err
 	}
 	defer file.Close()
 	return readCBOM(file, answers)
 }
 
-// scan checks each folder that has answers with Quantum Check.
-func scan(ctx context.Context, folder string, answers []answer) ([]report, error) {
+// scan checks each folder that has answers with Quantum Check. It also gives
+// the inventories of the same checks, for each folder.
+func scan(ctx context.Context, folder string, answers []answer) ([]report, map[string][]byte, error) {
 	var parts []string
 	files := map[string]string{}
 	for _, one := range answers {
@@ -129,20 +152,26 @@ func scan(ctx context.Context, folder string, answers []answer) ([]report, error
 		}
 	}
 	var out []report
+	boms := map[string][]byte{}
 	for _, part := range parts {
 		check := engine.NewRun("code", part, "accuracy")
 		options := code.Defaults()
 		options.ShowPaths, options.NoIgnoreFile, options.MaxFindings = true, true, 1_000_000
 		if err := code.Scan(ctx, filepath.Join(folder, part), options, check); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		data, err := cbom.Build(check)
+		if err != nil {
+			return nil, nil, err
+		}
+		boms[part] = data
 		for _, item := range check.Observations {
 			if file := files[part+"/"+item.Locator]; file != "" {
 				out = append(out, reportOf(file, item))
 			}
 		}
 	}
-	return out, nil
+	return out, boms, nil
 }
 
 func reportOf(file string, item engine.Observation) report {
@@ -166,7 +195,7 @@ func reportOf(file string, item engine.Observation) report {
 // getProjects gets the projects that are not there yet, each at the commit
 // that was read. Nothing of them is run.
 func getProjects(ctx context.Context, table, folder string, output io.Writer) error {
-	file, err := os.Open(table)
+	file, err := os.Open(filepath.Join(table, "projects.csv"))
 	if err != nil {
 		return err
 	}
@@ -175,22 +204,39 @@ func getProjects(ctx context.Context, table, folder string, output io.Writer) er
 	if err != nil {
 		return err
 	}
+	git := func(target string, args ...string) ([]byte, error) {
+		command := exec.CommandContext(ctx, "git", append([]string{"-C", target, "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false", "-c", "core.autocrlf=false"}, args...)...)
+		command.Env = append(os.Environ(), "GIT_LFS_SKIP_SMUDGE=1")
+		command.Stderr = os.Stderr
+		return command.Output()
+	}
 	for _, row := range rows[1:] {
 		name, address, commit := row[0], row[1], row[2]
+		if _, err := os.Stat(filepath.Join(table, name, "answers.csv")); err != nil {
+			continue // The reader found no call in the files of this one.
+		}
 		target := filepath.Join(folder, name)
 		if _, err := os.Stat(target); err == nil {
+			if _, err := os.Stat(filepath.Join(target, ".git")); err != nil {
+				return fmt.Errorf("%s is no copy of %s; remove it and try again", target, address)
+			}
+			if now, err := git(target, "rev-parse", "HEAD"); err != nil || strings.TrimSpace(string(now)) != commit {
+				fmt.Fprintf(output, "Warning: %s is not at the commit that was read, %s. The result can be another one.\n", target, commit)
+			}
 			continue
 		}
 		fmt.Fprintf(output, "Getting %s from %s\n", name, address)
-		if err := os.MkdirAll(target, 0o755); err != nil {
+		half := target + ".part"
+		if err := os.MkdirAll(half, 0o755); err != nil {
 			return err
 		}
-		for _, args := range [][]string{{"init", "-q"}, {"fetch", "-q", "--depth", "1", address, commit}, {"checkout", "-q", "FETCH_HEAD"}} {
-			git := exec.CommandContext(ctx, "git", append([]string{"-C", target, "-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false", "-c", "core.autocrlf=false"}, args...)...)
-			git.Stderr = os.Stderr
-			if err := git.Run(); err != nil {
-				return fmt.Errorf("could not get %s; remove %s before you try again: %w", name, target, err)
+		for _, args := range [][]string{{"init", "-q"}, {"fetch", "-q", "--depth", "1", address, commit}, {"checkout", "-q", "-f", "FETCH_HEAD"}} {
+			if _, err := git(half, args...); err != nil {
+				return fmt.Errorf("could not get %s: %w", name, err)
 			}
+		}
+		if err := os.Rename(half, target); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -203,20 +249,55 @@ const (
 
 // save writes the results of Quantum Check, so that each change of them is
 // seen in a review.
-func save(folder string, found []result, alarms []report) error {
-	if err := os.WriteFile(filepath.Join(folder, results), resultTable(found, alarms), 0o644); err != nil {
-		return err
-	}
-	name := filepath.Join(folder, readme)
-	text, err := os.ReadFile(name)
+func save(ctx context.Context, folder string, answers []answer) error {
+	table, text, err := written(ctx, folder, answers)
 	if err != nil {
 		return err
 	}
-	fresh, err := withTables(string(text), tables(found, alarms, true))
+	if err := os.WriteFile(filepath.Join(folder, results), table, 0o644); err != nil {
+		return err
+	}
+	name := filepath.Join(folder, readme)
+	old, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	fresh, err := withTables(string(old), text)
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(name, []byte(fresh), 0o644)
+}
+
+// written gives the results of Quantum Check for results.csv and README.md.
+func written(ctx context.Context, folder string, answers []answer) ([]byte, string, error) {
+	files := filepath.Join(folder, filepath.FromSlash(samples))
+	reports, boms, err := scan(ctx, files, answers)
+	if err != nil {
+		return nil, "", err
+	}
+	found, mistakes, err := score(files, answers, reports)
+	if err != nil {
+		return nil, "", err
+	}
+	var listed []report
+	for part, data := range boms {
+		more, _, err := readCBOM(bytes.NewReader(data), in(answers, part))
+		if err != nil {
+			return nil, "", err
+		}
+		listed = append(listed, more...)
+	}
+	other, wrong, err := score(files, answers, listed)
+	if err != nil {
+		return nil, "", err
+	}
+	text := tables(found, mistakes, true) + "\nThis is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:\n\n" + kindTable(other, wrong, true)
+	return resultTable(found, mistakes), text, nil
+}
+
+func in(answers []answer, part string) []answer {
+	return slices.DeleteFunc(slices.Clone(answers), func(one answer) bool { return !strings.HasPrefix(one.File, part+"/") })
 }
 
 func withTables(text, tables string) (string, error) {
@@ -228,19 +309,17 @@ func withTables(text, tables string) (string, error) {
 	return before + begin + "\n" + tables + "\n" + end + after, nil
 }
 
-func resultTable(found []result, alarms []report) []byte {
+func resultTable(found []result, mistakes []mistake) []byte {
 	rows := [][]string{{"file", "line", "kind", "method", "result", "reported"}}
 	for _, one := range found {
 		rows = append(rows, []string{one.File, strconv.Itoa(one.Line), one.Kind, words(one.Method, one.Detail), one.Result, one.Said})
 	}
-	var more [][]string
-	for _, one := range alarms {
-		more = append(more, []string{one.File, strconv.Itoa(one.Line), "", "", "false alarm", words(one.Name, one.Detail)})
+	for _, one := range mistakes {
+		rows = append(rows, []string{one.File, strconv.Itoa(one.Line), "", "", one.Kind, words(one.Name, one.Detail)})
 	}
-	slices.SortStableFunc(more, func(a, b []string) int { return slices.Compare(a, b) })
 	var out strings.Builder
 	writer := csv.NewWriter(&out)
-	_ = writer.WriteAll(append(rows, more...)) // A strings.Builder takes everything.
+	_ = writer.WriteAll(rows) // A strings.Builder takes everything.
 	return []byte(out.String())
 }
 
@@ -252,83 +331,106 @@ var folderNames = map[string]string{"c": "C and C++", "csharp": "C#", "go": "Go"
 	"php": "PHP", "python": "Python", "rust": "Rust", "settings": "Settings and dependency files"}
 
 type tally struct {
-	all, sized, withSize, alarms int
-	of                           map[string]int
+	all, sized, withSize, right, place, missed, wrong, alarms int
 }
 
 func (t *tally) add(one result) {
-	if t.of == nil {
-		t.of = map[string]int{}
-	}
 	t.all++
-	t.of[one.Result]++
-	if one.Result == right && one.Method != "" && one.size() != "" {
-		t.withSize++
-		if one.Sized {
-			t.sized++
+	switch one.Result {
+	case right:
+		t.right++
+		if len(one.size()) != 0 {
+			t.withSize++
+			if one.Sized {
+				t.sized++
+			}
 		}
+	case place:
+		t.place++
+	default:
+		t.missed++
 	}
 }
 
-func (t *tally) row(name string, alarms bool) string {
+func (t *tally) row(name string, mistakes bool) string {
 	size := "none"
 	if t.withSize != 0 {
 		size = fmt.Sprintf("%d of %d", t.sized, t.withSize)
 	}
-	text := fmt.Sprintf("| %s | %d | %d (%d%%) | %d | %d | %d | %s |", name, t.all, t.of[right], (t.of[right]*100+t.all/2)/max(t.all, 1), t.of[place], t.of[wrong], t.of[missed], size)
-	if alarms {
-		text += fmt.Sprintf(" %d |", t.alarms)
+	text := fmt.Sprintf("| %s | %d | %d (%d%%) | %d | %d | %s |", name, t.all, t.right, (t.right*100+t.all/2)/max(t.all, 1), t.place, t.missed, size)
+	if mistakes {
+		text += fmt.Sprintf(" %d | %d |", t.wrong, t.alarms)
 	}
 	return text + "\n"
 }
 
-// tables gives the score as Markdown, by kind and by folder.
-func tables(found []result, alarms []report, all bool) string {
-	var out strings.Builder
-	kinds, folders, total := map[string]*tally{}, map[string]*tally{}, &tally{}
-	get := func(in map[string]*tally, name string) *tally {
-		if in[name] == nil {
-			in[name] = &tally{}
-		}
-		return in[name]
+func head(first string, mistakes bool) string {
+	text, line := "| "+first+" | Places | Right | Place only | Missed | Size right |", "| --- | --- | --- | --- | --- | --- |"
+	if mistakes {
+		text, line = text+" Wrong names | False alarms |", line+" --- | --- |"
 	}
+	return text + "\n" + line + "\n"
+}
+
+func group(found []result, name func(result) string) (map[string]*tally, *tally) {
+	groups, total := map[string]*tally{}, &tally{}
 	for _, one := range found {
-		folder, _, _ := strings.Cut(one.File, "/")
-		get(kinds, one.Kind).add(one)
-		get(folders, folder).add(one)
+		if groups[name(one)] == nil {
+			groups[name(one)] = &tally{}
+		}
+		groups[name(one)].add(one)
 		total.add(one)
 	}
-	for _, one := range alarms {
-		folder, _, _ := strings.Cut(one.File, "/")
-		get(folders, folder).alarms++
-		total.alarms++
+	return groups, total
+}
+
+func (t *tally) mistake(one mistake) {
+	if one.Kind == wrongName {
+		t.wrong++
+	} else {
+		t.alarms++
 	}
-	head := " | Places | Right | Place only | Wrong | Missed | Size right |"
-	line := "| --- | --- | --- | --- | --- | --- | --- |"
-	out.WriteString("| Kind" + head + "\n" + line + "\n")
+}
+
+func folderOf(file string) string {
+	folder, _, _ := strings.Cut(file, "/")
+	return folder
+}
+
+// kindTable gives the score for each kind of place as Markdown. A mistake has
+// no kind, so only the last line has their number.
+func kindTable(found []result, mistakes []mistake, all bool) string {
+	var out strings.Builder
+	out.WriteString(head("Kind", false))
+	kinds, total := group(found, func(one result) string { return one.Kind })
 	for _, kind := range counted {
 		if kinds[kind] != nil {
 			out.WriteString(kinds[kind].row(kindNames[kind], false))
 		}
 	}
+	for _, one := range mistakes {
+		total.mistake(one)
+	}
 	out.WriteString(total.row("All", false))
-	out.WriteString("\n| Folder" + head)
 	if all {
-		out.WriteString(" False alarms |")
-		line += " --- |"
+		fmt.Fprintf(&out, "\nWrong names: %d. False alarms: %d.\n", total.wrong, total.alarms)
 	}
-	out.WriteString("\n" + line + "\n")
-	names := make([]string, 0, len(folders))
-	for name := range folders {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		title := folderNames[name]
-		if title == "" {
-			title = name
+	return out.String()
+}
+
+// tables gives the score as Markdown, by kind and by folder.
+func tables(found []result, mistakes []mistake, all bool) string {
+	var out strings.Builder
+	out.WriteString(kindTable(found, mistakes, all) + "\n" + head("Folder", all))
+	folders, total := group(found, func(one result) string { return folderOf(one.File) })
+	for _, one := range mistakes {
+		total.mistake(one)
+		if folder := folders[folderOf(one.File)]; folder != nil {
+			folder.mistake(one)
 		}
-		out.WriteString(folders[name].row(title, all))
+	}
+	for _, name := range slices.Sorted(maps.Keys(folders)) {
+		out.WriteString(folders[name].row(cmp.Or(folderNames[name], name), all))
 	}
 	out.WriteString(total.row("All", all))
 	return out.String()

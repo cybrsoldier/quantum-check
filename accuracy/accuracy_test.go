@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // The results are written down, so that a change of them, for the better or
@@ -20,17 +22,16 @@ func TestResultsAreWrittenDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reports, err := scan(context.Background(), samples, answers)
+	fresh, tables, err := written(context.Background(), ".", answers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	found, alarms := judge(answers, reports)
 	old, err := os.ReadFile(results)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const how = "If you meant to change what Quantum Check finds, run this and look at the difference:\n\n\tgo run ./accuracy -update\n"
-	if fresh := resultTable(found, alarms); !bytes.Equal(old, fresh) {
+	if !bytes.Equal(old, fresh) {
 		before, after := strings.Split(string(old), "\n"), strings.Split(string(fresh), "\n")
 		var changes []string
 		for _, line := range before {
@@ -49,7 +50,7 @@ func TestResultsAreWrittenDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fresh, err := withTables(string(text), tables(found, alarms, true)); err != nil || fresh != string(text) {
+	if fresh, err := withTables(string(text), tables); err != nil || fresh != string(text) {
 		t.Errorf("the tables in README.md are old. %s%v", how, err)
 	}
 }
@@ -124,10 +125,14 @@ func TestJudge(t *testing.T) {
 		{File: "go/a.go", Line: 50, Kind: outside, Code: "rand.Read"},
 		{File: "go/a.go", Line: 60, Kind: "setting", Code: "AES128-SHA", Method: "AES", Detail: "128"},
 		{File: "go/a.go", Line: 60, Kind: "setting", Code: "DES-CBC3-SHA", Method: "3DES"},
+		{File: "go/a.go", Line: 80, Kind: "call", Code: "XDH", Method: "X25519"},
+		{File: "go/a.go", Line: 100, Kind: "call", Code: "a", Method: "RSA"},
+		{File: "go/a.go", Line: 102, Kind: "call", Code: "b", Method: "RSA"},
+		{File: "go/a.go", Line: 110, Kind: "setting", Code: "c", Method: "TLS", Detail: "1.2;1.3"},
 		{File: "go/go.mod", Line: 3, Kind: "library", Code: "golang.org/x/crypto v0.1.0"},
 	}
-	judged := func(reports ...report) (string, int) {
-		found, alarms := judge(answers, reports)
+	judged := func(reports ...report) string {
+		found, mistakes := judge(answers, reports, map[spot]bool{{"go/a.go", 5}: true})
 		var out []string
 		for _, one := range found {
 			if one.Result != missed {
@@ -138,48 +143,84 @@ func TestJudge(t *testing.T) {
 				out = append(out, strings.TrimSpace(text))
 			}
 		}
-		return strings.Join(out, ", "), len(alarms)
+		for _, one := range mistakes {
+			out = append(out, one.Kind)
+		}
+		return strings.Join(out, ", ")
 	}
+	at := func(line int, name, detail string) report { return report{"go/a.go", line, name, detail} }
 	for _, test := range []struct {
-		name   string
-		report report
-		want   string
-		alarms int
+		name    string
+		want    string
+		reports []report
 	}{
-		{"right", report{"go/a.go", 10, "RSA", "2048"}, "RSA right sized", 0},
-		{"another size", report{"go/a.go", 10, "RSA", "1024"}, "RSA right", 0},
-		{"a size within a larger number", report{"go/a.go", 10, "RSA", "12048"}, "RSA right", 0},
-		{"another name of the method", report{"go/a.go", 20, "ECDSA", "secp256r1"}, "ECC right sized", 0},
-		{"the size in the name", report{"go/a.go", 10, "RSA-2048", ""}, "RSA right sized", 0},
-		{"another method", report{"go/a.go", 10, "ECDSA", ""}, "RSA wrong", 0},
-		{"no method", report{"go/a.go", 10, "", ""}, "RSA place", 0},
-		{"the hash of a signature is not wrong", report{"go/a.go", 20, "SHA-256", ""}, "", 0},
-		{"the code does not say it, and so does the tool", report{"go/a.go", 30, "", ""}, "right", 0},
-		{"the code does not say it, and the tool does", report{"go/a.go", 30, "MD5", ""}, "wrong", 0},
-		{"a trap", report{"go/a.go", 40, "DES", ""}, "", 1},
-		{"a line without an answer", report{"go/a.go", 70, "RSA", ""}, "", 1},
-		{"random numbers", report{"go/a.go", 50, "SHA-256", ""}, "", 0},
-		{"the first line of a long call", report{"go/a.go", 8, "RSA", ""}, "RSA right", 0},
-		{"near, and something else", report{"go/a.go", 8, "MD5", ""}, "", 1},
-		{"too far away", report{"go/a.go", 7, "RSA", ""}, "", 1},
-		{"one of two on a line", report{"go/a.go", 60, "AES", ""}, "AES right", 0},
-		{"a library without a line", report{"go/go.mod", 0, "golang.org/x/crypto", ""}, "right", 0},
-		{"a library that is not there", report{"go/go.mod", 0, "openssl", ""}, "", 1},
+		{"right", "RSA right sized", []report{at(10, "RSA", "2048")}},
+		{"another size", "RSA right", []report{at(10, "RSA", "1024")}},
+		{"a size within a larger number", "RSA right", []report{at(10, "RSA", "12048")}},
+		{"another name of the method", "ECC right sized", []report{at(20, "ECDSA", "secp256r1")}},
+		{"the size in the name", "RSA right sized", []report{at(10, "RSA-2048", "")}},
+		{"the size of the hash", "ECC right", []report{at(20, "SHA256withECDSA", "")}},
+		{"another curve with this size", "ECC right", []report{at(20, "ECDSA", "secp256k1")}},
+		{"another method", "RSA place, wrong name", []report{at(10, "ECDSA", "")}},
+		{"no method", "RSA place", []report{at(10, "", "")}},
+		{"a name that is no method", "RSA place", []report{at(10, "private-key", "")}},
+		{"the hash of a signature is not wrong", "", []report{at(20, "SHA-256", "")}},
+		{"the code does not say it, and so does the tool", "right", []report{at(30, "", "")}},
+		{"the code does not say it, and the tool does", "place, wrong name", []report{at(30, "MD5", "")}},
+		{"a trap", "false alarm", []report{at(40, "DES", "")}},
+		{"a line without an answer", "false alarm", []report{at(90, "RSA", "")}},
+		{"a line that brings in a library", "", []report{at(5, "RSA", "")}},
+		{"the family of a method", "X25519 place", []report{at(80, "ECC", "")}},
+		{"the other way it is wrong", "ECC place, wrong name", []report{at(20, "X25519", "")}},
+		{"random numbers", "", []report{at(50, "SHA-256", "")}},
+		{"the first line of a long call", "RSA right", []report{at(8, "RSA", "")}},
+		{"near, and something else", "false alarm", []report{at(8, "MD5", "")}},
+		{"too far away", "false alarm", []report{at(7, "RSA", "")}},
+		{"one of two on a line", "AES right", []report{at(60, "AES", "")}},
+		{"both on a line", "AES right sized, 3DES right", []report{at(60, "AES128", ""), at(60, "3DES", "")}},
+		{"the second report has the size", "RSA right sized", []report{at(10, "", ""), at(10, "RSA", "2048")}},
+		{"one report between two answers", "RSA right", []report{at(101, "RSA", "")}},
+		{"two reports for two answers", "RSA right, RSA right", []report{at(100, "RSA", ""), at(102, "RSA", "")}},
+		{"every method on a line", "RSA right sized, wrong name, wrong name", []report{at(10, "RSA", "2048"), at(10, "MD5", ""), at(10, "DES", "")}},
+		{"one of two versions", "TLS right", []report{at(110, "TLS", "1.2")}},
+		{"both versions", "TLS right sized", []report{at(110, "TLS", "1.2"), at(110, "TLS", "1.3")}},
+		{"a library without a line", "right", []report{{"go/go.mod", 0, "golang.org/x/crypto", ""}}},
+		{"a library that is not there", "false alarm", []report{{"go/go.mod", 0, "openssl", ""}}},
+		{"a method on the line of a library", "place, wrong name", []report{{"go/go.mod", 3, "MD5", ""}}},
 	} {
-		if got, alarms := judged(test.report); got != test.want || alarms != test.alarms {
-			t.Errorf("%s: %q and %d false alarms, want %q and %d", test.name, got, alarms, test.want, test.alarms)
+		if got := judged(test.reports...); got != test.want {
+			t.Errorf("%s: %q, want %q", test.name, got, test.want)
+		}
+		slices.Reverse(test.reports)
+		if got := judged(test.reports...); got != test.want {
+			t.Errorf("%s, in the other order: %q, want %q", test.name, got, test.want)
 		}
 	}
-	// The best of two reports counts.
-	if got, _ := judged(report{"go/a.go", 10, "", ""}, report{"go/a.go", 10, "RSA", "2048"}, report{"go/a.go", 10, "MD5", ""}); got != "RSA right sized" {
-		t.Errorf("two reports: %q", got)
+}
+
+func TestImportLines(t *testing.T) {
+	files := fstest.MapFS{
+		"a.py":   {Data: []byte("import bcrypt\nfrom a import b\nx = important()\n")},
+		"a.go":   {Data: []byte("import (\n\t\"crypto/rsa\"\n\tx \"a/b\"\n)\nvar a = \"rsa\"\n")},
+		"a.ts":   {Data: []byte("import { a } from 'jose';\nconst c = require('crypto');\r\nconst d = c.createHash('md5');\n")},
+		"a.c":    {Data: []byte("# include <openssl/rsa.h>\nint include;\n")},
+		"a.conf": {Data: []byte("include x\n")},
+	}
+	var answers []answer
+	for name := range files {
+		answers = append(answers, answer{File: name})
+	}
+	got, err := importLines(files, answers)
+	want := map[spot]bool{{"a.py", 1}: true, {"a.py", 2}: true, {"a.go", 2}: true, {"a.go", 3}: true, {"a.ts", 1}: true, {"a.ts", 2}: true, {"a.c", 1}: true}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("%v %v", got, err)
 	}
 }
 
 func TestSays(t *testing.T) {
 	for text, want := range map[string]string{
 		"RSA": "RSA", "SHA256withRSA": "RSA SHA-2", "RS256": "RSA", "RSASSA-PSS": "RSA", "ECDSA": "ECC", "secp384r1": "ECC", "ES256": "ECC", "DSA": "DSA", "SHA1withDSA": "DSA SHA-1",
-		"ML-DSA-65": "ML-DSA", "SLH-DSA-SHA2-128s": "SHA-2 SLH-DSA", "DESEDE": "3DES", "DES": "DES", "DES-CBC3-SHA": "DES SHA-1", "TripleDES": "3DES", "ECDHE-RSA-AES128-GCM-SHA256": "AES ECC RSA SHA-2",
+		"ML-DSA-65": "ML-DSA", "SLH-DSA-SHA2-128s": "SHA-2 SLH-DSA", "DESEDE": "3DES", "DES": "DES", "DES-CBC3-SHA": "3DES SHA-1", "Triple DES": "3DES", "DES-EDE3-CBC": "3DES", "ffdhe2048": "DH", "TLS_DHE_RSA_WITH_AES_128_CBC_SHA": "AES DH RSA SHA-1 TLS", "TLS_ECDHE_RSA": "ECC RSA TLS", "TripleDES": "3DES", "ECDHE-RSA-AES128-GCM-SHA256": "AES ECC RSA SHA-2",
 		"DHE-RSA-AES256-SHA": "AES DH RSA SHA-1", "SHA-1": "SHA-1", "SHA-512/256": "SHA-2", "SHA3-256": "SHA-3", "HMAC SHA-256": "HMAC SHA-2", "HS256": "HMAC", "X25519MLKEM768": "ML-KEM X25519",
 		"Diffie-Hellman": "DH", "description": "", "golang.org/x/crypto": "", "legacy TLS": "TLS", "MD5": "MD5", "EdDSA": "Ed25519 Ed448", "ecdh-sha2-nistp256": "ECC SHA-2", "PBKDF2": "PBKDF2",
 	} {
@@ -201,14 +242,16 @@ func TestReadCBOM(t *testing.T) {
 	answers := []answer{{File: "go/shop/a.go", Line: 4, Kind: "call", Method: "RSA", Detail: "2048"}, {File: "go/b.go", Line: 1}, {File: "java/b.go", Line: 1}}
 	const list = `{"bomFormat":"CycloneDX","components":[
 		{"name":"RSA","cryptoProperties":{"algorithmProperties":{"parameterSetIdentifier":"2048"}},"evidence":{"occurrences":[{"location":"/home/me/go/shop/a.go","line":4},{"location":"shop/a.go","line":9},{"location":"b.go","line":1},{"location":"c.go"}]}},
-		{"name":"nothing seen"}]}`
-	reports, err := readCBOM(strings.NewReader(list), answers)
-	want := []report{{"go/shop/a.go", 4, "RSA", "2048"}, {"go/shop/a.go", 9, "RSA", "2048"}}
-	if err != nil || !slices.Equal(reports, want) {
-		t.Errorf("%v %v", reports, err)
+		{"name":"books.example.com","cryptoProperties":{"certificateProperties":{"subjectPublicKeyRef":"key"}},"evidence":{"occurrences":[{"location":"shop/a.go"}]}},
+		{"bom-ref":"key","name":"key","cryptoProperties":{"relatedCryptoMaterialProperties":{"size":3072,"algorithmRef":"rsa"}}},
+		{"bom-ref":"rsa","name":"RSA"}]}`
+	reports, lost, err := readCBOM(strings.NewReader(list), answers)
+	want := []report{{"go/shop/a.go", 4, "RSA", "2048"}, {"go/shop/a.go", 9, "RSA", "2048"}, {"go/shop/a.go", 0, "RSA", "3072"}}
+	if err != nil || !slices.Equal(reports, want) || lost != (left{noPlace: 2, noFile: 2, noLine: 1}) {
+		t.Errorf("%v %v %v", reports, lost, err)
 	}
 	for _, text := range []string{"", "{}", `{"bomFormat":"SPDX"}`} {
-		if _, err := readCBOM(strings.NewReader(text), answers); err == nil {
+		if _, _, err := readCBOM(strings.NewReader(text), answers); err == nil {
 			t.Errorf("%q was read as an inventory", text)
 		}
 	}

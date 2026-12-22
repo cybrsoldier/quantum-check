@@ -13,7 +13,7 @@ clinic/DocumentVault.php,31,call,hash_hkdf(,HKDF,SHA-256,
 clinic/DocumentVault.php,32,call,openssl_decrypt(,AES,256;GCM,name from CIPHER
 clinic/DocumentVault.php,44,call,openssl_encrypt(,,,name comes from the settings
 clinic/DocumentVault.php,45,call,hash($format['digest'],,,name comes from the settings
-clinic/DocumentVault.php,52,setting,'private_key_type' => OPENSSL_KEYTYPE_RSA,RSA,4096,
+clinic/DocumentVault.php,52,outside,'private_key_type' => OPENSSL_KEYTYPE_RSA,,,value for a call in another line
 clinic/DocumentVault.php,53,call,openssl_pkey_new(,RSA,4096,options are on the line before
 clinic/DocumentVault.php,54,step,openssl_pkey_export(,RSA,4096,
 composer.json,3,trap,"""description""",,,text about the project

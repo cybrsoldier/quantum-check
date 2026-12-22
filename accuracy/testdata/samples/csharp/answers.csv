@@ -32,7 +32,7 @@ Game/PlayerAccounts.cs,20,call,new Ed25519KeyPairGenerator(),Ed25519,,
 Game/PlayerAccounts.cs,21,step,generator.Init(new Ed25519KeyGenerationParameters(,Ed25519,,
 Game/PlayerAccounts.cs,21,outside,new SecureRandom(),,,random numbers
 Game/PlayerAccounts.cs,22,step,generator.GenerateKeyPair(),Ed25519,,
-Game/PlayerAccounts.cs,25,call,"PasswordTool.HashPassword(password, WorkFactor)",bcrypt,12,alias for BCrypt.Net.BCrypt; work factor
+Game/PlayerAccounts.cs,25,call,"PasswordTool.HashPassword(password, WorkFactor)",bcrypt,,alias for BCrypt.Net.BCrypt; work factor 12
 Game/PlayerAccounts.cs,27,call,"PasswordTool.Verify(password, stored)",bcrypt,,alias for BCrypt.Net.BCrypt
 Game/PlayerAccounts.cs,33,call,new Ed25519Signer(),Ed25519,,
 Game/PlayerAccounts.cs,34,step,"signer.Init(true, _ticketKeys.Private)",Ed25519,,
@@ -42,10 +42,12 @@ Game/PlayerAccounts.cs,42,call,ECDiffieHellman.Create(ECCurve.NamedCurves.nistP2
 Game/PlayerAccounts.cs,43,call,ECDiffieHellman.Create(),ECC,,
 Game/PlayerAccounts.cs,44,step,friend.ImportSubjectPublicKeyInfo(,ECC,,
 Game/PlayerAccounts.cs,45,step,"own.DeriveKeyFromHash(friend.PublicKey, HashAlgorithmName.SHA256)",ECC,P-256;SHA-256,
+Game/PlayerAccounts.cs,46,step,own.PublicKey.ExportSubjectPublicKeyInfo(),ECC,P-256,
 Game/SaveFileReader.cs,28,call,new TripleDESCryptoServiceProvider,3DES,CBC,
 Game/SaveFileReader.cs,29,step,"provider.CreateDecryptor(_oldKey, iv)",3DES,CBC,
 Game/SaveFileReader.cs,36,call,Aes.Create(),AES,,
 Game/SaveFileReader.cs,37,step,cipher.Key = _key,AES,,
+Game/SaveFileReader.cs,38,step,cipher.IV = iv,AES,,
 Game/SaveFileReader.cs,39,step,cipher.CreateDecryptor(),AES,,
 Game/SaveFileReader.cs,45,call,MD5.Create(),MD5,,
 Game/SaveFileReader.cs,46,step,md5.ComputeHash(save),MD5,,

@@ -67,7 +67,7 @@ csharp/Clinic/AccessTokens.cs,30,step,HMAC SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,41,step,RSA PSS;SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,41,step,HMAC SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,46,setting,RSA PSS;SHA-256,right,RSA
-csharp/Clinic/AccessTokens.cs,46,setting,HMAC SHA-256,missed,RSA
+csharp/Clinic/AccessTokens.cs,46,setting,HMAC SHA-256,missed,
 csharp/Clinic/ExportPackage.cs,19,call,,missed,
 csharp/Clinic/ExportPackage.cs,20,call,,missed,
 csharp/Clinic/ExportPackage.cs,23,step,,missed,
@@ -81,7 +81,7 @@ csharp/Clinic/ExportPackage.cs,53,call,ECC,right,ECC
 csharp/Game/PlayerAccounts.cs,20,call,Ed25519,right,Ed25519
 csharp/Game/PlayerAccounts.cs,21,step,Ed25519,missed,
 csharp/Game/PlayerAccounts.cs,22,step,Ed25519,missed,
-csharp/Game/PlayerAccounts.cs,25,call,bcrypt 12,missed,
+csharp/Game/PlayerAccounts.cs,25,call,bcrypt,missed,
 csharp/Game/PlayerAccounts.cs,27,call,bcrypt,missed,
 csharp/Game/PlayerAccounts.cs,33,call,Ed25519,right,Ed25519
 csharp/Game/PlayerAccounts.cs,34,step,Ed25519,missed,
@@ -91,10 +91,12 @@ csharp/Game/PlayerAccounts.cs,42,call,ECC P-256,right,ECC 256 P-256
 csharp/Game/PlayerAccounts.cs,43,call,ECC,right,ECC
 csharp/Game/PlayerAccounts.cs,44,step,ECC,missed,
 csharp/Game/PlayerAccounts.cs,45,step,ECC P-256;SHA-256,right,ECC 256 P-256
+csharp/Game/PlayerAccounts.cs,46,step,ECC P-256,missed,
 csharp/Game/SaveFileReader.cs,28,call,3DES CBC,missed,
 csharp/Game/SaveFileReader.cs,29,step,3DES CBC,missed,
 csharp/Game/SaveFileReader.cs,36,call,AES,right,AES
 csharp/Game/SaveFileReader.cs,37,step,AES,missed,
+csharp/Game/SaveFileReader.cs,38,step,AES,missed,
 csharp/Game/SaveFileReader.cs,39,step,AES,missed,
 csharp/Game/SaveFileReader.cs,45,call,MD5,right,MD5
 csharp/Game/SaveFileReader.cs,46,step,MD5,missed,
@@ -128,9 +130,9 @@ go/bookshop/internal/orders/download_link.go,67,call,RSA SHA-256,missed,
 go/bookshop/internal/orders/download_link.go,68,name,RSA SHA-256,right,RSA
 go/clinic/export/insurer.go,28,call,MD5,right,MD5
 go/clinic/export/insurer.go,33,call,RSA,right,RSA
-go/clinic/export/insurer.go,37,call,RSA OAEP;SHA-1,right,RSA; SHA-1
-go/clinic/export/insurer.go,37,call,SHA-1,right,RSA; SHA-1
-go/clinic/export/insurer.go,41,call,3DES,wrong,DES
+go/clinic/export/insurer.go,37,call,RSA OAEP;SHA-1,right,RSA
+go/clinic/export/insurer.go,37,call,SHA-1,right,SHA-1
+go/clinic/export/insurer.go,41,call,3DES,right,3DES
 go/clinic/export/insurer.go,48,call,3DES CBC,place,cbc
 go/clinic/gateway/server.go,16,call,,right,TLS
 go/clinic/gateway/server.go,22,setting,TLS 1.3,missed,
@@ -168,10 +170,10 @@ go/parcel/devices/enroll.go,55,step,,missed,
 go/parcel/devices/enroll.go,58,name,ECC,missed,
 go/parcel/devices/enroll.go,69,call,ECC P-384,place,?
 go/parcel/dispatch/upload.go,23,setting,ML-KEM 768,right,ML-KEM 768
-go/parcel/dispatch/upload.go,23,setting,X25519,missed,ML-KEM 768
-go/parcel/dispatch/upload.go,23,setting,SHA-2 SHA-256,missed,ML-KEM 768
+go/parcel/dispatch/upload.go,23,setting,X25519,missed,
+go/parcel/dispatch/upload.go,23,setting,SHA-2 SHA-256,missed,
 go/parcel/dispatch/upload.go,24,setting,ECC P-384,right,ECC 384 P-384
-go/parcel/dispatch/upload.go,24,setting,SHA-2 SHA-384,missed,ECC 384 P-384
+go/parcel/dispatch/upload.go,24,setting,SHA-2 SHA-384,missed,
 go/parcel/dispatch/upload.go,26,setting,AES 256;CTR,missed,
 go/parcel/dispatch/upload.go,27,setting,HMAC SHA-256,missed,
 go/parcel/dispatch/upload.go,36,call,,right,?
@@ -222,14 +224,14 @@ java/clinic/ReferralEnvelope.java,33,step,ECC P-256,right,ECC 256 P-256
 java/clinic/ReferralEnvelope.java,34,step,ECC P-256,right,ECC
 java/clinic/ReferralEnvelope.java,39,call,RSA,missed,
 java/clinic/ReferralEnvelope.java,44,call,RSA OAEP;SHA-256,right,RSA
-java/clinic/ReferralEnvelope.java,44,call,AES 256;GCM,missed,RSA
+java/clinic/ReferralEnvelope.java,44,call,AES 256;GCM,missed,
 java/clinic/ReferralEnvelope.java,46,step,RSA OAEP;SHA-256,missed,
 java/clinic/ReferralEnvelope.java,53,name,ECC P-256;SHA-256,missed,
 java/clinic/ReferralEnvelope.java,56,step,ECC P-256;SHA-256,missed,
 java/clinic/ReferralEnvelope.java,64,call,X.509,missed,
 java/clinic/WebSecurityConfig.java,37,call,Argon2,missed,
 java/clinic/WebSecurityConfig.java,38,call,Argon2,missed,
-java/clinic/WebSecurityConfig.java,39,call,bcrypt 12,missed,
+java/clinic/WebSecurityConfig.java,39,call,bcrypt,missed,
 java/clinic/WebSecurityConfig.java,40,call,PBKDF2,missed,
 java/clinic/WebSecurityConfig.java,47,call,SHA-2 SHA-256,missed,
 java/clinic/WebSecurityConfig.java,49,call,MD5,missed,
@@ -238,15 +240,15 @@ java/game/MatchHandshake.java,23,call,X25519,right,X25519
 java/game/MatchHandshake.java,25,call,ML-KEM 768,right,ML-KEM
 java/game/MatchHandshake.java,26,step,ML-KEM 768,missed,
 java/game/MatchHandshake.java,27,step,ML-KEM 768,missed,
-java/game/MatchHandshake.java,36,call,X25519,wrong,ECC
-java/game/MatchHandshake.java,37,step,X25519,wrong,ECC
-java/game/MatchHandshake.java,38,step,X25519,wrong,ECC
-java/game/MatchHandshake.java,39,step,X25519,wrong,ECC
+java/game/MatchHandshake.java,36,call,X25519,place,ECC
+java/game/MatchHandshake.java,37,step,X25519,place,ECC
+java/game/MatchHandshake.java,38,step,X25519,place,ECC
+java/game/MatchHandshake.java,39,step,X25519,place,ECC
 java/game/MatchHandshake.java,41,call,ML-KEM 768,right,ML-KEM
 java/game/MatchHandshake.java,42,step,ML-KEM 768,missed,
 java/game/MatchHandshake.java,44,call,SHA-3 SHA3-256,right,SHA3-256
 java/game/MatchHandshake.java,45,step,SHA-3 SHA3-256,missed,
-java/game/MatchHandshake.java,46,step,SHA-3 SHA3-256,missed,ChaCha20
+java/game/MatchHandshake.java,46,step,SHA-3 SHA3-256,missed,
 java/game/MatchHandshake.java,46,call,ChaCha20 256,right,ChaCha20
 java/parcel/ArchiveSealer.java,23,call,ML-DSA 65,right,ML-DSA
 java/parcel/ArchiveSealer.java,24,step,ML-DSA 65,missed,
@@ -327,7 +329,7 @@ javascript/parcel/api-server.js,19,setting,TLS 1.2,missed,
 javascript/parcel/api-server.js,44,call,TLS 1.1;1.2,missed,
 javascript/parcel/api-server.js,53,call,TLS 1.3,missed,
 javascript/parcel/depot-sync.ts,20,setting,X25519 SHA-256,right,X25519
-javascript/parcel/depot-sync.ts,20,setting,SHA-2 SHA-256,missed,X25519
+javascript/parcel/depot-sync.ts,20,setting,SHA-2 SHA-256,missed,
 javascript/parcel/depot-sync.ts,21,setting,Ed25519,right,Ed25519
 javascript/parcel/depot-sync.ts,22,setting,AES 256;GCM,missed,
 javascript/parcel/depot-sync.ts,23,setting,HMAC SHA-256,missed,
@@ -345,7 +347,7 @@ javascript/parcel/identity.ts,37,call,ECC P-256;SHA-256,missed,
 javascript/parcel/identity.ts,37,call,Ed25519,missed,
 javascript/parcel/identity.ts,49,call,RSA OAEP;SHA-256,right,RSA
 javascript/parcel/identity.ts,50,call,RSA OAEP;SHA-256,right,RSA
-javascript/parcel/identity.ts,50,call,AES 256;GCM,missed,RSA
+javascript/parcel/identity.ts,50,call,AES 256;GCM,missed,
 javascript/parcel/label-signing.ts,23,call,Ed25519,right,Ed25519
 javascript/parcel/label-signing.ts,28,call,Ed25519,right,Ed25519
 javascript/parcel/label-signing.ts,33,call,ECC P-256,right,ECC 256 P-256
@@ -353,11 +355,11 @@ javascript/parcel/label-signing.ts,37,call,BLAKE2 BLAKE2b;160,right,BLAKE2b
 javascript/parcel/label-signing.ts,41,call,SHA-3 SHA3-256,missed,
 javascript/parcel/label-signing.ts,43,step,SHA-3 SHA3-256,missed,
 javascript/parcel/label-signing.ts,45,step,SHA-3 SHA3-256,missed,
-material/clinic/archive.crt,1,material,SLH-DSA SHA2-128s,place,?
+material/clinic/archive.crt,1,material,SLH-DSA SHA2-128s,right,SLH-DSA SHA2-128s
 material/clinic/portal.csr,1,material,ECC P-384,missed,
 material/game/lobby.crt,1,material,Ed25519,right,Ed25519 256
-material/game/releases.crt,1,material,ML-DSA 65,place,?
-material/game/saves.pub.pem,1,material,ML-DSA 44,place,?
+material/game/releases.crt,1,material,ML-DSA 65,right,ML-DSA 65
+material/game/saves.pub.pem,1,material,ML-DSA 44,right,ML-DSA 44
 material/parcel/readers.pem,1,material,RSA 1024,right,RSA 1024
 material/parcel/tracking.pem,1,material,ECC P-256,right,ECC 256
 material/parcel/webhook.pub.pem,1,material,RSA 4096,right,RSA 4096
@@ -384,7 +386,6 @@ php/clinic/DocumentVault.php,31,call,HKDF SHA-256,missed,
 php/clinic/DocumentVault.php,32,call,AES 256;GCM,missed,
 php/clinic/DocumentVault.php,44,call,,missed,
 php/clinic/DocumentVault.php,45,call,,missed,
-php/clinic/DocumentVault.php,52,setting,RSA 4096,missed,
 php/clinic/DocumentVault.php,53,call,RSA 4096,place,?
 php/clinic/DocumentVault.php,54,step,RSA 4096,missed,
 php/composer.json,10,library,,right,ext-openssl
@@ -406,8 +407,8 @@ php/parcel/CarrierClient.php,49,setting,TLS 1.2,missed,
 php/parcel/CarrierClient.php,50,setting,ECC,missed,
 php/parcel/CarrierClient.php,50,setting,ChaCha20 Poly1305,missed,
 php/parcel/CarrierClient.php,54,call,TLS 1.2,missed,
-php/parcel/PartnerTokens.php,16,name,ECC P-256;SHA-256,right,ECC 256 P-256; RSA
-php/parcel/PartnerTokens.php,16,name,RSA SHA-256,right,ECC 256 P-256; RSA
+php/parcel/PartnerTokens.php,16,name,ECC P-256;SHA-256,right,ECC 256 P-256
+php/parcel/PartnerTokens.php,16,name,RSA SHA-256,right,RSA
 php/parcel/PartnerTokens.php,29,call,ECC P-256;SHA-256,right,ECC 256 P-256
 php/parcel/PartnerTokens.php,34,call,ECC P-256;SHA-256,right,ECC 256 P-256
 php/parcel/PartnerTokens.php,49,call,Ed25519,right,Ed25519
@@ -433,7 +434,7 @@ python/clinic/archive_digest.py,27,call,,missed,
 python/clinic/archive_digest.py,31,call,,right,?
 python/clinic/archive_digest.py,34,call,HMAC,right,HMAC HMAC
 python/clinic/archive_digest.py,37,step,,missed,
-python/clinic/records_vault.py,25,call,HKDF SHA-256,right,HKDF; SHA-256
+python/clinic/records_vault.py,25,call,HKDF SHA-256,right,HKDF
 python/clinic/records_vault.py,30,call,AES 256;GCM,right,AES gcm
 python/clinic/records_vault.py,37,call,AES 256;GCM,right,AES gcm
 python/clinic/records_vault.py,39,step,AES 256;GCM,missed,
@@ -461,19 +462,18 @@ python/parcel/depot_upload.py,20,step,SSH,missed,
 python/parcel/depot_upload.py,21,call,Ed25519,right,Ed25519
 python/parcel/depot_upload.py,22,step,SSH,missed,
 python/parcel/depot_upload.py,34,call,SSH,missed,
-python/parcel/depot_upload.py,36,setting,DH 2048;SHA-256,right,DH 2048
+python/parcel/depot_upload.py,36,setting,DH 2048,right,DH 2048
+python/parcel/depot_upload.py,36,setting,SHA-2 SHA-256,missed,
 python/parcel/depot_upload.py,37,setting,AES 256;CTR,missed,
-python/parcel/depot_upload.py,38,step,SSH,missed,RSA
+python/parcel/depot_upload.py,38,step,SSH,missed,
 python/parcel/depot_upload.py,38,call,RSA,right,RSA
 python/parcel/label_signing.py,8,material,ECC P-256,missed,
 python/parcel/label_signing.py,28,call,RSA 3072,right,RSA 3072
-python/parcel/label_signing.py,32,step,RSA PSS;SHA-256,right,RSA; SHA-256
+python/parcel/label_signing.py,32,step,RSA PSS;SHA-256,right,RSA
 python/parcel/label_signing.py,36,call,ECC P-256,place,?
-python/parcel/label_signing.py,38,step,ECC P-256;SHA-256,right,ECC; SHA-256
+python/parcel/label_signing.py,38,step,ECC P-256;SHA-256,right,ECC
 python/parcel/label_signing.py,46,call,ECC P-384,right,ECC 384 P-384
-python/parcel/label_signing.py,48,call,ECC P-384;SHA-384,missed,SHA-384
-python/parcel/tls.py,8,setting,ECC,missed,
-python/parcel/tls.py,8,setting,AES GCM,missed,
+python/parcel/label_signing.py,48,call,ECC P-384;SHA-384,missed,
 python/parcel/tls.py,14,call,TLS,missed,
 python/parcel/tls.py,15,setting,TLS 1.2,missed,
 python/parcel/tls.py,16,setting,ECC P-256,missed,
@@ -607,7 +607,7 @@ settings/label-api/go.mod,13,library,,right,golang.org/x/crypto
 settings/nginx/shop.conf,28,setting,TLS 1.2;1.3,right,TLS 1.2; TLS 1.3
 settings/nginx/shop.conf,29,setting,X25519,right,X25519MLKEM768
 settings/nginx/shop.conf,29,setting,ML-KEM 768,right,X25519MLKEM768
-settings/nginx/shop.conf,29,setting,ECC P-256,missed,X25519MLKEM768
+settings/nginx/shop.conf,29,setting,ECC P-256,missed,
 settings/nginx/shop.conf,30,setting,ECC,missed,
 settings/nginx/shop.conf,30,setting,AES 256;GCM,missed,
 settings/nginx/shop.conf,30,setting,SHA-2 SHA-384,missed,
@@ -640,9 +640,9 @@ settings/ssh/ssh_config,22,setting,HMAC MD5,missed,
 settings/ssh/sshd_config,6,setting,Ed25519,missed,
 settings/ssh/sshd_config,7,setting,RSA,missed,
 settings/ssh/sshd_config,9,setting,ML-KEM 768,right,ML-KEM
-settings/ssh/sshd_config,9,setting,X25519,missed,ML-KEM
-settings/ssh/sshd_config,9,setting,SHA-2 SHA-256;SHA-512,missed,ML-KEM
-settings/ssh/sshd_config,9,setting,DH 4096,missed,ML-KEM
+settings/ssh/sshd_config,9,setting,X25519,missed,
+settings/ssh/sshd_config,9,setting,SHA-2 SHA-256;SHA-512,missed,
+settings/ssh/sshd_config,9,setting,DH 4096,missed,
 settings/ssh/sshd_config,10,setting,AES 256;GCM,missed,
 settings/ssh/sshd_config,10,setting,ChaCha20 Poly1305,missed,
 settings/ssh/sshd_config,11,setting,HMAC SHA-512,missed,

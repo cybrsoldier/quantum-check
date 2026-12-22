@@ -53,7 +53,8 @@ parcel/depot_upload.py,20,step,client.load_system_host_keys(),SSH,,loads the kno
 parcel/depot_upload.py,21,call,paramiko.Ed25519Key.from_private_key_file(,Ed25519,,
 parcel/depot_upload.py,22,step,client.connect(,SSH,,
 parcel/depot_upload.py,34,call,paramiko.Transport(,SSH,,
-parcel/depot_upload.py,36,setting,"""diffie-hellman-group14-sha256""",DH,2048;SHA-256,group 14 has 2048 bits
+parcel/depot_upload.py,36,setting,"""diffie-hellman-group14-sha256""",DH,2048,group 14 has 2048 bits
+parcel/depot_upload.py,36,setting,"""diffie-hellman-group14-sha256""",SHA-2,SHA-256,
 parcel/depot_upload.py,37,setting,"""aes256-ctr""",AES,256;CTR,
 parcel/depot_upload.py,38,step,transport.connect(,SSH,,
 parcel/depot_upload.py,38,call,paramiko.RSAKey(,RSA,,
@@ -65,8 +66,7 @@ parcel/label_signing.py,36,call,serialization.load_pem_public_key(,ECC,P-256,key
 parcel/label_signing.py,38,step,tablet_key.verify(,ECC,P-256;SHA-256,
 parcel/label_signing.py,46,call,ec.generate_private_key(,ECC,P-384,
 parcel/label_signing.py,48,call,x509.CertificateSigningRequestBuilder(),ECC,P-384;SHA-384,makes and signs a certificate request
-parcel/tls.py,8,setting,ECDHE+AESGCM,ECC,,ECDHE
-parcel/tls.py,8,setting,ECDHE+AESGCM,AES,GCM,
+parcel/tls.py,8,outside,ECDHE+AESGCM,,,value for a call in another line
 parcel/tls.py,14,call,ssl.SSLContext(,TLS,,version is on the next line
 parcel/tls.py,15,setting,ssl.TLSVersion.TLSv1_2,TLS,1.2,lowest version
 parcel/tls.py,16,setting,"set_ecdh_curve(""prime256v1"")",ECC,P-256,

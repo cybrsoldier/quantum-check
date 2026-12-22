@@ -16,14 +16,16 @@ Use it as a fast first look, not as proof that nothing is left.
 go run ./accuracy -list
 ```
 
-AI models that knew nothing about Quantum Check wrote the files and the answers. In the first measurement, before any correction:
+AI models that knew nothing about Quantum Check wrote the files and the answers. Before we corrected the tool with the help of these files:
 
-| Version | Calls of a library, right | All places, right | A wrong method | False alarms |
+| Version | Calls of a library, right | All places, right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- |
-| 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 5 | 0 |
-| The version after it | 148 of 276 (54%) | 239 of 653 (37%) | 5 | 0 |
+| 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 1 | 0 |
+| The version after it | 148 of 276 (54%) | 239 of 653 (37%) | 1 | 0 |
 
-It misses most settings for TLS in code, password hashing, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
+We changed some rules of the count after the first results. [The folder says which](../accuracy#what-these-numbers-can-tell-you).
+
+It misses most settings for TLS in code, most places with Argon2 and HMAC, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
 
 ## Direct calls of libraries, after version 0.10.0
 
@@ -40,6 +42,7 @@ For the other 14 calls the report says that a person has to look there, because 
 - This is a small sample. The Java files in it had no such call, so it says nothing about Java.
 - The 51 calls do not include later steps on an object, as in `key.sign(data)`. The new version showed 14 of the 37 that the reader wrote down.
 - We added some libraries after this count. The new version now shows 40 of the 51, but it has seen these files, so 34 is the figure to trust.
+- The program in [the accuracy folder](../accuracy) is stricter, because one report counts there only once. With it the new version shows 39 of the 51 calls and 9 of the 37 later steps.
 - On the 12 projects and 16 others, every line that 0.10.0 reported is still reported with the same method.
 
 ## Second check, version 0.9.0

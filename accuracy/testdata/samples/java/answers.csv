@@ -48,7 +48,7 @@ clinic/ReferralEnvelope.java,56,step,signed.verify(new ECDSAVerifier(,ECC,P-256;
 clinic/ReferralEnvelope.java,64,call,"CertificateFactory.getInstance(""X.509"").generateCertificate(in)",,X.509,loads a certificate; the caller reads an RSA key from it
 clinic/WebSecurityConfig.java,37,call,"new DelegatingPasswordEncoder(""argon2""",Argon2,,method for new passwords
 clinic/WebSecurityConfig.java,38,call,Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8(),Argon2,,
-clinic/WebSecurityConfig.java,39,call,new BCryptPasswordEncoder(12),bcrypt,12,work factor
+clinic/WebSecurityConfig.java,39,call,new BCryptPasswordEncoder(12),bcrypt,,work factor 12
 clinic/WebSecurityConfig.java,40,call,Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8(),PBKDF2,,
 clinic/WebSecurityConfig.java,47,call,"new TokenBasedRememberMeServices(key, users, RememberMeTokenAlgorithm.SHA256)",SHA-2,SHA-256,
 clinic/WebSecurityConfig.java,49,call,services.setMatchingAlgorithm(RememberMeTokenAlgorithm.MD5),MD5,,chooses the method for old cookies
