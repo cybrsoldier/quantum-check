@@ -88,3 +88,46 @@ func TestListsSummariesAndDiff(t *testing.T) {
 	}
 	check(4, "code", "--html", page, root)
 }
+
+func TestDatesAndBadge(t *testing.T) {
+	root, badge := t.TempDir(), filepath.Join(t.TempDir(), "badge.svg")
+	if err := os.WriteFile(filepath.Join(root, "a.py"), []byte("from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 2048)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int, args ...string) string {
+		t.Helper()
+		var output, diagnostics bytes.Buffer
+		if got := run(context.Background(), append(append([]string{"code"}, args...), root), &output, &diagnostics, "", nil); got != want {
+			t.Errorf("%q gave %d and not %d: %s", args, got, want, diagnostics.String())
+		}
+		return output.String()
+	}
+	if text := check(0); strings.Contains(text, "official dates") {
+		t.Error("the dates are there without being asked for")
+	}
+	// A day alone means every list, and dates alone never change how it ends.
+	if text := check(0, "--dates-on", "2040-01-01"); !strings.Contains(text, "official dates, as they are on 1 January 2040\n  NIST · IR 8547") || !strings.Contains(text, "European Union") {
+		t.Error(text)
+	}
+	check(0, "--dates", "nist", "--fail-on-dates", "--dates-on", "2030-12-31")
+	check(1, "--dates", "nist", "--fail-on-dates", "--dates-on", "2031-01-01")
+	check(1, "--fail-on-dates", "--dates-on", "2031-01-01")
+	check(3, "--dates", "mars")
+	check(3, "--dates-on", "2031")
+	if text := check(0, "--format", "json", "--dates", "nist", "--dates-on", "2031-01-01"); !strings.Contains(text, `"findings_with_a_passed_date": 1`) {
+		t.Error(text)
+	}
+	// An open question still gives 2, unless it is allowed.
+	if err := os.WriteFile(filepath.Join(root, "b.py"), []byte("import hashlib\nhashlib.md5(b'x')\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(2, "--fail-on-dates", "--dates-on", "2031-01-01")
+	check(1, "--fail-on-dates", "--dates-on", "2031-01-01", "--allow-unknown")
+	check(0, "--fail-on-dates", "--dates-on", "2030-01-01", "--allow-unknown")
+
+	check(2, "--badge", badge)
+	if data, err := os.ReadFile(badge); err != nil || !strings.Contains(string(data), "0 weak today · 1 at risk · 1 unknown · ") {
+		t.Errorf("%v\n%s", err, data)
+	}
+	check(4, "--badge", badge) // It never takes the place of a file.
+}

@@ -26,6 +26,18 @@ inputs:
   baseline:
     description: An earlier JSON report of Quantum Check, seen from the root of the repository. Only findings that are not in it stop the job
     default: ""
+  dates:
+    description: Compare the findings with the dates in official rules. Give nist, ietf, eu, uk or all, with a comma between them
+    default: ""
+  dates-on:
+    description: The day for these dates, as in 2031-01-01. The default is today
+    default: ""
+  fail-on-dates:
+    description: Set to true to stop the job when a finding has an official date that has passed on that day
+    default: "false"
+  badge:
+    description: Set to true to make a badge with the counts and the day. The output badge says where the picture is
+    default: "false"
   options:
     description: More options for quantum-check code, separated by spaces
     default: "--timeout 5m"
@@ -39,6 +51,12 @@ outputs:
   at-risk:
     description: How many findings are at risk and count, so not ignored, not in test or copied library folders and not in the baseline
     value: ${{ steps.check.outputs.at-risk }}
+  passed-dates:
+    description: How many findings that count have an official date that has passed. Empty without one of the inputs for dates
+    value: ${{ steps.check.outputs.passed-dates }}
+  badge:
+    description: The badge as an SVG file. Empty when it was not asked for or the check could not run
+    value: ${{ steps.check.outputs.badge }}
 runs:
   using: composite
   steps:
@@ -54,6 +72,10 @@ runs:
         CHECK_ANNOTATIONS: ${{ inputs.annotations }}
         CHECK_COMPARE: ${{ inputs.compare-with-base }}
         CHECK_COMMENT: ${{ inputs.comment }}
+        CHECK_DATES: ${{ inputs.dates }}
+        CHECK_DATES_ON: ${{ inputs.dates-on }}
+        CHECK_FAIL_ON_DATES: ${{ inputs.fail-on-dates }}
+        CHECK_BADGE: ${{ inputs.badge }}
         CHECK_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         CHECK_PULL_REQUEST: ${{ github.event.pull_request.number }}
     - if: inputs.code-scanning == 'true' && steps.check.outputs.sarif != ''
@@ -66,4 +88,9 @@ runs:
       shell: bash
       run: |
         echo "::error::Quantum Check found something at risk, or could not finish. The report is in the step above."
+        exit 1
+    - if: inputs.fail-on-dates == 'true' && steps.check.outputs.passed-dates != '0'
+      shell: bash
+      run: |
+        echo "::error::Quantum Check found something with an official date that has passed, or could not finish. The report is in the step above."
         exit 1

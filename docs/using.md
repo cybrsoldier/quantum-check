@@ -4,6 +4,8 @@ Each part stands alone, so open only the one you need. Every option and its defa
 
 - [Make a report to share](#make-a-report-to-share)
 - [Make an audit pack](#make-an-audit-pack)
+- [Compare with official dates](#compare-with-official-dates)
+- [Show a badge in your README](#show-a-badge-in-your-readme)
 - [See what changed between two checks](#see-what-changed-between-two-checks)
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
@@ -66,6 +68,62 @@ The report says:
 It never says that you meet a rule. Files alone cannot show that, so a person has to review the report before it goes to anybody. The names of files are in the pack, so look through it first when it leaves your company. Names in certificates are left out unless you add `--certificate-names`.
 
 Keep each pack. With `--baseline audit-2026-12/result.json`, the next one says what is new and what is gone.
+
+## Compare with official dates
+
+NIST, the European Union and others say until when old methods can stay. This shows which of your findings each date is about:
+
+```sh
+quantum-check code --show-paths --dates nist ./my-project
+```
+
+```text
+official dates, as they are on 23 December 2026
+  NIST · IR 8547, tables 2 and 4 · 2 findings · deprecated from 1 January 2031, in about 4 years
+    api/receipts.py:4, web/login.js:4
+  Findings with a date that has passed: 0. This compares dates only. It does not say that you meet a rule. We read the texts on 22 December 2026.
+```
+
+| List | Whose dates |
+| --- | --- |
+| `nist` | NIST in the United States: SP 800-131A, FIPS 46-3 and IR 8547 |
+| `ietf` | The internet standards that end MD5 in signatures, RC4 in TLS, and TLS 1.0 and 1.1 |
+| `eu` | The roadmap of the European Union, which is a recommendation |
+| `uk` | The timeline of the NCSC in the United Kingdom |
+| `all` | All of these |
+
+**Look at a later day.** Most dates about quantum computers are years away. This shows what the list looks like on the day you plan for:
+
+```sh
+quantum-check code --dates nist --dates-on 2031-01-01 ./my-project
+```
+
+**Stop a build.** Add `--fail-on-dates`, and the check ends with 1 when a finding that counts has a date that has passed on that day. An `unknown` finding still gives 2, as always, unless you add `--allow-unknown`. Findings in a [baseline](#stop-only-on-new-problems-baseline) do not stop it. Without this option, the dates never change how a check ends.
+
+Good to know:
+
+- It compares dates and nothing more. It never says that you meet a rule, and it does not know if a rule is about your organization.
+- "Deprecated" is not the same as "not allowed". It means that the owner of the data has to decide if the risk is acceptable.
+- The dates of the European Union are for uses with a high or a medium risk. The check cannot know the risk of a use, so it shows all of them.
+- When a text names only a year, the date counts as passed when that year is over.
+- An unknown finding is shown as an open question. It has no date until somebody finds out what it is for.
+- Today is the day in UTC, so near midnight it can be another day than on your clock. `--dates-on` sets the day.
+- The page of `--html` has the same part. An [audit pack](#make-an-audit-pack) lists the rules in a part of its own.
+- The JSON report has the same under `official_dates`, with a link to each text.
+
+The rules can change. Each version of Quantum Check has the texts as they were on the day that the report names.
+
+## Show a badge in your README
+
+```sh
+quantum-check code --badge quantum-check.svg ./my-project
+```
+
+This saves a small picture with the counts and the day, such as "0 weak today · 2 at risk · 23 Dec 2026". When something could not be judged or read, the badge says so too.
+
+It has no grade, and its color is always the same. A low count can also mean that something was missed, so please do not read it as "safe".
+
+The [GitHub Action](github-action.md#a-badge-that-stays-up-to-date) can keep the badge up to date.
 
 ## See what changed between two checks
 
@@ -456,7 +514,7 @@ If the tool reaches a limit, it says what it could not check.
 | Code | Meaning |
 | --- | --- |
 | 0 | Finished |
-| 1 | Finished with an `at_risk` result, when you use `--fail-on-risk` |
+| 1 | Finished with an `at_risk` result, when you use `--fail-on-risk`, or with an official date that has passed, when you use `--fail-on-dates` |
 | 2 | Finished, but a result is `unknown` or part of it could not be checked. A `new_method` alone does not count |
 | 3 | A wrong option or input |
 | 4 | It could not run or save the report |

@@ -33,6 +33,9 @@
 {{end}}{{end}}
 {{if .Dates}}<h2>Certificates and their end dates</h2>
 <dl>{{range .Dates}}<div><dt>{{.Until}}</dt><dd>{{.Where}}{{if .Who}}<br><bdi>{{.Who}}</bdi>{{end}}{{if .Note}}<br>{{.Note}}{{end}}</dd></div>{{end}}</dl>{{end}}
+{{with .Official}}<h2>Official dates, as they are on {{.On}}</h2>
+<p class="soft">Findings with a date that has passed: {{.Passed}}. {{.Note}} The texts were read on {{.Read}}.</p>
+{{if .Rules}}<dl>{{range .Rules}}<div><dt><a href="{{.Link}}">{{.Name}}</a></dt><dd>{{.Words}}{{if .Places}}<br><span class="places">{{range .Places}}<span>{{.}}</span> {{end}}</span>{{end}}</dd></div>{{end}}</dl>{{else}}<p>Nothing that was found belongs to these rules.</p>{{end}}{{end}}
 <h2>What was checked, and what was not</h2>
 <ul>{{range .Checked}}<li>{{.}}</li>{{end}}{{range .NotCounted}}<li>Listed elsewhere and not counted here: {{.}}</li>{{end}}</ul>
 {{if .Gaps}}<p>These parts could not be checked:</p>

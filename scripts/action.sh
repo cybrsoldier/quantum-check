@@ -23,12 +23,12 @@ name=quantum-check_${CHECK_VERSION}_${os}_${arch}
 source=${QUANTUM_CHECK_DOWNLOADS:-https://github.com/cybrsoldier/quantum-check/releases/download}/v$CHECK_VERSION
 
 work=$(mktemp -d "$RUNNER_TEMP/quantum-check.XXXXXX") || stopped "no room for temporary files"
-keep= # Only the SARIF file is for later steps.
+keep='' badge='' # Only the SARIF file and the badge are for later steps.
 # shellcheck disable=SC2317,SC2329 # It runs at the end.
 clean_up() {
   local file
   for file in "$work"/*; do
-    if [ "$file" != "$keep" ]; then rm -rf "$file" 2> /dev/null; fi
+    if [ "$file" != "$keep" ] && [ "$file" != "$badge" ]; then rm -rf "$file" 2> /dev/null; fi
   done
 }
 trap clean_up EXIT
@@ -182,6 +182,10 @@ supported() {
 }
 if [ "${CHECK_ANNOTATIONS:-false}" = true ] && supported annotations; then options+=(--annotations "$work/annotations.txt"); fi
 if [ "${CHECK_COMMENT:-false}" = true ] && [ -n "${CHECK_PULL_REQUEST:-}" ] && supported comment; then options+=(--comment "$work/comment.md"); fi
+if [ -n "${CHECK_DATES:-}${CHECK_DATES_ON:-}" ] || [ "${CHECK_FAIL_ON_DATES:-false}" = true ]; then
+  if supported dates; then options+=(--dates "${CHECK_DATES:-all}" --dates-on "${CHECK_DATES_ON:-}"); fi
+fi
+if [ "${CHECK_BADGE:-false}" = true ] && supported badge; then options+=(--badge "$work/quantum-check.svg"); fi
 "$work/$name/$program" code --sarif "$work/quantum-check.sarif" ${options[@]+"${options[@]}"} -- "$CHECK_PATH" > "$work/report.txt"
 status=$?
 show "$(cat "$work/report.txt")"
@@ -223,12 +227,20 @@ if [ -s "$work/comment.md" ]; then
 fi
 
 sarif=$work/quantum-check.sarif
-if [ "$os" = windows ]; then sarif=$(cygpath -w "$sarif"); fi
+if [ -s "$work/quantum-check.svg" ]; then badge=$work/quantum-check.svg; fi
+shown=$badge
+if [ "$os" = windows ]; then
+  sarif=$(cygpath -w "$sarif")
+  if [ -n "$badge" ]; then shown=$(cygpath -w "$badge"); fi
+fi
 {
   echo "sarif=$sarif"
+  echo "badge=$shown"
+  passed=$(grep -E '^ *"quantum-check/passed-dates": [0-9]+,?$' "$work/quantum-check.sarif" | grep -oE '[0-9]+')
+  echo "passed-dates=$passed"
   # The file counts what can stop the job. Before 0.7.0 every finding in it was
   # at risk, apart from the dates of certificates.
-  count=$(grep -E '^ *"quantum-check/at-risk": [0-9]+$' "$work/quantum-check.sarif" | grep -oE '[0-9]+$')
+  count=$(grep -E '^ *"quantum-check/at-risk": [0-9]+,?$' "$work/quantum-check.sarif" | grep -oE '[0-9]+')
   if [ -z "$count" ]; then count=$(grep '"ruleId": ' "$work/quantum-check.sarif" | grep -vc certificate-expiry); fi
   echo "at-risk=$count"
 } >> "$GITHUB_OUTPUT"

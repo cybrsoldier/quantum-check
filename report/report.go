@@ -142,6 +142,10 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			fmt.Fprintln(&output)
 		}
 	}
+	if run.OfficialDates != nil {
+		writeDates(&output, run.OfficialDates)
+		fmt.Fprintln(&output)
+	}
 	for _, limitation := range run.Limitations {
 		fmt.Fprintf(&output, "  Scope note: %s\n", limitation)
 	}

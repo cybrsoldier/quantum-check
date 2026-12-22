@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -202,8 +203,17 @@ exec "`+realGit+`" "$@"
 			if len(left) != 0 {
 				t.Errorf("left behind: %v", left)
 			}
-		} else if len(left) != 1 || filepath.Base(left[0]) != "quantum-check.sarif" {
-			t.Errorf("left behind: %v", left)
+		} else {
+			want := []string{"quantum-check.sarif"}
+			if slices.Contains(extra, "CHECK_BADGE=true") {
+				want = append(want, "quantum-check.svg")
+			}
+			for i := range left {
+				left[i] = filepath.Base(left[i])
+			}
+			if !slices.Equal(left, want) {
+				t.Errorf("left behind: %v", left)
+			}
 		}
 		return result{string(output), read(work + "/summary"), read(work + "/values"), read(work + "/calls"), read(work + "/calls.body"),
 			read(work + "/calls.host"), read(work + "/calls.git"), read(work + "/calls.header"), read(work + "/calls.lfs")}
@@ -306,6 +316,23 @@ exec "`+realGit+`" "$@"
 		expect(t, got, 4, "::warning::Quantum Check could not read the base version")
 		if strings.Count(got.output, "::stop-commands::") != 2 {
 			t.Error(got.output)
+		}
+	})
+	t.Run("dates and a badge", func(t *testing.T) {
+		t.Parallel()
+		got := check(t, merge, "CHECK_ANNOTATIONS=false")
+		if !strings.Contains(got.values, "badge=\npassed-dates=\n") {
+			t.Error(got.values)
+		}
+		got = check(t, merge, "CHECK_ANNOTATIONS=false", "CHECK_BADGE=true", "CHECK_DATES=nist", "CHECK_DATES_ON=2031-01-01")
+		expect(t, got, 5)
+		if !strings.Contains(got.values, "quantum-check.svg\npassed-dates=5\n") || !strings.Contains(got.summary, "deprecated since 1 January 2031") {
+			t.Error(got.values, got.summary)
+		}
+		got = check(t, merge, "CHECK_ANNOTATIONS=false", "CHECK_FAIL_ON_DATES=true", "CHECK_DATES_ON=2030-01-01")
+		expect(t, got, 5)
+		if !strings.Contains(got.values, "\npassed-dates=0\n") {
+			t.Error(got.values)
 		}
 	})
 	t.Run("no pull request", func(t *testing.T) {
