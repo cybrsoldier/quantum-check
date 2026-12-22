@@ -167,7 +167,7 @@ The report ends with the names of the guides that fit. Each guide says what to c
 quantum-check fix nginx
 ```
 
-There are guides for nginx, Apache, OpenSSH, Go, Java, Node.js, Python, C#, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
+There are guides for nginx, Apache, OpenSSH, Go, Java, Node.js, Python, C#, Rust, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
