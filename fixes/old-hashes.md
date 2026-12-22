@@ -8,7 +8,7 @@ First find out what the hash is for. The line in the report does not say it.
 
 | It is for | Change it to |
 | --- | --- |
-| A password | A password hash with a new salt for each password: Argon2id, for which RFC 9106 gives good settings, or scrypt, which Python (`hashlib.scrypt`), Node.js (`crypto.scrypt`) and others have without a new library. Never a plain hash, also not SHA-256 |
+| A password | A password hash with a new salt for each password: Argon2id, for which RFC 9106 gives good settings, or scrypt, which Python (`hashlib.scrypt`), Node.js (`crypto.scrypt`) and others have without a new library. .NET has neither, so use PBKDF2 there: `Rfc2898DeriveBytes.Pbkdf2` with SHA-256 and at least 600,000 rounds. Never a plain hash, also not SHA-256 |
 | A signature or a certificate | SHA-256 or stronger |
 | Checking that a message comes from someone | HMAC with SHA-256 |
 | Checking a download that someone could change | SHA-256 |
@@ -43,3 +43,5 @@ Read on 20 December 2026.
 - [RFC 9106: Argon2](https://www.rfc-editor.org/rfc/rfc9106.html)
 - [NIST SP 800-63B-4: how to store passwords](https://pages.nist.gov/800-63-4/sp800-63b.html)
 - [Python: hashlib](https://docs.python.org/3/library/hashlib.html)
+- [OWASP: how to store passwords](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), read on 23 December 2026
+- [.NET: PBKDF2](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rfc2898derivebytes.pbkdf2), read on 23 December 2026

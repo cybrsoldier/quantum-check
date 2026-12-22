@@ -49,7 +49,7 @@ func TestGuides(t *testing.T) {
 }
 
 func TestNames(t *testing.T) {
-	want := []string{"apache", "go", "java", "nginx", "node", "old-ciphers", "old-hashes", "openssh", "p256", "python", "signatures", "small-keys"}
+	want := []string{"apache", "csharp", "go", "java", "nginx", "node", "old-ciphers", "old-hashes", "openssh", "p256", "python", "signatures", "small-keys"}
 	if got := Names(); !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
