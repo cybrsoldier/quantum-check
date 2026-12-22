@@ -1,8 +1,8 @@
 class QuantumCheck < Formula
   desc "Find cryptography that a large quantum computer could break"
   homepage "https://github.com/cybrsoldier/quantum-check"
-  url "https://github.com/cybrsoldier/quantum-check/archive/refs/tags/v0.11.1.tar.gz"
-  sha256 "a7cab34a70ae56a8cb02e7baf9858f9c1d2a71d1082aff531447d18aa81415b6"
+  url "https://github.com/cybrsoldier/quantum-check/archive/refs/tags/v0.12.0.tar.gz"
+  sha256 "18c1aca509b679711f8b4211c39f11eed71e39e14a3d8681f4cb3adb3b2bb6c3"
   license "Apache-2.0"
 
   depends_on "go" => :build
