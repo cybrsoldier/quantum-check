@@ -237,7 +237,10 @@
         {
           "code": "q10",
           "group": "Supply chain and legacy",
-          "support": "input"
+          "support": "scan",
+          "scan_modes": [
+            "code"
+          ]
         }
       ]
     }

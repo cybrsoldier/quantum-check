@@ -223,7 +223,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 
 | You want to | Do this |
 | --- | --- |
-| **Answer a customer** who asks if you are ready | Check your code and your site, then say what you use, what you will change first and what you do not know yet |
+| **Answer a customer or an auditor** | Save one folder with a report, a table of every place, an inventory and draft answers to official questions: `quantum-check code --audit-pack audit ./my-project`. [More](docs/using.md#make-an-audit-pack) |
 | **Plan your move** to post quantum cryptography | Start with `weak today`, go on with `at risk from quantum`, then sort the `unknown` list with your team |
 | **Make a change** that the report suggests | Run `quantum-check fix nginx`, or the name the report gives you. [All guides](fixes) |
 | **Show the result** to someone who does not read code | Save one page to share: `quantum-check code --html report.html ./my-project`. [More](docs/using.md#make-a-report-to-share) |

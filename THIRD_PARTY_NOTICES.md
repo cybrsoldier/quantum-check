@@ -9,5 +9,6 @@
 | [breml/rootcerts](https://github.com/breml/rootcerts/tree/v0.3.9) | v0.3.9 Mozilla roots package | [BSD 2-Clause](licenses/breml-rootcerts.txt) |
 | Mozilla root certificate data | Embedded public CA certificate data distributed by rootcerts v0.3.9 | [MPL 2.0](licenses/mozilla-root-certificates.txt); source in [rootcerts embedded data](https://github.com/breml/rootcerts/blob/v0.3.9/embedded/data.go) |
 | [CycloneDX specifications](https://github.com/CycloneDX/specification/tree/1.7/schema) | Published 1.7 JSON Schema, including its referenced definitions, shipped verbatim; [pinned SHA-256](cbom/schema/SHA256SUMS) | Apache 2.0 as identified in the schema source. CycloneDX is the OWASP project name. |
+| [Post-quantum questions to ask your vendors](https://www.cyber.gov.au/business-government/secure-design/quantum/post-quantum-questions-to-ask-your-vendors) | The questions of ASD, CISA and NSA, shortened and in our own words, in the audit report | CC BY 4.0 |
 
 Module versions and integrity sums are recorded in [go.mod](go.mod) and [go.sum](go.sum). The parser test module resolved by Go is used in upstream development and absent from the shipped binary.

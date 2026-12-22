@@ -326,11 +326,15 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return commandError(stderr, 3, "supply a 64-character hexadecimal SHA-256 digest to --scope-digest")
 	}
 
+	if err := freePack(output.auditFolder, output.cbomPath, output.sarifPath, output.annotations, output.comment, output.htmlPath, output.picturePath); err != nil {
+		return commandError(stderr, 3, err.Error())
+	}
+
 	argument := flags.Arg(0)
 	if listed.arguments {
 		argument = "."
 	}
-	options.ShowPaths = options.ShowPaths || output.sarifPath != "" || output.annotations != "" || output.comment != ""
+	options.ShowPaths = options.ShowPaths || output.sarifPath != "" || output.annotations != "" || output.comment != "" || output.auditFolder != ""
 	target := "local source tree"
 	if mode == "image" {
 		target = "container image"
@@ -462,6 +466,10 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	if status == 0 {
 		if err := output.save(snapshot, &active.publisher); err != nil {
 			return commandError(stderr, 4, "could not publish the summary; choose a new file in a writable directory")
+		}
+		if err := output.saveAuditPack(snapshot, &active.publisher, stderr); err != nil {
+			// The result is still printed, because a check can take long.
+			status = commandError(stderr, 4, "could not save the audit pack, and nothing of it was left behind; choose a new folder in a writable directory")
 		}
 	}
 	err := report.Write(stdout, snapshot, output.format)

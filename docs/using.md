@@ -3,6 +3,7 @@
 Each part stands alone, so open only the one you need. Every option and its default is in [Settings](settings.md). For pull requests, see [GitHub Action](github-action.md) and [GitLab and Azure Pipelines](other-pipelines.md).
 
 - [Make a report to share](#make-a-report-to-share)
+- [Make an audit pack](#make-an-audit-pack)
 - [See what changed between two checks](#see-what-changed-between-two-checks)
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
@@ -31,6 +32,34 @@ quantum-check web --authorized --html website.html example.com
 The HTML file is for people who do not read code. It says what was checked and what was not, what is weak today, what a large quantum computer could break, which new methods are named, and what to do next. It is one file. It runs no script, loads nothing from the internet, and can be printed or read on a phone. The picture is a small summary with the same counts.
 
 Neither of them gives a grade, because a check of files says nothing certain about the whole system. File names are hidden unless you add `--show-paths`. The subject of a certificate is shown only with `--certificate-names`. A small line at the end names Quantum Check, and `--no-credit` leaves it out.
+
+## Make an audit pack
+
+```sh
+quantum-check code --audit-pack audit-2026-12 ./my-project
+```
+
+This saves one folder for the person who has to show what was checked. It works for a website, an SSH server and a mail server too.
+
+| File | What it holds |
+| --- | --- |
+| `report.html` | The report to read or print |
+| `findings.csv` | Every entry with its place, reason, step and official rule, for a spreadsheet |
+| `result.json` | The whole result, to compare with a later check |
+| `inventory.cdx.json` | The inventory (CBOM) |
+| `checksums.txt` | A checksum of each file, to see if one was changed by accident |
+
+The report says:
+
+- **What to change, in order**, with a date for each kind of work.
+- **Official rules.** What NIST, the IETF, the European Union, the NCSC in the United Kingdom and PCI say about the methods in your code, with the date, a link and the findings that belong to it.
+- **Official questions.** The ASD and AUSCERT lists that buyers send to their suppliers. Where this check has evidence, there is a draft answer and a note on what you have to add. The other questions are listed as yours.
+- **Findings and everything that was seen**, also the methods that are fine to keep, and the places where a person has to look.
+- **What was not checked**: files that could not be read, findings that your team accepted, with their reasons, and what this kind of check can never see.
+
+It never says that you meet a rule. Files alone cannot show that, so a person has to review the report before it goes to anybody. The names of files are in the pack, so look through it first when it leaves your company. Names in certificates are left out unless you add `--certificate-names`.
+
+Keep each pack. With `--baseline audit-2026-12/result.json`, the next one says what is new and what is gone.
 
 ## See what changed between two checks
 

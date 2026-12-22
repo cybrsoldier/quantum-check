@@ -1,0 +1,126 @@
+{{define "refs"}}{{range $i, $one := .}}{{if $i}}, {{end}}<a href="#{{$one}}">{{$one}}</a>{{end}}{{end}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}</title>
+{{template "style"}}
+<style>
+nav{font-size:15px;margin:26px 0 0}nav ol{columns:2;column-gap:40px;margin:0;max-width:44em}nav li{break-inside:avoid}
+h2{scroll-margin-top:12px}h3.list{margin:26px 0 4px}
+.wide{overflow-x:auto;margin:12px 0 0}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:9px 16px 9px 0;border-top:1px solid var(--line)}
+th{font-weight:600;border-top:0;padding-top:0}th:last-child,td:last-child{padding-right:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr{break-inside:avoid}td .soft{display:block;font-size:14px}
+.ref{font-weight:600;color:var(--soft);margin-right:.5em}
+.none{color:var(--soft)}
+.sign{margin-top:14px}.sign div{grid-template-columns:minmax(0,14em) minmax(0,1fr);min-height:46px}
+@media(max-width:600px){nav ol{columns:1}.stack thead{display:none}.stack tr{display:block;border-top:1px solid var(--line);padding:10px 0}.stack td{display:block;border:0;padding:2px 0;text-align:left}.stack td[data-l]::before{content:attr(data-l) ": ";font-weight:600}}
+@media print{nav{display:none}table{font-size:10pt}.wide{overflow:visible}}
+</style>
+</head>
+<body>
+<header><div>
+<p class="name">{{.Title}}</p>
+<h1>{{.Headline}}</h1>
+<p class="facts">{{.Scope}} · {{.Date}} · {{.Tool}}{{if .Revision}} · version {{.Revision}}{{end}}</p>
+{{if .Partial}}<p class="partial">{{.Partial}}</p>{{end}}
+{{if .Figures}}<ul class="figures">{{range .Figures}}
+<li class="{{.Kind}}"><span>{{.Name}}</span><b>{{.Count}}</b><div class="bar" style="width:{{.Width}}%"></div></li>{{end}}
+</ul>{{end}}
+</div></header>
+<main>
+<nav aria-label="Parts of this report"><ol>
+<li><a href="#order">What to change, in order</a></li>
+<li><a href="#rules">Official rules</a></li>
+{{if .Questions}}<li><a href="#questions">Official questions</a></li>{{end}}
+<li><a href="#findings">Findings</a></li>
+{{if .ReadsFiles}}<li><a href="#inventory">Everything that was seen</a></li>{{end}}
+<li><a href="#limits">What was checked, and what was not</a></li>
+<li><a href="#repeat">How to repeat and verify this</a></li>
+</ol></nav>
+
+<h2 id="order">What to change, in order</h2>
+{{if .Work}}<p class="soft">The order is our suggestion. You know which data matters most, so change it where you know better.</p>
+<div class="wide"><table class="stack"><thead><tr><th class="n"></th><th>Work</th><th>When</th><th class="n">Places</th><th>Findings</th></tr></thead><tbody>
+{{range .Work}}<tr><td class="n">{{.Number}}</td><td><b>{{.Name}}</b><span class="soft">{{.Text}}</span><span class="soft">{{.Methods}}</span></td><td data-l="When">{{.When}}.</td><td class="n" data-l="Places">{{.Count}}</td><td data-l="Findings">{{if .Refs}}{{template "refs" .Refs}}{{else}}In the parts below{{end}}</td></tr>
+{{end}}</tbody></table></div>
+{{if .OpenNote}}<p class="soft" style="margin-top:14px">{{.OpenNote}}</p>{{end}}
+{{else}}<p>{{.NoWork}}</p>{{end}}
+{{if .Guides}}<p class="soft" style="margin-top:14px">Guides for the people who make the changes: {{range $i, $one := .Guides}}{{if $i}}, {{end}}<a href="{{$one.Link}}">{{$one.Name}}</a>{{end}}.</p>{{end}}
+
+<h2 id="rules">Official rules</h2>
+<p class="soft">What public bodies say about the methods that this check looks for, in our words. We last read these texts on {{.RulesRead}}. A person has to decide which of them apply to you. No line here says that a rule is met, because files alone cannot show that.</p>
+{{if .Rules}}<div class="wide"><table class="stack"><thead><tr><th>Rule</th><th>Date</th><th>What this check found</th></tr></thead><tbody>
+{{range .Rules}}<tr><td><b>{{.Who}}</b>, <a href="{{.Link}}">{{.Name}}</a>, {{.Where}}<span class="soft">{{.Says}}</span></td><td data-l="Date">{{.When}}</td><td data-l="Found">{{if .Found}}<b>{{.Found}} {{if eq .Found 1}}place{{else}}places{{end}}</b>{{if .Refs}}: {{template "refs" .Refs}}{{end}}{{else if .ToAdd}}{{.ToAdd}}{{end}}{{if .Open}}<span class="soft">{{.Open}} open {{if eq .Open 1}}question{{else}}questions{{end}} could belong here</span>{{end}}</td></tr>
+{{end}}</tbody></table></div>{{end}}
+{{if .Unseen}}<h3 class="list">Looked for, and nothing seen</h3>
+<p class="soft">This holds for the files that were checked, and not for the whole system.</p>
+<dl>{{range .Unseen}}<div><dt>{{.Who}}, <a href="{{.Link}}">{{.Name}}</a></dt><dd>{{.Says}}<br><span class="soft">{{.Part}} · {{.When}}</span></dd></div>{{end}}</dl>{{end}}
+
+{{if .Questions}}<h2 id="questions">Official questions</h2>
+<p class="soft">Buyers and auditors get these lists to ask their suppliers about the move to new cryptography. For some questions this check has evidence. The text is a draft: a person has to review it and add what is missing.</p>
+{{range .Questions}}<h3 class="list"><a href="{{.Link}}">{{.Title}}</a></h3>
+<p class="soft">{{.Publisher}}, {{.Published}}. {{.Terms}}</p>
+<dl>{{range .Answered}}<div><dt>{{.Code}}. {{.Topic}}</dt><dd>{{.Evidence}}<br><span class="soft">Your part: {{.Add}}</span></dd></div>{{end}}
+{{if .Code}}<div><dt>A check of the code can help</dt><dd>{{range .Code}}{{.Code}}. {{.Topic}}<br>{{end}}</dd></div>{{end}}
+{{if .Plan}}<div><dt>Need a plan with dates</dt><dd>{{range .Plan}}{{.Code}}. {{.Topic}}<br>{{end}}<span class="soft">Decide how long your data has to stay private, and which of the dates above apply to you.</span></dd></div>{{end}}
+{{if .Yours}}<div><dt>Only you can answer</dt><dd>{{range .Yours}}{{.Code}}. {{.Topic}}<br>{{end}}</dd></div>{{end}}</dl>
+{{end}}{{end}}
+
+<h2 id="findings">Findings</h2>
+{{if .Connections}}<h3 class="list">What {{if .Mail}}the servers{{else}}the server{{end}} did</h3>
+<dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Protocol}}<br>Connection: {{.Protocol}}.{{end}}{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}</dl>{{end}}
+{{range .Sections}}<h3 class="list {{.Kind}}">{{.Name}}</h3>
+<p class="soft">{{.Text}}</p>
+{{range .Groups}}<div class="group" id="{{.Ref}}"><h3><span class="ref">{{.Ref}}</span>{{.Method}}{{if .Use}} <span>· {{.Use}}</span>{{end}}</h3>
+<p class="soft">{{.Why}}.</p>{{if .Replace}}
+<p>Suggested replacement: {{.Replace}}</p>{{end}}
+<p class="places">{{range .Places}}<span>{{.}}</span> {{end}}</p></div>
+{{end}}{{end}}
+{{if not (or .Sections .Connections)}}<p>There are no findings that count.</p>{{end}}
+{{if .Dates}}<h3 class="list">Certificates and their end dates</h3>
+<dl>{{range .Dates}}<div><dt>{{.Until}}</dt><dd>{{.Where}}{{if .Who}}<br><bdi>{{.Who}}</bdi>{{end}}{{if .Note}}<br>{{.Note}}{{end}}</dd></div>{{end}}</dl>{{end}}
+{{if .Compared}}<h3 class="list">Since the earlier check</h3>
+<p>{{range .Compared}}{{.}} {{end}}</p>{{if .Gone}}<p class="places">{{range .Gone}}<span>{{.}}</span> {{end}}</p>{{end}}{{end}}
+
+{{if .ReadsFiles}}<h2 id="inventory">Everything that was seen</h2>
+<p class="soft">All methods in use, also those that are fine to keep, such as AES. The file findings.csv has the place of each one.</p>
+{{if .Uses}}<div class="wide"><table class="stack"><thead><tr><th>Method</th><th>Used for</th><th>State</th><th class="n">Places</th></tr></thead><tbody>
+{{range .Uses}}<tr><td><b>{{.Method}}</b></td><td data-l="Used for">{{.Use}}</td><td data-l="State">{{.State}}</td><td class="n" data-l="Places">{{.Count}}</td></tr>
+{{end}}</tbody></table></div>{{else if not (or .Open .NamedOnly)}}<p>No cryptography was seen in the files that were checked.</p>{{end}}
+{{if .Fields}}<p class="soft" style="margin-top:14px">{{.Fields}}</p>{{end}}
+{{if .Open}}<h3 class="list">A person has to look here</h3>
+<p class="soft">The code uses a method in these places, and the check cannot say which one. The list of methods is not full without them.</p>
+<dl>{{range .Open}}<div><dt>{{.Count}} × {{.Reason}}</dt><dd class="places">{{range .Places}}<span>{{.}}</span> {{end}}</dd></div>{{end}}</dl>{{end}}
+{{if .NamedOnly}}<p style="margin-top:18px">Only named, in a list or a setting, and not seen in use: {{.NamedOnly}}.</p>{{end}}{{end}}
+
+<h2 id="limits">What was checked, and what was not</h2>
+<ul>{{range .Checked}}<li>{{.}}</li>{{end}}</ul>
+{{if .Gaps}}<h3 class="list">Could not be checked</h3>
+<dl>{{range .Gaps}}<div><dt>{{.Count}} × {{.Reason}}</dt><dd class="places">{{range .Places}}<span>{{.}}</span> {{end}}</dd></div>{{end}}</dl>{{else if not .Limited}}<p>No selected part was left unread.</p>{{end}}
+{{if .Accepted}}<h3 class="list">Accepted by the owners of the code</h3>
+<p class="soft">Somebody marked these as checked, so they do not count. Ask if the reasons still hold.</p>
+<dl>{{range .Accepted}}<div><dt>{{.Method}}</dt><dd><span class="places">{{.Place}}</span><br>{{if .Reason}}{{.Reason}}.{{else}}No reason was given.{{end}} <span class="soft">Marked by {{.How}}{{if .Until}}, until {{.Until}}{{end}}.</span></dd></div>{{end}}</dl>{{end}}
+{{if .Apart}}<h3 class="list">Seen and not counted</h3>
+<ul>{{range .Apart}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<h3 class="list">How far this check can see</h3>
+<p class="soft">It reads what is written in files, or what a server answers in one connection. It does not run your programs, and it does not see hardware, services that you call, or keys that arrive while a program runs. It can miss things in the files that it does read. It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
+<ul class="soft">{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
+
+<h2 id="repeat">How to repeat and verify this</h2>
+<dl>{{range .Facts}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>
+<h3 class="list">Files of this pack</h3>
+<dl>{{range .Files}}<div><dt>{{.Name}}</dt><dd>{{.Holds}}</dd></div>{{end}}</dl>
+<p class="soft" style="margin-top:14px">The checksums show if a file was changed by accident. Somebody who changes a file can change them too, so keep the pack where changes are logged.</p>
+<h3 class="list">Review</h3>
+<p class="soft">Print this page, or copy these lines to where you keep your reviews.</p>
+<dl class="sign"><div><dt>Reviewed by</dt><dd></dd></div><div><dt>Date</dt><dd></dd></div><div><dt>Parts that this check did not cover</dt><dd></dd></div><div><dt>Next check</dt><dd></dd></div></dl>
+{{if .Credit}}<footer>Made with <a href="https://github.com/cybrsoldier/quantum-check">Quantum Check</a>, a free and open source tool from the makers of <a href="https://cybrsoldier.com/quantum/">Cyber Soldier Quantum</a>.</footer>{{end}}
+</main>
+</body>
+</html>
