@@ -28,7 +28,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var version = "0.11.0"
+var version = "0.11.1"
 var revisionPattern = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 

@@ -4,7 +4,7 @@ trigger:
 pool:
   vmImage: ubuntu-latest
 variables:
-  quantumCheckVersion: "0.11.0"
+  quantumCheckVersion: "0.11.1"
   # Add --fail-on-risk to stop a run that has something at risk.
   quantumCheckOptions: "--timeout 5m --allow-unknown"
 steps:

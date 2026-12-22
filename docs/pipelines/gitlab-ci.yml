@@ -2,7 +2,7 @@
 quantum-check:
   image: debian:trixie-slim
   variables:
-    QUANTUM_CHECK_VERSION: "0.11.0"
+    QUANTUM_CHECK_VERSION: "0.11.1"
     # Add --fail-on-risk to stop a pipeline that has something at risk.
     QUANTUM_CHECK_OPTIONS: "--timeout 5m --allow-unknown"
   script:
