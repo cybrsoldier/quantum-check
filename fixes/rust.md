@@ -63,7 +63,9 @@ Then look for these, because they can turn the method off:
 1. TLS 1.2 as the only or the highest version. The new key exchange needs TLS 1.3. In `rustls` it is `with_protocol_versions(&[&rustls::version::TLS12])`, in `reqwest` `tls_version_max` or the older `max_tls_version`, in `native-tls` `max_protocol_version`, in `openssl` `set_max_proto_version` or `SslOptions::NO_TLSV1_3`.
 2. `SslAcceptor::mozilla_intermediate` and `SslAcceptor::mozilla_modern` in `openssl`. Both turn TLS 1.3 off. Take `mozilla_intermediate_v5`. It no longer lets in programs that know only TLS 1.0 or 1.1. `mozilla_modern_v5` lets in only those with TLS 1.3.
 3. A list of your own: `kx_groups` in a `CryptoProvider` of `rustls`, `set_groups_list` or `set_tmp_ecdh` in `openssl`. Remove it. If you need a list, put `X25519MLKEM768` first. An OpenSSL before 3.5 does not know the name and gives an error.
-4. For `openssl` and `native-tls` on Linux, a line with `Groups`, `Curves` or `MaxProtocol` in the settings file of OpenSSL. `openssl version -d` shows its folder. On Red Hat systems, the crypto policy can limit the list too.
+4. For `openssl` and `native-tls` on Linux, a line with `Groups`, `Curves` or `MaxProtocol` in the settings file of OpenSSL. `openssl version -d` shows its folder.
+
+For `openssl` and `native-tls`: on Red Hat 9, AlmaLinux 9 and Rocky Linux 9, the crypto policy of the system leaves the new key exchange out, also with OpenSSL 3.5. `update-crypto-policies --show` tells the policy. As root, set the same one with `:PQ` after it, such as `update-crypto-policies --set DEFAULT:PQ`, and restart the computer. This changes every program that follows the policy.
 
 If your program stands behind nginx or a load balancer, the key exchange with visitors happens there.
 
@@ -147,3 +149,4 @@ Read on 23 December 2026.
 - [openssl: the presets of Mozilla](https://docs.rs/openssl/latest/openssl/ssl/struct.SslAcceptor.html)
 - [OpenSSL: the settings file](https://docs.openssl.org/3.5/man5/config/)
 - [ml-kem](https://docs.rs/ml-kem/latest/ml_kem/)
+- [Red Hat 9: the groups of the crypto policy](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/tests/outputs/DEFAULT-opensslcnf.txt) and [how to change it](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/update-crypto-policies.8.txt)

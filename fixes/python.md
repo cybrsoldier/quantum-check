@@ -9,6 +9,8 @@
 1. `context.set_ecdh_curve(...)`. It allows one curve only. Remove the line. From Python 3.15 on, `context.set_groups("X25519MLKEM768:X25519:P-384:P-256")` takes a list, if you need one.
 2. `context.maximum_version = ssl.TLSVersion.TLSv1_2` or `ssl.PROTOCOL_TLSv1_2`. The new key exchange needs TLS 1.3.
 
+On Red Hat 9, AlmaLinux 9 and Rocky Linux 9, the crypto policy of the system leaves the new key exchange out, also with OpenSSL 3.5. `update-crypto-policies --show` tells the policy. As root, set the same one with `:PQ` after it, such as `update-crypto-policies --set DEFAULT:PQ`, and restart the computer. This changes every program that follows the policy.
+
 Make contexts with `ssl.create_default_context()`, and remove a `minimum_version` of `TLSv1` or `TLSv1_1`.
 
 If your program stands behind nginx, Apache or a load balancer, the key exchange with visitors happens there.
@@ -57,3 +59,4 @@ Read on 20 December 2026.
 - [Python 3.15: what is new in ssl](https://docs.python.org/3/whatsnew/3.15.html)
 - [cryptography: ML-KEM](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mlkem/)
 - [cryptography: changes in each version](https://cryptography.io/en/latest/changelog/)
+- [Red Hat 9: the groups of the crypto policy](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/tests/outputs/DEFAULT-opensslcnf.txt) and [how to change it](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/update-crypto-policies.8.txt), read on 23 December 2026
