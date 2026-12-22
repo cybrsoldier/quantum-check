@@ -14,12 +14,10 @@ grep -q "^      \"version\": \"$version\",$" .claude-plugin/marketplace.json || 
   echo "Set the version to \"$version\" in .claude-plugin/marketplace.json first." >&2
   exit 1
 }
-for file in docs/mcp.md; do
-  grep -q "cybrsoldier/quantum-check#v$version " "$file" || {
-    echo "Set the version of the skill to \"$version\" in $file first." >&2
-    exit 1
-  }
-done
+grep -q "cybrsoldier/quantum-check#v$version " docs/mcp.md || {
+  echo "Set the version of the skill to \"$version\" in docs/mcp.md first." >&2
+  exit 1
+}
 for file in README.md docs/github-action.md; do
   if grep "uses: cybrsoldier/quantum-check@v" "$file" | grep -qv "@v$version$"; then
     echo "Set the version of the action to \"$version\" in $file first." >&2
