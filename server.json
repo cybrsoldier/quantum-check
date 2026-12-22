@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.cybrsoldier/quantum-check",
+  "title": "Quantum Check",
+  "description": "Finds cryptography in your code that quantum computers could break. Runs on your computer.",
+  "version": "0.11.0",
+  "websiteUrl": "https://cybrsoldier.com/quantum/",
+  "repository": {
+    "url": "https://github.com/cybrsoldier/quantum-check",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/cybrsoldier/quantum-check:0.11.0",
+      "runtimeHint": "docker",
+      "transport": { "type": "stdio" },
+      "runtimeArguments": [
+        { "type": "named", "name": "--network", "value": "none" },
+        {
+          "type": "named",
+          "name": "--mount",
+          "value": "type=bind,src={folder},dst=/src,readonly",
+          "variables": {
+            "folder": {
+              "description": "The folder with your code. It can only be read.",
+              "format": "filepath",
+              "isRequired": true
+            }
+          }
+        }
+      ],
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

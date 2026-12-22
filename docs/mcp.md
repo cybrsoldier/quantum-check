@@ -33,6 +33,27 @@ Visual Studio Code reads `.vscode/mcp.json`, where the list is named `servers`:
 
 Other tools have a command to add a server. Give them `quantum-check mcp` as the command. If the tool cannot find the program, write its full path, as `which quantum-check` or `where quantum-check` prints it.
 
+### With Docker, without installing the program
+
+Put the full path of your project in place of `/path/to/project`. The container can only read that folder, and it has no network:
+
+```json
+{
+  "mcpServers": {
+    "quantum-check": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm", "--network", "none",
+        "--mount", "type=bind,src=/path/to/project,dst=/src,readonly",
+        "ghcr.io/cybrsoldier/quantum-check", "mcp"
+      ]
+    }
+  }
+}
+```
+
+The container does not see the other folders of your computer, so the path of the project there is `.`, and your tool has to use that one.
+
 ## What the tool can do
 
 | Tool | What it does | Like the command |

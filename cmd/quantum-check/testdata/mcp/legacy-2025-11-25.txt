@@ -17,7 +17,7 @@
 > {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":"missing","unknown":true}}}
 < {"jsonrpc":"2.0","id":8,"result":{"content":[{"type":"text","text":"there is no argument unknown"}],"isError":true}}
 > {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"scan_folder","arguments":{"path":"fails"}}}
-< {"jsonrpc":"2.0","id":9,"result":{"content":[{"type":"text","text":"cannot read fails; choose a readable directory\na note before it"}],"isError":true}}
+< {"jsonrpc":"2.0","id":9,"result":{"content":[{"type":"text","text":"cannot read fails; choose a readable directory. There is nothing with this path where the server runs. Try \".\" for the folder that it started in: in a container that is the folder with the code\na note before it"}],"isError":true}}
 > {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"compare_inventories","arguments":{"old":"old.json","new":"new.json"}}}
 < {"jsonrpc":"2.0","id":10,"result":{"content":[{"type":"text","text":"ran: diff --format json -- old.json new.json"}],"isError":false}}
 > {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"get_fix_guide","arguments":{"name":"no-such-guide"}}}
@@ -40,4 +40,4 @@
 > {"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"check_p256","arguments":{"path":".","include_tests":true,"timeout":"2m"}}}
 < {"jsonrpc":"2.0","id":41,"result":{"content":[{"type":"text","text":"ran: p256 --format json --show-paths --include-tests --timeout 2m -- ."}],"isError":false}}
 > {"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"check_p256","arguments":{"path":"www.example.com"}}}
-< {"jsonrpc":"2.0","id":42,"result":{"content":[{"type":"text","text":"there is no folder or file with this path"}],"isError":true}}
+< {"jsonrpc":"2.0","id":42,"result":{"content":[{"type":"text","text":"there is no folder or file with this path. There is nothing with this path where the server runs. Try \".\" for the folder that it started in: in a container that is the folder with the code"}],"isError":true}}
