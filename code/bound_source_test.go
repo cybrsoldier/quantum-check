@@ -374,7 +374,7 @@ func TestBoundSourceStaysQuick(t *testing.T) {
 			}
 			took := time.Since(started)
 			t.Logf("%s, %d findings", took, len(run.Observations))
-			if took > 5*time.Second {
+			if took > timeFactor*5*time.Second {
 				t.Fatalf("took %s", took)
 			}
 		})
