@@ -27,6 +27,10 @@ var shareText string
 //go:embed style.html
 var styleText string
 
+// Style is the template "style", for a page of another package that should look
+// the same.
+func Style() string { return styleText }
+
 //go:embed picture.svg
 var pictureText string
 
@@ -177,6 +181,8 @@ func shareOf(run *engine.Run, credit bool) shared {
 	}
 	if run.Mode == "image" {
 		out.Title, out.Scope = "Cryptography in this container image", "The files of a container image"
+	} else if run.Mode == "program" {
+		out.Title, out.Scope = "Cryptography in this software", "Compiled programs and the files that come with them"
 	} else if run.Mode != "code" {
 		out.Title, out.Scope = "Cryptography of "+run.Target, run.Target
 	}

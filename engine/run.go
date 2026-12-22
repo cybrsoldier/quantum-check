@@ -401,6 +401,15 @@ func Locator(path string, showPaths bool) string {
 	return "file-" + hex.EncodeToString(digest[:8])
 }
 
+// LocatorIn is the locator of a source file that a compiled program names. The
+// file is not there, so a folder such as cmd/secret in its name hides nothing.
+func LocatorIn(program, file string, showPaths bool) string {
+	if showPaths && shownPath(file) && !SensitiveName(program) {
+		return file
+	}
+	return Locator(file, false)
+}
+
 var hiddenPath = regexp.MustCompile(`^file-[0-9a-f]{16}$`)
 
 // HiddenLocator says if a locator stands for a name that is not shown.

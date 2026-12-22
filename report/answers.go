@@ -79,7 +79,7 @@ var listTerms = map[string]string{
 // SSH checks have none, because the lists were not matched to them.
 func questionPages(run *engine.Run, facts evidence) ([]questionPage, error) {
 	mode := run.Mode
-	if mode == "image" {
+	if readsFiles(mode) {
 		mode = "code"
 	}
 	var file questionList
@@ -157,7 +157,7 @@ func evidenceOf(run *engine.Run) evidence {
 		}
 		out.places++
 		out.methods = addName(out.methods, item.Algorithm)
-		if item.Algorithm != "" && (strings.HasSuffix(item.Source, "_source") || item.Source == "javascript") {
+		if item.Algorithm != "" && engine.InCode(item) {
 			out.calls++
 		}
 		if slices.Contains(item.Risks, engine.WeakToday) {
@@ -266,6 +266,9 @@ func (e evidence) answer(question, mode string) (found, add string) {
 		return many(count, "place "+one, "places "+more) + " with a method that a large quantum computer could break." + rest + look
 	}
 	unread := "Add what this check does not read, such as compiled programs, hardware and the services that you call."
+	if mode == "program" {
+		unread = "Add what this check does not see, such as names that the program puts together while it runs, hardware and the services that it calls."
+	}
 	switch question {
 	case "asd-2026 q01":
 		return seen + " The file findings.csv has every entry with its place.", unread

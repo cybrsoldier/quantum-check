@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/cybrsoldier/quantum-check/methods"
 )
 
 // An answer is one line of a file that has to do with cryptography, or that
@@ -99,7 +101,7 @@ func (a answer) size() []string {
 }
 
 func (a answer) sizedBy(text string) bool {
-	return len(a.size()) != 0 && !slices.ContainsFunc(a.size(), func(size string) bool { return !saysSize(text, a.Method, size) })
+	return len(a.size()) != 0 && !slices.ContainsFunc(a.size(), func(size string) bool { return !methods.SaysSize(text, a.Method, size) })
 }
 
 type spot struct {
@@ -216,18 +218,18 @@ func judge(answers []answer, reports []report, neutral map[spot]bool) ([]result,
 func fits(one report, row answer) bool {
 	switch {
 	case row.Kind == "library":
-		return sameLibrary(one.Name, row.Code) || row.Method != "" && says(one.Name, row.Method)
+		return sameLibrary(one.Name, row.Code) || row.Method != "" && methods.Says(one.Name, row.Method)
 	case row.Method == "":
 		return one.open()
 	}
-	return says(one.Name, row.Method)
+	return methods.Says(one.Name, row.Method)
 }
 
 // sameLibrary compares the name of a library with its line. Of "group:artifact"
 // some files have two lines.
 func sameLibrary(name, code string) bool {
-	name = plain(name[strings.LastIndex(name, ":")+1:])
-	return len(name) > 2 && strings.Contains(plain(code), name)
+	name = methods.Plain(name[strings.LastIndex(name, ":")+1:])
+	return len(name) > 2 && strings.Contains(methods.Plain(code), name)
 }
 
 // inFile says if a report that names a file and no line can be about an
@@ -235,7 +237,7 @@ func sameLibrary(name, code string) bool {
 func inFile(one report, row answer) bool {
 	switch row.Kind {
 	case "material":
-		return one.open() || says(one.Name, row.Method)
+		return one.open() || methods.Says(one.Name, row.Method)
 	case "library":
 		return sameLibrary(one.Name, row.Code)
 	}
@@ -245,15 +247,15 @@ func inFile(one report, row answer) bool {
 // open says if the tool names no method that we know. The name of a protocol,
 // such as SSH, does not say how a key or a signature is made.
 func (r report) open() bool {
-	return !slices.ContainsFunc(spelling, func(one form) bool {
-		return !slices.Contains([]string{"TLS", "SSH", "PGP", "JWT"}, one.method) && says(r.Name, one.method)
+	return !slices.ContainsFunc(methods.Names, func(one string) bool {
+		return !slices.Contains([]string{"TLS", "SSH", "PGP", "JWT"}, one) && methods.Says(r.Name, one)
 	})
 }
 
 // family says if a tool gives only the family of a method. X25519 is a method
 // with an elliptic curve too, so that name is not wrong, only less exact.
 func family(name, method string) bool {
-	return slices.Contains([]string{"X25519", "X448", "Ed25519", "Ed448"}, method) && slices.Contains([]string{"ecc", "ec", "ecdh", "xdh", "eddsa", "ellipticcurve"}, plain(name))
+	return slices.Contains([]string{"X25519", "X448", "Ed25519", "Ed448"}, method) && slices.Contains([]string{"ecc", "ec", "ecdh", "xdh", "eddsa", "ellipticcurve"}, methods.Plain(name))
 }
 
 // beside says if a report is about a part of an answer that has no row of its
@@ -261,8 +263,8 @@ func family(name, method string) bool {
 func beside(one report, answers []answer, rows []int) bool {
 	return slices.ContainsFunc(rows, func(number int) bool {
 		row := answers[number]
-		return row.Kind != trap && slices.ContainsFunc(spelling, func(other form) bool {
-			return says(row.Detail+" "+row.Note, other.method) && says(one.Name, other.method)
+		return row.Kind != trap && slices.ContainsFunc(methods.Names, func(other string) bool {
+			return methods.Says(row.Detail+" "+row.Note, other) && methods.Says(one.Name, other)
 		})
 	})
 }

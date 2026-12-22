@@ -38,8 +38,10 @@ Other tools have a command to add a server. Give them `quantum-check mcp` as the
 | Tool | What it does | Like the command |
 | --- | --- | --- |
 | `scan_folder` | Checks a folder and gives the JSON report, with the file and line of each finding | `quantum-check code --format json --show-paths` |
+| `scan_program` | Looks into software without its source code, such as a `.jar` file or a program | `quantum-check program --format json --show-paths` |
 | `explain_finding` | Says what one finding means, why it matters and what to do next | The report and its next steps |
 | `compare_inventories` | Compares two JSON reports or two CycloneDX inventories | `quantum-check diff --format json` |
+| `join_supplier_lists` | Joins the lists of several suppliers and says what to ask them | `quantum-check merge --format json` |
 | `get_fix_guide` | Gives the guide that a finding names, or the list of guides | `quantum-check fix --for-ai` |
 
 `scan_folder` can also count test and copied library folders, use [rule files](rules.md), compare with a [baseline](using.md#stop-only-on-new-problems-baseline) and take more time, as the command can. A path that is not absolute is read from the folder that the tool started the server in.

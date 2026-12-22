@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Cryptography in our software</title>
+{{template "style"}}
+<style>
+.wide{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-top:1px solid var(--line);padding:9px 16px 9px 0;text-align:left;vertical-align:top;min-width:6.5em}
+thead th{border-top:0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+td{font-variant-numeric:tabular-nums}tbody th{font-weight:600}tbody th span{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+.none{color:var(--soft)}
+</style>
+</head>
+<body>
+<header><div>
+<p class="name">Cryptography in our software</p>
+<h1>{{.Headline}}</h1>
+<p class="facts">{{.Date}} · {{.Tool}}</p>
+{{range .Joined.Notes}}<p class="partial">{{.}}</p>{{end}}
+</div></header>
+<main>
+<h2>The lists</h2>
+<dl>{{range .Joined.Sources}}<div><dt><bdi>{{.Name}}</bdi></dt><dd>{{range $i, $one := .Facts}}{{if $i}} · {{end}}<bdi>{{$one}}</bdi>{{end}}</dd></div>{{end}}</dl>
+{{range .Groups}}<h2 class="{{.Kind}}">{{.Title}}</h2>
+<p class="soft">{{.Text}}</p>
+{{if $.Columns}}<div class="wide" tabindex="0" role="region" aria-label="{{.Title}}"><table><thead><tr><th scope="col">Method</th>{{range $.Columns}}<th scope="col"><bdi>{{.}}</bdi></th>{{end}}</tr></thead><tbody>
+{{range .Rows}}<tr><th scope="row"><bdi>{{.Name}}</bdi>{{if .Sizes}}<span>{{.Sizes}}</span>{{end}}</th>{{range .Cells}}<td{{if not .}} class="none"{{end}}>{{if .}}{{.}}{{else}}not listed{{end}}</td>{{end}}</tr>
+{{end}}</tbody></table></div>{{else}}<dl>{{range .Rows}}<div><dt><bdi>{{.Name}}</bdi>{{if .Sizes}} <span class="soft">{{.Sizes}}</span>{{end}}</dt><dd><bdi>{{.Where}}</bdi></dd></div>{{end}}</dl>{{end}}
+{{end}}
+{{if .Joined.Shared}}<h2>Libraries with cryptography</h2>
+<p class="soft">Having a library does not show which of its methods are used.</p>
+<dl>{{range .Joined.Shared}}<div><dt><bdi>{{.Title}}</bdi></dt><dd>{{range $i, $one := .In}}{{if $i}}, {{end}}<bdi>{{$one}}</bdi>{{end}}</dd></div>{{end}}</dl>{{end}}
+{{if .Dates}}<h2>Certificates and their end dates</h2>
+<dl>{{range .Dates}}<div><dt>{{.Until}}</dt><dd><bdi>{{.Name}}</bdi><br><bdi>{{.Source}}</bdi></dd></div>{{end}}</dl>{{end}}
+{{if .Asks}}<h2>What to ask your suppliers, and your own team</h2>
+<p class="soft">Each question comes from what a list says or leaves out.</p>
+{{range .Asks}}<div class="group"><h3><bdi>{{.Name}}</bdi></h3><ul>{{range .Ask}}<li>{{.}}</li>{{end}}</ul></div>
+{{end}}{{end}}
+<h2>How far this list can see</h2>
+<p class="soft">It repeats what the lists say. Nobody checked here if they are complete or true. A method that is not listed can still be in the software.</p>
+{{if .Credit}}<footer>Made with <a href="https://github.com/cybrsoldier/quantum-check">Quantum Check</a>, a free and open source tool from the makers of <a href="https://cybrsoldier.com/quantum/">Cyber Soldier Quantum</a>.</footer>{{end}}
+</main>
+</body>
+</html>

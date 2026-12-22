@@ -28,10 +28,12 @@ quantum-check code ./my-project
 ```
 
 - **Reads your code** in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP
+- **Looks into software without its source code:** Java archives, .NET libraries, and programs written in Go, C, C++ and Rust
 - **Reads what is around it:** dependency files, certificates, keys, server settings, Terraform, Kubernetes and Helm files, and container images
 - **Checks your website, SSH server and mail servers** for post quantum key exchange with ML-KEM
 - **Gives the file, the line and a next step** for what it finds, with guides for common changes
 - **Writes a CBOM** (cryptography bill of materials) in the CycloneDX 1.7 format, SARIF and JSON reports, and one HTML report to share
+- **Joins the lists of your suppliers** with your own, from any tool that writes CycloneDX or SPDX, and says what to ask them
 - **Runs where you work:** GitHub Action, GitLab, Azure Pipelines, pre-commit, Visual Studio Code and [AI coding tools](docs/mcp.md). It can warn only about what is new
 
 ## What it is, in one minute
@@ -208,6 +210,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |
 | **Cloud and Kubernetes** | Keys and TLS settings in Terraform, Kubernetes and Helm files. A value that comes from a variable is `unknown` |
 | **Container images** | The files inside an image that you saved with `docker save`. Nothing in it is run |
+| **Compiled programs** | The calls to known libraries in `.jar`, `.war` and `.class` files, .NET libraries and programs, and Go programs. For programs in C, C++ and Rust, the functions they take from OpenSSL and others, and the libraries they hold. Nothing is run |
 | **Websites** | Key exchange, TLS version, and the certificate with its chain and last day, on port 443 |
 | **SSH servers** | The key exchanges, host keys and old ciphers that the server offers. The check ends before any sign in |
 | **Mail servers** | The encryption of every server that receives mail for a domain. No mail is sent |
@@ -224,6 +227,8 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | You want to | Do this |
 | --- | --- |
 | **Answer a customer or an auditor** | Save one folder with a report, a table of every place, an inventory and draft answers to official questions: `quantum-check code --audit-pack audit ./my-project`. [More](docs/using.md#make-an-audit-pack) |
+| **Check software you bought** or only have as a program | Give the file or its folder: `quantum-check program --show-paths app.jar`. [More](docs/using.md#check-software-without-its-source-code) |
+| **Make one list** of what you and your suppliers use | Put the lists in a folder: `quantum-check merge --html all.html lists`. [More](docs/using.md#join-the-lists-of-your-suppliers) |
 | **Plan your move** to post quantum cryptography | Start with `weak today`, go on with `at risk from quantum`, then sort the `unknown` list with your team |
 | **Make a change** that the report suggests | Run `quantum-check fix nginx`, or the name the report gives you. [All guides](fixes) |
 | **Show the result** to someone who does not read code | Save one page to share: `quantum-check code --html report.html ./my-project`. [More](docs/using.md#make-a-report-to-share) |
@@ -328,6 +333,7 @@ We checked it on 24 well known open source projects, 12 of them for version 0.9.
 We would rather say clearly what it cannot tell you than have you find out later:
 
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find. [How accurate it is](docs/accuracy.md) shows what it found and missed in 24 open source projects.
+- **A compiled program shows less than its source code.** Names that are put together while it runs, scrambled code and native code made from Java or .NET are not visible. [What it can see](docs/using.md#check-software-without-its-source-code)
 - **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. In Java it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.

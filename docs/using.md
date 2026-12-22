@@ -14,6 +14,8 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Save a SARIF file for other tools](#save-a-sarif-file-for-other-tools)
 - [Stop only on new problems (baseline)](#stop-only-on-new-problems-baseline)
 - [Mark a finding you have checked](#mark-a-finding-you-have-checked)
+- [Check software without its source code](#check-software-without-its-source-code)
+- [Join the lists of your suppliers](#join-the-lists-of-your-suppliers)
 - [Use it with Docker](#use-it-with-docker)
 - [Check an SSH server](#check-an-ssh-server)
 - [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
@@ -208,6 +210,63 @@ A pattern without a slash matches a name anywhere. A pattern that ends with a sl
 
 A marked finding is never hidden. It is listed under **not counted** with its reason, and the JSON report gives `"ignored": true`.
 
+## Check software without its source code
+
+Much of the software in a company was bought, or only the finished program is left. This looks into it:
+
+```sh
+quantum-check program --show-paths app.jar
+quantum-check program --show-paths --html report.html ./server
+quantum-check image --programs --show-paths shop.tar
+```
+
+Give it one file or a folder. Nothing is started and nothing is unpacked to your disk. All reports work as for source code, also `--audit-pack`, `--cbom` and `--rules`.
+
+| Kind of program | What it shows |
+| --- | --- |
+| Java: `.jar`, `.war`, `.ear`, `.aar` and `.class`, also for Kotlin and Scala | Each call with its source file and line, as in `app.jar/com/acme/Keys.java:13`. Archives in archives are opened too |
+| .NET: libraries and programs | Each method with its class, as in `Acme.dll/Acme/Billing/Keys.cs`. A .NET program does not hold line numbers |
+| Go, also without its symbols | Each call with its source file and line, and the version of each library |
+| C, C++, Rust and others for Windows, Mac and Linux | The functions it takes from OpenSSL, Windows and other libraries, and the version of a library that is part of it. No lines |
+| `.whl`, `.nupkg` and `.zip` files | The source code, programs and settings in them |
+
+What to know about the result:
+
+- A compiled program shows less than its source code. In our samples most calls were found, but names that are put together while the program runs are not visible, and neither are calls by reflection.
+- These are not read yet: code that was scrambled or packed, native code made ahead of time from Java or .NET, .NET programs in one single file, Android DEX files and compiled Python.
+- A program that brings its own cryptography, as many in Rust do, shows its libraries and some known tables, such as those of AES and SHA-256. It does not show where they are used.
+- A key size is only given when it is certain. When it can change while the program runs, the finding has no size.
+- A library that is a file of its own often does not say its version. OpenSSL says its main number, such as 3.
+- Files with a password inside an archive are not read. The other files are, and the report names the gap.
+- `--timeout` and `--max-file-bytes` also hold for a program that was made to use up time or memory. What is left out is a gap in the report.
+- Libraries that were copied into the software are listed and do not count. `--include-vendored` counts them.
+- Read the license of bought software first. Some do not allow you to look inside.
+
+## Join the lists of your suppliers
+
+You can ask suppliers for a list of the cryptography in their software, a CBOM. Some send one, some send only a list of libraries (SBOM), and each tool writes it in its own way. This makes one list of all of them and your own reports:
+
+```sh
+quantum-check merge --html all.html --csv all.csv --cbom all.cdx.json lists
+```
+
+`lists` is a folder with JSON files. You can also name the files one by one. The name of a file is the name of its supplier, so `Harbor Mail.cdx.json` is Harbor Mail. To give another name, write `"Harbor Mail=list.json"`.
+
+It reads JSON reports of this tool, CycloneDX lists from any tool, and SPDX lists. All of them have to be JSON.
+
+The result says:
+
+- **Which method is in which software**, in one spelling. `SHA256withRSA` in one list and `RSA-2048` in another are both RSA. What is weak today and what a quantum computer could break comes first.
+- **Which libraries with cryptography** the lists name, with their versions.
+- **When certificates end.**
+- **What to ask each supplier**, because the list leaves it out: key sizes, a date, places in the software, or the methods, when it only names libraries.
+
+`--cbom` saves the entries of all lists in one CycloneDX file, below an entry for each supplier. Test code and examples in reports of this tool are left out, because customers do not get them. `--csv` saves a table for a spreadsheet.
+
+A list that cannot be read is named in the result, the others are joined, and the exit code is 2. That is also so for a file in the folder that was cut off or that is a list in another form than JSON, such as `.cdx.xml` or `.spdx`. Other JSON files in the folder, such as `package.json`, are only named.
+
+The result repeats what the lists say. Nobody checks if they are complete or true. To check a supplier's software yourself, [look into the program](#check-software-without-its-source-code).
+
 ## Use it with Docker
 
 This checks the folder you are in. The container can only read it, and it has no network:
@@ -274,7 +333,7 @@ What to know about the result:
 - Findings in folders of the system and of installed packages are listed and do not count. `--include-vendored` counts them.
 - The certificate authorities that the system trusts are one line with their number. `--list-authorities` lists each one.
 - A `.quantum-check-ignore` file inside the image is not used, because the image can come from somebody else.
-- Compiled programs and Java archives (`.jar`) are not opened.
+- Compiled programs and Java archives (`.jar`) are opened only with `--programs`. This takes more time and memory. [What it can see in them](#check-software-without-its-source-code)
 - Layers packed with zstd and the package database of RPM, as in Red Hat and Fedora, cannot be read. The report names them as gaps.
 - If the file holds several images, the first one is checked. Choose another with `--select linux/arm64` or its name.
 

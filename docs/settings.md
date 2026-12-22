@@ -52,6 +52,29 @@ These belong to `quantum-check diff`:
 | `--format` | `text` | `json` prints the same result for a computer to read. |
 | `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
 
+These belong to `quantum-check merge`:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--format` | `text` | `json` prints the same result for a computer to read. |
+| `--html` | Off | Save a report to share as one new HTML file. |
+| `--cbom` | Off | Save all entries of all lists as one new CycloneDX 1.7 file. A list that does not follow the standard is in it as it is, and a note names it. |
+| `--csv` | Off | Save one row for each method, library and certificate of each list as a new file for a spreadsheet. |
+| `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML report. |
+
+## Checks of compiled programs
+
+`quantum-check program` takes the settings of a local code check, and these. Some defaults are larger, because programs are larger than source code. Reaching a limit leaves a gap in the report, and the check goes on with what was read.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--max-program-bytes` | 512 MiB | Bytes of one program. Packed files that are in each other share it, because they are in memory together. Zero selects the default. |
+| `--timeout` | 10 minutes | Overall time of the check. |
+| `--max-entries` | 1,000,000 | Entries examined, with those in packed files. |
+| `--max-total-bytes` | 8 GiB | Bytes read across the check. |
+| `--max-depth` | 100 | Folder depth, with that in packed files. |
+| `--max-findings` | 100,000 | Observations kept in the report. |
+
 ## Image checks
 
 `quantum-check image` takes the settings of a local code check, and these. Some defaults are larger, because an image holds a whole system. Reaching a limit leaves a gap in the report, and the check goes on with what was read.
@@ -62,9 +85,11 @@ These belong to `quantum-check diff`:
 | `--max-image-entries` | 1,000,000 | Files, folders and links in all layers together. Zero selects the default. |
 | `--select` | The first image | The name, tag or platform of the image to check, such as `shop:1` or `linux/arm64`, when the file holds several. |
 | `--list-authorities` | Off | List every certificate authority that the system trusts. Without it the report gives only their number and methods. |
+| `--programs` | Off | Also look into compiled programs and Java archives in the image. |
+| `--max-program-bytes` | 512 MiB | Bytes of one program, with `--programs`. Zero selects the default. |
 | `--timeout` | 10 minutes | Overall time of the check. Layers are read twice. |
 | `--max-entries` | 1,000,000 | Entries examined in the joined image. |
-| `--max-total-bytes` | 512 MiB | Bytes of all files that are kept in memory to be checked. Files that nothing is looked for in are not kept. |
+| `--max-total-bytes` | 512 MiB, or 4 GiB with `--programs` | Bytes of all files that are kept in memory to be checked. Files that nothing is looked for in are not kept. |
 | `--max-depth` | 100 | Folder depth in the image. |
 | `--max-findings` | 100,000 | Observations kept in the report. |
 
@@ -131,13 +156,14 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | `risks` | For `at_risk`: `weak_today`, `quantum` or both |
 | `variant` | A close relative of the named method, such as `SHA-384` for SHA-512 code, or `pre-hash` for that form of ML-DSA |
 | `through` | The place of the library call, when the code gives the method to a helper function of its own, as in `Keys.java:12`. Java only |
+| `source` | How it was found, such as `java_source`. In compiled programs `java_program`, `dotnet_program`, `go_program` or `native_program` |
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
 | `protocol_version` | Such as `1.2` or `SSL 3.0` |
 | `key_fingerprint_sha256`, `file_extension` | For a certificate: the SHA-256 of its public key, and the ending of its file |
 | `offered_names` | The names of the method in the list of an SSH server |
 | `certificate_subject`, `certificate_issuer` | Only with `--certificate-names` |
 | `rule_source` | The name of the rule file that found it, when it was found by `--rules` and not by a rule of Quantum Check |
-| `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed` |
+| `package`, `version`, `relation` | In an image, a cryptographic library of the system with the relation `installed`. In a compiled program, a library that is part of it with `included`, one that it loads when it starts with `loaded`, and one that it only names with `named` |
 | `fix` | The name of a guide for `quantum-check fix` |
 
 The JSON report of a code or image check ends with `totals`, and the text report has the same numbers in the line `Found`. Each finding is in one of them:

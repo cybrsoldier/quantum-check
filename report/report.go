@@ -168,7 +168,7 @@ func totalWords(totals engine.Totals) string {
 }
 
 // readsFiles says if a kind of check reads files and lists findings.
-func readsFiles(mode string) bool { return mode == "code" || mode == "image" }
+func readsFiles(mode string) bool { return mode == "code" || mode == "image" || mode == "program" }
 
 func writeGaps(output *bytes.Buffer, run *engine.Run) {
 	for _, gap := range run.Coverage.Skipped {

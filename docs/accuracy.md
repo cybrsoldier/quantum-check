@@ -45,6 +45,15 @@ For the other 14 calls the report says that a person has to look there, because 
 - The program in [the accuracy folder](../accuracy) is stricter, because one report counts there only once. With it the new version shows 39 of the 51 calls and 9 of the 37 later steps.
 - On the 12 projects and 16 others, every line that 0.10.0 reported is still reported with the same method.
 
+## Compiled programs, after version 0.10.0
+
+We compiled those files of [the accuracy folder](../accuracy) that need no other library: 28 findings in Go, 8 in Java and 14 in C#. Then we checked the finished programs and compared the result with a check of the source code.
+
+- The check of the programs showed 49 of the 50 findings. The missing one is a setting for TLS in Go, which is only a number in the finished program.
+- In C# a program holds no lines, so there we compared the class and the method only.
+- This says how much is lost by looking at the program and not at its source code. It does not say how much both of them miss, and the numbers above do.
+- It is a small sample of small programs.
+
 ## Second check, version 0.9.0
 
 A version just before the release reported 1,346 findings, 662 of them in tests and examples.

@@ -1,0 +1,148 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.6",
+ "version": 1,
+ "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+ "metadata": {
+  "timestamp": "2026-10-02T09:00:00Z",
+  "tools": {
+   "services": [
+    {
+     "name": "Other Scanner",
+     "version": "2.1"
+    }
+   ]
+  },
+  "component": {
+   "type": "application",
+   "bom-ref": "app",
+   "name": "northwind-pay",
+   "version": "7.4"
+  }
+ },
+ "components": [
+  {
+   "type": "cryptographic-asset",
+   "bom-ref": "a1",
+   "name": "SHA256withRSA",
+   "evidence": {
+    "occurrences": [
+     {
+      "location": "src/Pay.java",
+      "line": 40,
+      "offset": 3,
+      "additionalContext": "x"
+     }
+    ]
+   },
+   "cryptoProperties": {
+    "assetType": "algorithm",
+    "algorithmProperties": {
+     "primitive": "signature",
+     "parameterSetIdentifier": "2048"
+    }
+   }
+  },
+  {
+   "type": "cryptographic-asset",
+   "bom-ref": "a2",
+   "name": "AES128-CBC-PKCS5",
+   "evidence": {
+    "occurrences": [
+     {
+      "location": "src/Box.java",
+      "line": 9
+     }
+    ]
+   },
+   "cryptoProperties": {
+    "assetType": "algorithm",
+    "algorithmProperties": {
+     "primitive": "block-cipher",
+     "parameterSetIdentifier": "128",
+     "mode": "cbc"
+    }
+   }
+  },
+  {
+   "type": "cryptographic-asset",
+   "bom-ref": "a3",
+   "name": "MD5",
+   "evidence": {
+    "occurrences": [
+     {
+      "location": "src/Etag.java",
+      "line": 12
+     }
+    ]
+   },
+   "cryptoProperties": {
+    "assetType": "algorithm",
+    "algorithmProperties": {
+     "primitive": "hash"
+    }
+   }
+  },
+  {
+   "type": "cryptographic-asset",
+   "bom-ref": "k1",
+   "name": "RSA-2048 key",
+   "cryptoProperties": {
+    "assetType": "related-crypto-material",
+    "relatedCryptoMaterialProperties": {
+     "type": "public-key",
+     "size": 2048,
+     "algorithmRef": "a1"
+    }
+   }
+  },
+  {
+   "type": "cryptographic-asset",
+   "bom-ref": "c1",
+   "name": "pay.example",
+   "cryptoProperties": {
+    "assetType": "certificate",
+    "certificateProperties": {
+     "subjectName": "CN=pay.example",
+     "notValidAfter": "2027-03-01T00:00:00Z",
+     "signatureAlgorithmRef": "a1"
+    }
+   }
+  },
+  {
+   "type": "cryptographic-asset",
+   "bom-ref": "p1",
+   "name": "TLS",
+   "cryptoProperties": {
+    "assetType": "protocol",
+    "protocolProperties": {
+     "type": "tls",
+     "version": "1.2",
+     "cipherSuites": [
+      {
+       "name": "TLS_RSA",
+       "algorithms": [
+        "a1",
+        "a2"
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "dependencies": [
+  {
+   "ref": "app",
+   "dependsOn": [
+    "a1"
+   ]
+  },
+  {
+   "ref": "a1",
+   "dependsOn": [
+    "a3"
+   ]
+  }
+ ]
+}

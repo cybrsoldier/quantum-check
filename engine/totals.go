@@ -8,13 +8,18 @@ import "strings"
 // is used is not mixed up with one that is only named. Each finding is in one
 // of them.
 type Totals struct {
-	Calls      int `json:"used_in_code"`          // Calls in source code that count.
+	Calls      int `json:"used_in_code"`          // Calls in source code and in compiled programs that count.
 	Files      int `json:"in_files_and_settings"` // Certificates, keys, server and cloud settings.
-	Libraries  int `json:"libraries"`             // Entries of dependency files, and packages in an image.
+	Libraries  int `json:"libraries"`             // Entries of dependency files, packages in an image and libraries in a program.
 	Named      int `json:"only_named"`            // With --count-names they count too.
 	Inventory  int `json:"for_the_inventory"`
 	Open       int `json:"method_not_in_code"` // Calls whose key or whose value says the method.
 	NotCounted int `json:"not_counted"`        // In tests, examples and copied libraries, or ignored.
+}
+
+// InCode says if a finding is a call, in source code or in a compiled program.
+func InCode(item Observation) bool {
+	return strings.HasSuffix(item.Source, "_source") || strings.HasSuffix(item.Source, "_program") || item.Source == "javascript"
 }
 
 // Totals counts the findings of a check of files.
@@ -33,7 +38,7 @@ func (r *Run) Totals() Totals {
 			out.NotCounted++
 		case item.Package != "":
 			out.Libraries++
-		case strings.HasSuffix(item.Source, "_source"), item.Source == "javascript":
+		case InCode(item):
 			out.Calls++
 		default:
 			out.Files++

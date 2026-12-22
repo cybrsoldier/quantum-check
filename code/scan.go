@@ -50,6 +50,13 @@ type Options struct {
 	// TrustStore lists every authority of a system one by one.
 	TrustStore bool
 
+	// Programs says to look into compiled programs and packed files too, and
+	// lets the check take one file in place of a folder.
+	Programs bool
+
+	// MaxProgramBytes is the largest program that is read. Zero selects the default.
+	MaxProgramBytes int64
+
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 }
 
@@ -65,7 +72,8 @@ func (o Options) Valid() bool {
 type scanner struct {
 	ctx       context.Context
 	root      *os.Root
-	files     fs.FS // Takes the place of root when the files are in no folder.
+	files     fs.FS  // Takes the place of root when the files are in no folder.
+	only      string // The one file of root to check, or nothing for all.
 	run       *engine.Run
 	options   Options
 	work      *sourceScanWork
@@ -87,6 +95,8 @@ type scanner struct {
 	system        systemNotes
 	java          *javaFollower    // What the Java files say about each other.
 	crates        *crateModules    // The names that Rust modules give to crates.
+	inside        []packedFiles    // The packed files that are open, the innermost last.
+	held          int64            // Bytes of packed files that are open in memory.
 	counted       map[string]int64 // Rust files read for their names, by the bytes counted, so no file counts twice.
 }
 
@@ -97,6 +107,14 @@ const fileByteBudgetGap = "file exceeds available byte budget"
 // open gives a file of the folder, where a link cannot lead out of it, or of
 // the other files that are checked.
 func (s *scanner) open(name string) (fs.File, error) {
+	for _, packed := range slices.Backward(s.inside) {
+		if name == packed.name {
+			return packed.files.Open(".")
+		}
+		if rest, found := strings.CutPrefix(name, packed.name+"/"); found {
+			return packed.files.Open(rest)
+		}
+	}
 	if s.files != nil {
 		return s.files.Open(name)
 	}
@@ -108,6 +126,13 @@ func (s *scanner) open(name string) (fs.File, error) {
 }
 
 func Scan(ctx context.Context, folder string, options Options, run *engine.Run) error {
+	only := ""
+	if info, err := os.Stat(folder); options.Programs && err == nil && info.Mode().IsRegular() {
+		if real, err := filepath.EvalSymlinks(folder); err == nil {
+			folder = real // Homebrew, for one, has only links in its bin folder.
+		}
+		folder, only = filepath.Dir(folder), filepath.Base(folder)
+	}
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		if options.MaxSiteProbeBytes < 0 {
@@ -117,7 +142,7 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	}
 	defer root.Close()
 	folderPath, _ := filepath.Abs(folder)
-	return (&scanner{root: root, folder: folder, siteRoot: isSiteSettingsDirectory(filepath.Base(folderPath))}).scan(ctx, options, run)
+	return (&scanner{root: root, folder: folder, only: only, siteRoot: isSiteSettingsDirectory(filepath.Base(folderPath))}).scan(ctx, options, run)
 }
 
 // ScanFS checks files that are in no folder of this computer, such as those in
@@ -162,6 +187,9 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	if options.MaxSiteProbeBytes == 0 {
 		options.MaxSiteProbeBytes = defaultSiteProbeBytes
 	}
+	if options.MaxProgramBytes <= 0 {
+		options.MaxProgramBytes = DefaultProgramBytes
+	}
 	if options.MaxIgnoreWildcards <= 0 {
 		options.MaxIgnoreWildcards = defaultIgnoreWildcards
 	}
@@ -173,6 +201,10 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	run.Budgets["depth"] = int64(options.MaxDepth)
 	run.Budgets["observations"] = int64(options.MaxFindings)
 	run.Budgets["ignore_wildcards"] = int64(options.MaxIgnoreWildcards)
+	if options.Programs {
+		run.Budgets["program_bytes"] = options.MaxProgramBytes
+		run.Limitations = append(run.Limitations, programLimits...)
+	}
 	run.Limitations = append(run.Limitations,
 		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++ and PHP, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
@@ -192,7 +224,11 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	if options.OnlyFiles != nil {
 		s.listFiles(s.folder)
 	}
-	s.directory(".", 0)
+	if s.only != "" {
+		s.onlyFile()
+	} else {
+		s.directory(".", 0)
+	}
 	s.last = true
 	for _, file := range s.later {
 		if s.stopped {
@@ -355,7 +391,7 @@ func (s *scanner) directory(relative string, depth int) {
 		switch {
 		case entry.Type()&fs.ModeSymlink != 0:
 			s.run.Skip(s.locator(name), "symbolic link skipped")
-		case engine.SensitiveName(name) && (entry.IsDir() || !isMetadataInput(name)):
+		case s.sensitive(name, entry):
 			s.run.Coverage.Excluded++
 			if s.options.System && inSystemFolder(name) {
 				s.system.secrets++
@@ -370,6 +406,18 @@ func (s *scanner) directory(relative string, depth int) {
 			s.file(name, entry)
 		}
 	}
+}
+
+// sensitive says if the name of a file or folder keeps it out. In a packed
+// file the folders are packages of code, as in com/acme/credentials.
+func (s *scanner) sensitive(name string, entry os.DirEntry) bool {
+	if end := len(name) - len(".class"); s.options.Programs && end > 0 && strings.EqualFold(name[end:], ".class") {
+		name = name[:end] + ".java" // A class such as SecretKey is code like its source.
+	}
+	if len(s.inside) != 0 {
+		return !entry.IsDir() && engine.SensitiveName(path.Base(name)) && !isMetadataInput(entry.Name())
+	}
+	return engine.SensitiveName(name) && (entry.IsDir() || !isMetadataInput(name))
 }
 
 func isMetadataInput(name string) bool {
@@ -405,7 +453,7 @@ func readLast(name string) bool {
 }
 
 func (s *scanner) file(name string, entry os.DirEntry) {
-	if !s.last && s.probe == nil && readLast(name) {
+	if !s.last && s.probe == nil && len(s.inside) == 0 && (readLast(name) || s.options.Programs && !knownInput(name)) {
 		s.later = append(s.later, laterFile{name, entry})
 		return
 	}
@@ -421,6 +469,9 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	var scan func([]byte, int) ([]engine.Observation, bool, string)
 	namedSettings := namedServerSettings(name)
 	extension := path.Ext(name)
+	if s.options.Programs && s.program(name, entry) {
+		return
+	}
 	settings := namedSettings || strings.EqualFold(extension, ".conf") ||
 		siteDirectory && (extension == "" || domainSiteSettingsName(entry.Name()))
 	terraform, terraformInJSON := terraformInput(name)
@@ -583,14 +634,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			return
 		}
 		if language := sourceLanguage(name); language != "" && !infrastructure(language) && !overflow {
-			all, names := namedMethods(s.ctx, content, language, observations, s.options.MaxFindings)
-			uses, more, _ := splitInventory(all) // The list takes no room from the findings.
-			room := findingsLeft - len(observations)
-			overflow = len(uses) > room
-			observations = append(observations, uses[:min(len(uses), room)]...)
-			inventory = append(withoutOpen(inventory, all), more...)
-			named = append(names, withoutSame(curves, append(slices.Clip(observations), names...))...)
-			sort.SliceStable(observations, func(i, j int) bool { return observations[i].Line < observations[j].Line })
+			observations, inventory, named, overflow = s.withNames(content, language, observations, inventory, curves, findingsLeft)
 		}
 	}
 	if s.ctx.Err() != nil && reason == "" {
@@ -614,6 +658,31 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	if !settings && path.Ext(name) == ".java" && reason == "" {
 		s.java.read(s.ctx, content, locator, func(lines []int) fileFacts { return where.kept(s.ctx, content, lines) })
 	}
+	s.report(locator, where, observations, named, inventory)
+	if overflow {
+		s.stop("observation budget reached")
+	}
+	if s.ctx.Err() != nil {
+		s.stop("scan deadline reached during parsing")
+	}
+}
+
+// withNames adds what the names in a source file show.
+func (s *scanner) withNames(content []byte, language string, observations, inventory, curves []engine.Observation, findingsLeft int) (found, listed, named []engine.Observation, overflow bool) {
+	all, names := namedMethods(s.ctx, content, language, observations, s.options.MaxFindings)
+	uses, more, _ := splitInventory(all) // The list takes no room from the findings.
+	room := findingsLeft - len(observations)
+	overflow = len(uses) > room
+	observations = append(observations, uses[:min(len(uses), room)]...)
+	inventory = append(withoutOpen(inventory, all), more...)
+	named = append(names, withoutSame(curves, append(slices.Clip(observations), names...))...)
+	sort.SliceStable(observations, func(i, j int) bool { return observations[i].Line < observations[j].Line })
+	return observations, inventory, named, overflow
+}
+
+// report adds what a file shows. What is only named or listed waits, so that
+// it never takes the room of other findings.
+func (s *scanner) report(locator string, where fileFacts, observations, named, inventory []engine.Observation) {
 	for _, observation := range observations {
 		if s.work != nil {
 			s.work.findings++
@@ -639,12 +708,6 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		item.Locator = locator
 		where.annotate(&item)
 		s.inventory = append(s.inventory, item)
-	}
-	if overflow {
-		s.stop("observation budget reached")
-	}
-	if s.ctx.Err() != nil {
-		s.stop("scan deadline reached during parsing")
 	}
 }
 

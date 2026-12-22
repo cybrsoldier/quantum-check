@@ -131,10 +131,12 @@ func (active *activeRun) tryRemoveTemporaryCBOM(path string, remove func(string)
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: quantum-check code [flags] <folder>")
 	fmt.Fprintln(w, "       quantum-check image [flags] <saved image>")
+	fmt.Fprintln(w, "       quantum-check program [flags] <program, .jar file or folder>")
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
 	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
 	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
+	fmt.Fprintln(w, "       quantum-check merge [flags] <list or folder of lists> ...")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
 	fmt.Fprintln(w, "       quantum-check rules test <file ...>")
 	fmt.Fprintln(w, "       quantum-check mcp [--network]")
@@ -214,18 +216,20 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return printGuides(args[1:], stdout, stderr)
 	case "diff":
 		return compareFiles(args[1:], stdout, stderr)
+	case "merge":
+		return mergeLists(args[1:], stdout, stderr, &active.publisher)
 	case "rules":
 		return testRules(ctx, args[1:], stdout, stderr)
 	case "mcp":
 		return serveMCP(ctx, args[1:], os.Stdin, stdout, stderr, executable)
-	case "code", "image", "web", "ssh", "mail":
+	case "code", "image", "program", "web", "ssh", "mail":
 	default:
 		usage(stderr)
 		return 3
 	}
 
 	mode := args[0]
-	readsFiles := mode == "code" || mode == "image"
+	readsFiles := mode == "code" || mode == "image" || mode == "program"
 	flags := flag.NewFlagSet(mode, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var output outputConfig
@@ -255,6 +259,16 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		registerBudget(flags, stderr, "max-image-entries", &limits.MaxEntries, true, parseIntBudget, "maximum files, folders and links in all layers")
 		flags.StringVar(&choice, "select", "", "the name, tag or platform of the image to check, when the file holds several")
 		flags.BoolVar(&options.TrustStore, "list-authorities", false, "list every certificate authority that the system trusts, and not only their number")
+	}
+	if mode == "program" {
+		timeout, options = container.DefaultTimeout, code.ProgramDefaults()
+	}
+	if mode == "image" {
+		flags.BoolVar(&options.Programs, "programs", false, "also look into compiled programs and Java archives in the image; raises the default of --max-total-bytes to 4 GiB")
+	}
+	if mode == "image" || mode == "program" {
+		options.MaxProgramBytes = code.DefaultProgramBytes
+		registerBudget(flags, stderr, "max-program-bytes", &options.MaxProgramBytes, true, parseInt64Budget, "maximum bytes of one compiled program")
 	}
 	registerBudget(flags, stderr, "expiry-days", &expiryDays, false, parseIntBudget, "note a certificate that ends within this many days")
 	registerBudget(flags, stderr, "timeout", &timeout, false, time.ParseDuration, "overall check duration budget")
@@ -305,6 +319,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	if parseErr != nil {
 		return commandError(stderr, 3, "one or more command flags are invalid or missing a value; use --help for supported flags")
 	}
+	if mode == "image" && options.Programs && !given(flags, "max-total-bytes") {
+		options.MaxTotalBytes = container.ProgramBytes
+	}
 	if mode == "code" {
 		if err := listed.read(flags, &options, os.Stdin); err != nil {
 			return commandError(stderr, 3, err.Error())
@@ -313,6 +330,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	if flags.NArg() != 1 && mode == "image" {
 		return commandError(stderr, 3, "provide one saved image after the command flags; make one with docker save --output image.tar <name>")
 	}
+	if flags.NArg() != 1 && mode == "program" {
+		return commandError(stderr, 3, "provide one program, Java archive or folder after the command flags; use --help for supported flags")
+	}
 	if flags.NArg() != 1 && !listed.arguments {
 		return commandError(stderr, 3, "provide one folder or site after the command flags; use --help for supported flags")
 	}
@@ -320,7 +340,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return commandError(stderr, 3, "choose --format text or --format json")
 	}
 	if output.revision != "" && (!readsFiles || !revisionPattern.MatchString(output.revision)) {
-		return commandError(stderr, 3, "use --revision only with code or image and supply a hexadecimal commit ID of 7 to 64 characters")
+		return commandError(stderr, 3, "use --revision only with code, image or program and supply a hexadecimal commit ID of 7 to 64 characters")
 	}
 	if output.scopeDigest != "" && !digestPattern.MatchString(output.scopeDigest) {
 		return commandError(stderr, 3, "supply a 64-character hexadecimal SHA-256 digest to --scope-digest")
@@ -338,6 +358,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	target := "local source tree"
 	if mode == "image" {
 		target = "container image"
+	}
+	if mode == "program" {
+		target = "compiled software"
 	}
 	if !readsFiles {
 		parse, kind := web.ParseTarget, "site"
@@ -396,7 +419,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 				fmt.Fprintln(stderr, note)
 			}
 		} else if err := active.scanFolder(ctx, executable, argument, options, jsTimeout, snapshot); err != nil {
-			return commandError(stderr, 4, err.Error()+"; choose a readable directory")
+			return commandError(stderr, 4, err.Error()+"; choose a readable "+map[bool]string{true: "file or folder", false: "directory"}[mode == "program"])
 		}
 	}
 
@@ -586,6 +609,13 @@ func folderFromHere(folder string) string {
 		return ""
 	}
 	return filepath.ToSlash(folder)
+}
+
+// given says if the person used a flag.
+func given(flags *flag.FlagSet, name string) bool {
+	used := false
+	flags.Visit(func(one *flag.Flag) { used = used || one.Name == name })
+	return used
 }
 
 func registerBudget[T ~int | ~int64](flags *flag.FlagSet, stderr io.Writer, name string, target *T, zeroSelectsDefault bool, parse func(string) (T, error), usage string) {

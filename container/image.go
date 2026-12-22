@@ -4,6 +4,7 @@ package container
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,10 @@ import (
 
 // DefaultTimeout is for the whole check. Layers are read twice.
 const DefaultTimeout = 10 * time.Minute
+
+// ProgramBytes is the total that is read when programs are read too. They are
+// held in memory, and only as much of it as there is.
+const ProgramBytes = 4 << 30
 
 // Defaults are the options of a folder check with room for a whole system.
 func Defaults() code.Options {
@@ -95,11 +100,18 @@ func Scan(ctx context.Context, place, choice string, limits Limits, options code
 	scan.join()
 	scan.load()
 	run.Limitations = append(run.Limitations,
-		fmt.Sprintf("The image was read from its %d layers and was not started. Compiled programs, Java archives (.jar) and other packed files in it are not opened.", len(scan.layers)),
+		fmt.Sprintf("The image was read from its %d layers and was not started.", len(scan.layers))+unopened(options),
 		"Findings in folders of the system and of installed packages are listed and do not count, as with any copied library. --include-vendored counts them.")
 	scan.notes()
 	scan.packages()
 	return notes, code.ScanFS(ctx, files{scan.tree}, options, run)
+}
+
+func unopened(options code.Options) string {
+	if options.Programs {
+		return ""
+	}
+	return " Compiled programs, Java archives (.jar) and other packed files in it are not opened. --programs opens them."
 }
 
 const (
@@ -189,21 +201,31 @@ func (r *reader) join() {
 // load reads the content of the files that the check looks at.
 func (r *reader) load() {
 	wanted := make([]map[int][]*node, len(r.layers))
+	maybe := map[*node]bool{} // Only their first bytes say if they are programs.
 	r.tree.root.walk("", func(name string, file *node) {
 		switch {
 		case file.link != "":
 			r.tree.links++
-		case file.other || file.size > r.options.MaxFileBytes || !packageList(name) && !code.Reads(name, r.options):
+		case file.other || file.size > r.options.SizeLimit(name) || !packageList(name) && !code.Reads(name, r.options) && !code.MaybeProgram(name, r.options):
 			file.loaded = true // Nobody reads it, or the check says that it is too large.
 		default:
 			if wanted[file.from] == nil {
 				wanted[file.from] = map[int][]*node{}
 			}
+			maybe[file] = !packageList(name) && !code.Reads(name, r.options)
 			wanted[file.from][file.entry] = append(wanted[file.from][file.entry], file)
 		}
 	})
 	left, room := r.limits.MaxBytes, r.options.MaxTotalBytes
-	full := false
+	spare := room // What programs can use, so that they take no room from other files.
+	for _, files := range wanted {
+		for _, list := range files {
+			if !maybe[list[0]] {
+				spare -= list[0].size
+			}
+		}
+	}
+	full, skipped := false, false
 	for i, files := range wanted {
 		if len(files) == 0 || full {
 			continue
@@ -216,6 +238,32 @@ func (r *reader) load() {
 				return nil
 			}
 			size := list[0].size
+			if maybe[list[0]] {
+				head := make([]byte, min(size, 4))
+				if _, err := io.ReadFull(content, head); err != nil {
+					return err
+				}
+				if !code.Program(head) {
+					for _, file := range list {
+						file.loaded = true
+					}
+					if open--; open == 0 {
+						return errEnough
+					}
+					return nil
+				}
+				content = io.MultiReader(bytes.NewReader(head), content)
+			}
+			if maybe[list[0]] {
+				if size > spare {
+					skipped = true
+					if open--; open == 0 {
+						return errEnough
+					}
+					return nil
+				}
+				spare -= size
+			}
 			if size > room {
 				full = true
 				return errEnough
@@ -248,7 +296,7 @@ func (r *reader) load() {
 		switch {
 		case r.ctx.Err() != nil:
 			why = engine.InterruptionReason(r.ctx, deadline)
-		case full:
+		case full, skipped:
 			why = "total read budget reached; a larger --max-total-bytes reads more"
 		case left <= 0:
 			why = errBytes.Error()

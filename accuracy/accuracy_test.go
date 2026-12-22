@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/cybrsoldier/quantum-check/methods"
 )
 
 // The results are written down, so that a change of them, for the better or
@@ -82,7 +84,7 @@ func TestAnswersFitTheSamples(t *testing.T) {
 		if (one.Kind == trap || one.Kind == outside) && one.Method != "" {
 			t.Errorf("%s:%d: a %s has no method", one.File, one.Line, one.Kind)
 		}
-		if one.Method != "" && !says(one.Method, one.Method) {
+		if one.Method != "" && !methods.Says(one.Method, one.Method) {
 			t.Errorf("%s:%d: %q is not found by its own name", one.File, one.Line, one.Method)
 		}
 		if one.File == last.File && one.Line < last.Line {
@@ -225,9 +227,9 @@ func TestSays(t *testing.T) {
 		"Diffie-Hellman": "DH", "description": "", "golang.org/x/crypto": "", "legacy TLS": "TLS", "MD5": "MD5", "EdDSA": "Ed25519 Ed448", "ecdh-sha2-nistp256": "ECC SHA-2", "PBKDF2": "PBKDF2",
 	} {
 		var got []string
-		for _, one := range spelling {
-			if says(text, one.method) {
-				got = append(got, one.method)
+		for _, one := range methods.Names {
+			if methods.Says(text, one) {
+				got = append(got, one)
 			}
 		}
 		slices.Sort(got)

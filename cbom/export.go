@@ -228,7 +228,7 @@ func componentFor(observation engine.Observation) (component, bool) {
 		part := component{Type: "library", Ref: observation.ID, Name: observation.Package, Properties: common, Evidence: place}
 		part.Properties = append(part.Properties, detail("relation", observation.Relation))
 		if observation.Version != "" {
-			if observation.Source == "npm_lockfile" {
+			if observation.Source == "npm_lockfile" || observation.Relation == "included" {
 				part.Version = observation.Version
 			} else {
 				part.Properties = append(part.Properties, detail("declaredVersion", observation.Version))

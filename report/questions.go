@@ -45,7 +45,7 @@ type QuestionCounts struct {
 }
 
 func officialQuestionCounts(mode string) (QuestionCounts, error) {
-	if mode == "image" {
+	if readsFiles(mode) {
 		mode = "code" // It reads the same kinds of files.
 	}
 	var file questionList

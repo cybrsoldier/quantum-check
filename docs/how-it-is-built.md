@@ -41,10 +41,12 @@ flowchart TB
 | Part | Its job |
 | --- | --- |
 | [`cmd/quantum-check`](../cmd/quantum-check) | Reads your command and options |
-| [`code`](../code) | Finds cryptography in code, dependency files, certificates and server settings |
+| [`code`](../code) | Finds cryptography in code, dependency files, certificates and server settings, and in compiled programs. It turns the calls of a program back into lines of source code, so the same rules read both |
 | [`web`](../web) | Makes the two website connections |
 | [`engine`](../engine) | Keeps every finding in one shape, with its place and its reason |
 | [`report`](../report) | Writes the text, JSON and SARIF reports |
 | [`cbom`](../cbom) | Writes the inventory and checks it against the CycloneDX rules |
+| [`suppliers`](../suppliers) | Joins the lists of several suppliers and tools into one |
+| [`methods`](../methods) | Knows how tools write the names of methods |
 | [`fixes`](../fixes) | The guides that `quantum-check fix` prints |
 | [`examples`](../examples) | The made up bookshop |
