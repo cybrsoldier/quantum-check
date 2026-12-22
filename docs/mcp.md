@@ -18,7 +18,7 @@ claude plugin marketplace add cybrsoldier/quantum-check#v0.12.0 --sparse .claude
 claude plugin install quantum-check@quantum-check
 ```
 
-`--sparse` fetches the two folders with text and the few files beside them, and not the rest of this repository. The version after `#` is a release, so you get the text of that release and nothing newer. To update, run both commands again with the new version.
+`--sparse` fetches the two folders with text and the few files beside them, and not the rest of this repository. The version after `#` is a release, so you get the text of that release and nothing newer. To update, run `claude plugin marketplace remove quantum-check` first, and then both commands with the new version.
 
 **Other tools that read this format:** copy the folder `skills/quantum-check` to the place where your tool looks for skills. The folder is also in each download, next to the program.
 

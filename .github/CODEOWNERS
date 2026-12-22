@@ -1,0 +1,9 @@
+# Changes here can run on the computers of other people, or tell their tools
+# what to do. GitHub asks the owner to look at each one.
+/.claude-plugin/ @JGautam09
+/skills/ @JGautam09
+/cmd/quantum-check/skill_test.go @JGautam09
+/.github/ @JGautam09
+/action.yml @JGautam09
+/scripts/ @JGautam09
+/fixes/ @JGautam09

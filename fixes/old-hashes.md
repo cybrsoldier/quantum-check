@@ -8,7 +8,7 @@ First find out what the hash is for. The line in the report does not say it.
 
 | It is for | Change it to |
 | --- | --- |
-| A password | A password hash such as Argon2id, with a new salt for each password. RFC 9106 gives good settings. Never a plain hash, also not SHA-256 |
+| A password | A password hash with a new salt for each password: Argon2id, for which RFC 9106 gives good settings, or scrypt, which Python (`hashlib.scrypt`), Node.js (`crypto.scrypt`) and others have without a new library. Never a plain hash, also not SHA-256 |
 | A signature or a certificate | SHA-256 or stronger |
 | Checking that a message comes from someone | HMAC with SHA-256 |
 | Checking a download that someone could change | SHA-256 |
