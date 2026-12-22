@@ -1,0 +1,18 @@
+{
+  "name": "quantum-check",
+  "description": "The skill of Quantum Check, a free scanner for old cryptography.",
+  "owner": {
+    "name": "Cyber Soldier",
+    "url": "https://cybrsoldier.com"
+  },
+  "plugins": [
+    {
+      "name": "quantum-check",
+      "source": "./skills/quantum-check",
+      "description": "Find RSA, elliptic curves and weak settings in a project, and change them one at a time. Text only: it runs nothing by itself.",
+      "version": "0.12.0",
+      "homepage": "https://github.com/cybrsoldier/quantum-check",
+      "license": "Apache-2.0"
+    }
+  ]
+}

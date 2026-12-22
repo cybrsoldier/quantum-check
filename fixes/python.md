@@ -30,7 +30,7 @@ Ask a server of your own that offers only the new key exchange. With OpenSSL 3.5
 
 ```sh
 openssl req -x509 -newkey rsa:2048 -nodes -keyout test.key -out test.crt -subj /CN=localhost -days 1
-openssl s_server -accept 127.0.0.1:8443 -cert test.crt -key test.key -groups X25519MLKEM768 -www
+openssl s_server -accept 127.0.0.1:8443 -cert test.crt -key test.key -tls1_3 -groups X25519MLKEM768 -www
 ```
 
 Then, in another window:
