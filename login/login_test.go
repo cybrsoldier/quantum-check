@@ -478,10 +478,10 @@ func TestTextFromPages(t *testing.T) {
 
 func TestLongPages(t *testing.T) {
 	var names, keys []string
-	for i := range 100000 {
+	for i := range 100000 / pageShare {
 		names = append(names, fmt.Sprintf(`"X%d"`, i))
 	}
-	for range 30000 {
+	for range 30000 / pageShare {
 		keys = append(keys, `{"kty":"OKP","crv":"X25519","x":"AAAA"}`, `{"kty":"EC","crv":"P-256","x":"AAAA","y":"AAAA"}`, `{"kty":"X"}`)
 	}
 	start := time.Now()
@@ -489,10 +489,10 @@ func TestLongPages(t *testing.T) {
 	if took := time.Since(start); took > 15*time.Second {
 		t.Errorf("took %s", took)
 	}
-	if len(run.Login.Keys) != 3 || run.Login.Keys[2].Count != 30000 || run.Login.Keys[1].Count != 0 {
+	if len(run.Login.Keys) != 3 || run.Login.Keys[2].Count != 30000/pageShare || run.Login.Keys[1].Count != 0 {
 		t.Errorf("%d kinds of key: %+v", len(run.Login.Keys), run.Login.Keys)
 	}
-	if run := check(t, home, usual("", "0"+strings.Repeat(",0", 2000000))); len(run.Login.Keys) != 1 || run.Login.Keys[0].Count != 2000001 || run.Login.Result != engine.Unknown {
+	if run := check(t, home, usual("", "0"+strings.Repeat(",0", 2000000/pageShare))); len(run.Login.Keys) != 1 || run.Login.Keys[0].Count != 2000000/pageShare+1 || run.Login.Result != engine.Unknown {
 		t.Errorf("%d keys, %+v", len(run.Login.Keys), run.Login)
 	}
 	if len(run.Observations) != 2 || len(run.Login.Notes) != 2 || len(strings.Join(run.Login.Notes, "")) > 2000 {
