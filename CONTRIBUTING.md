@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. Reports, samples and documentation are as welcome as code.
+Thank you for helping. Reports, samples and documentation are as welcome as code. Please follow our [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Report something
 
@@ -28,6 +28,8 @@ Write a comment on an issue when you start, so that two people do not do the sam
 2. For a new rule, add a test that should match and one that should not.
 3. Make up the keys, names and projects in your tests. Never add real keys, company code, scan results or internal host names.
 4. Sign off each commit with `git commit -s`. It says you may share the work, under the [Developer Certificate of Origin](https://developercertificate.org/).
+
+The folders `skills` and `.claude-plugin` hold text that other people give to their AI tools. A test has a fingerprint of the text, so each change to it also changes the test. Say in the pull request why it is needed.
 
 A new dependency needs a short reason and its license in [Third party notices](THIRD_PARTY_NOTICES.md).
 
