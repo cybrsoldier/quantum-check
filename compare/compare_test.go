@@ -133,6 +133,31 @@ func TestCompareWebsites(t *testing.T) {
 	expect(t, Compare(report(t, fresh), report(t, old)), 0, 2, 0, 0, 1)
 }
 
+// What a team wants to see after its provider has changed.
+func TestCompareLoginSystems(t *testing.T) {
+	system := func(items ...engine.Observation) *engine.Run {
+		run := engine.NewRun("login-system", "https://login.example.com", "test")
+		run.Coverage.Checked, run.Coverage.Selected = 2, 2
+		for _, item := range items {
+			item.Source, item.Kind, item.Purpose, item.Locator = "login_system", "OBSERVED", "signature", run.Target
+			run.Add(item)
+		}
+		return run
+	}
+	older := engine.Observation{Algorithm: "RSA", Bits: 2048, Result: engine.AtRisk, Reason: "x", OfferedNames: []string{"RS256"}}
+	added := engine.Observation{Algorithm: "ML-DSA", Parameter: "65", Result: engine.Ready, Reason: "x", OfferedNames: []string{"ML-DSA-65"}}
+	old, both, fresh := system(older), system(older, added), system(added)
+	for name, side := range map[string]func(*testing.T, *engine.Run) *Side{"report": report, "inventory": inventory} {
+		t.Run(name, func(t *testing.T) {
+			expect(t, Compare(side(t, old), side(t, both)), 1, 0, 0, 1, 0)
+			expect(t, Compare(side(t, both), side(t, fresh)), 0, 0, 1, 1, 0)
+			expect(t, Compare(side(t, fresh), side(t, both)), 1, 0, 0, 1, 1)
+			expect(t, Compare(side(t, both), side(t, both)), 0, 0, 0, 2, 0)
+		})
+	}
+	expect(t, Compare(report(t, both), inventory(t, both)), 0, 0, 0, 2, 0)
+}
+
 func TestCompareAnotherTool(t *testing.T) {
 	doc := func(method string) []byte {
 		return []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"tools":[{"name":"other","version":"2"}]},"components":[

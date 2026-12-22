@@ -24,6 +24,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/container"
 	"github.com/cybrsoldier/quantum-check/engine"
 	"github.com/cybrsoldier/quantum-check/fixes"
+	"github.com/cybrsoldier/quantum-check/login"
 	"github.com/cybrsoldier/quantum-check/report"
 	"github.com/cybrsoldier/quantum-check/web"
 )
@@ -39,6 +40,7 @@ const (
 	defaultInterruptCleanup      = 50 * time.Millisecond
 	defaultExpiryDays            = 30
 	defaultMailTimeout           = 2 * time.Minute // A domain can have many servers, and some are slow to answer.
+	defaultLoginTimeout          = 1 * time.Minute // Up to three pages, on up to two servers.
 )
 
 type outputConfig struct {
@@ -135,6 +137,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check web --authorized [flags] <site>")
 	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
 	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
+	fmt.Fprintln(w, "       quantum-check login-system --authorized [flags] <address>")
 	fmt.Fprintln(w, "       quantum-check p256 [flags] <folder, certificate file or site> ...")
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check merge [flags] <list or folder of lists> ...")
@@ -225,7 +228,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return checkP256(ctx, args[1:], stdout, stderr, executable, active, scanWebsite)
 	case "mcp":
 		return serveMCP(ctx, args[1:], os.Stdin, stdout, stderr, executable)
-	case "code", "image", "program", "web", "ssh", "mail":
+	case "code", "image", "program", "web", "ssh", "mail", "login-system":
 	default:
 		usage(stderr)
 		return 3
@@ -247,6 +250,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	switch mode {
 	case "mail":
 		timeout = defaultMailTimeout
+	case "login-system":
+		timeout = defaultLoginTimeout
 	case "code":
 		timeout = defaultCodeTimeout
 	}
@@ -305,8 +310,9 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		}
 		flags.BoolVar(&countNames, "count-names", false, "count methods that a list or a setting only names, without a call that uses them")
 	} else {
-		flags.BoolVar(&authorized, "authorized", false, "confirm you own the site or server, or have authorization for this check")
-		if mode != "ssh" {
+		flags.BoolVar(&authorized, "authorized", false, map[bool]string{false: "confirm you own the site or server, or have authorization for this check",
+			true: "confirm that your own apps use this login system, or that you have authorization for this check"}[mode == "login-system"])
+		if mode == "web" || mode == "mail" {
 			flags.BoolVar(&options.CertificateNames, "certificate-names", false, "include the subject and issuer names of certificates")
 		}
 	}
@@ -359,6 +365,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	}
 	options.ShowPaths = options.ShowPaths || output.sarifPath != "" || output.annotations != "" || output.comment != "" || output.auditFolder != ""
 	target := "local source tree"
+	var loginSystem login.Address
 	if mode == "image" {
 		target = "container image"
 	}
@@ -370,6 +377,13 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		if mode != "web" {
 			parse, kind = web.ParseHost, "server"
 		}
+		if mode == "login-system" {
+			parse = func(argument string) (string, error) {
+				var err error
+				loginSystem, err = web.ParseLoginSystem(argument)
+				return loginSystem.String(), err
+			}
+		}
 		host, err := parse(argument)
 		if err == nil {
 			err = server.valid()
@@ -378,7 +392,11 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return commandError(stderr, 3, err.Error())
 		}
 		if !authorized {
-			return commandError(stderr, 5, "if you own the "+kind+" or have permission to check it, rerun with --authorized")
+			who := "you own the " + kind + " or"
+			if mode == "login-system" {
+				who = "your own apps use this login system, or you"
+			}
+			return commandError(stderr, 5, "if "+who+" have permission to check it, rerun with --authorized")
 		}
 		target = host
 	}
@@ -403,6 +421,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			err = web.ScanSSH(ctx, target, server.ssh, snapshot)
 		case "mail":
 			err = web.ScanMail(ctx, target, server.mail, snapshot)
+		case "login-system":
+			err = web.ScanLogin(ctx, loginSystem, server.login, snapshot)
 		}
 		if errors.Is(err, web.ErrScope) {
 			status = commandError(stderr, 5, err.Error())

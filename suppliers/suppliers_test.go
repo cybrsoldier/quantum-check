@@ -89,6 +89,31 @@ func TestEachKindOfListIsRead(t *testing.T) {
 	}
 }
 
+func TestAReportOfALoginSystem(t *testing.T) {
+	run := engine.NewRun("login-system", "https://login.example.com", "test")
+	run.Coverage.Checked, run.Coverage.Selected = 2, 2
+	run.Add(engine.Observation{Source: "login_system", Kind: "OBSERVED", Algorithm: "RSA", Bits: 2048, Purpose: "signature", Locator: run.Target, Result: engine.AtRisk, Reason: "x"})
+	data, err := json.Marshal(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := Read("login.json", data)
+	if err != nil || source.Kind != OurReport || source.Software != run.Target {
+		t.Errorf("%v, %+v", err, source)
+	}
+	run.Add(engine.Observation{Source: "login_system", Kind: "OBSERVED", Algorithm: engine.SecretShown, Purpose: "protocol_configuration", Locator: run.Target, Result: engine.AtRisk, Reason: "x"})
+	if data, err = json.Marshal(run); err != nil {
+		t.Fatal(err)
+	}
+	if source, err = Read("login.json", data); err != nil {
+		t.Fatal(err)
+	}
+	asked := strings.Join(source.asks(), "\n")
+	if source.Methods[0].Name != engine.SecretShown || source.Methods[0].Risk != Weak || !strings.Contains(asked, "Has the published secret key been replaced") || strings.Contains(asked, "older methods") {
+		t.Errorf("%+v\n%s", source.Methods, asked)
+	}
+}
+
 func TestQuestionsComeFromWhatIsMissing(t *testing.T) {
 	joined := all(t)
 	for i, want := range [][]string{

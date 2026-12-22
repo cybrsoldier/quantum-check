@@ -38,6 +38,9 @@ func Explain(item engine.Observation) Explanation {
 	if result == "" {
 		result = "no result"
 	}
+	if item.Source == loginSource {
+		return explainLogin(item, place.String(), words)
+	}
 	explained := Explanation{Finding: strings.TrimLeft(words+", ", ", ") + strings.ReplaceAll(result, "_", " ")}
 	if place.Len() != 0 {
 		explained.Finding = place.String() + ": " + explained.Finding

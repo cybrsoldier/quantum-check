@@ -31,6 +31,7 @@ quantum-check code ./my-project
 - **Looks into software without its source code:** Java archives, .NET libraries, and programs written in Go, C, C++ and Rust
 - **Reads what is around it:** dependency files, certificates, keys, server settings, Terraform, Kubernetes and Helm files, and container images
 - **Checks your website, SSH server and mail servers** for post quantum key exchange with ML-KEM
+- **Checks your login system** for post quantum signatures with ML-DSA, and says what to ask your provider
 - **Gives the file, the line and a next step** for what it finds, with guides for common changes
 - **Writes a CBOM** (cryptography bill of materials) in the CycloneDX 1.7 format, SARIF and JSON reports, and one HTML report to share
 - **Joins the lists of your suppliers** with your own, from any tool that writes CycloneDX or SPDX, and says what to ask them
@@ -89,7 +90,15 @@ quantum-check ssh --authorized server.example.com
 quantum-check mail --authorized example.com
 ```
 
-**5. Ask if the browser change of 15 March 2027 is about you.** On that day Chrome, Edge, Firefox and Apple stop trusting public certificate authorities with a P-256 key. This looks at your files and your site together:
+**5. Check your login system.** Give the address that your own apps are set up with, also when a provider runs it for you:
+
+```sh
+quantum-check login-system --authorized https://login.example.com
+```
+
+It reads two public pages and signs in nowhere. Almost every login system is `at_risk` today, and often only your provider can change that. So the report says what to ask them. [More](docs/using.md#check-a-login-system)
+
+**6. Ask if the browser change of 15 March 2027 is about you.** On that day Chrome, Edge, Firefox and Apple stop trusting public certificate authorities with a P-256 key. This looks at your files and your site together:
 
 ```sh
 quantum-check p256 --authorized ./my-project www.example.com
@@ -224,6 +233,7 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 | **Websites** | Key exchange, TLS version, and the certificate with its chain and last day, on port 443 |
 | **SSH servers** | The key exchanges, host keys and old ciphers that the server offers. The check ends before any sign in |
 | **Mail servers** | The encryption of every server that receives mail for a domain. No mail is sent |
+| **Login systems** | The keys and methods that sign login tokens, as the login system publishes them for apps (OpenID Connect and OAuth). Nobody signs in |
 
 | Kind of method | Names it looks for |
 | --- | --- |
@@ -333,7 +343,7 @@ The tool knocks on the front door of your site two times.
 
 A well prepared site often answers yes to both. So you can see `ready` and `at_risk` in the same report, and that is normal. The second answer tells you that older visitors can still come in the old way.
 
-It also shows the TLS version and the certificate. It does not open your pages, log in or try passwords. An SSH server is only asked for its list of methods, and a mail server only for an encrypted connection.
+It also shows the TLS version and the certificate. It does not open your pages, log in or try passwords. An SSH server is only asked for its list of methods, and a mail server only for an encrypted connection. From a login system the tool reads the two public pages that apps read too.
 
 Want to see the parts inside? [How it is built](docs/how-it-is-built.md)
 
@@ -366,7 +376,7 @@ We would rather say clearly what it cannot tell you than have you find out later
 ## Your code and your data
 
 - A code check stays on your computer. Nothing is sent to us, and there is no tracking.
-- A check of a website or an SSH server connects to the one you name and looks up its address. A mail check does this for the mail servers of your domain. They contact nobody else, and never an address inside a private network.
+- A check of a website or an SSH server connects to the one you name and looks up its address. A mail check does this for the mail servers of your domain. A check of a login system also connects to the server where that system publishes its keys, which can be another one, and the report names every server it contacted. They contact nobody else, and never an address inside a private network.
 - File names are hidden in reports unless you add `--show-paths`. The `match_key` of a finding is a hash, so it does not show the file name or the line either. Someone who could guess a whole line could test the guess against it, which is one more reason to keep reports private.
 - Keep saved reports private. They describe your systems.
 

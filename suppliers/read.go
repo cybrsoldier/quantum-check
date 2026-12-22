@@ -177,7 +177,7 @@ func Read(name string, data []byte) (*Source, error) {
 			return nil, fmt.Errorf("is a report whose content could not be used: %w", err)
 		}
 		data, out.Kind = built, OurReport
-		if run.Mode == "web" || run.Mode == "ssh" || run.Mode == "mail" {
+		if run.Mode == "web" || run.Mode == "ssh" || run.Mode == "mail" || run.Mode == "login-system" {
 			out.Software = plain(run.Target)
 		}
 	case kind.SPDX != "":
@@ -407,7 +407,7 @@ func protocolOf(name, written, version string) (string, string) {
 // is in one group.
 func riskOf(name, size string) string {
 	switch name {
-	case "MD2", "MD4", "MD5", "SHA-1", "DES", "3DES", "RC4", "RC2", "Blowfish":
+	case "MD2", "MD4", "MD5", "SHA-1", "DES", "3DES", "RC4", "RC2", "Blowfish", engine.SecretShown:
 		return Weak
 	case "RSA", "DSA", "DH", "ElGamal":
 		if size == "512" || size == "768" || size == "1024" || size == "1536" {
@@ -461,6 +461,10 @@ func (s *Source) asks() []string {
 	var noSize, quantum, weak []string
 	hasNew := false
 	for _, one := range s.Methods {
+		if one.Name == engine.SecretShown {
+			out = append(out, "Has the published secret key been replaced, and does nothing accept the old one any more?")
+			continue
+		}
 		switch one.Name {
 		case "RSA", "DSA", "DH", "ECC":
 			if one.Size == "" && !slices.ContainsFunc(s.Methods, func(other Method) bool { return other.Name == one.Name && other.Size != "" }) {

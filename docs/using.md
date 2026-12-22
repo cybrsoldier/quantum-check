@@ -19,6 +19,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Use it with Docker](#use-it-with-docker)
 - [Check an SSH server](#check-an-ssh-server)
 - [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
+- [Check a login system](#check-a-login-system)
 - [Read the certificate chain](#read-the-certificate-chain)
 - [Check for P-256](#check-for-p-256)
 - [Check a very large project](#check-a-very-large-project)
@@ -42,7 +43,7 @@ Neither of them gives a grade, because a check of files says nothing certain abo
 quantum-check code --audit-pack audit-2026-12 ./my-project
 ```
 
-This saves one folder for the person who has to show what was checked. It works for a website, an SSH server and a mail server too.
+This saves one folder for the person who has to show what was checked. It works for a website, an SSH server, a mail server and a login system too.
 
 | File | What it holds |
 | --- | --- |
@@ -312,6 +313,35 @@ This looks up the servers that receive mail for the domain, connects to each one
 
 Some servers accept only a real name in the greeting. `--mail-name mail.example.com` sets one. The default, `quantum-check.invalid`, says nothing about you.
 
+## Check a login system
+
+When a person signs in, the login system gives each app a signed note that says who they are, a login token. Someone who can forge that signature can sign in as anyone. This check shows which signatures your login system offers:
+
+```sh
+quantum-check login-system --authorized https://login.example.com
+```
+
+Use the address that your own apps are set up with. It can be one at a login provider, also one that a provider shares between its customers. Many have a path, as in `https://login.example.com/realms/staff`. It must have a public address and use `https`.
+
+The check reads the two pages that every app reads as well: the settings of the login system (OpenID Connect, or OAuth) and its public keys. It makes three requests at most, and needs no account, password or token. The report names each server it contacted, because the keys can be on another one. It follows no redirect, and gives you the new address in its place.
+
+| Result | What it means |
+| --- | --- |
+| `at_risk` | It publishes at least one RSA or elliptic curve key for signatures. This is common today. When the keys cannot be read, a list with older methods and without ML-DSA gives the same result, and the report says so |
+| `at_risk` and weak today | An RSA key is smaller than 2048 bits, or the page of public keys also shows what looks like the secret part of a key. Have it replaced now |
+| `ready` | It publishes only keys for ML-DSA, the new signature for login tokens ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html)) |
+| `unknown` | It publishes no key for signatures, one of a kind that this check does not know, or only a key for ML-DSA that its list has no method for |
+
+- **The keys decide, and not the list of methods.** OpenID Connect asks every login system to keep RS256 in its list, also one that has moved on.
+- **It stays `at_risk` while an older key is there.** An app that accepts the older key could still be fooled. The report says separately whether ML-DSA is offered already.
+- **Often you cannot change it yourself.** If a provider runs your login system, only they can. The report has the question to ask them.
+- **Test your apps before your provider changes.** Some login libraries stop working when a key of a new kind appears on the page, even if they do not use it. The OpenID Foundation [describes this](https://openid.net/post-quantum-openid-connect/).
+- **Connections come first.** They can be recorded today and read later, and a signature cannot. Check the same server with `quantum-check web`.
+
+The pages do not show which signature each app gets or still accepts, how access tokens are signed, whether a key is in use, or whether an app has keys of its own at another address. SAML is not checked.
+
+`--fail-on-risk` ends with 1 for nearly every login system today. A key for encryption, a shared secret (HS256) and a method without a key are listed and do not count.
+
 ## Read the certificate chain
 
 `web` and `mail` list the certificates up to the trusted root, with the method, the size and the days left of each one. The names in them are left out. `--certificate-names` adds them.
@@ -400,7 +430,7 @@ If the tool reaches a limit, it says what it could not check.
 | 2 | Finished, but a result is `unknown` or part of it could not be checked. A `new_method` alone does not count |
 | 3 | A wrong option or input |
 | 4 | It could not run or save the report |
-| 5 | You did not confirm permission, or the site or server is not public |
+| 5 | You did not confirm permission, or the site, server or login system is not public |
 | 130 | Stopped by pressing Ctrl C twice |
 
 Only findings that count change the code. Findings under **not counted**, and findings that are already in the baseline, do not.
