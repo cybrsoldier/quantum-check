@@ -33,8 +33,12 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--html` | Off | Save a report to share as one new HTML file. | All checks |
 | `--picture` | Off | Save a small summary with counts as a new SVG file. | All checks |
 | `--audit-pack` | Off | Save an audit report with its evidence in this folder: `report.html`, `findings.csv`, `result.json`, `inventory.cdx.json` and `checksums.txt`. Turns on `--show-paths`, because a finding without its place is no evidence. When one of these files is there already, the check does not start, so an earlier pack stays as it is. | All checks |
+| `--badge` | Off | Save the counts at risk and the day as a new SVG file, for a README. See [Show a badge](using.md#show-a-badge-in-your-readme). | Code, image and program checks, and the GitHub Action |
+| `--dates` | Off | Compare the findings with the dates in official rules: `nist`, `ietf`, `eu`, `uk` or `all`, with a comma between them. See [official dates](using.md#compare-with-official-dates). | All checks |
+| `--dates-on` | Today, in UTC | The day for `--dates`, as in `2031-01-01`. Without `--dates` it means every list. | Users of `--dates` |
+| `--fail-on-dates` | Off | End with exit code 1 when a finding that counts has an official date that has passed on that day. Something unknown still gives 2, unless you add `--allow-unknown`. Without `--dates` it means every list. | Users of `--dates` |
 | `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML reports and in the picture. | Users of `--html`, `--audit-pack` and `--picture` |
-| `--allow-unknown` | Off | End with exit code 0 and not 2 when something is unknown or could not be checked. With `--fail-on-risk`, a finding at risk that counts still gives 1. The report stays the same. | All checks |
+| `--allow-unknown` | Off | End with exit code 0 and not 2 when something is unknown or could not be checked. With `--fail-on-risk`, a finding at risk that counts still gives 1, and so does one with a passed date with `--fail-on-dates`. The report stays the same. | All checks |
 | `--only-files` | Off | Check only the files in this list, one path on each line or NUL separated. `-` reads standard input. The JSON report then has `"listed_files_only": true`. | Local code checks |
 | `--files-as-arguments` | Off | Check only the files named after the flags, in the folder you are in. Put `--` before the names. | pre-commit and scripts |
 | `--authorized` | Off | Say that you own the site or server, or have permission to check it. For a login system, that your own apps use it, or that you have permission. Without it no connection is made. | Website, SSH, mail and login system checks |

@@ -365,6 +365,9 @@ type Run struct {
 	Login          *LoginObservation `json:"login_system,omitempty"`
 	Limitations    []string          `json:"limitations"`
 
+	// OfficialDates is there only when it was asked for, from --dates.
+	OfficialDates *OfficialDates `json:"official_dates,omitempty"`
+
 	// Counted holds the contexts that count as ordinary code, from
 	// --include-tests and --include-vendored.
 	Counted []string `json:"counted_contexts,omitempty"`
@@ -380,6 +383,36 @@ type Run struct {
 	// CertificateNames asks a check of a server to keep the names in
 	// certificates, from --certificate-names.
 	CertificateNames bool `json:"-"`
+}
+
+// OfficialDates compares the findings with the dates of official rules, as they
+// are on one day.
+type OfficialDates struct {
+	On        string         `json:"on"`
+	Lists     []string       `json:"lists"`
+	TextsRead string         `json:"texts_read_on"`
+	Passed    int            `json:"findings_with_a_passed_date"` // Only those that can change the exit code.
+	Rules     []OfficialRule `json:"rules"`
+}
+
+// OfficialRule is one rule that a finding or an open question is about. After
+// is the last day before the state holds, and empty when the text names none.
+type OfficialRule struct {
+	Code      string   `json:"code"`
+	Publisher string   `json:"publisher"`
+	Name      string   `json:"name"`
+	Part      string   `json:"part"`
+	Link      string   `json:"link"`
+	Says      string   `json:"says"`
+	Goal      bool     `json:"goal,omitempty"` // The state is what should be true by then.
+	Passed    bool     `json:"passed"`
+	State     string   `json:"state,omitempty"`
+	After     string   `json:"after,omitempty"`
+	NextState string   `json:"next_state,omitempty"`
+	NextAfter string   `json:"next_after,omitempty"`
+	Findings  []string `json:"findings"`
+	Places    []string `json:"places"`
+	Open      int      `json:"open_questions,omitempty"`
 }
 
 func NewRun(mode, target, build string) *Run {

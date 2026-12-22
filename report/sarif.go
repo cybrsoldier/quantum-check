@@ -99,6 +99,10 @@ type sarifRun struct {
 // The GitHub Action reads it.
 const AtRiskProperty = "quantum-check/at-risk"
 
+// DatesProperty counts the findings with an official date that has passed, when
+// --dates was given.
+const DatesProperty = "quantum-check/passed-dates"
+
 // SARIF gives the findings that say what to do, in the format that GitHub and
 // other tools show beside the code. What is unknown stays in the other reports,
 // because it needs a question and not a change. The folder is where the checked
@@ -173,6 +177,9 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 	}
 	out.Invocations = []sarifInvocation{call}
 	out.Properties = map[string]int{AtRiskProperty: atRisk}
+	if run.OfficialDates != nil {
+		out.Properties[DatesProperty] = run.OfficialDates.Passed
+	}
 	data, err := json.MarshalIndent(struct {
 		Schema  string     `json:"$schema"`
 		Version string     `json:"version"`

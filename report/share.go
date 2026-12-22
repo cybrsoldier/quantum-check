@@ -46,6 +46,7 @@ type shared struct {
 	Connections                        []connection
 	Sections                           []section
 	Dates                              []endDate
+	Official                           *officialPart
 	Steps                              []string
 	Guides                             []guideLink
 	Checked                            []string
@@ -76,6 +77,20 @@ type group struct {
 }
 
 type connection struct{ Name, Exchange, Result, Certificate, Ends, Protocol string }
+
+// officialPart is what --dates adds to the page.
+type officialPart struct {
+	On, Note, Read string
+	Passed         int
+	Rules          []officialLine
+}
+
+type officialLine struct {
+	Name   string
+	Link   string
+	Words  string
+	Places []string
+}
 
 type endDate struct{ Where, Who, Until, Note string }
 
@@ -189,6 +204,13 @@ func shareOf(run *engine.Run, credit bool) shared {
 		out.Title, out.Scope = "Cryptography in this software", "Compiled programs and the files that come with them"
 	} else if run.Mode != "code" {
 		out.Title, out.Scope = "Cryptography of "+run.Target, run.Target
+	}
+	if dates := run.OfficialDates; dates != nil {
+		out.Official = &officialPart{On: longDay(dates.On), Note: datesNote, Read: dates.TextsRead, Passed: dates.Passed}
+		for _, rule := range dates.Rules {
+			out.Official.Rules = append(out.Official.Rules, officialLine{Name: rule.Publisher + ", " + rule.Name + ", " + rule.Part,
+				Link: rule.Link, Words: ruleWords(dates.On, rule), Places: rule.Places})
+		}
 	}
 	counts, groups := map[string]int{}, map[string][]group{}
 	index := map[string]int{}

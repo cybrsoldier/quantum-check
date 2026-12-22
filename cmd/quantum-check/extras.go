@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/cbom"
 	"github.com/cybrsoldier/quantum-check/code"
@@ -25,6 +26,11 @@ type summaryOutput struct {
 	auditFolder           string
 	noCredit              bool
 	allowUnknown          bool
+	badgePath             string
+	dates, datesOn        string
+	failOnDates           bool
+	dateLists             []string
+	day                   time.Time
 }
 
 func (o *summaryOutput) register(flags *flag.FlagSet) {
@@ -33,13 +39,36 @@ func (o *summaryOutput) register(flags *flag.FlagSet) {
 	flags.StringVar(&o.auditFolder, "audit-pack", "", "save an audit report with its evidence in this new folder; turns on --show-paths")
 	flags.BoolVar(&o.noCredit, "no-credit", false, "leave out the line about Quantum Check at the end of the HTML reports and the picture")
 	flags.BoolVar(&o.allowUnknown, "allow-unknown", false, "end with code 0 and not 2 when something is unknown or could not be checked; the report still says so")
+	flags.StringVar(&o.dates, "dates", "", "compare the findings with the dates in official rules: nist, ietf, eu, uk or all, with a comma between them")
+	flags.StringVar(&o.datesOn, "dates-on", "", "the day for --dates, as in 2031-01-01, to see what a later day brings; the default is today")
+	flags.BoolVar(&o.failOnDates, "fail-on-dates", false, "exit 1 when a finding that counts has an official date that has passed on the day of --dates")
+}
+
+// readDates reads the options about official dates before the check starts.
+// Each of the last two works without --dates, and then means every list.
+func (o *summaryOutput) readDates() error {
+	if o.dates == "" && o.datesOn == "" && !o.failOnDates {
+		return nil
+	}
+	var err error
+	if o.dateLists, err = report.DateLists(o.dates); err != nil {
+		return err
+	}
+	o.day, err = report.Day(o.datesOn)
+	return err
+}
+
+func (o *summaryOutput) compareDates(run *engine.Run) {
+	if o.dateLists != nil {
+		run.OfficialDates = report.OfficialDates(run, o.dateLists, o.day)
+	}
 }
 
 func (o *summaryOutput) save(run *engine.Run, publisher *cbom.Publisher) error {
 	for _, file := range []struct {
 		path string
 		data func(*engine.Run, bool) ([]byte, error)
-	}{{o.htmlPath, report.HTML}, {o.picturePath, report.Picture}} {
+	}{{o.htmlPath, report.HTML}, {o.picturePath, report.Picture}, {o.badgePath, report.Badge}} {
 		if file.path == "" {
 			continue
 		}
@@ -56,10 +85,10 @@ func (o *summaryOutput) save(run *engine.Run, publisher *cbom.Publisher) error {
 
 func (o *summaryOutput) status(run *engine.Run, failOnRisk bool) int {
 	status := run.Status(failOnRisk)
-	if status != 2 || !o.allowUnknown {
+	if status == 2 && !o.allowUnknown {
 		return status
 	}
-	if failOnRisk && run.AtRisk() {
+	if failOnRisk && run.AtRisk() || o.failOnDates && run.OfficialDates != nil && run.OfficialDates.Passed != 0 {
 		return 1
 	}
 	return 0

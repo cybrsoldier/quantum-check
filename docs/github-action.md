@@ -28,6 +28,10 @@ The report is on the page of the run. In a pull request, up to 10 findings are a
 | `comment` | `false` | `true` writes what a pull request adds and removes in one comment, which later runs update. Add `pull-requests: write` to the permissions. A pull request from a fork never has that right, so there you find the report on the page of the run |
 | `fail-on-risk` | `false` | `true` stops a change when something that counts is `at_risk`, or when the check could not run |
 | `baseline` | | An earlier JSON report in the repository, such as `quantum-check-baseline.json`. Then only new findings stop a change |
+| `dates` | | From version 0.13.0 on. `nist`, `ietf`, `eu`, `uk` or `all` compares the findings with [official dates](using.md#compare-with-official-dates) |
+| `dates-on` | today | From version 0.13.0 on. The day for these dates, such as `2031-01-01` |
+| `fail-on-dates` | `false` | From version 0.13.0 on. `true` stops a change when a finding that counts has an official date that has passed on that day, or when the check could not run |
+| `badge` | `false` | From version 0.13.0 on. `true` makes a [badge](#a-badge-that-stays-up-to-date). The output `badge` is the place of the picture |
 | `options` | `--timeout 5m` | More [settings](settings.md) for the check |
 
 This warns only about what each pull request adds, and stops it when that is something at risk:
@@ -42,5 +46,48 @@ This warns only about what each pull request adds, and stops it when that is som
 On a push there is no version to compare with, so there every finding counts. The same is true when the base version cannot be read, and then the run says so.
 
 Submodules are compared too when the job has them. When a pull request moves a submodule to another version, check it out with its whole history, or what is in it counts as new.
+
+## A badge that stays up to date
+
+This workflow checks the main branch after each push and saves the badge on a branch of its own, named `quantum-check-badge`. It needs version 0.13.0 or newer. Put it in `.github/workflows/quantum-check-badge.yml`:
+
+```yaml
+name: Quantum Check badge
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: quantum-check-badge
+jobs:
+  badge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        uses: cybrsoldier/quantum-check@v0.12.0
+        with:
+          badge: true
+      - name: Save the badge
+        if: steps.check.outputs.badge != ''
+        env:
+          BADGE: ${{ steps.check.outputs.badge }}
+        run: |
+          git switch --quiet --orphan quantum-check-badge
+          cp "$BADGE" quantum-check.svg
+          git add quantum-check.svg
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit --quiet --message "Quantum Check badge"
+          git push --quiet --force origin quantum-check-badge
+```
+
+Then show it in your `README.md`. The path works as it is, also in a private repository:
+
+```markdown
+![Quantum Check](../../raw/quantum-check-badge/quantum-check.svg)
+```
+
+The workflow may write to your repository, so keep it apart from the one for pull requests, and let it run only for your own branch as above. The last command replaces the branch `quantum-check-badge` each time and touches no other branch.
+
+## What it downloads
 
 The action downloads the tool from our releases and checks that it is really ours. Your code stays on the GitHub runner, and only the findings go to code scanning when you turn it on.

@@ -298,6 +298,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 			return nil
 		})
 		flags.StringVar(&output.sarifPath, "sarif", "", "save the at-risk findings to a new SARIF file for GitHub code scanning; turns on --show-paths")
+		flags.StringVar(&output.badgePath, "badge", "", "save the counts at risk and the day as a new SVG badge, for the README of a project")
 		output.shown = report.DefaultAnnotations
 		flags.StringVar(&output.annotations, "annotations", "", "save the at-risk findings to a new file as warnings for a GitHub Actions log; turns on --show-paths")
 		registerBudget(flags, stderr, "max-annotations", &output.shown, true, parseIntBudget, "warnings in the --annotations file; GitHub shows 10 for each step")
@@ -355,7 +356,10 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return commandError(stderr, 3, "supply a 64-character hexadecimal SHA-256 digest to --scope-digest")
 	}
 
-	if err := freePack(output.auditFolder, output.cbomPath, output.sarifPath, output.annotations, output.comment, output.htmlPath, output.picturePath); err != nil {
+	if err := output.readDates(); err != nil {
+		return commandError(stderr, 3, err.Error())
+	}
+	if err := freePack(output.auditFolder, output.cbomPath, output.sarifPath, output.annotations, output.comment, output.htmlPath, output.picturePath, output.badgePath); err != nil {
 		return commandError(stderr, 3, err.Error())
 	}
 
@@ -472,6 +476,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return folderFromHere(argument)
 	}
 	snapshot.MarkExpiry(expiryDays)
+	output.compareDates(snapshot)
 	snapshot.EndedAt = time.Now().UTC()
 	if status == 0 && output.cbomPath != "" {
 		data, err := cbom.Build(snapshot)

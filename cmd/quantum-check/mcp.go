@@ -352,6 +352,8 @@ var mcpTools = []mcpTool{
 			"count_names":      yes("Count methods that a list or a setting only names, without a call that uses them."),
 			"hide_paths":       yes("Leave out the file paths, and give each file a short code in their place."),
 			"baseline":         text("An earlier JSON report, or a folder with an earlier version of the code. Findings already in it are marked as not new."),
+			"dates":            text("Compare the findings with the dates in official rules: nist, ietf, eu, uk or all, with a comma between them. The report then has official_dates."),
+			"dates_on":         text("The day for dates, as in 2031-01-01. The default is today."),
 			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Rule files for more libraries, as docs/rules.md describes."},
 			"timeout":          text("How long the check may take, such as 5m. The default is 1m."),
 		},
@@ -640,9 +642,9 @@ func (s *mcpServer) scan(ctx context.Context, mode string, arguments map[string]
 			args = append(args, "--"+strings.ReplaceAll(name, "_", "-"))
 		}
 	}
-	for _, name := range []string{"baseline", "timeout"} {
+	for _, name := range []string{"baseline", "timeout", "dates", "dates_on"} {
 		if value, _ := arguments[name].(string); value != "" {
-			args = append(args, "--"+name, value)
+			args = append(args, "--"+strings.ReplaceAll(name, "_", "-"), value)
 		}
 	}
 	files, _ := arguments["rules"].([]any)
