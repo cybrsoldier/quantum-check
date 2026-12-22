@@ -41,7 +41,17 @@ AI models that knew nothing about Quantum Check wrote the files and the answers.
 
 We changed some rules of the count after the first results. [The folder says which](../accuracy#what-these-numbers-can-tell-you).
 
-It misses most settings for TLS in code, most places with Argon2 and HMAC, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
+It misses most places with Argon2 and HMAC, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
+
+### Settings for TLS in code
+
+Up to version 0.13.0 it missed most settings for TLS in code: 66 of the 77 settings of all kinds in the program files of the accuracy folder. The version after that reads them, and now shows 290 of the 653 places (44%). For version 0.13.0 this was 243 (37%). There is still no wrong name and no false alarm.
+
+We looked at these files to see what was missing, so 44% is no fair measure for other code. We also compared the two versions on real source code: the Go and Python standard libraries, hundreds of Rust and Go packages, and our own projects.
+
+- Every line that 0.13.0 reported is still reported, with the same method.
+- We read each new finding that is at risk. Nearly all of them are in tests, which often set an old version on purpose. A separate review with about 80 small samples found more mistakes than these projects did, such as code that takes RC4 out and was read as allowing it. They are corrected, and each one is a test now.
+- We had no larger projects in Java, C# and PHP for this. There we have only the made up samples.
 
 ## Direct calls of libraries, version 0.11.0
 

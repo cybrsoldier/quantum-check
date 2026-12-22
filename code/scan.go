@@ -690,15 +690,20 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	}
 }
 
-// withNames adds what the names in a source file show.
+// withNames adds what the settings for TLS and the names in a source file show.
 func (s *scanner) withNames(content []byte, language string, observations, inventory, curves []engine.Observation, findingsLeft int) (found, listed, named []engine.Observation, overflow bool) {
+	settings, listedSettings, namedSettings := splitInventory(tlsSettings(s.ctx, content, language, slices.Concat(observations, inventory), s.options.MaxFindings))
 	all, names := namedMethods(s.ctx, content, language, observations, s.options.MaxFindings)
 	uses, more, _ := splitInventory(all) // The list takes no room from the findings.
+	named = append(names, withoutSame(curves, slices.Concat(observations, uses, names))...)
+	settings = withoutPurpose(settings, uses)
+	named = withoutPurpose(named, settings) // A setting says more than its name.
+	named = append(named, withoutSame(namedSettings, named)...)
+	uses = append(settings, uses...)
 	room := findingsLeft - len(observations)
 	overflow = len(uses) > room
 	observations = append(observations, uses[:min(len(uses), room)]...)
-	inventory = append(withoutOpen(inventory, all), more...)
-	named = append(names, withoutSame(curves, append(slices.Clip(observations), names...))...)
+	inventory = slices.Concat(withoutOpen(inventory, all), listedSettings, more)
 	sort.SliceStable(observations, func(i, j int) bool { return observations[i].Line < observations[j].Line })
 	return observations, inventory, named, overflow
 }
@@ -782,6 +787,21 @@ func withoutSame(names, found []engine.Observation) []engine.Observation {
 		again := seen[key]
 		seen[key] = true
 		return again
+	})
+}
+
+// withoutPurpose leaves out what is on the line already, for the same purpose.
+func withoutPurpose(items, found []engine.Observation) []engine.Observation {
+	type method struct {
+		line                          int
+		algorithm, parameter, purpose string
+	}
+	seen := map[method]bool{}
+	for _, item := range found {
+		seen[method{item.Line, item.Algorithm, item.Parameter, item.Purpose}] = true
+	}
+	return slices.DeleteFunc(items, func(item engine.Observation) bool {
+		return seen[method{item.Line, item.Algorithm, item.Parameter, item.Purpose}]
 	})
 }
 

@@ -7,13 +7,13 @@ c/bookshop/ledger_seal.cpp,55,call,ML-DSA 65,place,?
 c/bookshop/ledger_seal.cpp,57,step,ML-DSA 65,missed,
 c/bookshop/ledger_seal.cpp,60,step,ML-DSA 65,missed,
 c/bookshop/store_client.cpp,24,call,TLS,missed,
-c/bookshop/store_client.cpp,28,setting,TLS 1.2,missed,
+c/bookshop/store_client.cpp,28,setting,TLS 1.2,right,TLS 1.2
 c/bookshop/store_client.cpp,29,setting,ECC,missed,
-c/bookshop/store_client.cpp,29,setting,ChaCha20 Poly1305,missed,
-c/bookshop/store_client.cpp,30,setting,AES 256;GCM,missed,
-c/bookshop/store_client.cpp,30,setting,SHA-2 SHA-384,missed,
-c/bookshop/store_client.cpp,31,setting,X25519,missed,
-c/bookshop/store_client.cpp,31,setting,ML-KEM 768,missed,
+c/bookshop/store_client.cpp,29,setting,ChaCha20 Poly1305,right,ChaCha20-Poly1305
+c/bookshop/store_client.cpp,30,setting,AES 256;GCM,right,AES 256 gcm
+c/bookshop/store_client.cpp,30,setting,SHA-2 SHA-384,right,SHA-384
+c/bookshop/store_client.cpp,31,setting,X25519,right,X25519; X25519MLKEM768
+c/bookshop/store_client.cpp,31,setting,ML-KEM 768,right,X25519MLKEM768
 c/bookshop/store_client.cpp,32,setting,ECC SHA-256,missed,
 c/clinic/badge_reader.c,18,call,HMAC SHA-256,missed,
 c/clinic/badge_reader.c,24,call,HMAC SHA-256,missed,
@@ -50,7 +50,7 @@ c/parcel/device_keys.c,62,call,ECC,right,ECC
 c/parcel/gateway_link.c,13,setting,X25519,missed,
 c/parcel/gateway_link.c,14,setting,ECC P-256,missed,
 c/parcel/gateway_link.c,21,call,TLS,missed,
-c/parcel/gateway_link.c,27,setting,TLS 1.3,missed,
+c/parcel/gateway_link.c,27,setting,TLS 1.3,right,TLS 1.3
 c/parcel/gateway_link.c,36,call,ECC SHA-256,right,ECC
 c/parcel/gateway_link.c,46,call,SHA-2 SHA-256,missed,
 csharp/BookShop/GiftCardCipher.cs,17,call,PBKDF2 256;SHA-256,right,PBKDF2
@@ -102,12 +102,12 @@ csharp/Game/SaveFileReader.cs,45,call,MD5,right,MD5
 csharp/Game/SaveFileReader.cs,46,step,MD5,missed,
 csharp/Game/SaveFileReader.cs,49,call,SHA-1,right,SHA-1
 csharp/Parcel/CourierLinks.cs,15,call,PKCS12,missed,
-csharp/Parcel/CourierLinks.cs,25,setting,TLS 1.2;1.3,missed,
-csharp/Parcel/CourierLinks.cs,26,setting,AES 256;GCM,missed,
-csharp/Parcel/CourierLinks.cs,26,setting,SHA-2 SHA-384,missed,
+csharp/Parcel/CourierLinks.cs,25,setting,TLS 1.2;1.3,right,TLS 1.2; TLS 1.3
+csharp/Parcel/CourierLinks.cs,26,setting,AES 256;GCM,right,AES 256 gcm
+csharp/Parcel/CourierLinks.cs,26,setting,SHA-2 SHA-384,right,SHA-384
 csharp/Parcel/CourierLinks.cs,38,call,TLS 1.1,missed,
-csharp/Parcel/CourierLinks.cs,39,step,TLS 1.1,missed,
-csharp/Parcel/CourierLinks.cs,46,setting,TLS 1.2,missed,
+csharp/Parcel/CourierLinks.cs,39,step,TLS 1.1,right,legacy TLS 1.1
+csharp/Parcel/CourierLinks.cs,46,setting,TLS 1.2,right,TLS 1.2
 csharp/Parcel/FirmwareSigner.cs,15,call,ECC P-384,right,ECC 384 P-384
 csharp/Parcel/FirmwareSigner.cs,16,name,ML-DSA,missed,
 csharp/Parcel/FirmwareSigner.cs,18,call,ML-DSA 65,right,ML-DSA 65
@@ -135,14 +135,14 @@ go/clinic/export/insurer.go,37,call,SHA-1,right,SHA-1
 go/clinic/export/insurer.go,41,call,3DES,right,3DES
 go/clinic/export/insurer.go,48,call,3DES CBC,place,cbc
 go/clinic/gateway/server.go,16,call,,right,TLS
-go/clinic/gateway/server.go,22,setting,TLS 1.3,missed,
+go/clinic/gateway/server.go,22,setting,TLS 1.3,right,TLS 1.3
 go/clinic/gateway/server.go,24,setting,ML-KEM 768,right,X25519MLKEM768
 go/clinic/gateway/server.go,24,setting,X25519,right,X25519MLKEM768
-go/clinic/gateway/server.go,25,setting,ECC P-256,missed,
+go/clinic/gateway/server.go,25,setting,ECC P-256,right,ECC 256 P-256
 go/clinic/gateway/server.go,42,call,TLS 1.3,missed,
-go/clinic/gateway/server.go,50,setting,TLS 1.0,missed,
-go/clinic/gateway/server.go,51,setting,RSA,missed,
-go/clinic/gateway/server.go,51,setting,AES 128;CBC,missed,
+go/clinic/gateway/server.go,50,setting,TLS 1.0,right,legacy TLS 1.0
+go/clinic/gateway/server.go,51,setting,RSA,right,RSA
+go/clinic/gateway/server.go,51,setting,AES 128;CBC,right,AES 128 cbc
 go/clinic/gateway/server.go,51,setting,SHA-1,missed,
 go/clinic/records/seal.go,31,call,HKDF 256;SHA-384,right,HKDF
 go/clinic/records/seal.go,35,call,AES 256,right,AES
@@ -208,15 +208,15 @@ java/clinic/LegacyLabImporter.java,44,step,3DES CBC,missed,
 java/clinic/LegacyLabImporter.java,45,step,3DES CBC,missed,
 java/clinic/LegacyLabImporter.java,50,call,MD5,missed,
 java/clinic/LegacyLabImporter.java,54,call,HMAC SHA-256,missed,
-java/clinic/PartnerConnections.java,21,setting,TLS 1.3,missed,
+java/clinic/PartnerConnections.java,21,setting,TLS 1.3,right,TLS 1.3
 java/clinic/PartnerConnections.java,22,step,TLS 1.3,missed,
-java/clinic/PartnerConnections.java,27,setting,TLS 1.3,missed,
-java/clinic/PartnerConnections.java,28,setting,AES 128;256;GCM,missed,
-java/clinic/PartnerConnections.java,28,setting,SHA-2 SHA-256;SHA-384,missed,
-java/clinic/PartnerConnections.java,29,setting,X25519,missed,
-java/clinic/PartnerConnections.java,29,setting,ECC P-384,missed,
+java/clinic/PartnerConnections.java,27,setting,TLS 1.3,right,TLS 1.3
+java/clinic/PartnerConnections.java,28,setting,AES 128;256;GCM,right,AES 128 gcm; AES 256 gcm
+java/clinic/PartnerConnections.java,28,setting,SHA-2 SHA-256;SHA-384,right,SHA-256; SHA-384
+java/clinic/PartnerConnections.java,29,setting,X25519,right,X25519
+java/clinic/PartnerConnections.java,29,setting,ECC P-384,right,ECC 384 P-384
 java/clinic/PartnerConnections.java,39,step,TLS,missed,
-java/clinic/PartnerConnections.java,40,setting,TLS 1.0;1.2,missed,
+java/clinic/PartnerConnections.java,40,setting,TLS 1.0;1.2,right,TLS 1.2; legacy TLS 1.0
 java/clinic/PartnerConnections.java,41,step,TLS 1.0;1.2,missed,
 java/clinic/PartnerConnections.java,42,name,TLS 1.0,missed,
 java/clinic/ReferralEnvelope.java,32,call,ECC P-256,right,ECC
@@ -317,15 +317,15 @@ javascript/game/team-chat.ts,27,call,HKDF 256;SHA-256,right,HKDF
 javascript/game/team-chat.ts,37,call,AES 256;GCM,place,?
 javascript/game/team-chat.ts,51,call,AES 256;GCM,right,AES gcm
 javascript/game/team-chat.ts,56,call,AES 256;GCM,right,AES gcm
-javascript/parcel/api-server.js,5,setting,TLS 1.2,missed,
-javascript/parcel/api-server.js,8,setting,TLS 1.3,missed,
-javascript/parcel/api-server.js,9,setting,AES 256;GCM,missed,
-javascript/parcel/api-server.js,9,setting,SHA-2 SHA-384,missed,
-javascript/parcel/api-server.js,10,setting,X25519,missed,
-javascript/parcel/api-server.js,10,setting,ML-KEM 768,missed,
-javascript/parcel/api-server.js,10,setting,ECC P-256,missed,
-javascript/parcel/api-server.js,18,setting,TLS 1.1,missed,
-javascript/parcel/api-server.js,19,setting,TLS 1.2,missed,
+javascript/parcel/api-server.js,5,setting,TLS 1.2,right,TLS 1.2
+javascript/parcel/api-server.js,8,setting,TLS 1.3,right,TLS 1.3
+javascript/parcel/api-server.js,9,setting,AES 256;GCM,right,AES 256 gcm
+javascript/parcel/api-server.js,9,setting,SHA-2 SHA-384,right,SHA-384
+javascript/parcel/api-server.js,10,setting,X25519,right,X25519; X25519MLKEM768
+javascript/parcel/api-server.js,10,setting,ML-KEM 768,right,X25519MLKEM768
+javascript/parcel/api-server.js,10,setting,ECC P-256,right,ECC 256 P-256
+javascript/parcel/api-server.js,18,setting,TLS 1.1,right,legacy TLS 1.1
+javascript/parcel/api-server.js,19,setting,TLS 1.2,right,TLS 1.2
 javascript/parcel/api-server.js,44,call,TLS 1.1;1.2,missed,
 javascript/parcel/api-server.js,53,call,TLS 1.3,missed,
 javascript/parcel/depot-sync.ts,20,setting,X25519 SHA-256,right,X25519
@@ -399,13 +399,13 @@ php/game/SaveSync.php,33,call,ChaCha20 256;Poly1305,missed,
 php/game/SaveSync.php,38,call,Ed25519,right,Ed25519
 php/game/SaveSync.php,44,call,SHA-3 SHA3-256,missed,
 php/parcel/CarrierClient.php,12,material,ECC P-256,missed,
-php/parcel/CarrierClient.php,29,setting,TLS 1.3,missed,
+php/parcel/CarrierClient.php,29,setting,TLS 1.3,right,TLS 1.3
 php/parcel/CarrierClient.php,30,setting,X25519,right,X25519MLKEM768
 php/parcel/CarrierClient.php,30,setting,ML-KEM 768,right,X25519MLKEM768
 php/parcel/CarrierClient.php,42,call,ECC P-256;SHA-256,place,?
-php/parcel/CarrierClient.php,49,setting,TLS 1.2,missed,
+php/parcel/CarrierClient.php,49,setting,TLS 1.2,right,TLS 1.2
 php/parcel/CarrierClient.php,50,setting,ECC,missed,
-php/parcel/CarrierClient.php,50,setting,ChaCha20 Poly1305,missed,
+php/parcel/CarrierClient.php,50,setting,ChaCha20 Poly1305,right,ChaCha20-Poly1305
 php/parcel/CarrierClient.php,54,call,TLS 1.2,missed,
 php/parcel/PartnerTokens.php,16,name,ECC P-256;SHA-256,right,ECC 256 P-256
 php/parcel/PartnerTokens.php,16,name,RSA SHA-256,right,RSA
@@ -475,11 +475,11 @@ python/parcel/label_signing.py,38,step,ECC P-256;SHA-256,right,ECC
 python/parcel/label_signing.py,46,call,ECC P-384,right,ECC 384 P-384
 python/parcel/label_signing.py,48,call,ECC P-384;SHA-384,missed,
 python/parcel/tls.py,14,call,TLS,missed,
-python/parcel/tls.py,15,setting,TLS 1.2,missed,
-python/parcel/tls.py,16,setting,ECC P-256,missed,
+python/parcel/tls.py,15,setting,TLS 1.2,right,TLS 1.2
+python/parcel/tls.py,16,setting,ECC P-256,right,ECC 256 P-256
 python/parcel/tls.py,17,step,TLS,missed,
 python/parcel/tls.py,23,call,TLS,missed,
-python/parcel/tls.py,24,setting,TLS 1.0,missed,
+python/parcel/tls.py,24,setting,TLS 1.0,right,legacy TLS 1.0
 python/parcel/tls.py,26,step,TLS,missed,
 python/parcel/tls.py,33,call,TLS,missed,
 python/requirements.txt,16,library,Argon2,missed,
@@ -502,14 +502,14 @@ rust/bookshop/src/auth/session.rs,43,call,ECC P-256;SHA-256,missed,
 rust/bookshop/src/auth/session.rs,44,call,ECC P-256;SHA-256,missed,
 rust/bookshop/src/auth/session.rs,48,call,ECC P-256;SHA-256,missed,
 rust/bookshop/src/auth/session.rs,51,call,ECC P-256;SHA-256,missed,
-rust/clinic/src/net/tls.rs,11,setting,AES 256;GCM,missed,
-rust/clinic/src/net/tls.rs,11,setting,SHA-2 SHA-384,missed,
-rust/clinic/src/net/tls.rs,12,setting,ChaCha20 Poly1305,missed,
-rust/clinic/src/net/tls.rs,12,setting,SHA-2 SHA-256,missed,
-rust/clinic/src/net/tls.rs,14,setting,ML-KEM 768,missed,
-rust/clinic/src/net/tls.rs,14,setting,X25519,missed,
-rust/clinic/src/net/tls.rs,14,setting,ECC P-384,missed,
-rust/clinic/src/net/tls.rs,23,setting,TLS 1.3,missed,
+rust/clinic/src/net/tls.rs,11,setting,AES 256;GCM,right,AES 256 gcm
+rust/clinic/src/net/tls.rs,11,setting,SHA-2 SHA-384,right,SHA-384
+rust/clinic/src/net/tls.rs,12,setting,ChaCha20 Poly1305,right,ChaCha20-Poly1305
+rust/clinic/src/net/tls.rs,12,setting,SHA-2 SHA-256,right,SHA-256
+rust/clinic/src/net/tls.rs,14,setting,ML-KEM 768,right,X25519MLKEM768
+rust/clinic/src/net/tls.rs,14,setting,X25519,right,X25519MLKEM768
+rust/clinic/src/net/tls.rs,14,setting,ECC P-384,right,ECC 384 P-384
+rust/clinic/src/net/tls.rs,23,setting,TLS 1.3,right,TLS 1.3
 rust/clinic/src/records/share.rs,6,name,ECC P-256,missed,
 rust/clinic/src/records/share.rs,22,call,ECC P-256,right,ECC 256 P-256
 rust/clinic/src/records/share.rs,23,call,ECC P-256,right,ECC 256 P-256

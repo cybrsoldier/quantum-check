@@ -171,6 +171,24 @@ In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions,
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
 
+## Settings for TLS in code
+
+Code can say which versions of TLS it takes, which key exchange groups and which ciphers. The tool reads this in Go, JavaScript, TypeScript, Python, Java, C#, Rust, C, C++ and PHP:
+
+| In the code | In the report |
+| --- | --- |
+| `MinVersion: tls.VersionTLS10` | `legacy TLS`, weak today |
+| `maxVersion: 'TLSv1.2'`, or a list with TLS 1.2 and without 1.3 | `TLS`, at risk from quantum. The post quantum key exchange needs TLS 1.3 |
+| `context.set_ecdh_curve("prime256v1")` | `ECC`, at risk from quantum. Only an older key exchange is allowed, so the post quantum one cannot be used |
+| `SSL_CTX_set_cipher_list(ctx, "RC4-SHA")` | `RC4`, weak today |
+| `minVersion: 'TLSv1.2'` | `TLS`, only in the list for a full inventory. It does not change the exit code |
+
+The newest versions of many libraries choose the post quantum key exchange by themselves. A setting like these can switch it off without anyone noticing.
+
+The tool shows a setting only when the code has the value itself. It says nothing when the value comes from a variable, from the environment or from a function of your own, or when the code leaves the choice to the library. Code can also change a setting again later, so check the running system. For a server that anybody can reach, `quantum-check web` does that.
+
+If a program needs an old version on purpose, for example to test other servers, [mark the line](#mark-a-finding-you-have-checked).
+
 ## Check smart contracts and wallets
 
 In Solidity files (`.sol`) it finds where a contract checks a signature:
