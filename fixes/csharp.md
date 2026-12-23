@@ -29,13 +29,15 @@ Then look for these in your code, because they can turn the method off:
 1. `SslProtocols.Tls12` alone, or `"SslProtocols": ["Tls12"]` in `appsettings.json`. The new key exchange needs TLS 1.3. Remove the setting, and the system chooses.
 2. `ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12`. In .NET 10 it counts only for old classes such as `HttpWebRequest`, and you can remove it. In .NET Framework, first move the program to version 4.8 or newer. If you remove the line in an older one, it may use weaker versions of TLS.
 3. A `CipherSuitesPolicy` without the names that start with `TLS_AES_` or `TLS_CHACHA20_`. These belong to TLS 1.3.
-4. On Linux, a line with `Groups`, `Curves` or `MaxProtocol` in the settings file of OpenSSL. `openssl version -d` shows its folder. On Red Hat systems, the crypto policy can limit the list too.
+4. On Linux, a line with `Groups`, `Curves` or `MaxProtocol` in the settings file of OpenSSL. `openssl version -d` shows its folder.
+
+On Red Hat 9, AlmaLinux 9 and Rocky Linux 9, the crypto policy of the system leaves the new key exchange out, also with OpenSSL 3.5. `update-crypto-policies --show` tells the policy. As root, set the same one with `:PQ` after it, such as `update-crypto-policies --set DEFAULT:PQ`, and restart the computer. This changes every program that follows the policy.
 
 Also remove `SslProtocols.Tls` and `SslProtocols.Tls11`. They are weak today.
 
 If your program stands behind IIS, nginx or a load balancer, the key exchange with visitors happens there.
 
-This protects what someone records today and wants to read later. The certificate stays as it is. When the other side does not know the new method, the connection still works, with the old key exchange.
+This protects what someone records today and wants to read later. The certificate stays as it is. When the other side does not know the new method, the connection normally still works, with the old key exchange. A few old servers and firewalls fail because the first message is larger, so test the ones that you depend on.
 
 **Your own data.** This makes keys and agrees on a secret with the classes in `System.Security.Cryptography`:
 
@@ -111,3 +113,4 @@ Read on 23 December 2026.
 - [OpenSSL: the settings file](https://docs.openssl.org/3.5/man5/config/)
 - [.NET 10: what is new, with TLS 1.3 on a Mac](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries)
 - [.NET: container images](https://github.com/dotnet/dotnet-docker/blob/main/documentation/supported-tags.md)
+- [Red Hat 9: the groups of the crypto policy](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/tests/outputs/DEFAULT-opensslcnf.txt) and [how to change it](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/update-crypto-policies.8.txt)

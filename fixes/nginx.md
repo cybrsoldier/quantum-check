@@ -18,7 +18,9 @@ Versions before 1.27.3 still allow the old ones when there is no such line.
 
 **3. Let the new key exchange in.** Look for `ssl_ecdh_curve` in all your files. A line with only old names, such as `X25519:prime256v1`, turns the new key exchange off. With OpenSSL 3.5 or newer, remove the line: nginx then offers `X25519MLKEM768` first, and older ones for visitors that do not know it yet. With an older OpenSSL, change nothing here until you can update it.
 
-Only if you need a list of your own, and only with OpenSSL 3.5 or newer:
+On Red Hat 9, AlmaLinux 9 and Rocky Linux 9, the crypto policy of the system leaves the new key exchange out, also with OpenSSL 3.5. There, write the list below.
+
+Only there, or if you need a list of your own, and only with OpenSSL 3.5 or newer:
 
 ```nginx
 ssl_ecdh_curve X25519MLKEM768/X25519:secp384r1:prime256v1;
@@ -49,3 +51,4 @@ Read on 20 December 2026.
 - [nginx: changes in each version](https://nginx.org/en/CHANGES)
 - [nginx: post quantum cryptography](https://blog.nginx.org/blog/pqc-nginx)
 - [OpenSSL: the list of groups](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/)
+- [Red Hat 9: the groups of the crypto policy](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/tests/outputs/DEFAULT-opensslcnf.txt), read on 23 December 2026
