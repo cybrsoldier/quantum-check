@@ -18,7 +18,7 @@ func TestScriptsFullerList(t *testing.T) {
 	const node = "const crypto = require('node:crypto');\n"
 	cases := []boundCase{
 		{"ciphers", node + "crypto.createCipheriv('aes-256-gcm', k, iv);\ncrypto.createDecipheriv('des-ede3-cbc', k, iv);\ncrypto.createCipheriv('chacha20-poly1305', k, iv);\ncrypto.createCipheriv(name, k, iv);\n",
-			[]string{"3 3DES unknown unknown", "2 AES encryption unknown", "4 ChaCha20-Poly1305 encryption unknown", "5 encryption unknown"}},
+			[]string{"3 3DES unknown unknown", "2 AES 256 encryption unknown", "4 ChaCha20-Poly1305 encryption unknown", "5 encryption unknown"}},
 		{"keys from passwords", "import { pbkdf2Sync, scrypt as slow, hkdfSync } from 'crypto';\npbkdf2Sync(p, s, 1, 32, 'sha256');\nslow(p, s, 32, done);\nhkdfSync('sha256', k, s, i, 32);\n",
 			[]string{"2 PBKDF2 key_derivation unknown", "3 scrypt key_derivation unknown", "4 HKDF key_derivation unknown"}},
 		{"the key says it", node + "crypto.sign('sha256', d, key);\ncrypto.createPrivateKey(pem);\ncrypto.createSign('SHA256');\n",

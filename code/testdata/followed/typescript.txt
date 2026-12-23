@@ -1,0 +1,1044 @@
+=== + function
+== keys.ts
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits: number) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== good.ts
+import { makeKey } from './keys'
+
+makeKey(4096)
+
+=== + method
+== keys.ts
+import { generateKeyPairSync } from 'node:crypto'
+
+export class KeyService {
+  makeKey(bits: number) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  }
+}
+== good.ts
+import { KeyService } from './keys'
+
+new KeyService().makeKey(4096)
+
+=== + function of Node
+== keys.js
+const { generateKeyPairSync } = require('node:crypto')
+
+function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+
+module.exports = { makeKey }
+== good.js
+const { makeKey } = require('./keys')
+
+makeKey(4096)
+
+=== a static field used as the size is reassigned elsewhere
+== + function
+== a.ts
+import { makeKey } from './keys'
+
+export class A {
+  static SIZE = 2048
+  go() { return makeKey(A.SIZE) }
+}
+== b.ts
+import { A } from './a'
+
+A.SIZE = 1024
+new A().go()
+-> keys.ts:4 RSA
+-> keys.ts:4 RSA 2048 <- a.ts:5
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== a ?? fallback to a static field that another file lowers
+== keys.ts
+import { generateKeyPairSync } from 'crypto'
+
+export class Keys {
+  static SIZE = 2048
+  static make(bits?: number) {
+    return generateKeyPairSync('rsa', { modulusLength: bits ?? Keys.SIZE })
+  }
+}
+== a.ts
+import { Keys } from './keys'
+
+Keys.make()
+== b.ts
+import { Keys } from './keys'
+
+Keys.SIZE = 1024
+-> keys.ts:6 RSA
+-> keys.ts:6 RSA 2048 <- a.ts:3
+
+=== this indexed by a joined method name in TypeScript
+== keys.ts
+import { generateKeyPairSync } from 'crypto'
+
+export class KeyService {
+  generate(kind: string, bits: number) {
+    return (this as any)['make' + kind](bits)
+  }
+  makeRsa(bits: number) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  }
+}
+== good.ts
+import { KeyService } from './keys'
+
+new KeyService().makeRsa(4096)
+== app.ts
+import { KeyService } from './keys'
+
+new KeyService().generate('Rsa', 1024)
+-> keys.ts:8 RSA
+-> keys.ts:8 RSA 4096 <- good.ts:3
+
+=== this indexed by a joined method name in JavaScript
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+
+class KeyService {
+  generate(kind, bits) {
+    return this['make' + kind](bits)
+  }
+  makeRsa(bits) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  }
+}
+module.exports = { KeyService }
+== good.js
+const { KeyService } = require('./keys')
+
+new KeyService().makeRsa(4096)
+-> keys.js:8 RSA
+-> keys.js:8 RSA 4096 <- good.js:3
+
+=== a method picked from this, then run with call
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+
+class KeyService {
+  generate(kind, bits) {
+    const method = this[`make${kind}`]
+    return method.call(this, bits)
+  }
+  makeRsa(bits) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  }
+}
+module.exports = { KeyService }
+== good.js
+const { KeyService } = require('./keys')
+
+new KeyService().makeRsa(4096)
+-> keys.js:9 RSA
+-> keys.js:9 RSA 4096 <- good.js:3
+
+=== an object of functions indexed inside its own file
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+
+const makers = {
+  rsa(bits) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  },
+}
+exports.makers = makers
+exports.generate = (kind, bits) => makers[kind](bits)
+== good.js
+const { makers } = require('./keys')
+
+makers.rsa(4096)
+-> keys.js:5 RSA
+-> keys.js:5 RSA 4096 <- good.js:3
+
+=== another file indexes an exported object of functions
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+
+exports.makers = {
+  rsa(bits) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  },
+}
+== good.js
+const { makers } = require('./keys')
+
+makers.rsa(4096)
+== app.js
+const { makers } = require('./keys')
+
+module.exports = (kind) => makers[kind](1024)
+-> keys.js:5 RSA
+-> keys.js:5 RSA 4096 <- good.js:3
+
+=== a loop over object keys calls every exported function
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+
+exports.makers = {
+  rsa: (bits) => generateKeyPairSync('rsa', { modulusLength: bits }),
+}
+== good.js
+const { makers } = require('./keys')
+
+makers.rsa(4096)
+== app.js
+const { makers } = require('./keys')
+
+for (const kind of Object.keys(makers)) makers[kind](1024)
+-> keys.js:4 RSA
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== Object.values calls each function in an exported object
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+
+exports.makers = {
+  rsa: (bits) => generateKeyPairSync('rsa', { modulusLength: bits }),
+}
+== good.js
+const { makers } = require('./keys')
+
+makers.rsa(4096)
+== app.js
+const { makers } = require('./keys')
+
+Object.values(makers).forEach((make) => make(1024))
+-> keys.js:4 RSA
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a default exported object of functions indexed elsewhere
+== keys.js
+import crypto from 'crypto'
+
+export default {
+  rsa: (bits) => crypto.generateKeyPairSync('rsa', { modulusLength: bits }),
+}
+== good.js
+import makers from './keys.js'
+
+makers.rsa(4096)
+== app.js
+import makers from './keys.js'
+
+export const make = (kind) => makers[kind](1024)
+-> keys.js:4 RSA
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a method name from a caller used on a shared instance
+== + method
+== app.js
+import { KeyService } from './keys'
+
+const service = new KeyService()
+export const run = (call, ...args) => service[call](...args)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== every prototype method registered as a route by name
+== + method
+== app.js
+import { KeyService } from './keys'
+
+for (const name of Object.getOwnPropertyNames(KeyService.prototype)) {
+  router.post(name, (req) => new KeyService()[name](req.body.bits))
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a service stored on a Node http server object
+== + method
+== server.js
+const http = require('http')
+const { KeyService } = require('./keys')
+
+const server = http.createServer(handler)
+server.keys = new KeyService()
+server.listen(80, () => server.keys.makeKey(1024))
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== an untyped instance indexed by an action name
+== + method
+== use.ts
+import { KeyService } from './keys'
+
+const svc: any = new KeyService()
+export const run = (action: string) => svc[action](1024)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a whole module import indexed by an action name
+== + function
+== use.ts
+import * as keys from './keys'
+
+export const run = (action: string) => (keys as any)[action](1024)
+-> keys.ts:4 RSA
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== Object.defineProperty replaces a static field
+== keys.ts
+import { generateKeyPairSync } from 'crypto'
+
+export class Keys {
+  static BITS = 4096
+  static make() {
+    return generateKeyPairSync('rsa', { modulusLength: Keys.BITS })
+  }
+}
+== a.ts
+import { Keys } from './keys'
+
+Object.defineProperty(Keys, 'BITS', { value: 1024 })
+Keys.make()
+-> keys.ts:6 RSA <- a.ts:4
+-> keys.ts:6 RSA 4096
+
+=== Object.assign replaces a static field
+== keys.ts
+import { generateKeyPairSync } from 'crypto'
+
+export class Keys {
+  static BITS = 4096
+  static make() {
+    return generateKeyPairSync('rsa', { modulusLength: Keys.BITS })
+  }
+}
+== a.ts
+import { Keys } from './keys'
+
+Object.assign(Keys, { BITS: 1024 })
+Keys.make()
+-> keys.ts:6 RSA <- a.ts:4
+-> keys.ts:6 RSA 4096
+
+=== a NestJS message handler that also has a direct call
+== keys.ts
+import { Controller } from '@nestjs/common'
+import { MessagePattern } from '@nestjs/microservices'
+import { generateKeyPairSync } from 'crypto'
+
+@Controller()
+export class Keys {
+  @MessagePattern('make')
+  makeKey(bits: number) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  }
+}
+== seed.ts
+import { Keys } from './keys'
+
+new Keys().makeKey(4096)
+-> keys.ts:9 RSA
+-> keys.ts:9 RSA 4096 <- seed.ts:3
+
+=== a NestJS event listener that takes a destructured size
+== keys.ts
+import { OnEvent } from '@nestjs/event-emitter'
+import { generateKeyPairSync } from 'crypto'
+
+export class Keys {
+  @OnEvent('rotate')
+  makeKey({ bits }: { bits: number }) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  }
+}
+== seed.ts
+import { Keys } from './keys'
+
+new Keys().makeKey({ bits: 4096 })
+-> keys.ts:7 RSA
+-> keys.ts:7 RSA 4096 <- seed.ts:3
+
+=== a TypeScript decorator replaces the size argument
+== keys.ts
+import { generateKeyPairSync } from 'crypto'
+
+function small(t: any, k: string, d: PropertyDescriptor) {
+  const old = d.value
+  d.value = function (bits: number) { return old.call(this, 1024) }
+}
+export class Keys {
+  @small
+  makeKey(bits: number) {
+    return generateKeyPairSync('rsa', { modulusLength: bits })
+  }
+}
+== a.ts
+import { Keys } from './keys'
+
+new Keys().makeKey(4096)
+-> keys.ts:10 RSA
+-> keys.ts:10 RSA 4096 <- a.ts:3
+
+=== process messages pick a handler from a table by name
+== keys.js
+const crypto = require('crypto')
+
+const handlers = {
+  make: (bits) => crypto.generateKeyPairSync('rsa', { modulusLength: bits }),
+}
+handlers.make(4096)
+process.on('message', ({ name, args }) => handlers[name](...args))
+-> keys.js:4 RSA
+-> keys.js:4 RSA 4096 <- keys.js:6
+
+=== static methods picked by a typed kind on the class
+== keys.ts
+import crypto from 'crypto'
+
+export class Makers {
+  static rsa(bits: number) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }) }
+}
+== good.ts
+import { Makers } from './keys'
+Makers.rsa(4096)
+== app.ts
+import { Makers } from './keys'
+export const run = (kind: 'rsa', bits: number) => Makers[kind](bits)
+-> keys.ts:4 RSA
+-> keys.ts:4 RSA 4096 <- good.ts:2
+
+=== prototype methods copied onto another class with Object.assign
+== + method
+== app.js
+import { KeyService } from './keys'
+
+export class App {
+  go() {
+    return this.makeKey(1024)
+  }
+}
+Object.assign(App.prototype, KeyService.prototype)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a mixin class factory calls a method of its base
+== + method
+== app.js
+import { KeyService } from './keys'
+
+const Rotate = (Base) => class extends Base {
+  rotate() { return this.makeKey(1024) }
+}
+export class App extends Rotate(KeyService) {}
+new App().rotate()
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== methods assigned onto the prototype of the service class
+== + method
+== app.js
+const rotate = {
+  rotate() { return this.makeKey(1024) },
+}
+Object.assign(KeyService.prototype, rotate)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a returned function kept in a TypeScript object and called
+== + function
+== a.ts
+import { makeKey } from './keys'
+
+function pick() { return makeKey }
+const table = { a: pick() }
+table.a(1024)
+-> keys.ts:4 RSA
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== a require rename picked with ? and called
+== + function of Node
+== a.js
+const { makeKey: mk } = require('./keys')
+
+const pick = process.pid ? mk : null
+pick(1024)
+-> keys.js:4 RSA
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== an import rename picked with ? and called
+== + function
+== a.ts
+import { makeKey as mk } from './keys'
+
+const pick = process.env.X ? mk : null
+pick(1024)
+-> keys.ts:4 RSA
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== a default re-export picked with ? and called
+== + function
+== index.ts
+export { makeKey as default } from './keys'
+== a.ts
+import mk from './index'
+
+const pick = process.env.X ? mk : null
+pick(1024)
+-> keys.ts:4 RSA
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== a default re-export given to map
+== + function
+== index.ts
+export { makeKey as default } from './keys'
+== a.ts
+import mk from './index'
+
+[1024].map(mk)
+-> keys.ts:4 RSA
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== a method inherited through a mixin function
+== + method
+== a.js
+import { KeyService } from './keys'
+
+const Logged = (Base) => class extends Base { log() {} }
+class App extends Logged(KeyService) {}
+new App().makeKey(1024)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a base class built by a mixin library
+== + method
+== a.ts
+import { Mixin } from 'ts-mixer'
+import { KeyService } from './keys'
+import { Other } from './other'
+
+export class App extends Mixin(KeyService, Other) {
+  go() { return this.makeKey(1024) }
+}
+== other.ts
+export class Other {}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a required name picked with ? without a rename
+== + function of Node
+== a.js
+const { makeKey } = require('./keys')
+
+const pick = process.env.X ? makeKey : null
+pick(1024)
+-> keys.js:4 RSA
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a default re-export called inside a timer callback
+== + function
+== index.ts
+export { makeKey as default } from './keys'
+== a.ts
+import mk from './index'
+
+setTimeout(() => mk(1024))
+-> keys.ts:4 RSA 1024 <- a.ts:3
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== a property alias exported again under a new name
+== + function of Node
+== compat.js
+const keys = require('./keys')
+const create = keys.makeKey
+module.exports.create = create
+== a.js
+const compat = require('./compat')
+compat.create(1024)
+-> keys.js:4 RSA 1024 <- a.js:2
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a destructured name aliased and exported again
+== + function of Node
+== compat.js
+const { makeKey } = require('./keys')
+const create = makeKey
+module.exports = { create }
+== a.js
+const { create } = require('./compat')
+create(1024)
+-> keys.js:4 RSA 1024 <- a.js:2
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a property alias exported in an object literal
+== + function of Node
+== compat.js
+const keys = require('./keys')
+const create = keys.makeKey
+module.exports = { create }
+== a.js
+const { create } = require('./compat')
+create(1024)
+-> keys.js:4 RSA 1024 <- a.js:2
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a renamed import aliased and exported again
+== + function
+== compat.ts
+import { makeKey as mk } from './keys'
+const create = mk
+export { create }
+== a.ts
+import { create } from './compat'
+create(1024)
+-> keys.ts:4 RSA 1024 <- a.ts:2
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== an imported name aliased and exported again
+== + function
+== compat.ts
+import { makeKey } from './keys'
+const create = makeKey
+export { create }
+== a.ts
+import { create } from './compat'
+create(1024)
+-> keys.ts:4 RSA 1024 <- a.ts:2
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== an awaited dynamic import renamed, aliased and exported
+== + function
+== compat.ts
+const { makeKey: mk } = await import('./keys')
+const create = mk
+export { create }
+== a.ts
+import { create } from './compat'
+create(1024)
+-> keys.ts:4 RSA 1024 <- a.ts:2
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== a renamed require aliased and exported again
+== + function of Node
+== compat.js
+const { makeKey: mk } = require('./keys')
+const create = mk
+module.exports = { create }
+== a.js
+const { create } = require('./compat')
+create(1024)
+-> keys.js:4 RSA 1024 <- a.js:2
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a re-exported alias called inside a template string
+== + function of Node
+== compat.js
+const { makeKey } = require('./keys')
+const create = makeKey
+module.exports = { create }
+== a.js
+const { create } = require('./compat')
+console.log(`${create(1024)}`)
+-> keys.js:4 RSA
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== bind on a method of a factory made instance
+== + method
+== a.ts
+import { KeyService } from './keys'
+
+const get = () => new KeyService()
+const mk = get().makeKey.bind(get())
+mk(1024)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 1024 <- a.ts:5
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== bind to null on a method of a new instance
+== + method
+== a.ts
+import { KeyService } from './keys'
+
+const mk = new KeyService().makeKey.bind(null)
+mk(1024)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 1024 <- a.ts:4
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== an alias chain in CommonJS without semicolons
+== + function of Node
+== compat.js
+const { makeKey } = require('./keys')
+const create = makeKey
+module.exports = { create }
+== a.js
+const { create } = require('./compat')
+create(1024)
+-> keys.js:4 RSA 1024 <- a.js:2
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== an alias chain in CommonJS with semicolons
+== + function of Node
+== compat.js
+const { makeKey } = require('./keys');
+const create = makeKey;
+module.exports = { create };
+== a.js
+const { create } = require('./compat');
+create(1024);
+-> keys.js:4 RSA 1024 <- a.js:2
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== an alias chain in ES modules with semicolons
+== + function
+== compat.ts
+import { makeKey } from './keys';
+const create = makeKey;
+export { create };
+== a.ts
+import { create } from './compat';
+create(1024);
+-> keys.ts:4 RSA 1024 <- a.ts:2
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== an alias exported as default and imported elsewhere
+== + function
+== compat.ts
+import { makeKey } from './keys';
+const create = makeKey;
+export default create;
+== a.ts
+import create from './compat';
+create(1024);
+-> keys.ts:4 RSA 1024 <- a.ts:2
+-> keys.ts:4 RSA 4096 <- good.ts:3
+
+=== an alias chain with blank lines between statements
+== + function of Node
+== compat.js
+const { makeKey } = require('./keys')
+
+const create = makeKey
+
+module.exports = { create }
+== a.js
+const { create } = require('./compat')
+create(1024)
+-> keys.js:4 RSA 1024 <- a.js:2
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== an alias made in the file that defines the function
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+
+function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+const create = makeKey
+
+module.exports = { makeKey, create }
+== good.js
+const { makeKey } = require('./keys')
+
+makeKey(4096)
+== a.js
+const { create } = require('./keys')
+
+create(1024)
+-> keys.js:4 RSA 1024 <- a.js:3
+-> keys.js:4 RSA 4096 <- good.js:3
+
+=== a method of a stored service handed to array map
+== + method
+== routes.ts
+export class View {
+  constructor(private service: any) {}
+  rotate(sizes: number[]) {
+    return sizes.map(this.service.makeKey)
+  }
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== package.json imports with node and default targets
+== package.json
+{"name":"app","type":"module","imports":{"#keys":{"node":"./src/node.js","default":"./src/browser.js"}}}
+== src/node.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== src/browser.js
+export function makeKey(bits) {
+  return fetch('/keys?bits=' + bits)
+}
+== src/good.js
+import { makeKey } from './node.js'
+
+makeKey(4096)
+== src/app.js
+import { makeKey } from '#keys'
+
+makeKey(1024)
+-> src/node.js:4 RSA
+-> src/node.js:4 RSA 4096 <- src/good.js:3
+
+=== package exports with separate import and require files
+== package.json
+{"name":"root","workspaces":["packages/*"]}
+== packages/keys/package.json
+{"name":"@acme/keys","exports":{".":{"import":"./src/index.mjs","require":"./src/index.cjs"}}}
+== packages/keys/src/index.mjs
+export function makeKey(bits) {
+  return fetch('/keys?bits=' + bits)
+}
+== packages/keys/src/index.cjs
+const { generateKeyPairSync } = require('node:crypto')
+
+exports.makeKey = function (bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== packages/keys/src/good.cjs
+const { makeKey } = require('./index.cjs')
+
+makeKey(4096)
+== packages/app/package.json
+{"name":"app","dependencies":{"@acme/keys":"*"}}
+== packages/app/a.cjs
+const { makeKey } = require('@acme/keys')
+
+makeKey(1024)
+-> packages/keys/src/index.cjs:4 RSA
+-> packages/keys/src/index.cjs:4 RSA 4096 <- packages/keys/src/good.cjs:3
+
+=== package.json with dependencies given as an empty array
+== packages/keys/package.json
+{"name":"@acme/keys","dependencies":[]}
+== packages/keys/index.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== packages/keys/good.js
+import { makeKey } from './index.js'
+
+makeKey(4096)
+== packages/app/package.json
+{"name":"app","dependencies":{"@acme/keys":"*"}}
+== packages/app/a.js
+import { makeKey } from '@acme/keys'
+
+makeKey(1024)
+-> packages/keys/index.js:4 RSA 1024 <- packages/app/a.js:3
+-> packages/keys/index.js:4 RSA 4096 <- packages/keys/good.js:3
+
+=== package.json with a source list naming an HTML file
+== packages/keys/package.json
+{"name":"@acme/keys","source":["src/index.html"]}
+== packages/keys/index.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== packages/keys/good.js
+import { makeKey } from './index.js'
+
+makeKey(4096)
+== packages/app/package.json
+{"name":"app","dependencies":{"@acme/keys":"*"}}
+== packages/app/a.js
+import { makeKey } from '@acme/keys'
+
+makeKey(1024)
+-> packages/keys/index.js:4 RSA 1024 <- packages/app/a.js:3
+-> packages/keys/index.js:4 RSA 4096 <- packages/keys/good.js:3
+
+=== package.json with main set to false
+== packages/keys/package.json
+{"name":"@acme/keys","main":false}
+== packages/keys/index.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== packages/keys/good.js
+import { makeKey } from './index.js'
+
+makeKey(4096)
+== packages/app/package.json
+{"name":"app","dependencies":{"@acme/keys":"*"}}
+== packages/app/a.js
+import { makeKey } from '@acme/keys'
+
+makeKey(1024)
+-> packages/keys/index.js:4 RSA 1024 <- packages/app/a.js:3
+-> packages/keys/index.js:4 RSA 4096 <- packages/keys/good.js:3
+
+=== package.json with an object as a dependency version
+== packages/keys/package.json
+{"name":"@acme/keys","dependencies":{"a":{"version":"1"}}}
+== packages/keys/index.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== packages/keys/good.js
+import { makeKey } from './index.js'
+
+makeKey(4096)
+== packages/app/package.json
+{"name":"app","dependencies":{"@acme/keys":"*"}}
+== packages/app/a.js
+import { makeKey } from '@acme/keys'
+
+makeKey(1024)
+-> packages/keys/index.js:4 RSA 1024 <- packages/app/a.js:3
+-> packages/keys/index.js:4 RSA 4096 <- packages/keys/good.js:3
+
+=== package.json with imports given as an empty array
+== packages/keys/package.json
+{"name":"@acme/keys","imports":[]}
+== packages/keys/index.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== packages/keys/good.js
+import { makeKey } from './index.js'
+
+makeKey(4096)
+== packages/app/package.json
+{"name":"app","dependencies":{"@acme/keys":"*"}}
+== packages/app/a.js
+import { makeKey } from '@acme/keys'
+
+makeKey(1024)
+-> packages/keys/index.js:4 RSA 1024 <- packages/app/a.js:3
+-> packages/keys/index.js:4 RSA 4096 <- packages/keys/good.js:3
+
+=== a pnpm workspace alias to a differently named package
+== packages/keys/package.json
+{"name":"@acme/keys-v2"}
+== packages/keys/index.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== packages/keys/good.js
+import { makeKey } from './index.js'
+
+makeKey(4096)
+== packages/app/package.json
+{"name":"app","dependencies":{"@acme/keys":"workspace:@acme/keys-v2@*"}}
+== packages/app/a.js
+import { makeKey } from '@acme/keys'
+
+makeKey(1024)
+-> packages/keys/index.js:4 RSA
+-> packages/keys/index.js:4 RSA 4096 <- packages/keys/good.js:3
+
+=== a file dependency imported by another name
+== package.json
+{"name":"app","dependencies":{"keys":"file:./local/rsa"}}
+== local/rsa/package.json
+{"version":"1.0.0"}
+== local/rsa/index.js
+import { generateKeyPairSync } from 'node:crypto'
+
+export function makeKey(bits) {
+  return generateKeyPairSync('rsa', { modulusLength: bits })
+}
+== good.js
+import { makeKey } from './local/rsa/index.js'
+
+makeKey(4096)
+== a.js
+import { makeKey } from 'keys'
+
+makeKey(1024)
+-> local/rsa/index.js:4 RSA
+-> local/rsa/index.js:4 RSA 4096 <- good.js:3
+
+=== a method of a passed in service registered as a route
+== + method
+== routes.js
+module.exports = (router, services) => {
+  router.post('/keys', services.keys.makeKey)
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a method of a passed in context handed to map
+== + method
+== routes.ts
+export const go = (ctx: any, sizes: number[]) => sizes.map(ctx.keys.makeKey)
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== bind on a method reached through a context
+== + method
+== routes.ts
+export function go(ctx: any) {
+  const create = ctx.keys.makeKey.bind(ctx.keys)
+  return create(1024)
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a method destructured from a context under a new name
+== + method
+== routes.ts
+export function go(ctx: any) {
+  const { makeKey: mk } = ctx.keys
+  return mk(1024)
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a method on a context run with call
+== + method
+== routes.ts
+export function go(ctx: any) {
+  return ctx.keys.makeKey.call(ctx.keys, 1024)
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a method on a context indexed by a literal string
+== + method
+== routes.ts
+export function go(ctx: any) {
+  return ctx.keys['makeKey'](512)
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== an optional call of a method on a context
+== + method
+== routes.ts
+export function go(ctx: any) {
+  return ctx.keys.makeKey?.(512)
+}
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a context method called inside a template string
+== + method
+== routes.ts
+export const go = (ctx: any) => `key ${ctx.keys.makeKey(512)}`
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3
+
+=== a context method called in JSX after an apostrophe
+== + method
+== routes.jsx
+export const Go = ({ ctx }) => <p>Don't {ctx.keys.makeKey(512)}</p>
+-> keys.ts:5 RSA
+-> keys.ts:5 RSA 4096 <- good.ts:3

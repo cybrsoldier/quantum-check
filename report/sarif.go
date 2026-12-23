@@ -54,6 +54,17 @@ type sarifLocation struct {
 	} `json:"physicalLocation"`
 }
 
+// A sarifRelated is another place that belongs to a finding. A link such as
+// [keys.py:3](1) in the message leads to the one with this number.
+type sarifRelated struct {
+	ID int `json:"id"`
+	sarifLocation
+	Message sarifText `json:"message"`
+}
+
+// linkText writes text that stands in a link.
+var linkText = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`)
+
 type sarifSuppression struct {
 	Kind          string `json:"kind"`
 	Justification string `json:"justification"`
@@ -65,6 +76,7 @@ type sarifResult struct {
 	Level         string             `json:"level"`
 	Message       sarifText          `json:"message"`
 	Locations     []sarifLocation    `json:"locations"`
+	Related       []sarifRelated     `json:"relatedLocations,omitempty"`
 	Fingerprints  map[string]string  `json:"partialFingerprints,omitempty"`
 	BaselineState string             `json:"baselineState,omitempty"`
 	Suppressions  []sarifSuppression `json:"suppressions,omitempty"`
@@ -132,9 +144,12 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 			if kind == "expiry" {
 				message = "Certificate: " + expiryNote(item.Expiry, item.NotAfter, run.StartedAt)
 			}
-			var place sarifLocation
-			place.Physical.Artifact.URI = (&url.URL{Path: path.Join(folder, item.Locator)}).EscapedPath()
-			place.Physical.Region.StartLine = max(item.Line, 1)
+			at := func(locator string, line int) (place sarifLocation) {
+				place.Physical.Artifact.URI = (&url.URL{Path: path.Join(folder, locator)}).EscapedPath()
+				place.Physical.Region.StartLine = max(line, 1)
+				return place
+			}
+			place := at(item.Locator, item.Line)
 			if item.ReplaceWith != "" && kind != "expiry" {
 				message = strings.TrimSuffix(message, ".") + ". Suggested replacement: " + item.ReplaceWith
 			}
@@ -146,8 +161,16 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 				ended := endedNote(item)
 				message = strings.TrimSuffix(message, ".") + ". " + strings.ToUpper(ended[:1]) + ended[1:]
 			}
+			if called := calledFrom(item, func(i int, caller engine.Caller) string {
+				return fmt.Sprintf("[%s](%d)", linkText.Replace(callerPlace(i, caller)), i+1)
+			}); called != "" {
+				message = strings.TrimSuffix(message, ".") + ". " + called
+			}
 			result := sarifResult{Rule: rules[i].id, RuleIndex: i, Level: rules[i].level,
 				Message: sarifText{strings.TrimSuffix(message, ".") + ". " + stepText(kind)}, Locations: []sarifLocation{place}}
+			for i, caller := range item.Callers {
+				result.Related = append(result.Related, sarifRelated{i + 1, at(caller.Locator, caller.Line), sarifText{"A call that leads to this finding."}})
+			}
 			if item.MatchKey != "" {
 				// The kind keeps the date of a certificate apart from its key.
 				key := item.MatchKey + "/" + kind

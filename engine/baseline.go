@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"path"
@@ -24,6 +25,7 @@ type Baseline struct {
 	found   []Observation
 	unread  unreadPlaces
 	Partial bool // That check stopped before the end.
+	older   bool // Another version made it, and it lists no calls of functions.
 }
 
 // Why a file is no baseline.
@@ -34,6 +36,7 @@ var (
 
 func ReadBaseline(data []byte) (*Baseline, error) {
 	var earlier struct {
+		Rules        string         `json:"rules"`
 		Coverage     Coverage       `json:"coverage"`
 		Observations *[]Observation `json:"observations"`
 	}
@@ -44,6 +47,7 @@ func ReadBaseline(data []byte) (*Baseline, error) {
 	if out.Empty() && len(*earlier.Observations) != 0 {
 		return nil, ErrNoKeys
 	}
+	out.older = earlier.Rules != RuleVersion && !slices.ContainsFunc(out.found, func(item Observation) bool { return len(item.Callers) != 0 })
 	return out, nil
 }
 
@@ -127,6 +131,44 @@ func plainly(text string) string {
 	return "unknown"
 }
 
+// givenLines are the lines of a baseline where callers of a function give a
+// value, by the match key that the line has without them.
+type givenLines map[string]*givenLine
+
+type givenLine struct {
+	places map[placeInFile]bool // In the baseline.
+	given  bool                 // A caller gives a value to one of them.
+	taken  map[placeInFile]bool // In this check.
+}
+
+type placeInFile struct {
+	locator string
+	line    int
+}
+
+func (g givenLines) add(item Observation) {
+	if item.LineKey == "" && item.Kind == Named {
+		return
+	}
+	key := cmp.Or(item.LineKey, item.MatchKey)
+	if g[key] == nil {
+		g[key] = &givenLine{places: map[placeInFile]bool{}, taken: map[placeInFile]bool{}}
+	}
+	g[key].places[placeInFile{item.Locator, item.Line}] = true
+	g[key].given = g[key].given || item.LineKey != ""
+}
+
+// has says if the line of a finding is one of these. There are as many as the
+// baseline has, so one more line with the same text is something new.
+func (g givenLines) has(item Observation) bool {
+	line, place := g[cmp.Or(item.LineKey, item.MatchKey)], placeInFile{item.Locator, item.Line}
+	if line == nil || !line.given || !line.taken[place] && len(line.taken) >= len(line.places) {
+		return false
+	}
+	line.taken[place] = true
+	return true
+}
+
 // CompareWith marks each finding as new or as one that the baseline has. A
 // key that is there twice matches two findings. What the baseline has at risk
 // and this check does not is gone, unless this check did not get to its file.
@@ -134,28 +176,45 @@ func plainly(text string) string {
 // although the check that made the baseline did not read their file.
 func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 	left, named := make(map[string]int, len(baseline.found)), map[string]int{}
+	methods, lines := map[string]string{}, givenLines{}
 	for _, item := range baseline.found {
+		methods[item.MatchKey] = item.Algorithm
+		lines.add(item)
 		if item.Kind == Named {
 			named[item.MatchKey]++ // A name that gets a real use is something new.
 		} else {
 			left[item.MatchKey]++
 		}
 	}
-	for i := range r.Observations {
-		item := &r.Observations[i]
-		fresh := true
+	fresh := make([]bool, len(r.Observations))
+	for i, item := range r.Observations {
 		from := left
 		if item.Kind == Named && named[item.MatchKey] > 0 {
 			from = named
 		}
-		if key := item.MatchKey; key != "" && from[key] > 0 {
-			from[key]--
-			fresh = false
-			if item.Kind != Inventory { // It is a list, and nothing to compare.
-				known++
+		fresh[i] = item.MatchKey == "" || from[item.MatchKey] == 0
+		if !fresh[i] {
+			from[item.MatchKey]--
+		}
+		if !fresh[i] || item.LineKey != "" {
+			lines.has(item)
+		}
+	}
+	still := map[string]string{} // The methods that such lines have without a value.
+	for i := range r.Observations {
+		item := &r.Observations[i]
+		if fresh[i] && item.LineKey == "" && lines.has(*item) {
+			fresh[i], still[item.MatchKey] = false, item.Algorithm // The line is known, and what its callers gave is not there or not seen.
+		} else if fresh[i] && baseline.older && item.LineKey != "" && methods[item.LineKey] == item.Algorithm {
+			fresh[i] = false // That check did not see what the callers give.
+			if left[item.LineKey] > 0 {
+				left[item.LineKey]--
 			}
 		}
-		item.New = &fresh
+		if !fresh[i] && item.Kind != Inventory { // It is a list, and nothing to compare.
+			known++
+		}
+		item.New = &fresh[i]
 		if r.Gates(*item) && baseline.unread.has(item.Locator) {
 			unsure++
 		}
@@ -163,7 +222,10 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 	if r.Coverage.stopped() {
 		return known, unsure
 	}
-	unread, listed := r.Coverage.unread(), r.LooksAt()
+	unread, listed, here := r.Coverage.unread(), r.LooksAt(), map[string]bool{}
+	for _, item := range r.Observations {
+		here[cmp.Or(item.LineKey, item.MatchKey)] = r.ListedOnly || r.CallsLeft
+	}
 	for i := len(baseline.found) - 1; i >= 0; i-- { // Of identical lines, the last ones are gone.
 		item, from := baseline.found[i], left
 		if item.Kind == Named {
@@ -173,6 +235,9 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 			continue
 		}
 		from[item.MatchKey]--
+		if item.LineKey != "" && (here[item.LineKey] || still[item.LineKey] == item.Algorithm) { // Its line is there, and what callers give is not known.
+			continue
+		}
 		if item.Result != AtRisk || !r.Counts(item) || unread.has(item.Locator) || !listed(item.Locator) {
 			continue
 		}

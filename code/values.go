@@ -67,15 +67,29 @@ const (
 // withValues gives the file with the values of its constants in the places
 // that use them, or the file as it is.
 func withValues(ctx context.Context, content []byte, language string) []byte {
-	if !slices.ContainsFunc(valueHints[language], func(hint []byte) bool { return bytes.Contains(content, hint) }) {
+	if !hasValueHint(content, language) {
 		return content // Most files, and quicker than reading them again.
 	}
+	return valuesIn(ctx, content, language)
+}
+
+func hasValueHint(content []byte, language string) bool {
+	return slices.ContainsFunc(valueHints[language], func(hint []byte) bool { return bytes.Contains(content, hint) })
+}
+
+// valuesIn does this for a file that may name no library, too.
+func valuesIn(ctx context.Context, content []byte, language string) []byte {
+	return withUses(content, constantUses(ctx, content, language))
+}
+
+// constantUses gives the places that get such a value.
+func constantUses(ctx context.Context, content []byte, language string) []valueUse {
 	if language == "go" {
 		return goValues(ctx, content)
 	}
 	masked, starts := sourceMask(ctx, content, language)
 	if ctx.Err() != nil || masked == nil {
-		return content
+		return nil
 	}
 	syntax := language
 	if syntax == "javascript" {
@@ -83,7 +97,7 @@ func withValues(ctx context.Context, content []byte, language string) []byte {
 	}
 	v := newValueReader(sourceCursor{text: masked, code: starts, language: syntax, optional: syntax == "typescript", work: &parseWork{ctx: ctx}, long: map[int]int{}}, content)
 	if !v.likely() {
-		return content // Most files, and quicker than reading them again.
+		return nil // Most files, and quicker than reading them again.
 	}
 	first, measured := v.sourceCursor, sourceWork(ctx)
 	v.collect()
@@ -91,7 +105,7 @@ func withValues(ctx context.Context, content []byte, language string) []byte {
 		measured.searches += uint(len(masked))
 	}
 	if ctx.Err() != nil || !v.usedAgain() {
-		return content
+		return nil
 	}
 	v.sourceCursor = first
 	v.follow()
@@ -99,9 +113,9 @@ func withValues(ctx context.Context, content []byte, language string) []byte {
 		measured.searches += uint(len(masked))
 	}
 	if ctx.Err() != nil {
-		return content
+		return nil
 	}
-	return withUses(content, v.uses)
+	return v.uses
 }
 
 // A valueUse is a place that uses such a name.
@@ -109,6 +123,7 @@ type valueUse struct {
 	start, end int
 	value      *fileValue
 	key        string // In JavaScript, the name in { bits }, which stands for { bits: bits }.
+	placed     int    // Where the value stands in the new text, or -1.
 }
 
 // withUses writes the values in their places.
@@ -120,11 +135,13 @@ func withUses(content []byte, uses []valueUse) []byte {
 	var out bytes.Buffer
 	out.Grow(len(content) + 64*len(uses))
 	at := 0
-	for _, use := range uses {
+	for i, use := range uses {
 		if use.start < at || out.Len()-at > valueGrowth {
+			uses[i].placed = -1
 			continue
 		}
 		out.Write(content[at:use.start])
+		uses[i].placed = out.Len()
 		out.WriteString(use.key)
 		out.WriteString(use.value.text)
 		at = use.end
@@ -343,11 +360,11 @@ func (v *valueReader) ends(c *sourceCursor) bool {
 }
 
 // goValues does the same for Go, where the syntax is read as a whole.
-func goValues(ctx context.Context, content []byte) []byte {
+func goValues(ctx context.Context, content []byte) []valueUse {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "input.go", content, parser.SkipObjectResolution)
 	if err != nil || ctx.Err() != nil {
-		return content
+		return nil
 	}
 	g := goValueReader{content: content, base: fset.File(file.FileStart).Base(), names: map[string]*fileValue{}}
 	inside := 0 // How many nodes are around this one. To ask for its place would take a walk in a long chain of calls.
@@ -372,14 +389,14 @@ func goValues(ctx context.Context, content []byte) []byte {
 		found = found || !value.shared
 	}
 	if !found {
-		return content
+		return nil
 	}
 	ast.Inspect(file, func(node ast.Node) bool { g.used(node); return ctx.Err() == nil })
 	if ctx.Err() != nil {
-		return content
+		return nil
 	}
 	slices.SortFunc(g.uses, func(a, b valueUse) int { return a.start - b.start })
-	return withUses(content, g.uses)
+	return g.uses
 }
 
 type goValueReader struct {

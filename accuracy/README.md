@@ -14,13 +14,13 @@ Add `-list` to see each place that was missed and each wrong report.
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 250 (82%) | 21 | 35 | 51 of 76 |
-| Later steps with an object | 164 | 73 (45%) | 5 | 86 | 22 of 44 |
+| Calls of a library | 306 | 250 (82%) | 21 | 35 | 53 of 76 |
+| Later steps with an object | 164 | 73 (45%) | 5 | 86 | 26 of 44 |
 | Settings | 166 | 88 (53%) | 0 | 78 | 67 of 70 |
 | Methods that are only named | 27 | 5 (19%) | 0 | 22 | 1 of 1 |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
-| All | 733 | 464 (63%) | 26 | 243 | 153 of 203 |
+| All | 733 | 464 (63%) | 26 | 243 | 159 of 203 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -30,26 +30,26 @@ Wrong names: 1. False alarms: 0.
 | C# | 65 | 36 (55%) | 1 | 28 | 11 of 13 | 0 | 0 |
 | Go | 69 | 45 (65%) | 5 | 19 | 10 of 12 | 0 | 0 |
 | Java | 84 | 60 (71%) | 7 | 17 | 20 of 32 | 0 | 0 |
-| JavaScript and TypeScript | 84 | 64 (76%) | 4 | 16 | 20 of 31 | 0 | 0 |
+| JavaScript and TypeScript | 84 | 64 (76%) | 4 | 16 | 26 of 31 | 0 | 0 |
 | Kotlin | 80 | 51 (64%) | 3 | 26 | 17 of 25 | 0 | 0 |
 | Certificates and public keys | 19 | 14 (74%) | 0 | 5 | 12 of 12 | 0 | 0 |
 | PHP | 42 | 31 (74%) | 2 | 9 | 9 of 9 | 0 | 0 |
 | Python | 74 | 51 (69%) | 3 | 20 | 11 of 19 | 1 | 0 |
 | Rust | 54 | 38 (70%) | 0 | 16 | 16 of 19 | 0 | 0 |
 | Settings and dependency files | 108 | 39 (36%) | 0 | 69 | 14 of 17 | 0 | 0 |
-| All | 733 | 464 (63%) | 26 | 243 | 153 of 203 | 1 | 0 |
+| All | 733 | 464 (63%) | 26 | 243 | 159 of 203 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 228 (75%) | 2 | 76 | 50 of 75 |
-| Later steps with an object | 164 | 69 (42%) | 3 | 92 | 21 of 43 |
+| Calls of a library | 306 | 228 (75%) | 2 | 76 | 52 of 75 |
+| Later steps with an object | 164 | 69 (42%) | 3 | 92 | 25 of 43 |
 | Settings | 166 | 78 (47%) | 0 | 88 | 59 of 62 |
 | Methods that are only named | 27 | 1 (4%) | 0 | 26 | none |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 733 | 416 (57%) | 5 | 312 | 130 of 184 |
+| All | 733 | 416 (57%) | 5 | 312 | 136 of 184 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -103,6 +103,22 @@ This second set has 25 files in nine languages with keys in AWS KMS, Google Clou
 
 **47% is the figure to trust for other code.** For the last line we had seen what was missed. Nobody has read the answers a second time yet. The numbers are apart from those above, so that you can still compare them with older versions.
 
+## Functions of your own
+
+```sh
+go run ./accuracy -helpers
+```
+
+This third set has 12 small projects in Go, JavaScript, TypeScript, Python and C#. In most of them the call of the library is in one file, and the size or the method comes from a call in another file. It has 297 places, and [helpers.csv](helpers.csv) has the result for each one. The answers also name the callers of each place, and the column `callers` says if the tool lists all of them and no others. An AI model wrote the files and the answers. It had not seen the code of Quantum Check or any result.
+
+| Version | All places, right | Place only | Missed | Wrong names | False alarms |
+| --- | --- | --- | --- | --- | --- |
+| Without following such calls | 128 of 297 (43%) | 21 | 148 | 0 | 0 |
+| With it, before the corrections | 157 of 297 (53%) | 13 | 127 | 0 | 0 |
+| With the corrections | 198 of 297 (67%) | 9 | 90 | 0 | 0 |
+
+**53% is the figure to trust for other code.** For the last line we had seen what was missed. Nobody has read the answers a second time yet.
+
 ## Measure with real projects
 
 ```sh
@@ -135,7 +151,7 @@ This is a good first change. You do not have to write Go, but Go has to be insta
 
 1. Write a small file as you would at work, with made up names, in the folder of its language in `testdata/samples`. Never add private keys, passwords or code that is not yours.
 2. Add a line to `answers.csv` in that folder for each place. [RULES.md](RULES.md) says what counts.
-3. Run `go run ./accuracy -update`. It writes the new results of both sets.
+3. Run `go run ./accuracy -update`. It writes the new results of all sets.
 4. Run `go test ./accuracy`. It checks that each answer is about a line that is there. For a sample in Go, also run `gofmt -w` on it.
 
 Do not run Quantum Check on the file before the answers are written, and do not change the file because of what it finds. **A sample that Quantum Check gets wrong is the most useful one.**

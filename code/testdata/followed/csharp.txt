@@ -1,0 +1,617 @@
+=== + method
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public interface IKeyMaker { RSA Make(int bits); }
+
+public class RsaMaker : IKeyMaker
+{
+    public RSA Make(int bits) => RSA.Create(bits);
+}
+== Good.cs
+namespace Shop;
+
+public class Good
+{
+    public void Run() { new RsaMaker().Make(4096); }
+}
+
+=== + static method
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public static class Keys
+{
+    public static RSA Make(int bits) => RSA.Create(bits);
+}
+== Good.cs
+namespace Shop;
+
+public class Good
+{
+    public void Run() { Keys.Make(4096); }
+}
+
+=== a library base class whose name starts with IO
+== + method
+== Old.cs
+using Acme.Web;
+
+namespace Shop;
+
+public class Old : IOHandlerBase<RsaMaker>
+{
+    public void Run() { Service.Make(1024); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a method called through the Value of a StrongBox
+== + method
+== Old.cs
+using System.Runtime.CompilerServices;
+
+namespace Shop;
+
+public class Old
+{
+    public void Run() { var box = new StrongBox<RsaMaker>(new RsaMaker()); box.Value.Make(1024); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== an interface with a default method that calls the maker
+== + method
+== Old.cs
+namespace Shop;
+
+public interface IWeak : IKeyMaker { System.Security.Cryptography.RSA Weak() => Make(1024); }
+-> Keys.cs:9 RSA 1024 <- Old.cs:3
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a static abstract interface method called on a type parameter
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public interface IMk { static abstract RSA Make(int bits); }
+
+public class RsaMaker : IMk
+{
+    public static RSA Make(int bits) => RSA.Create(bits);
+}
+== Old.cs
+namespace Shop;
+
+public class Old
+{
+    public void Run<TMaker>() where TMaker : IMk { TMaker.Make(1024); RsaMaker.Make(4096); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Old.cs:5
+
+=== a library interface implemented only through the project's base class
+== Keys.cs
+using System.Security.Cryptography;
+using Acme.Contracts;
+
+namespace Shop;
+
+public class RsaMaker : KeyFactoryBase
+{
+    public override RSA Make(int bits) => RSA.Create(bits);
+    public void A() { Make(4096); }
+}
+== Old.cs
+using Acme.Contracts;
+
+namespace Shop;
+
+public class Old(IKeyFactory m)
+{
+    public void Run() { m.Make(1024); }
+}
+-> Keys.cs:8 RSA
+-> Keys.cs:8 RSA 4096 <- Keys.cs:9
+
+=== a global using static declared in another file
+== + static method
+== Usings.cs
+global using static Shop.Keys;
+== Old.cs
+namespace Other;
+
+public class Old
+{
+    public void Run() { Make(1024); }
+}
+-> Keys.cs:7 RSA 1024 <- Old.cs:5
+-> Keys.cs:7 RSA 4096 <- Good.cs:5
+
+=== a csproj Using item marked as static
+== App.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Using Include="Shop.Keys" Static="true" />
+  </ItemGroup>
+</Project>
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public static class Keys
+{
+    public static RSA Make(int bits) => RSA.Create(bits);
+    public static RSA A() => Make(4096);
+}
+== Old.cs
+namespace Other;
+
+public class Old
+{
+    public void Run() { Make(1024); }
+}
+-> Keys.cs:7 RSA 1024 <- Old.cs:5
+-> Keys.cs:7 RSA 4096 <- Keys.cs:8
+
+=== a csproj Using element with an alias child
+== App.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Using Include="Shop.Security.Keys">
+      <Alias>K</Alias>
+    </Using>
+  </ItemGroup>
+</Project>
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop.Security;
+
+public static class Keys
+{
+    public static RSA Make(int bits) => RSA.Create(bits);
+    public static RSA A() => Make(4096);
+}
+== Old.cs
+namespace Other;
+
+public class Old
+{
+    public void Run() { K.Make(1024); }
+}
+-> Keys.cs:7 RSA 1024 <- Old.cs:5
+-> Keys.cs:7 RSA 4096 <- Keys.cs:8
+
+=== namespaces written relative to the enclosing namespace
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop.Security;
+
+public static class Keys
+{
+    public static RSA Make(int bits) => RSA.Create(bits);
+    public static RSA A() => Make(4096);
+}
+== Old.cs
+namespace Shop.Web;
+
+public class Old
+{
+    public void Run() { Security.Keys.Make(1024); }
+}
+== Old2.cs
+namespace Shop.Web.Api
+{
+    using Security;
+
+    public class Old2
+    {
+        public void Run() { Keys.Make(768); }
+    }
+}
+-> Keys.cs:7 RSA 768 <- Old2.cs:7
+-> Keys.cs:7 RSA 1024 <- Old.cs:5
+-> Keys.cs:7 RSA 4096 <- Keys.cs:8
+
+=== a size property overridden with an expression body
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public class Signer
+{
+    public virtual int Bits { get; }
+    public Signer(int bits) { Bits = bits; }
+    public RSA Make() => RSA.Create(Bits);
+}
+== Good.cs
+namespace Shop;
+
+public class Good
+{
+    public void Run() { new Signer(4096).Make(); }
+}
+== Old.cs
+namespace Shop;
+
+public class Weak : Signer
+{
+    public Weak() : base(4096) { }
+    public override int Bits => 1024;
+}
+-> Keys.cs:9 RSA <- Good.cs:5
+
+=== a size property overridden with a get block
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public class Signer
+{
+    public virtual int Bits { get; }
+    public Signer(int bits) { Bits = bits; }
+    public RSA Make() => RSA.Create(Bits);
+}
+== Good.cs
+namespace Shop;
+
+public class Good
+{
+    public void Run() { new Signer(4096).Make(); }
+}
+== Old.cs
+namespace Shop;
+
+public class Weak(int x) : Signer(4096)
+{
+    public override int Bits { get { return 1024; } }
+}
+-> Keys.cs:9 RSA <- Good.cs:5
+
+=== a generic primary constructor base given the size
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public class Signer<T>(int bits)
+{
+    public RSA Make() => RSA.Create(bits);
+}
+== Weak.cs
+namespace Shop;
+
+public class Weak(string name) : Signer<string>(1024)
+{
+    public void Dispose() { }
+}
+== Good.cs
+namespace Shop;
+
+public class Good
+{
+    public void Run() { new Signer<int>(4096).Make(); }
+}
+-> Keys.cs:7 RSA 1024 <- Weak.cs:3
+-> Keys.cs:7 RSA 4096 <- Good.cs:5
+
+=== an extension method on an outside interface called many ways
+== App.csproj
+<Project Sdk="Microsoft.NET.Sdk"></Project>
+== Ext.cs
+using System.Security.Cryptography;
+
+namespace Shop.Extensions;
+
+public static class Ext
+{
+    public static RSA Make(this IServiceProvider p, int bits) => RSA.Create(bits);
+}
+== Good.cs
+using Shop.Extensions;
+
+namespace Shop;
+
+public class Good
+{
+    public void Run(IServiceProvider p) { p.Make(4096); }
+}
+== Old.cs
+using Shop.Extensions;
+
+namespace Shop;
+
+public class Old(IServiceProvider p)
+{
+    public void Run() { p.Make(1024); p?.Make(768); p.CreateScope().ServiceProvider.Make(512); }
+    public void Run2() { Ext.Make(p, 640); }
+}
+-> Ext.cs:7 RSA
+-> Ext.cs:7 RSA 640 <- Old.cs:8
+
+=== an extension method made visible by using static
+== Ext.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public static class Ext
+{
+    public static RSA Make(this IServiceProvider p, int bits) => RSA.Create(bits);
+    public static RSA Good(IServiceProvider p) => p.Make(4096);
+}
+== Old.cs
+using static Shop.Ext;
+
+namespace Web;
+
+public class Old(IServiceProvider p)
+{
+    public void Run() { p.Make(1024); }
+}
+-> Ext.cs:7 RSA
+
+=== an extension method found through a relative using
+== Ext.cs
+using System.Security.Cryptography;
+
+namespace Shop.Security;
+
+public static class Ext
+{
+    public static RSA Make(this IServiceProvider p, int bits) => RSA.Create(bits);
+    public static RSA Good(IServiceProvider p) => p.Make(4096);
+}
+== Old.cs
+namespace Shop.Web
+{
+    using Security;
+    public class Old(IServiceProvider p)
+    {
+        public void Run() { p.Make(1024); }
+    }
+}
+-> Ext.cs:7 RSA
+
+=== a relative using after a file scoped namespace
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop.Security;
+
+public static class Keys
+{
+    public static RSA Make(int bits) => RSA.Create(bits);
+    public static RSA A() => Make(4096);
+}
+== Old.cs
+namespace Shop.Web;
+
+using Security;
+
+public class Old
+{
+    public void Run() { Keys.Make(1024); }
+}
+-> Keys.cs:7 RSA 1024 <- Old.cs:7
+-> Keys.cs:7 RSA 4096 <- Keys.cs:8
+
+=== a maker read from a property of a library typed field
+== + method
+== Old.cs
+using Moq;
+using Acme;
+
+namespace Shop;
+
+public class Old
+{
+    private readonly ServiceLocator _s;
+    public Old(ServiceLocator s) { _s = s; }
+    public void Run() { _s.KeyMaker.Make(1024); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a maker read from a property of a library typed parameter
+== + method
+== Old.cs
+using Microsoft.AspNetCore.Components;
+
+namespace Shop;
+
+public class Page : LayoutBase
+{
+    public void Run(CascadingState state) { state.Maker.Make(1024); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a type parameter used only for a static call
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public interface IKeyAlgorithm { static abstract AsymmetricAlgorithm Make(int bits); }
+public class RsaAlgorithm : IKeyAlgorithm { public static AsymmetricAlgorithm Make(int bits) => RSA.Create(bits); }
+== Good.cs
+namespace Shop;
+
+public class Good { public void Run() { RsaAlgorithm.Make(4096); } }
+== Rotator.cs
+namespace Shop;
+
+public class Rotator<TAlgorithm> where TAlgorithm : IKeyAlgorithm
+{
+    public void Rotate() { TAlgorithm.Make(1024); }
+}
+== Program.cs
+new Shop.Rotator<Shop.RsaAlgorithm>().Rotate();
+-> Keys.cs:6 RSA
+-> Keys.cs:6 RSA 4096 <- Good.cs:3
+
+=== a library object hands out the interface the project implements
+== Keys.cs
+using System.Security.Cryptography;
+using Acme.Sdk;
+
+namespace Shop;
+
+public class RsaMaker : IKeyFactory
+{
+    public RSA Make(int bits) => RSA.Create(bits);
+    public void A() { Make(4096); }
+}
+== Old.cs
+using Acme.Sdk;
+
+namespace Shop;
+
+public class Old(SdkClient sdk)
+{
+    public void Run() { sdk.KeyFactory.Make(1024); }
+}
+-> Keys.cs:8 RSA
+-> Keys.cs:8 RSA 4096 <- Keys.cs:9
+
+=== an own class based on a library LinkedListNode
+== + method
+== Reg.cs
+using System.Collections.Generic;
+
+namespace Shop;
+
+public class Registry : LinkedListNode<RsaMaker> { }
+== Old.cs
+namespace Shop;
+
+public class Old
+{
+    public void Run(Registry r) { r.Value.Make(1024); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a property inherited from a generic library base class
+== + method
+== Reg.cs
+using CommunityToolkit.Mvvm;
+
+namespace Shop;
+
+public class MakerHolder : ObservableObject<RsaMaker> { }
+== Old.cs
+namespace Shop;
+
+public class Old
+{
+    private readonly MakerHolder _h = new();
+    public void Run() { _h.Current.Make(1024); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a default interface method on a class that is also a maker
+== + method
+== Old.cs
+namespace Shop;
+
+public interface IWeak : IKeyMaker { void Weak() { Make(1024); } }
+
+public class Both : RsaMaker, IWeak { }
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a method inherited through many levels of classes
+== + method
+== Old.cs
+namespace Shop;
+
+public class L1 : RsaMaker { }
+public class L2 : L1 { }
+public class L3 : L2 { }
+public class L4 : L3 { }
+public class L5 : L4 { }
+public class L6 : L5 { }
+public class L7 : L6 { }
+public class L8 : L7 { }
+public class L9 : L8 { }
+public class L10 : L9 { }
+public class L11 : L10 { }
+public class L12 : L11 { }
+public class L13 : L12 { }
+public class L14 : L13 { }
+public class L15 : L14 { }
+public class L16 : L15 { }
+public class L17 : L16 { }
+public class L18 : L17 { }
+public class Old
+{
+    public void Run(L18 m) { m.Make(1024); }
+    public void Run2(L6 m) { m.Make(768); }
+}
+-> Keys.cs:9 RSA
+-> Keys.cs:9 RSA 768 <- Old.cs:24
+-> Keys.cs:9 RSA 4096 <- Good.cs:5
+
+=== a very long builder chain before the call
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public class B
+{
+    public B WithName(string s) { return this; }
+    public RSA Make(int bits) => RSA.Create(bits);
+    public static void Good() { new B().Make(4096); }
+}
+== Old.cs
+namespace Shop;
+
+public class Old
+{
+    public void Run()
+    {
+        new B()
+            .WithName("a").WithName("a").WithName("a").WithName("a").WithName("a")
+            .WithName("a").WithName("a").WithName("a").WithName("a").WithName("a")
+            .WithName("a").WithName("a").WithName("a").WithName("a").WithName("a")
+            .WithName("a").WithName("a").WithName("a").WithName("a").WithName("a")
+            .Make(1024);
+    }
+}
+-> Keys.cs:8 RSA
+-> Keys.cs:8 RSA 4096 <- Keys.cs:9
+
+=== class and method names with Unicode letters
+== Keys.cs
+using System.Security.Cryptography;
+
+namespace Shop;
+
+public static class Schlüssel
+{
+    public static RSA Erzeüge(int größe) => RSA.Create(größe);
+    public static void Gut() { Erzeüge(4096); }
+}
+== Old.cs
+namespace Shop;
+
+public class Old
+{
+    public void A() { Schlüssel.Erzeüge(1024); }
+}
+-> Keys.cs:7 RSA 1024 <- Old.cs:5
+-> Keys.cs:7 RSA 4096 <- Keys.cs:8

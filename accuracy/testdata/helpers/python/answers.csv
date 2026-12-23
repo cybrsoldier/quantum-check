@@ -1,0 +1,117 @@
+file,line,kind,code,method,detail,note,callers
+arcade/requirements.txt,2,library,argon2-cffi==23.1.0,Argon2,,,
+arcade/requirements.txt,3,library,pycryptodome==3.21.0,,,many methods,
+arcade/requirements.txt,4,library,PyNaCl==1.5.0,,,several methods,
+arcade/server/matchmaking.py,9,outside,"ROOM_CA = ""/etc/arcade/rooms-ca.pem""",,,name of a file with certificates,
+arcade/server/matchmaking.py,18,outside,"tls_context(""1.3""",,,argument for the helper,
+arcade/server/news.py,8,trap,def digest(events,,,a summary of the news,
+arcade/server/news.py,14,trap,"def hash_tile(x, y)",,,spreads tiles over shards,
+arcade/server/news.py,20,trap,"hash_tile(*event[""tile""])",,,spreads tiles over shards,
+arcade/server/news.py,28,trap,"digest(events, size=3)",,,a summary of the news,
+arcade/server/players.py,29,outside,secrets.token_hex(24),,,random numbers,
+arcade/server/saves.py,16,outside,bytes.fromhex(,,,encoding,
+arcade/server/saves.py,47,outside,zlib.crc32(packed),,,plain checksum,
+arcade/server/security.py,13,outside,ssl.TLSVersion.TLSv1_2,,,table of versions for the setting below,
+arcade/server/security.py,14,outside,ssl.TLSVersion.TLSv1_3,,,table of versions for the setting below,
+arcade/server/security.py,17,call,PasswordHasher(time_cost=3,Argon2,,"Argon2id, 3 rounds, 64 MiB; in no function",
+arcade/server/security.py,21,step,_passwords.hash(password),Argon2,,,arcade/server/players.py:18
+arcade/server/security.py,26,step,"_passwords.verify(stored, password)",Argon2,,,arcade/server/players.py:27
+arcade/server/security.py,33,call,hashlib.blake2b(,BLAKE2,128,BLAKE2b with 16 bytes,arcade/server/matchmaking.py:40 arcade/server/players.py:16 arcade/server/saves.py:31 arcade/server/saves.py:37
+arcade/server/security.py,36,outside,"def tls_context(minimum=""1.2""",,,default value,
+arcade/server/security.py,37,outside,ssl.create_default_context(,,,an object that holds settings,
+arcade/server/security.py,38,setting,context.minimum_version = TLS_VERSIONS[minimum],TLS,1.2,"lowest version, the default",arcade/server/matchmaking.py:13
+arcade/server/security.py,38,setting,context.minimum_version = TLS_VERSIONS[minimum],TLS,1.3,lowest version,arcade/server/matchmaking.py:18
+arcade/server/security.py,38,setting,context.minimum_version = TLS_VERSIONS[minimum],TLS,,lowest version from the environment,arcade/server/matchmaking.py:24
+arcade/server/security.py,47,call,"scrypt(secret, salt, key_bits // 8",scrypt,,"N 16384, r 8, p 1; derives 32 or 16 bytes",arcade/server/saves.py:20 arcade/server/saves.py:25
+arcade/server/security.py,50,call,"AES.new(self._key, AES.MODE_GCM)",AES,256;GCM,the default,arcade/server/saves.py:20
+arcade/server/security.py,50,call,"AES.new(self._key, AES.MODE_GCM)",AES,128;GCM,,arcade/server/saves.py:25
+arcade/server/security.py,51,step,cipher.encrypt_and_digest(state),AES,256;GCM,the default,arcade/server/saves.py:20
+arcade/server/security.py,51,step,cipher.encrypt_and_digest(state),AES,128;GCM,,arcade/server/saves.py:25
+arcade/server/security.py,55,call,"AES.new(self._key, AES.MODE_GCM, nonce",AES,256;GCM,the default,arcade/server/saves.py:20
+arcade/server/security.py,55,call,"AES.new(self._key, AES.MODE_GCM, nonce",AES,128;GCM,,arcade/server/saves.py:25
+arcade/server/security.py,56,step,cipher.decrypt_and_verify(,AES,256;GCM,the default,arcade/server/saves.py:20
+arcade/server/security.py,56,step,cipher.decrypt_and_verify(,AES,128;GCM,,arcade/server/saves.py:25
+arcade/server/security.py,60,call,"ARC4.new(secret, drop=768)",RC4,,,arcade/server/saves.py:46
+arcade/server/security.py,65,call,SigningKey(seed),Ed25519,,,arcade/server/players.py:10
+arcade/server/security.py,68,step,self._key.sign(line.encode,Ed25519,,,arcade/server/players.py:37
+arcade/server/security.py,72,step,self._key.verify_key.verify(,Ed25519,,,arcade/server/players.py:43
+arcade/server/test_security.py,9,outside,os.urandom(32),,,random numbers,
+arcade/server/test_security.py,28,outside,os.urandom(32),,,random numbers,
+clinic/app/accounts.py,36,outside,secrets.token_urlsafe(32),,,random numbers,
+clinic/app/config.py,9,outside,"""CLINIC_ARCHIVE_DIGEST"", ""sha512""",,,default of a setting that another file passes on,
+clinic/app/config.py,22,outside,base64.b64decode(value),,,encoding,
+clinic/app/imaging.py,20,outside,"fingerprint_file(path, ""md5"")",,,argument for the helper,
+clinic/app/imaging.py,26,trap,"""description"": str(",,,a word that begins like DES,
+clinic/app/imaging.py,50,outside,"algorithm=""sha1""",,,argument for the helper,
+clinic/app/records.py,17,trap,INSERT INTO patients,,,database,
+clinic/app/rota.py,26,trap,def seal(week: Week,,,"closes a rota, same name as the helper in vault.py",
+clinic/app/rota.py,37,trap,"seal(week, manager)",,,closes a rota,
+clinic/app/vault.py,24,call,"HKDF(algorithm=hashes.SHA256(), length=32",HKDF,SHA-256,derives 32 bytes,clinic/app/vault.py:30 clinic/app/vault.py:37 clinic/app/vault.py:48
+clinic/app/vault.py,25,step,kdf.derive(config.master_secret()),HKDF,SHA-256,,clinic/app/vault.py:30 clinic/app/vault.py:37 clinic/app/vault.py:48
+clinic/app/vault.py,29,outside,os.urandom(NONCE_SIZE),,,random numbers,
+clinic/app/vault.py,30,call,AESGCM(field_key(purpose)),AES,256;GCM,"the key has 32 bytes, see field_key",clinic/app/records.py:19 clinic/app/records.py:20 clinic/app/records.py:22 clinic/app/records.py:39
+clinic/app/vault.py,31,step,cipher.encrypt(nonce,AES,256;GCM,,clinic/app/records.py:19 clinic/app/records.py:20 clinic/app/records.py:22 clinic/app/records.py:39
+clinic/app/vault.py,32,outside,base64.urlsafe_b64encode(nonce + body),,,encoding,
+clinic/app/vault.py,36,outside,base64.urlsafe_b64decode(value),,,encoding,
+clinic/app/vault.py,37,call,AESGCM(field_key(purpose)),AES,256;GCM,"the key has 32 bytes, see field_key",clinic/app/records.py:46 clinic/app/records.py:47 clinic/app/records.py:48
+clinic/app/vault.py,39,step,cipher.decrypt(raw[:NONCE_SIZE],AES,256;GCM,,clinic/app/records.py:46 clinic/app/records.py:47 clinic/app/records.py:48
+clinic/app/vault.py,48,call,"hmac.new(field_key(""lookup""), wanted, hashlib.sha256)",HMAC,SHA-256,,clinic/app/records.py:21 clinic/app/records.py:32
+clinic/app/vault.py,51,outside,"def fingerprint(data: bytes, algorithm: str = ""sha256"")",,,default value,
+clinic/app/vault.py,52,call,hashlib.new(algorithm),SHA-2,256,the default,clinic/app/accounts.py:40 clinic/app/imaging.py:27
+clinic/app/vault.py,52,call,hashlib.new(algorithm),MD5,,,clinic/app/imaging.py:20
+clinic/app/vault.py,52,call,hashlib.new(algorithm),SHA-1,,,clinic/app/imaging.py:50
+clinic/app/vault.py,52,call,hashlib.new(algorithm),,,from a setting in the environment,clinic/app/imaging.py:39
+clinic/app/vault.py,54,step,digest.update(data[start,SHA-2,256,the default,clinic/app/accounts.py:40 clinic/app/imaging.py:27
+clinic/app/vault.py,54,step,digest.update(data[start,MD5,,,clinic/app/imaging.py:20
+clinic/app/vault.py,54,step,digest.update(data[start,SHA-1,,,clinic/app/imaging.py:50
+clinic/app/vault.py,54,step,digest.update(data[start,,,from a setting in the environment,clinic/app/imaging.py:39
+clinic/app/vault.py,55,step,digest.hexdigest(),SHA-2,256,the default,clinic/app/accounts.py:40 clinic/app/imaging.py:27
+clinic/app/vault.py,55,step,digest.hexdigest(),MD5,,,clinic/app/imaging.py:20
+clinic/app/vault.py,55,step,digest.hexdigest(),SHA-1,,,clinic/app/imaging.py:50
+clinic/app/vault.py,55,step,digest.hexdigest(),,,from a setting in the environment,clinic/app/imaging.py:39
+clinic/app/vault.py,58,outside,"def fingerprint_file(path, algorithm: str = ""sha256"")",,,default value,
+clinic/app/vault.py,64,call,bcrypt.hashpw(password.encode,bcrypt,,"cost 14 for doctors, 12 for others",clinic/app/accounts.py:17 clinic/app/accounts.py:19
+clinic/app/vault.py,68,call,bcrypt.checkpw(,bcrypt,,,clinic/app/accounts.py:31
+clinic/requirements.txt,2,library,bcrypt==4.2.1,bcrypt,,,
+clinic/requirements.txt,3,library,cryptography==43.0.3,,,many methods,
+parcels/parcelpost/keys.py,9,outside,ec.SECP256R1(),,,table of curves for the call below,
+parcels/parcelpost/keys.py,10,outside,ec.SECP384R1(),,,table of curves for the call below,
+parcels/parcelpost/keys.py,14,outside,"def make_curve_key(curve: str = ""P-256"")",,,default value,
+parcels/parcelpost/keys.py,15,call,ec.generate_private_key(CURVES[curve]),ECC,P-256,,parcels/parcelpost/labels.py:13 parcels/parcelpost/partners.py:14
+parcels/parcelpost/keys.py,15,call,ec.generate_private_key(CURVES[curve]),ECC,P-384,,parcels/parcelpost/labels.py:14
+parcels/parcelpost/keys.py,19,call,rsa.generate_private_key(,RSA,3072,,parcels/parcelpost/partners.py:13
+parcels/parcelpost/keys.py,19,call,rsa.generate_private_key(,RSA,4096,,parcels/parcelpost/partners.py:30
+parcels/parcelpost/keys.py,19,call,rsa.generate_private_key(,RSA,,size from the environment,parcels/parcelpost/partners.py:26
+parcels/parcelpost/keys.py,23,call,serialization.load_pem_private_key(,,,a private key from a file that the environment names,parcels/parcelpost/partners.py:34 parcels/parcelpost/pickup.py:19 parcels/parcelpost/pickup.py:30
+parcels/parcelpost/keys.py,27,outside,key.public_key().public_bytes(,,,encoding of a public key,
+parcels/parcelpost/keys.py,34,outside,def open_secret(key: rsa.RSAPrivateKey,,,only the type of the argument,
+parcels/parcelpost/keys.py,35,step,key.decrypt(,RSA,OAEP;SHA-256,"the key comes with the partner, its size is not in the call",parcels/parcelpost/partners.py:43
+parcels/parcelpost/keys.py,52,step,self._key.sign(payload,ECC,P-256;SHA-256,,parcels/parcelpost/labels.py:13
+parcels/parcelpost/keys.py,52,step,self._key.sign(payload,ECC,P-384;SHA-384,,parcels/parcelpost/labels.py:14
+parcels/parcelpost/keys.py,56,step,self._key.public_key().verify(,ECC,P-256;SHA-256,,parcels/parcelpost/labels.py:13
+parcels/parcelpost/keys.py,56,step,self._key.public_key().verify(,ECC,P-384;SHA-384,,parcels/parcelpost/labels.py:14
+parcels/parcelpost/labels.py,11,outside,"CUSTOMS_CURVE = ""P-384""",,,constant for a call below,
+parcels/parcelpost/labels.py,13,outside,"LabelSigner(""P-256""",,,argument for the helper,
+parcels/parcelpost/labels.py,13,outside,hashes.SHA256(),,,argument for the helper,
+parcels/parcelpost/labels.py,14,outside,hashes.SHA384(),,,argument for the helper,
+parcels/parcelpost/labels.py,35,outside,base64.b85encode(payload),,,encoding,
+parcels/parcelpost/partners.py,35,outside,"algorithm=""RS256""",,,argument for the helper,
+parcels/parcelpost/pickup.py,26,outside,"algorithm=""HS256""",,,argument for the helper,
+parcels/parcelpost/pickup.py,35,outside,"""HS256"")[""sub""]",,,argument for the helper,
+parcels/parcelpost/pickup.py,38,trap,def sign(handover: Handover,,,"a drawing on a screen, same name as the method of LabelSigner",
+parcels/parcelpost/pickup.py,49,trap,"sign(Handover(parcel), strokes, name)",,,a drawing on a screen,
+parcels/parcelpost/tokens.py,13,outside,"def issue(subject: str, key, minutes: int = 30, algorithm: str = ""ES256""",,,default value,
+parcels/parcelpost/tokens.py,22,call,"jwt.encode(body, key, algorithm=algorithm)",ECC,P-256;SHA-256,"ES256, the default",parcels/parcelpost/pickup.py:20
+parcels/parcelpost/tokens.py,22,call,"jwt.encode(body, key, algorithm=algorithm)",RSA,SHA-256,"RS256, size of the key not known",parcels/parcelpost/partners.py:35
+parcels/parcelpost/tokens.py,22,call,"jwt.encode(body, key, algorithm=algorithm)",HMAC,SHA-256,HS256,parcels/parcelpost/pickup.py:26
+parcels/parcelpost/tokens.py,25,outside,"def read(token: str, key, algorithm: str = ""ES256"")",,,default value,
+parcels/parcelpost/tokens.py,27,call,"jwt.decode(token, key, algorithms=[algorithm]",ECC,P-256;SHA-256,"ES256, the default of subject_of",parcels/parcelpost/pickup.py:31
+parcels/parcelpost/tokens.py,27,call,"jwt.decode(token, key, algorithms=[algorithm]",HMAC,SHA-256,HS256,parcels/parcelpost/pickup.py:35
+parcels/parcelpost/tokens.py,32,outside,"def subject_of(token: str, key, algorithm: str = ""ES256"")",,,default value,
+parcels/pyproject.toml,4,trap,description =,,,a word that begins like DES,
+parcels/pyproject.toml,7,library,"cryptography>=42,<45",,,many methods,
+parcels/pyproject.toml,9,library,PyJWT>=2.9,JWT,,,
+parcels/tests/test_labels.py,18,outside,base64.b85decode(payload),,,encoding,
+parcels/tests/test_labels.py,28,outside,"LabelSigner(""P-256""",,,argument for the helper,
+parcels/tests/test_labels.py,28,outside,hashes.SHA256(),,,argument for the helper,
+parcels/tests/test_labels.py,33,outside,"make_curve_key(""P-256"")",,,argument for the helper,

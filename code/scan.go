@@ -67,12 +67,16 @@ type Options struct {
 	// for quantum-check p256, when somebody names one file.
 	CertificateFile string
 
+	// MaxCallers is how many calls of a function of the project are listed with
+	// a finding in it. Zero lists all.
+	MaxCallers int
+
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 }
 
 func Defaults() Options {
 	return Options{MaxEntries: 20000, MaxFileBytes: 32 << 20, MaxTotalBytes: 512 << 20, MaxSiteProbeBytes: defaultSiteProbeBytes,
-		MaxDepth: 40, MaxFindings: 10000, MaxIgnoreWildcards: defaultIgnoreWildcards}
+		MaxDepth: 40, MaxFindings: 10000, MaxIgnoreWildcards: defaultIgnoreWildcards, MaxCallers: 1000}
 }
 
 func (o Options) Valid() bool {
@@ -107,6 +111,7 @@ type scanner struct {
 	secret        string           // The folder with a sensitive name that is open. Only source code in it is read.
 	secretLeft    bool             // Something in it was left out.
 	java          *javaFollower    // What the Java files say about each other.
+	project       *projectIndex    // What the files in other languages call.
 	crates        *crateModules    // The names that Rust modules give to crates.
 	inside        []packedFiles    // The packed files that are open, the innermost last.
 	held          int64            // Bytes of packed files that are open in memory.
@@ -234,6 +239,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	ctx = context.WithValue(options.Rules.with(ctx), lastMaskKey{}, &lastMask{}) // Both readers of a file share its mask.
 	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
 	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
+	s.project = newProjectIndex()
 	s.crates, s.counted = newCrateModules(s.moduleFile), map[string]int64{}
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
@@ -262,7 +268,9 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	} else if run.Coverage.Checked == 0 {
 		run.Skip(engine.WholeTree, engine.NothingToCheck)
 	}
-	s.followed()
+	finish := s.followed()
+	s.followCalls()
+	finish()
 	for i, name := range s.names {
 		if len(run.Observations) >= options.MaxFindings {
 			s.namesLeft += len(s.names) - i
@@ -580,12 +588,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	default:
 		switch strings.ToLower(path.Ext(name)) {
 		case ".js", ".mjs", ".cjs":
-			scan = func(content []byte, limit int) ([]engine.Observation, bool, string) {
-				if s.options.JavaScriptParser != nil {
-					return s.options.JavaScriptParser(s.ctx, content, limit)
-				}
-				return scanJavaScriptContext(s.ctx, content, limit)
-			}
+			scan = s.scanScript
 		case ".jsx":
 			scan = boundedSource(s.ctx, "javascript")
 		case ".ts", ".tsx", ".mts", ".cts":
@@ -617,6 +620,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		default:
 			s.run.Coverage.Excluded++
 			s.noteUnread(name)
+			s.scriptNames(name, entry)
 		}
 	}
 	settings = settings && scan == nil
@@ -690,16 +694,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			observations, overflow, reason = scan(values, findingsLeft)
 		}
 		if reason != jsEncodingGap && !overflow && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
-			var more []engine.Observation
-			more, overflow = moreScript(s.ctx, values, findingsLeft-len(observations))
-			more = slices.DeleteFunc(more, func(item engine.Observation) bool { // In a file with a mistake, both readers list createHash('sha256').
-				return item.Kind == engine.Inventory && item.Algorithm != "" && slices.ContainsFunc(observations, func(other engine.Observation) bool {
-					return other.Kind == item.Kind && other.Line == item.Line && other.Algorithm == item.Algorithm
-				})
-			})
-			if observations = append(observations, more...); usesNewAgreement(observations) {
-				besideNewMethod(observations) // The two readers see half of the file each.
-			}
+			observations, overflow = s.withMoreScript(values, observations, findingsLeft)
 		}
 		if entry.Name() == gradleKotlin && !overflow {
 			libraries, more, gap := scanGradleContext(s.ctx, content, findingsLeft-len(observations))
@@ -741,13 +736,36 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	if language == "java" && !settings && reason == "" {
 		s.java.read(s.ctx, text, locator, sourceLanguage(name) == "kotlin", func(lines []int) fileFacts { return where.kept(s.ctx, content, lines) })
 	}
+	reported := [3]int{len(s.run.Observations), len(s.names), len(s.inventory)}
 	s.report(locator, where, observations, named, inventory)
+	s.indexed(name, content, values, where.context, reported)
 	if overflow {
 		s.stop("observation budget reached")
 	}
 	if s.ctx.Err() != nil {
 		s.stop("scan deadline reached during parsing")
 	}
+}
+
+// withMoreScript adds what the second reader of JavaScript finds.
+func (s *scanner) withMoreScript(content []byte, observations []engine.Observation, findingsLeft int) ([]engine.Observation, bool) {
+	more, overflow := moreScript(s.ctx, content, findingsLeft-len(observations))
+	more = slices.DeleteFunc(more, func(item engine.Observation) bool { // In a file with a mistake, both readers list createHash('sha256').
+		return item.Kind == engine.Inventory && item.Algorithm != "" && slices.ContainsFunc(observations, func(other engine.Observation) bool {
+			return other.Kind == item.Kind && other.Line == item.Line && other.Algorithm == item.Algorithm
+		})
+	})
+	if observations = append(observations, more...); usesNewAgreement(observations) {
+		besideNewMethod(observations) // The two readers see half of the file each.
+	}
+	return observations, overflow
+}
+
+func (s *scanner) scanScript(content []byte, limit int) ([]engine.Observation, bool, string) {
+	if s.options.JavaScriptParser != nil {
+		return s.options.JavaScriptParser(s.ctx, content, limit)
+	}
+	return scanJavaScriptContext(s.ctx, content, limit)
 }
 
 // withNames adds what the settings for TLS and the names in a source file show.

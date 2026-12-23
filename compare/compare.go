@@ -70,6 +70,7 @@ func Compare(old, fresh *Side) *Result {
 		}
 		old, fresh = both[0], both[1]
 	}
+	join := func(parts ...string) string { return strings.Join(parts, "\x00") }
 	partner := make([]int, len(fresh.found)) // The old finding of each new one, plus one.
 	used := make([]bool, len(old.found))
 	pair := func(key func(Finding) string) {
@@ -86,10 +87,22 @@ func Compare(old, fresh *Side) *Result {
 			}
 		}
 	}
-	join := func(parts ...string) string { return strings.Join(parts, "\x00") }
 	ours := old.Format != "other_inventory" && fresh.Format != "other_inventory"
 	if old.Format == "report" && fresh.Format == "report" {
 		pair(func(f Finding) string { return f.key })
+		if old.Rules != fresh.Rules && !old.called { // One finding of an older version can be several, one for each value that callers give.
+			lines := map[string]int{}
+			for i, item := range old.found {
+				if name := join(item.key, item.Method); item.key != "" && lines[name] == 0 {
+					lines[name] = i + 1
+				}
+			}
+			for i, item := range fresh.found {
+				if at := lines[join(item.line, item.Method)]; partner[i] == 0 && item.line != "" && at != 0 {
+					partner[i], used[at-1] = at, true
+				}
+			}
+		}
 	}
 	kind := func(f Finding) string {
 		if ours {

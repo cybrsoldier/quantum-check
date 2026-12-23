@@ -1,0 +1,339 @@
+=== a value that an inner function changes
+== keys.js
+const { generateKeyPairSync } = require('crypto');
+function make(bits, rules) {
+  rules.forEach((rule) => { if (rule.strong) bits = 4096; });
+  return generateKeyPairSync('rsa', { modulusLength: bits });
+}
+module.exports = { make };
+== app.js
+const { make } = require('./keys');
+make(1024, [{ strong: true }]);
+-> keys.js:4 RSA <- app.js:2
+
+=== a field that a child class sets
+== base.js
+import { createHash } from 'crypto';
+export class Digest {
+  constructor(alg = 'md5') { this.alg = alg; }
+  run(data) { return createHash(this.alg).update(data).digest('hex'); }
+}
+== sub.js
+import { Digest } from './base.js';
+export class Strong extends Digest {
+  constructor() { super(); this.alg = 'sha512'; }
+}
+== app.js
+import { Strong } from './sub.js';
+new Strong().run('x');
+-> base.js:4 ? <- app.js:2
+
+=== a field that changes later
+== base.js
+import { createHash } from 'crypto';
+export class Digest {
+  constructor(alg) { this.alg = alg; }
+  run(data) { return createHash(this.alg).update(data).digest('hex'); }
+}
+== app.js
+import { Digest } from './base.js';
+const d = new Digest('md5');
+d.alg = 'sha512';
+d.run('x');
+-> base.js:4 ? <- app.js:4
+
+=== a parameter with the name of a function
+== keys.js
+import { generateKeyPairSync } from 'crypto';
+export function make(bits) { return generateKeyPairSync('rsa', { modulusLength: bits }); }
+== app.js
+import { make } from './keys.js';
+make(4096);
+export function run([make]) { return make(1024); }
+export function run2(items) { return items.map(([make, x]) => make(1024)); }
+-> keys.js:2 RSA
+-> keys.js:2 RSA 4096 <- app.js:2
+
+=== a table that changes
+== h.js
+import { createHash } from 'crypto';
+const ALGS = { a: 'md5', b: 'sha256' };
+ALGS.a = 'sha512';
+export function hash(name, data) { return createHash(ALGS[name]).update(data).digest('hex'); }
+== app.js
+import { hash } from './h.js';
+hash('a', 'x');
+-> h.js:4 ? <- app.js:2
+
+=== an object that changes
+== keys.js
+import { generateKeyPairSync } from 'crypto';
+export function make(options) { return generateKeyPairSync('rsa', { modulusLength: options.bits }); }
+== app.js
+import { make } from './keys.js';
+export function go(extra) {
+  const o = { bits: 1024 };
+  Object.assign(o, extra);
+  return make(o);
+}
+-> keys.js:2 RSA <- app.js:5
+
+=== a function that is given to map
+== h.js
+import { createHash } from 'crypto';
+export function hash(alg) { return createHash(alg).update('x').digest('hex'); }
+== app.js
+import { hash } from './h.js';
+hash('sha256');
+['md5', 'sha1'].map(hash);
+const f = hash; f('md5');
+hash.call(null, 'md5');
+-> h.js:2 ?
+-> h.js:2 MD5 <- app.js:4
+-> h.js:2 SHA-256 <- app.js:2
+
+=== two interfaces with one name
+== a.ts
+export interface Hasher { hash(alg: string, data: string): string; }
+export function run(h: Hasher) { return h.hash('md5', 'x'); }
+== b.ts
+import { createHash } from 'crypto';
+export interface Hasher { hash(alg: string, data: string): string; }
+export class NodeHasher implements Hasher {
+  hash(alg: string, data: string) { return createHash(alg).update(data).digest('hex'); }
+}
+== c.ts
+import { NodeHasher } from './b';
+new NodeHasher().hash('sha256', 'x');
+-> b.ts:4 ?
+-> b.ts:4 SHA-256 <- c.ts:2
+
+=== an interface that another one extends
+== b.ts
+import { createHash } from 'crypto';
+export interface Hasher { hash(alg: string, data: string): string; }
+export interface FastHasher extends Hasher { fast: true }
+export class NodeHasher implements Hasher {
+  hash(alg: string, data: string) { return createHash(alg).update(data).digest('hex'); }
+}
+export class WasmHasher implements FastHasher {
+  fast = true as const;
+  hash(alg: string, data: string) { return wasm(alg, data); }
+}
+export function use(h: Hasher) { return h.hash('md5', 'x'); }
+-> b.ts:5 ?
+
+=== a parameter of an inner function with the name of a function
+== h.js
+const crypto = require('crypto');
+module.exports.digest = (alg, data) => crypto.createHash(alg).update(data).digest('hex');
+== app.js
+const { digest } = require('./h');
+digest('sha256', 'x');
+withTools(({ digest }) => digest('md5', 'x'));
+withTools(({ tools: { digest } }) => digest('sha1', 'x'));
+withTools((err, [digest]) => digest('sha512', 'x'));
+withTools(function ({ a, ...digest }) { digest('sha384', 'x'); });
+-> h.js:2 ?
+-> h.js:2 SHA-256 <- app.js:2
+
+=== a default value on the line of the call
+== jwt.ts
+import * as jwt from 'jsonwebtoken';
+export const sign = (p: object, key: string, alg: jwt.Algorithm = 'RS256') => jwt.sign(p, key, { algorithm: alg });
+== app.ts
+import { sign } from './jwt';
+sign({}, 'k', 'HS256');
+sign({}, 'k');
+-> jwt.ts:2 HMAC-SHA-256 named <- app.ts:2
+-> jwt.ts:2 RSA <- app.ts:3
+
+=== a call in a text
+== h.js
+import { createHash } from 'crypto';
+export const hash = (alg, x) => createHash(alg).update(x).digest('hex');
+== app.js
+import { hash } from './h.js';
+export const a = (x) => `id-${hash('md5', x)}-end`;
+export const b = (x) => hash('sha1', x);
+-> h.js:2 ?
+-> h.js:2 SHA-1 <- app.js:3
+
+=== a class that takes the maker of its parent
+== h.ts
+import { createHash } from 'crypto';
+export class Hasher {
+  constructor(private alg: string) {}
+  run(d: string) { return createHash(this.alg).update(d).digest('hex'); }
+}
+== sub.ts
+import { Hasher } from './h';
+export class Legacy extends Hasher { label = 'old'; }
+== app.ts
+import { Hasher } from './h';
+import { Legacy } from './sub';
+new Hasher('sha1').run('x');
+new Legacy('md5').run('x');
+-> h.ts:4 MD5 <- app.ts:4
+-> h.ts:4 SHA-1 <- app.ts:3
+
+=== a name that a file hands on
+== h.js
+import { createHash } from 'crypto';
+export const hash = (alg, x) => createHash(alg).update(x).digest('hex');
+== index.js
+export { hash as digest } from './h.js';
+== app.js
+import * as c from './index.js';
+import { hash } from './h.js';
+c.digest('md5', 'x');
+hash('sha1', 'x');
+-> h.js:2 MD5 <- app.js:3
+-> h.js:2 SHA-1 <- app.js:4
+
+=== another name for a function
+== h.js
+const crypto = require('crypto');
+exports.hash = (alg, x) => crypto.createHash(alg).update(x).digest('hex');
+== app.js
+function go() { const { hash: h } = require('./h'); return h('md5', 'x'); }
+const { hash } = require('./h');
+hash('sha1', 'x');
+-> h.js:2 MD5 <- app.js:1
+-> h.js:2 SHA-1 <- app.js:3
+
+=== options that are handed on
+== a.js
+const crypto = require('crypto');
+function gen(o) { return crypto.generateKeyPairSync(o.type, { modulusLength: o.bits, namedCurve: o.curve }); }
+function mid(options) { return gen(options); }
+function mid2({ size, kind = 'rsa' }) { return gen({ type: kind, bits: size }); }
+function mid3(options) { return gen({ type: 'rsa', bits: 1024, ...options }); }
+function mid4(options) { return gen({ ...options, type: 'rsa', bits: options.bits || 1024 }); }
+function mid5(type, ...rest) { return gen({ type, bits: rest[0] }); }
+module.exports = { mid, mid2, mid3, mid4, mid5 };
+== app.js
+const a = require('./a');
+a.mid({ type: 'rsa', bits: 2048 });
+a.mid2({ size: 3072 });
+a.mid3({ bits: 4096 });
+a.mid4({ bits: 8192 });
+a.mid4({});
+a.mid5('rsa', 512);
+-> a.js:2 ? <- a.js:5
+-> a.js:2 RSA <- app.js:7
+-> a.js:2 RSA 1024 <- app.js:6
+-> a.js:2 RSA 2048 <- app.js:2
+-> a.js:2 RSA 3072 <- app.js:3
+-> a.js:2 RSA 8192 <- app.js:5
+
+=== a parameter for this
+== a.ts
+import { generateKeyPairSync } from 'crypto';
+export function make(this: void, bits = 2048) {
+  return generateKeyPairSync('rsa', { modulusLength: bits });
+}
+export function make2(this: void, bits: number, spare = 4096) {
+  generateKeyPairSync('rsa', { modulusLength: spare });
+  return generateKeyPairSync('rsa', { modulusLength: bits });
+}
+== app.ts
+import { make, make2 } from './a';
+make(1024);
+make2(1024, 512);
+-> a.ts:3 RSA 1024 <- app.ts:2
+-> a.ts:6 RSA 512 <- app.ts:3
+-> a.ts:7 RSA 1024 <- app.ts:3
+
+=== ways to change a parameter
+== a.js
+const crypto = require('crypto');
+exports.a = function (bits) {
+  bits ||= 2048;
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+};
+exports.b = function (bits) {
+  bits &&= 4096;
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+};
+exports.c = function (alg) {
+  alg += '-sha256';
+  return crypto.createSign(alg);
+};
+exports.d = function (alg) {
+  alg = `rsa-${alg}`;
+  return crypto.createSign(alg);
+};
+exports.e = function (size) {
+  size -= 1024;
+  return crypto.generateKeyPairSync('rsa', { modulusLength: size });
+};
+== app.js
+const k = require('./a');
+k.a(1024);
+k.a();
+k.b(1024);
+k.c('sha1');
+k.d('sha1');
+k.e(2048);
+-> a.js:4 RSA 1024 <- app.js:2
+-> a.js:4 RSA 2048 <- app.js:3
+-> a.js:8 RSA <- app.js:4
+-> a.js:12 ? <- app.js:5
+-> a.js:16 ? <- app.js:6
+-> a.js:20 RSA <- app.js:7
+
+=== a function that calls itself
+== h.js
+const crypto = require('crypto');
+exports.hash = hash;
+function hash(alg, d) {
+  try { return crypto.createHash(alg).update(d).digest('hex'); }
+  catch { return hash('sha1', d); }
+}
+== app.js
+const { hash } = require('./h');
+hash('sha256', 'x');
+hash('md5', 'x');
+-> h.js:4 MD5 <- app.js:3
+-> h.js:4 SHA-1 <- h.js:5
+-> h.js:4 SHA-256 <- app.js:2
+
+=== a table of another function
+== h.js
+const crypto = require('crypto');
+const names = require('./names.json');
+exports.other = () => {
+  const names = { a: 'md5' };
+  return names;
+};
+exports.one = (n) => {
+  return crypto.createHash(names[n]);
+};
+== app.js
+const h = require('./h');
+h.one('a');
+-> h.js:8 ? <- app.js:2
+
+=== a field in the list of parameters
+== h.ts
+import { generateKeyPairSync } from 'crypto';
+export class K {
+  constructor(protected bits = 1024, public readonly label?: string) {}
+  make() { return generateKeyPairSync('rsa', { modulusLength: this.bits }); }
+}
+== sub.ts
+import { K } from './h';
+export class Strong extends K {
+  constructor() { super(); this.bits = 4096; }
+}
+export class Strong2 extends K {
+  protected bits = 8192;
+}
+== app.ts
+import { K } from './h';
+import { Strong, Strong2 } from './sub';
+new K(2048).make();
+new Strong().make();
+new Strong2().make();
+-> h.ts:4 RSA <- app.ts:3 app.ts:4 app.ts:5

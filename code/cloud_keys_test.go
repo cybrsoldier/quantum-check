@@ -96,6 +96,13 @@ func TestCloudKeys(t *testing.T) {
 
 		{"AWS in Java, a builder", "java", sdk + "class A { void f() {\n  var r = CreateKeyRequest.builder()\n    .description(x)\n    .keySpec(KeySpec.ECC_NIST_P256)\n    .keyUsage(KeyUsageType.SIGN_VERIFY)\n    .build();\n  kms.createKey(r);\n} }", []string{"3 ECC P-256 signature"}},
 		{"AWS in Java, a function", "java", sdk + "class A { void f() {\n  kms.createKey(b -> b.keySpec(\"RSA_4096\").keyUsage(KeyUsageType.KEY_AGREEMENT));\n  kms.sign(b -> b.signingAlgorithm(SigningAlgorithmSpec.ECDSA_SHA_256));\n} }", []string{"3 RSA 4096 key_establishment", "4 ECC signature"}},
+		{"AWS in Java, a function with a block", "java", sdk + "class A { void f() {\n  kms.createKey(b -> { b.keySpec(KeySpec.RSA_2048); });\n  kms.createKey(b -> { b.keySpec(settings.spec()); });\n  kms.createKey(b -> { b.description(x); });\n" +
+			"  kms.createKey(b -> {\n    b.tags(t -> { t.tagKey(x); });\n    if (x) { b.keySpec(KeySpec.ECC_NIST_P256).keyUsage(KeyUsageType.SIGN_VERIFY); }\n  });\n  kms.createKey((CreateKeyRequest.Builder b) -> { b.keySpec(KeySpec.RSA_4096); });\n  kms.sign(b -> { b.signingAlgorithm(SigningAlgorithmSpec.ECDSA_SHA_256); });\n} }",
+			[]string{"3 RSA 2048 key_generation", "8 ECC P-256 signature", "10 RSA 4096 key_generation", "11 ECC signature", "4 open key_generation listed", "5 AES gcm 256 key_generation listed"}},
+		{"AWS in Java, a function that hands on what it fills in", "java", sdk + "class A { void f() {\n  kms.createKey(b -> configure(b));\n  kms.createKey(b -> { configure(b); });\n  kms.createKey(b -> { log(x); });\n} }",
+			[]string{"3 open key_generation listed", "4 open key_generation listed", "5 AES gcm 256 key_generation listed"}},
+		{"AWS in Java, a block with a name of its own", "java", sdk + "class A { void f(CreateKeyRequest.Builder b) {\n  kms.createKey(b -> { b.description(x); });\n  Runnable r = () -> { kms.createKey(c -> { c.keySpec(KeySpec.RSA_2048); }); };\n} }",
+			[]string{"4 RSA 2048 key_generation", "3 AES gcm 256 key_generation listed"}},
 		{"AWS in Java, version 1", "java", "import com.amazonaws.services.kms.model.CreateKeyRequest;\nclass A { void f() {\n  CreateKeyRequest a = new CreateKeyRequest().withKeySpec(\"RSA_2048\").withKeyUsage(\"SIGN_VERIFY\");\n  CreateKeyRequest b = new CreateKeyRequest();\n  b.setDescription(x);\n  b.setKeySpec(KeySpec.ECC_NIST_P384.toString());\n} }", []string{"3 RSA 2048 signature", "6 ECC P-384 key_generation"}},
 		{"AWS in C#", "csharp", "using Amazon.KeyManagementService;\nclass A { async Task F() {\n  await _kms.CreateKeyAsync(new CreateKeyRequest { KeySpec = KeySpec.RSA_2048, KeyUsage = KeyUsageType.SIGN_VERIFY });\n  var r = new SignRequest { KeyId = id, SigningAlgorithm = SigningAlgorithmSpec.ECDSA_SHA_384 };\n  await _kms.SignAsync(r);\n} }", []string{"3 RSA 2048 signature", "4 ECC signature"}},
 		{"AWS in Go", "go", goAWS + "func f(c *kms.Client) {\n\tc.CreateKey(ctx, &kms.CreateKeyInput{\n\t\tKeySpec: types.KeySpecRsa2048,\n\t\tKeyUsage: types.KeyUsageTypeSignVerify,\n\t})\n\tin := &kms.CreateKeyInput{}\n\tin.KeySpec = types.KeySpecMlDsa87\n\tc.CreateKey(ctx, in)\n\tc.Encrypt(ctx, &kms.EncryptInput{KeyId: id, Plaintext: p})\n}",
@@ -299,5 +306,26 @@ func TestCloudKeysHostileInput(t *testing.T) {
 				t.Errorf("%s in %s took %v", name, language, took)
 			}
 		}
+	}
+}
+
+// In Kotlin the settings of a call stand in a block, and it is their name.
+func TestCloudKeysInKotlinBlocks(t *testing.T) {
+	const source = `import software.amazon.awssdk.services.kms.KmsClient
+import software.amazon.awssdk.services.kms.model.KeySpec
+
+fun make(kms: KmsClient) {
+    kms.createKey { it.keySpec(KeySpec.RSA_2048) }
+    kms.createKey { b -> b.keySpec(KeySpec.RSA_4096).keyUsage("SIGN_VERIFY") }
+    kms.createKey {
+        it.description("orders")
+        it.keySpec(KeySpec.ECC_NIST_P384)
+    }
+    kms.createKey { configure(it) }
+}
+`
+	want := []string{"11 INVENTORY key_generation unknown", "5 INFERRED RSA 2048 key_generation at_risk", "6 INFERRED RSA 4096 signature at_risk", "9 INFERRED ECC P-384 384 key_generation at_risk"}
+	if got := everything(t, "Keys.kt", source); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -355,6 +355,7 @@ var mcpTools = []mcpTool{
 			"dates":            text("Compare the findings with the dates in official rules: nist, ietf, eu, uk or all, with a comma between them. The report then has official_dates."),
 			"dates_on":         text("The day for dates, as in 2031-01-01. The default is today."),
 			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Rule files for more libraries, as docs/rules.md describes."},
+			"max_callers":      map[string]any{"type": "integer", "description": "How many calls to list with a finding in a function of the project itself. The default is 20, and more_callers counts the others."},
 			"timeout":          text("How long the check may take, such as 5m. The default is 1m."),
 		},
 		required: []string{"path"},
@@ -629,11 +630,15 @@ func (s *mcpServer) joinLists(ctx context.Context, arguments map[string]any) (st
 }
 
 func (s *mcpServer) scanFolder(ctx context.Context, arguments map[string]any) (string, []string, error) {
-	return s.scan(ctx, "code", arguments)
+	callers := "20" // The model reads all of it.
+	if most, found := arguments["max_callers"].(float64); found {
+		callers = fmt.Sprint(int64(most))
+	}
+	return s.scan(ctx, "code", arguments, "--max-callers", callers)
 }
 
-func (s *mcpServer) scan(ctx context.Context, mode string, arguments map[string]any) (string, []string, error) {
-	args := []string{mode, "--format", "json"}
+func (s *mcpServer) scan(ctx context.Context, mode string, arguments map[string]any, more ...string) (string, []string, error) {
+	args := append([]string{mode, "--format", "json"}, more...)
 	if hide, _ := arguments["hide_paths"].(bool); !hide {
 		args = append(args, "--show-paths")
 	}

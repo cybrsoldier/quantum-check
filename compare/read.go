@@ -35,7 +35,8 @@ type Finding struct {
 	Counts    bool     `json:"counts"`
 
 	key, place, kind string
-	unlisted         bool // An inventory of the same check has no entry for it.
+	line             string // The key of its line without what the callers of a function give.
+	unlisted         bool   // An inventory of the same check has no entry for it.
 }
 
 // A Side is one of the two files.
@@ -53,6 +54,7 @@ type Side struct {
 	unread func(string) bool
 	looks  func(string) bool
 	listed bool
+	called bool // It says which calls of functions lead to a finding.
 }
 
 // plain keeps text from a file to characters that cannot change how a report
@@ -122,11 +124,12 @@ func readReport(data []byte) (*Side, error) {
 		Gaps: len(run.Coverage.Skipped), unread: run.Coverage.Unread(), looks: run.LooksAt(), listed: run.ListedOnly,
 	}
 	for _, item := range run.Observations {
+		side.called = side.called || len(item.Callers) != 0
 		side.found = append(side.found, Finding{
 			Where: item.Locator, Line: item.Line, Method: item.Algorithm, Parameter: item.Parameter, Bits: item.Bits,
 			Package: item.Package, Version: item.Version, Purpose: item.Purpose, Result: item.Result, Risks: item.Risks,
 			NotAfter: item.NotAfter, Counts: run.Counts(item),
-			key: item.MatchKey, place: placeOf(item.Locator), kind: item.Source,
+			key: item.MatchKey, line: item.LineKey, place: placeOf(item.Locator), kind: item.Source,
 			unlisted: item.Algorithm == "" && item.Package == "" || item.Kind == engine.Named && !run.CountNames,
 		})
 	}

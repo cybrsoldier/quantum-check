@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -21,7 +22,7 @@ import (
 // the worse, is seen by the person who reviews it.
 func TestResultsAreWrittenDown(t *testing.T) {
 	const how = "If you meant to change what Quantum Check finds, run this and look at the difference:\n\n\tgo run ./accuracy -update\n"
-	for set, name := range map[string]string{samples: results, cloud: clouds} {
+	for set, name := range map[string]string{samples: results, cloud: clouds, helpers: called} {
 		fresh, tables, err := written(context.Background(), ".", set)
 		if err != nil {
 			t.Fatal(err)
@@ -60,7 +61,7 @@ func TestResultsAreWrittenDown(t *testing.T) {
 
 // Every answer is about a line that is there, and says it in our words.
 func TestAnswersFitTheSamples(t *testing.T) {
-	for _, set := range []string{samples, cloud} {
+	for _, set := range []string{samples, cloud, helpers} {
 		t.Run(set, func(t *testing.T) { checkAnswers(t, os.DirFS(set)) })
 	}
 }
@@ -101,6 +102,14 @@ func checkAnswers(t *testing.T, files fs.FS) {
 			t.Errorf("%s:%d: %q is there twice", one.File, one.Line, one.Code)
 		}
 		seen[key], last = true, one
+		for _, call := range strings.Fields(one.Callers) {
+			name, number, _ := strings.Cut(call, ":")
+			line, err := strconv.Atoi(number)
+			data, missing := fs.ReadFile(files, name)
+			if err != nil || missing != nil || line < 1 || line > bytes.Count(data, []byte("\n"))+1 {
+				t.Errorf("%s:%d: there is no %s", one.File, one.Line, call)
+			}
+		}
 	}
 	// A file without an answer is a mistake: a file with nothing in it has a trap.
 	err = fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
@@ -156,7 +165,9 @@ func TestJudge(t *testing.T) {
 		}
 		return strings.Join(out, ", ")
 	}
-	at := func(line int, name, detail string) report { return report{"go/a.go", line, name, detail} }
+	at := func(line int, name, detail string) report {
+		return report{File: "go/a.go", Line: line, Name: name, Detail: detail}
+	}
 	for _, test := range []struct {
 		name    string
 		want    string
@@ -192,9 +203,9 @@ func TestJudge(t *testing.T) {
 		{"every method on a line", "RSA right sized, wrong name, wrong name", []report{at(10, "RSA", "2048"), at(10, "MD5", ""), at(10, "DES", "")}},
 		{"one of two versions", "TLS right", []report{at(110, "TLS", "1.2")}},
 		{"both versions", "TLS right sized", []report{at(110, "TLS", "1.2"), at(110, "TLS", "1.3")}},
-		{"a library without a line", "right", []report{{"go/go.mod", 0, "golang.org/x/crypto", ""}}},
-		{"a library that is not there", "false alarm", []report{{"go/go.mod", 0, "openssl", ""}}},
-		{"a method on the line of a library", "place, wrong name", []report{{"go/go.mod", 3, "MD5", ""}}},
+		{"a library without a line", "right", []report{{File: "go/go.mod", Name: "golang.org/x/crypto"}}},
+		{"a library that is not there", "false alarm", []report{{File: "go/go.mod", Name: "openssl"}}},
+		{"a method on the line of a library", "place, wrong name", []report{{File: "go/go.mod", Line: 3, Name: "MD5"}}},
 	} {
 		if got := judged(test.reports...); got != test.want {
 			t.Errorf("%s: %q, want %q", test.name, got, test.want)
@@ -203,6 +214,19 @@ func TestJudge(t *testing.T) {
 		if got := judged(test.reports...); got != test.want {
 			t.Errorf("%s, in the other order: %q, want %q", test.name, got, test.want)
 		}
+	}
+}
+
+func TestCallersOfAnAnswer(t *testing.T) {
+	answers := []answer{{File: "go/a.go", Line: 10, Kind: "call", Method: "RSA", Detail: "2048", Callers: "go/b.go:3 go/c.go:4"}, {File: "go/a.go", Line: 10, Kind: "call", Method: "RSA", Detail: "4096", Callers: "go/c.go:9"}}
+	for reported, want := range map[string]string{"go/c.go:4 go/b.go:3": allCallers, "go/b.go:3": someCallers, "go/b.go:3 go/c.go:4 go/c.go:5": someCallers, "go/c.go:9": noCallers, "": noCallers} {
+		found, _ := judge(answers, []report{{"go/a.go", 10, "RSA", "2048", reported}, {"go/a.go", 10, "RSA", "4096", "go/c.go:9"}}, nil)
+		if got := found[0].callers(); got != want || found[1].callers() != allCallers {
+			t.Errorf("%q: %s and %s, want %s", reported, got, found[1].callers(), want)
+		}
+	}
+	if found, _ := judge(answers, nil, nil); found[0].callers() != "" {
+		t.Error("a place that was missed has no result for its callers")
 	}
 }
 
@@ -254,7 +278,7 @@ func TestReadCBOM(t *testing.T) {
 		{"bom-ref":"key","name":"key","cryptoProperties":{"relatedCryptoMaterialProperties":{"size":3072,"algorithmRef":"rsa"}}},
 		{"bom-ref":"rsa","name":"RSA"}]}`
 	reports, lost, err := readCBOM(strings.NewReader(list), answers)
-	want := []report{{"go/shop/a.go", 4, "RSA", "2048"}, {"go/shop/a.go", 9, "RSA", "2048"}, {"go/shop/a.go", 0, "RSA", "3072"}}
+	want := []report{{File: "go/shop/a.go", Line: 4, Name: "RSA", Detail: "2048"}, {File: "go/shop/a.go", Line: 9, Name: "RSA", Detail: "2048"}, {File: "go/shop/a.go", Name: "RSA", Detail: "3072"}}
 	if err != nil || !slices.Equal(reports, want) || lost != (left{noPlace: 2, noFile: 2, noLine: 1}) {
 		t.Errorf("%v %v %v", reports, lost, err)
 	}

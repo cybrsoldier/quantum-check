@@ -29,9 +29,11 @@ import (
 const (
 	samples  = "testdata/samples"
 	cloud    = "testdata/cloud"
+	helpers  = "testdata/helpers"
 	projects = "testdata/projects"
 	results  = "results.csv"
 	clouds   = "cloud.csv"
+	called   = "helpers.csv"
 	readme   = "README.md"
 )
 
@@ -50,19 +52,22 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	boms := flags.String("cbom", "", "measure another tool: its inventories in the format CycloneDX, separated by commas")
 	list := flags.Bool("list", false, "list each place that was not right, and each false alarm")
 	keys := flags.Bool("cloud", false, "measure with the samples for keys in cloud services in place of the others")
-	update := flags.Bool("update", false, "write the results of Quantum Check to results.csv, cloud.csv and README.md")
+	calls := flags.Bool("helpers", false, "measure with the samples that call cryptography through functions of their own in place of the others")
+	update := flags.Bool("update", false, "write the results of Quantum Check to results.csv, cloud.csv, helpers.csv and README.md")
 	real := flags.String("projects", "", "measure with the open source projects in place of the samples; git gets those that are not in this folder yet")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	set := samples
 	switch {
-	case *real != "" && *keys:
-		return errors.New("choose -cloud or -projects, not both")
+	case *real != "" && *keys, *real != "" && *calls, *keys && *calls:
+		return errors.New("choose one of -cloud, -helpers and -projects")
 	case *real != "":
 		set = projects
 	case *keys:
 		set = cloud
+	case *calls:
+		set = helpers
 	}
 	answers, err := readAnswers(os.DirFS(filepath.Join(*folder, filepath.FromSlash(set))))
 	if err != nil {
@@ -175,7 +180,13 @@ func scan(ctx context.Context, folder string, answers []answer) ([]report, map[s
 		boms[part] = data
 		for _, item := range check.Observations {
 			if file := files[part+"/"+item.Locator]; file != "" {
-				out = append(out, reportOf(file, item))
+				one := reportOf(file, item)
+				var callers []string
+				for _, call := range item.Callers {
+					callers = append(callers, fmt.Sprintf("%s/%s:%d", part, call.Locator, call.Line))
+				}
+				one.Callers = strings.Join(callers, " ")
+				out = append(out, one)
 			}
 		}
 	}
@@ -197,7 +208,7 @@ func reportOf(file string, item engine.Observation) report {
 	if item.Bits != 0 {
 		bits = strconv.Itoa(item.Bits)
 	}
-	return report{file, item.Line, name, words(bits, item.Parameter, item.Variant, item.Mode, item.ProtocolVersion)}
+	return report{File: file, Line: item.Line, Name: name, Detail: words(bits, item.Parameter, item.Variant, item.Mode, item.ProtocolVersion)}
 }
 
 // getProjects gets the projects that are not there yet, each at the commit
@@ -255,11 +266,11 @@ const (
 	end   = "<!-- End of the tables. -->\n"
 )
 
-// save writes the results of Quantum Check with both sets of samples, so that
+// save writes the results of Quantum Check with each set of samples, so that
 // each change of them is seen in a review.
 func save(ctx context.Context, folder string) error {
 	text := ""
-	for _, one := range []struct{ set, table string }{{cloud, clouds}, {samples, results}} {
+	for _, one := range []struct{ set, table string }{{cloud, clouds}, {helpers, called}, {samples, results}} {
 		table, tables, err := written(ctx, folder, one.set)
 		if err != nil {
 			return err
@@ -267,7 +278,7 @@ func save(ctx context.Context, folder string) error {
 		if err := os.WriteFile(filepath.Join(folder, one.table), table, 0o644); err != nil {
 			return err
 		}
-		text = tables // README.md has those of the first set.
+		text = tables // README.md has those of the samples.
 	}
 	name := filepath.Join(folder, readme)
 	old, err := os.ReadFile(name)
@@ -328,11 +339,23 @@ func withTables(text, tables string) (string, error) {
 
 func resultTable(found []result, mistakes []mistake) []byte {
 	rows := [][]string{{"file", "line", "kind", "method", "result", "reported"}}
+	withCallers := slices.ContainsFunc(found, func(one result) bool { return one.Callers != "" })
+	if withCallers {
+		rows[0] = append(rows[0], "callers")
+	}
 	for _, one := range found {
-		rows = append(rows, []string{one.File, strconv.Itoa(one.Line), one.Kind, words(one.Method, one.Detail), one.Result, one.Said})
+		row := []string{one.File, strconv.Itoa(one.Line), one.Kind, words(one.Method, one.Detail), one.Result, one.Said}
+		if withCallers {
+			row = append(row, one.callers())
+		}
+		rows = append(rows, row)
 	}
 	for _, one := range mistakes {
-		rows = append(rows, []string{one.File, strconv.Itoa(one.Line), "", "", one.Kind, words(one.Name, one.Detail)})
+		row := []string{one.File, strconv.Itoa(one.Line), "", "", one.Kind, words(one.Name, one.Detail)}
+		if withCallers {
+			row = append(row, "")
+		}
+		rows = append(rows, row)
 	}
 	var out strings.Builder
 	writer := csv.NewWriter(&out)
@@ -431,6 +454,15 @@ func kindTable(found []result, mistakes []mistake, all bool) string {
 	out.WriteString(total.row("All", false))
 	if all {
 		fmt.Fprintf(&out, "\nWrong names: %d. False alarms: %d.\n", total.wrong, total.alarms)
+	}
+	callers := map[string]int{}
+	for _, one := range found {
+		if result := one.callers(); result != "" {
+			callers[result]++
+		}
+	}
+	if sum := callers[allCallers] + callers[someCallers] + callers[noCallers]; sum != 0 {
+		fmt.Fprintf(&out, "\nOf the right places, %d have callers in the answers. All of these and no others are listed for %d places, some for %d and none for %d.\n", sum, callers[allCallers], callers[someCallers], callers[noCallers])
 	}
 	return out.String()
 }

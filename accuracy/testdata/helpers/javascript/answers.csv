@@ -1,0 +1,173 @@
+file,line,kind,code,method,detail,note,callers
+bank/package.json,11,library,"""@noble/curves""",,,several curves,
+bank/src/cards.ts,10,outside,Buffer.from(process.env.CARD_SECRET,,,encoding,
+bank/src/cards.ts,15,outside,{ cipher: 'aes-128-gcm' },,,argument for the helper,
+bank/src/iban.ts,16,trap,export function verify(iban,,,check digits of an account number,
+bank/src/iban.ts,30,trap,!verify(iban),,,check digits of an account number,
+bank/src/security/envelope.ts,16,name,"'aes-128-gcm': 16, 'aes-256-gcm': 32",AES,128;256;GCM,table with the length of each key,
+bank/src/security/envelope.ts,19,call,hkdfSync('sha256',HKDF,SHA-256,derives 16 or 32 bytes,bank/src/security/envelope.ts:32
+bank/src/security/envelope.ts,23,call,diffieHellman({ privateKey: ours,ECC,P-256,"ECDH, curve of the key that the caller hands over",bank/src/transfers.ts:38
+bank/src/security/envelope.ts,23,call,diffieHellman({ privateKey: ours,ECC,P-384,"ECDH, curve of the key that the caller hands over",bank/src/transfers.ts:32
+bank/src/security/envelope.ts,30,outside,{ cipher = 'aes-256-gcm' },,,default value,
+bank/src/security/envelope.ts,36,outside,randomBytes(12),,,random numbers,
+bank/src/security/envelope.ts,37,call,createCipheriv(this.#cipher,AES,256;GCM,the default,bank/src/cards.ts:12 bank/src/transfers.ts:38
+bank/src/security/envelope.ts,37,call,createCipheriv(this.#cipher,AES,128;GCM,,bank/src/cards.ts:15
+bank/src/security/envelope.ts,37,call,createCipheriv(this.#cipher,AES,GCM,"size from the environment, the type allows only AES in GCM mode",bank/src/transfers.ts:34
+bank/src/security/envelope.ts,38,step,cipher.update(content),AES,256;GCM,the default,bank/src/cards.ts:12 bank/src/transfers.ts:38
+bank/src/security/envelope.ts,38,step,cipher.update(content),AES,128;GCM,,bank/src/cards.ts:15
+bank/src/security/envelope.ts,38,step,cipher.update(content),AES,GCM,"size from the environment, the type allows only AES in GCM mode",bank/src/transfers.ts:34
+bank/src/security/envelope.ts,39,step,cipher.getAuthTag(),AES,256;GCM,the default,bank/src/cards.ts:12 bank/src/transfers.ts:38
+bank/src/security/envelope.ts,39,step,cipher.getAuthTag(),AES,128;GCM,,bank/src/cards.ts:15
+bank/src/security/envelope.ts,39,step,cipher.getAuthTag(),AES,GCM,"size from the environment, the type allows only AES in GCM mode",bank/src/transfers.ts:34
+bank/src/security/envelope.ts,43,call,createDecipheriv(this.#cipher,AES,256;GCM,the default,bank/src/cards.ts:12 bank/src/transfers.ts:38
+bank/src/security/envelope.ts,43,call,createDecipheriv(this.#cipher,AES,128;GCM,,bank/src/cards.ts:15
+bank/src/security/envelope.ts,43,call,createDecipheriv(this.#cipher,AES,GCM,"size from the environment, the type allows only AES in GCM mode",bank/src/transfers.ts:34
+bank/src/security/envelope.ts,44,step,decipher.setAuthTag(,AES,256;GCM,the default,bank/src/cards.ts:12 bank/src/transfers.ts:38
+bank/src/security/envelope.ts,44,step,decipher.setAuthTag(,AES,128;GCM,,bank/src/cards.ts:15
+bank/src/security/envelope.ts,44,step,decipher.setAuthTag(,AES,GCM,"size from the environment, the type allows only AES in GCM mode",bank/src/transfers.ts:34
+bank/src/security/envelope.ts,45,step,decipher.update(envelope,AES,256;GCM,the default,bank/src/cards.ts:12 bank/src/transfers.ts:38
+bank/src/security/envelope.ts,45,step,decipher.update(envelope,AES,128;GCM,,bank/src/cards.ts:15
+bank/src/security/envelope.ts,45,step,decipher.update(envelope,AES,GCM,"size from the environment, the type allows only AES in GCM mode",bank/src/transfers.ts:34
+bank/src/security/keys.ts,11,name,type Curve = 'P-256' | 'P-384',ECC,P-256;P-384,list of allowed names,
+bank/src/security/keys.ts,12,name,type Digest = 'sha256' | 'sha384' | 'sha512',SHA-2,256;384;512,list of allowed names,
+bank/src/security/keys.ts,20,call,generateKeyPairSync('rsa',RSA,3072,the default,bank/src/statements.ts:13
+bank/src/security/keys.ts,20,call,generateKeyPairSync('rsa',RSA,4096,,bank/src/statements.ts:14
+bank/src/security/keys.ts,24,call,generateKeyPairSync('ec',ECC,P-256,,bank/src/transfers.ts:15
+bank/src/security/keys.ts,24,call,generateKeyPairSync('ec',ECC,P-384,,bank/src/transfers.ts:14
+bank/src/security/keys.ts,27,outside,algorithm: Digest = 'sha256',,,default value,
+bank/src/security/keys.ts,28,call,createHash(algorithm),SHA-2,256,the default,bank/src/statements.ts:30 bank/src/transfers.ts:25
+bank/src/security/keys.ts,28,call,createHash(algorithm),SHA-2,512,,bank/src/statements.ts:42
+bank/src/security/keys.ts,32,outside,constants.RSA_PKCS1_PSS_PADDING,,,options for the calls below,
+bank/src/security/keys.ts,33,outside,constants.RSA_PSS_SALTLEN_DIGEST,,,options for the calls below,
+bank/src/security/keys.ts,37,call,signBytes('sha256',RSA,3072;PSS;SHA-256,size of the key that the caller hands over,bank/src/statements.ts:31
+bank/src/security/keys.ts,37,call,signBytes('sha256',RSA,4096;PSS;SHA-256,size of the key that the caller hands over,bank/src/statements.ts:43
+bank/src/security/keys.ts,41,call,verifyBytes('sha256',RSA,3072;PSS;SHA-256,size of the key that the caller hands over,bank/src/statements.ts:48
+bank/src/security/keys.ts,41,call,verifyBytes('sha256',RSA,4096;PSS;SHA-256,size of the key that the caller hands over,bank/src/statements.ts:52
+bank/src/security/keys.ts,46,call,ed25519.verify(signature,Ed25519,,,bank/src/transfers.ts:22
+bank/src/statements.ts,6,trap,description: string;,,,a word that begins like DES,
+bank/src/statements.ts,18,trap,"({ booked, description, cents })",,,a word that begins like DES,
+bank/src/statements.ts,19,trap,description.padEnd(40),,,a word that begins like DES,
+bank/src/statements.ts,42,outside,"digest(text, 'sha512')",,,argument for the helper,
+bank/src/transfers.ts,14,outside,newCurvePair('P-384'),,,argument for the helper,
+bank/src/transfers.ts,15,outside,newCurvePair('P-256'),,,argument for the helper,
+bank/src/transfers.ts,18,trap,!verify(transfer.from),,,check digits of an account number,
+bank/src/transfers.ts,33,outside,process.env.CLEARING_CIPHER as CipherGCMTypes,,,name of a cipher from the environment,
+school/package.json,4,trap,"""description"":",,,a word that begins like DES,
+school/package.json,14,library,"""jose""",JWT,,,
+school/src/accounts.js,4,outside,Buffer.from(process.env.PORTAL_PASS_KEY,,,encoding,
+school/src/accounts.js,13,outside,"randomInt(0, 1_000_000)",,,random numbers,
+school/src/accounts.js,32,outside,alg: 'HS384',,,argument for the helper,
+school/src/accounts.js,40,outside,'HS384');,,,argument for the helper,
+school/src/certificates.js,7,outside,DIPLOMA = { curve: 'P-384',,,constant for a call below,
+school/src/certificates.js,7,outside,hash: 'SHA-384' },,,constant for a call below,
+school/src/certificates.js,36,outside,{ alg: 'ES384',,,argument for the helper,
+school/src/security/secrets.js,5,outside,promisify(scrypt),,,"only wraps the function, the calls are below",
+school/src/security/secrets.js,10,outside,randomBytes(16),,,random numbers,
+school/src/security/secrets.js,11,call,"hash = await derive(password, salt, 32, COST)",scrypt,,"N 32768, r 8, p 1",school/src/accounts.js:7 school/src/accounts.js:21
+school/src/security/secrets.js,12,outside,salt.toString('hex'),,,encoding,
+school/src/security/secrets.js,16,outside,"Buffer.from(part, 'hex')",,,encoding,
+school/src/security/secrets.js,17,call,"await derive(password, salt, 32, COST), hash",scrypt,,"N 32768, r 8, p 1",school/src/accounts.js:28
+school/src/security/secrets.js,21,outside,randomBytes(12),,,random numbers,
+school/src/security/secrets.js,22,call,createCipheriv('chacha20-poly1305',ChaCha20,Poly1305,,school/src/server.js:31
+school/src/security/secrets.js,23,step,cipher.update(content),ChaCha20,Poly1305,,school/src/server.js:31
+school/src/security/secrets.js,24,step,cipher.getAuthTag(),ChaCha20,Poly1305,,school/src/server.js:31
+school/src/security/secrets.js,29,call,createDecipheriv('chacha20-poly1305',ChaCha20,Poly1305,,school/src/server.js:40
+school/src/security/secrets.js,30,step,decipher.setAuthTag(,ChaCha20,Poly1305,,school/src/server.js:40
+school/src/security/secrets.js,31,step,decipher.update(sealed.subarray(28)),ChaCha20,Poly1305,,school/src/server.js:40
+school/src/security/secrets.js,34,outside,"{ alg = 'HS256', lifetime",,,default value,
+school/src/security/secrets.js,35,call,new SignJWT(claims).setProtectedHeader({ alg }),HMAC,SHA-256,"HS256, the default",school/src/accounts.js:30
+school/src/security/secrets.js,35,call,new SignJWT(claims).setProtectedHeader({ alg }),HMAC,SHA-384,HS384,school/src/accounts.js:32
+school/src/security/secrets.js,35,call,new SignJWT(claims).setProtectedHeader({ alg }),ECC,P-384;SHA-384,ES384,school/src/certificates.js:36
+school/src/security/secrets.js,36,step,.sign(key),HMAC,SHA-256,"HS256, the default",school/src/accounts.js:30
+school/src/security/secrets.js,36,step,.sign(key),HMAC,SHA-384,HS384,school/src/accounts.js:32
+school/src/security/secrets.js,36,step,.sign(key),ECC,P-384;SHA-384,ES384,school/src/certificates.js:36
+school/src/security/secrets.js,39,outside,"function readPass(pass, key, alg = 'HS256')",,,default value,
+school/src/security/secrets.js,40,call,"jwtVerify(pass, key",HMAC,SHA-256,"HS256, the default",school/src/accounts.js:37
+school/src/security/secrets.js,40,call,"jwtVerify(pass, key",HMAC,SHA-384,HS384,school/src/accounts.js:40
+school/src/security/secrets.js,45,outside,tlsOptions(lowest = 'TLSv1.2'),,,default value,
+school/src/security/secrets.js,47,setting,minVersion: lowest,TLS,1.2,"lowest version, the default",school/src/server.js:23
+school/src/security/secrets.js,47,setting,minVersion: lowest,TLS,1.3,lowest version,school/src/server.js:15
+school/src/security/secrets.js,47,setting,minVersion: lowest,TLS,,lowest version from the environment,school/src/server.js:22
+school/src/security/signer.js,7,call,"subtle.generateKey({ name: 'ECDSA', namedCurve }",ECC,P-256,the default,school/src/certificates.js:9
+school/src/security/signer.js,7,call,"subtle.generateKey({ name: 'ECDSA', namedCurve }",ECC,P-384,,school/src/certificates.js:10
+school/src/security/signer.js,20,outside,"curve = 'P-256', hash = 'SHA-256'",,,default value,
+school/src/security/signer.js,20,outside,hash = 'SHA-256',,,default value,
+school/src/security/signer.js,25,outside,"scheme = { name: 'ECDSA', hash: this.#hash }",,,options for the call below,
+school/src/security/signer.js,26,call,subtle.sign(scheme,ECC,P-256;SHA-256,the default,school/src/certificates.js:9
+school/src/security/signer.js,26,call,subtle.sign(scheme,ECC,P-384;SHA-384,,school/src/certificates.js:10
+school/src/security/signer.js,27,outside,toString('base64url'),,,encoding,
+school/src/security/signer.js,31,outside,"scheme = { name: 'ECDSA', hash: this.#hash }",,,options for the call below,
+school/src/security/signer.js,32,outside,"Buffer.from(signature, 'base64url')",,,encoding,
+school/src/security/signer.js,33,call,subtle.verify(scheme,ECC,P-256;SHA-256,the default,school/src/certificates.js:9
+school/src/security/signer.js,33,call,subtle.verify(scheme,ECC,P-384;SHA-384,,school/src/certificates.js:10
+school/src/security/signer.js,37,outside,subtle.exportKey('jwk',,,encoding of a public key,
+school/src/server.js,11,outside,Buffer.from(process.env.PORTAL_PAPER_KEY,,,encoding,
+school/src/server.js,14,outside,https: {,,,an object that holds settings,
+school/src/server.js,15,outside,tlsOptions('TLSv1.3'),,,argument for the helper,
+school/src/server.js,16,outside,'/etc/portal/server.key',,,only reads the file,
+school/src/server.js,17,outside,'/etc/portal/server.crt',,,only reads the file,
+school/src/server.js,22,outside,printer = new https.Agent(,,,an object that holds settings,
+school/src/server.js,23,outside,library = new https.Agent(,,,an object that holds settings,
+school/src/server.js,31,outside,"Buffer.from(request.body.paper, 'base64')",,,encoding,
+school/src/server.js,39,outside,https.request(,,,opens a connection,
+school/src/server.js,45,outside,https.get(,,,opens a connection,
+school/src/timetable.js,14,trap,export function encode(plan),,,letters for a screen,
+school/src/timetable.js,22,trap,export function sign(db,,,"a class book, same name as the method of DocumentSigner",
+school/src/timetable.js,29,trap,"sign(db, id, teacher)",,,a class book,
+shop/lib/secure.js,7,outside,DEFAULT_CIPHER = 'aes-256-gcm',,,constant for the calls below,
+shop/lib/secure.js,11,outside,"function checksum(data, algorithm = 'sha256')",,,default value,
+shop/lib/secure.js,12,call,crypto.createHash(algorithm),SHA-2,256,the default,shop/routes/orders.js:22
+shop/lib/secure.js,12,call,crypto.createHash(algorithm),MD5,,,shop/routes/orders.js:40
+shop/lib/secure.js,16,outside,"{ algorithm = 'sha256', encoding",,,"default value, the hash of the HMAC below",
+shop/lib/secure.js,17,call,"crypto.createHmac(algorithm, secret)",HMAC,SHA-256,the default,shop/services/payments.js:30
+shop/lib/secure.js,17,call,"crypto.createHmac(algorithm, secret)",HMAC,SHA-512,,shop/services/payments.js:15 shop/services/payments.js:25
+shop/lib/secure.js,17,call,"crypto.createHmac(algorithm, secret)",HMAC,,hash from the environment,shop/services/payments.js:37
+shop/lib/secure.js,27,outside,crypto.randomBytes(IV_LENGTH),,,random numbers,
+shop/lib/secure.js,28,call,crypto.createCipheriv(,AES,256;GCM,the default,shop/routes/customers.js:20
+shop/lib/secure.js,28,call,crypto.createCipheriv(,AES,128;GCM,,shop/routes/customers.js:44
+shop/lib/secure.js,29,step,"cipher.update(text, 'utf8')",AES,256;GCM,the default,shop/routes/customers.js:20
+shop/lib/secure.js,29,step,"cipher.update(text, 'utf8')",AES,128;GCM,,shop/routes/customers.js:44
+shop/lib/secure.js,30,step,cipher.getAuthTag(),AES,256;GCM,the default,shop/routes/customers.js:20
+shop/lib/secure.js,30,step,cipher.getAuthTag(),AES,128;GCM,,shop/routes/customers.js:44
+shop/lib/secure.js,35,call,crypto.createDecipheriv(,AES,256;GCM,the default,shop/routes/customers.js:40
+shop/lib/secure.js,35,call,crypto.createDecipheriv(,AES,128;GCM,,shop/routes/customers.js:50
+shop/lib/secure.js,36,step,decipher.setAuthTag(,AES,256;GCM,the default,shop/routes/customers.js:40
+shop/lib/secure.js,36,step,decipher.setAuthTag(,AES,128;GCM,,shop/routes/customers.js:50
+shop/lib/secure.js,38,step,decipher.update(body),AES,256;GCM,the default,shop/routes/customers.js:40
+shop/lib/secure.js,38,step,decipher.update(body),AES,128;GCM,,shop/routes/customers.js:50
+shop/lib/secure.js,42,call,"bcrypt.hash(password, rounds)",bcrypt,,"cost 12, the default",shop/routes/customers.js:17
+shop/lib/secure.js,46,call,"bcrypt.compare(password, stored)",bcrypt,,,shop/routes/customers.js:30
+shop/lib/secure.js,49,outside,"{ algorithm = 'HS256', expiresIn",,,default value,
+shop/lib/secure.js,50,call,"jwt.sign(claims, secret",HMAC,SHA-256,"HS256, the default",shop/routes/customers.js:33
+shop/lib/secure.js,50,call,"jwt.sign(claims, secret",HMAC,SHA-512,HS512,shop/routes/orders.js:30
+shop/lib/secure.js,53,outside,algorithms = ['HS256'],,,default value,
+shop/lib/secure.js,54,call,"jwt.verify(token, secret",HMAC,SHA-256,"HS256, the default",shop/routes/orders.js:12
+shop/lib/secure.js,54,call,"jwt.verify(token, secret",HMAC,SHA-512,HS512,shop/routes/orders.js:38
+shop/package.json,4,trap,"""description"":",,,a word that begins like DES,
+shop/package.json,12,library,"""bcryptjs""",bcrypt,,,
+shop/package.json,14,library,"""jsonwebtoken""",JWT,,,
+shop/routes/customers.js,9,outside,Buffer.from(process.env.SHOP_ADDRESS_KEY,,,encoding,
+shop/routes/customers.js,10,outside,Buffer.from(process.env.SHOP_LOYALTY_KEY,,,encoding,
+shop/routes/customers.js,13,outside,LOYALTY = { cipher: 'aes-128-gcm' },,,constant for a call below,
+shop/routes/customers.js,45,outside,card.toString('base64'),,,encoding,
+shop/routes/customers.js,49,outside,"Buffer.from(req.body.card, 'base64')",,,encoding,
+shop/routes/customers.js,50,outside,"loyaltyKey, { cipher: 'aes-128-gcm' }",,,argument for the helper,
+shop/routes/orders.js,31,outside,algorithm: 'HS512',,,argument for the helper,
+shop/routes/orders.js,38,outside,['HS512'],,,argument for the helper,
+shop/routes/orders.js,40,outside,'md5',,,argument for the helper,
+shop/services/payments.js,15,outside,{ algorithm: 'sha512' },,,"argument for the helper, the hash of an HMAC",
+shop/services/payments.js,25,outside,{ algorithm: 'sha512' },,,"argument for the helper, the hash of an HMAC",
+shop/services/warehouse.js,7,trap,function checksum(digits),,,"check digit of a bar code, same name as the helper in secure.js",
+shop/services/warehouse.js,16,trap,"checksum(text.slice(0, 12))",,,check digit of a bar code,
+shop/services/warehouse.js,20,trap,let hash = 0,,,a number that picks a shelf,
+shop/services/warehouse.js,21,trap,hash = (hash * 31,,,a number that picks a shelf,
+shop/services/warehouse.js,22,trap,shelves[hash % shelves.length],,,a number that picks a shelf,
+shop/services/warehouse.js,29,trap,"[barcode, sku, count, description]",,,a word that begins like DES,
+shop/services/warehouse.js,31,trap,"count: Number(count), description",,,a word that begins like DES,
+shop/test/secure.test.js,10,outside,crypto.randomBytes(32);,,,random numbers,
+shop/test/secure.test.js,15,outside,crypto.randomBytes(16),,,random numbers,
+shop/test/secure.test.js,16,outside,{ cipher: 'aes-128-gcm' },,,argument for the helper,
+shop/test/secure.test.js,17,outside,"secure.decrypt(card, crypto.randomBytes(32))",,,random numbers,
+shop/test/secure.test.js,21,call,crypto.createHash('sha256'),SHA-2,256,in the test itself,
+shop/test/secure.test.js,26,outside,"secure.issueToken({ sub: 17 }, crypto.randomBytes(32))",,,random numbers,
+shop/test/secure.test.js,27,outside,"secure.readToken(token, crypto.randomBytes(32))",,,random numbers,

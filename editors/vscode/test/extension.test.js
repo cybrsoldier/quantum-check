@@ -19,6 +19,9 @@ const vscode = {
   Range: class { constructor(...at) { this.at = at; } },
   Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
   DiagnosticSeverity: { Warning: 1, Information: 2 },
+  DiagnosticRelatedInformation: class { constructor(location, message) { Object.assign(this, { location, message }); } },
+  Location: class { constructor(uri, position) { Object.assign(this, { uri, position }); } },
+  Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
   ProgressLocation: { Notification: 15 },
   Uri: { file: uri, parse: (text) => text },
   languages: { createDiagnosticCollection: () => editor.shown },
@@ -60,7 +63,7 @@ function open(more) {
 }
 
 const report = (...places) => JSON.stringify({
-  observations: places.map((locator) => ({ locator, line: 2, algorithm: 'RSA', result: 'at_risk', risks: ['quantum'], fix: 'python' })),
+  observations: places.map((locator) => ({ locator, line: 2, algorithm: 'RSA', result: 'at_risk', risks: ['quantum'], fix: 'python', callers: [{ locator: 'b.py', line: 7 }] })),
 });
 
 test('the command checks the folder and shows warnings', async () => {
@@ -73,6 +76,8 @@ test('the command checks the folder and shows warnings', async () => {
   runs[0].done({ code: 1 }, report('a.py'), '');
   await done;
   const [one] = map.get(at('a.py'));
+  assert.equal(one.relatedInformation[0].location.uri.fsPath, at('b.py'));
+  assert.equal(one.relatedInformation[0].location.position.line, 6);
   assert.equal(one.severity, vscode.DiagnosticSeverity.Warning);
   assert.equal(one.code.value, 'python');
   assert.match(editor.said[0], /1 finding is shown/);

@@ -5,6 +5,7 @@ package code
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -31,27 +32,28 @@ const (
 )
 
 type jsRules struct {
-	ctx             context.Context
-	tokens          []*byte
-	directLocations map[string]int
-	source          []byte
-	imports         map[string]string
-	requires        map[*js.Var]string
-	changed         map[*js.Var]bool         // Names given another value, so a require in var or let may not hold.
-	unsure          bool                     // with or eval can change any name.
-	constant        map[*js.Var]bool         // Names a const require gives.
-	declared        map[*js.Var]int          // How often var or let gives each name a value.
-	pending         map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
-	held            map[*js.Var]sourceRule
-	fieldNames      map[string]fieldName
-	fields          map[*byte]*fileValue        // Where such a name is set or used, when it gets one value in its class.
-	fieldCalls      map[*js.CallExpr]*fileValue // this.name = call()
-	fieldHeld       map[*fileValue]sourceRule
-	fieldUses       []jsFieldUse
-	findings        []engine.Observation
-	limit           int
-	overflow        bool
-	collect         bool
+	ctx        context.Context
+	tokens     []*byte
+	tree       *js.AST
+	directAt   map[*js.CallExpr]int // Where the calls of an imported name itself are.
+	source     []byte
+	imports    map[string]string
+	requires   map[*js.Var]string
+	changed    map[*js.Var]bool         // Names given another value, so a require in var or let may not hold.
+	unsure     bool                     // with or eval can change any name.
+	constant   map[*js.Var]bool         // Names a const require gives.
+	declared   map[*js.Var]int          // How often var or let gives each name a value.
+	pending    map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
+	held       map[*js.Var]sourceRule
+	fieldNames map[string]fieldName
+	fields     map[*byte]*fileValue        // Where such a name is set or used, when it gets one value in its class.
+	fieldCalls map[*js.CallExpr]*fileValue // this.name = call()
+	fieldHeld  map[*fileValue]sourceRule
+	fieldUses  []jsFieldUse
+	findings   []engine.Observation
+	limit      int
+	overflow   bool
+	collect    bool
 }
 
 // A jsFieldUse is this.name.verb(...).
@@ -167,7 +169,7 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 	rules := jsRules{
 		ctx:    ctx,
 		source: input.Bytes(), imports: make(map[string]string), requires: make(map[*js.Var]string),
-		limit: limit, collect: true,
+		limit: limit, collect: true, tree: tree,
 	}
 	js.Walk(&rules, tree)
 	for variable := range rules.requires {
@@ -743,68 +745,222 @@ func (r *jsRules) add(algorithm, parameter, purpose, result, reason string, toke
 	})
 }
 
+// directCalls are the calls of a name itself, as they follow each other in the
+// file. They are kept for the names that it has at the start.
+type directCalls map[string][]*js.CallExpr
+
+// Enter goes through some parts by itself, because the parser gives their body
+// before what stands in front of it.
+func (d directCalls) Enter(node js.INode) js.IVisitor {
+	walk := func(parts ...js.INode) js.IVisitor {
+		for _, part := range parts {
+			js.Walk(d, part)
+		}
+		return nil
+	}
+	switch node := node.(type) {
+	case *js.TemplateExpr:
+		return nil // The places are those outside of texts.
+	case *js.CallExpr:
+		if name, ok := node.X.(*js.Var); ok {
+			if list, tracked := d[string(name.Name())]; tracked {
+				d[string(name.Name())] = append(list, node)
+			}
+		}
+		return walk(node.X, &node.Args)
+	case *js.NewExpr:
+		if walk(node.X); node.Args != nil {
+			walk(node.Args)
+		}
+		return nil
+	case *js.ArrowFunc:
+		return walk(&node.Params, &node.Body)
+	case *js.FuncDecl:
+		return walk(&node.Params, &node.Body)
+	case *js.MethodDecl:
+		return walk(&node.Name, &node.Params, &node.Body)
+	case *js.IfStmt:
+		return walk(node.Cond, node.Body, node.Else)
+	case *js.WhileStmt:
+		return walk(node.Cond, node.Body)
+	case *js.WithStmt:
+		return walk(node.Cond, node.Body)
+	case *js.ForStmt:
+		if walk(node.Init, node.Cond, node.Post); node.Body != nil {
+			walk(node.Body)
+		}
+		return nil
+	case *js.ForInStmt:
+		if walk(node.Init, node.Value); node.Body != nil {
+			walk(node.Body)
+		}
+		return nil
+	case *js.ForOfStmt:
+		if walk(node.Init, node.Value); node.Body != nil {
+			walk(node.Body)
+		}
+		return nil
+	case *js.SwitchStmt:
+		walk(node.Init)
+		for i := range node.List {
+			walk(&node.List[i])
+		}
+		return nil
+	case *js.CaseClause:
+		walk(node.Cond)
+		for _, one := range node.List {
+			walk(one)
+		}
+		return nil
+	case *js.TryStmt:
+		if node.Body != nil {
+			walk(node.Body)
+		}
+		if walk(node.Binding); node.Catch != nil {
+			walk(node.Catch)
+		}
+		if node.Finally != nil {
+			walk(node.Finally)
+		}
+		return nil
+	}
+	return d
+}
+
+func (directCalls) Exit(js.INode) {}
+
+// firstWord is what a value starts with in the file, if that is clear.
+func firstWord(value js.IExpr) []byte {
+	for range nameBrackets {
+		switch part := value.(type) {
+		case *js.Var:
+			return part.Name()
+		case *js.LiteralExpr:
+			return part.Data
+		case *js.DotExpr:
+			value = part.X
+		case *js.IndexExpr:
+			value = part.X
+		case *js.CallExpr:
+			value = part.X
+		case *js.BinaryExpr:
+			value = part.X
+		case *js.CondExpr:
+			value = part.Cond
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// A directPlace is where the text has a call of a name, and its bracket.
+type directPlace struct{ start, open int }
+
 // Direct alias calls with computed arguments have no positional argument
-// token. Recover a location only when the alias has one unambiguous call-shaped
-// occurrence. Valid literal argument and property anchors take priority.
+// token. Recover a location only when the text has as many call-shaped
+// occurrences of the alias as the parser found calls, and each starts with the
+// same argument. With more than one of them it is the location of the argument,
+// where a literal one has it, too. Property anchors take priority.
 func (r *jsRules) callLocation(call *js.CallExpr, site []byte) []byte {
 	if len(site) != 0 {
 		return site
 	}
-	name, ok := call.X.(*js.Var)
-	if !ok {
+	if _, ok := call.X.(*js.Var); !ok {
 		return nil
 	}
-	if r.directLocations == nil {
-		r.directLocations = map[string]int{}
-		for name := range r.imports {
-			r.directLocations[name] = -1
-		}
-		for binding := range r.requires {
-			r.directLocations[string(binding.Name())] = -1
-		}
-		mask, code := sourceMask(r.ctx, r.source, "javascript")
-		last := byte(0)
-		work := parseWork{ctx: r.ctx}
-		for i := 0; i < len(mask) && work.more(); {
-			start := i
-			if !sourceWord(mask[i]) {
-				if code[i] && !strings.ContainsRune(" \t\r\n", rune(mask[i])) {
-					last = mask[i]
-				}
-				i++
-				continue
-			}
-			for i < len(mask) && sourceWord(mask[i]) && work.more() {
-				i++
-			}
-			if work.stopped {
-				return nil
-			}
-			if !code[start] {
-				continue
-			}
-			name := string(mask[start:i])
-			prior, tracked := r.directLocations[name]
-			if tracked && last != '.' {
-				remaining := bytes.TrimLeftFunc(mask[i:], unicode.IsSpace)
-				if bytes.HasPrefix(remaining, []byte("?.")) {
-					remaining = bytes.TrimLeftFunc(remaining[2:], unicode.IsSpace)
-				}
-				if len(remaining) != 0 && remaining[0] == '(' {
-					if prior == -1 {
-						r.directLocations[name] = start
-					} else {
-						r.directLocations[name] = -2
-					}
-				}
-			}
-			last = mask[i-1]
-		}
+	if r.directAt == nil {
+		r.directAt = map[*js.CallExpr]int{}
+		r.findDirectCalls()
 	}
-	if at, found := r.directLocations[string(name.Name())]; found && at >= 0 {
-		return r.source[at : at+1]
+	if start, known := r.directAt[call]; known {
+		return r.source[start : start+1]
 	}
 	return nil
+}
+
+func (r *jsRules) findDirectCalls() {
+	places, calls := map[string][]directPlace{}, directCalls{}
+	for name := range r.imports {
+		calls[name] = nil
+	}
+	for binding := range r.requires {
+		calls[string(binding.Name())] = nil
+	}
+	js.Walk(calls, r.tree)
+	mask, code := sourceMask(r.ctx, r.source, "javascript")
+	work := parseWork{ctx: r.ctx}
+	last, before := byte(0), byte(0)
+	for i := 0; i < len(mask) && work.more(); {
+		start := i
+		if !sourceWord(mask[i]) {
+			if code[i] && !strings.ContainsRune(" \t\r\n", rune(mask[i])) {
+				before, last = last, mask[i]
+			}
+			i++
+			continue
+		}
+		for i < len(mask) && sourceWord(mask[i]) && work.more() {
+			i++
+		}
+		if work.stopped {
+			return
+		}
+		if !code[start] {
+			continue
+		}
+		name := string(mask[start:i])
+		if _, tracked := calls[name]; tracked && (last != '.' || before == '.') { // ...createHash(a) is a call, too.
+			remaining := bytes.TrimLeftFunc(mask[i:], unicode.IsSpace)
+			if bytes.HasPrefix(remaining, []byte("?.")) {
+				remaining = bytes.TrimLeftFunc(remaining[2:], unicode.IsSpace)
+			}
+			if len(remaining) != 0 && remaining[0] == '(' {
+				places[name] = append(places[name], directPlace{start, len(mask) - len(remaining)})
+			}
+		}
+		before, last = 0, mask[i-1]
+	}
+	for name, list := range places {
+		if len(list) != len(calls[name]) { // createHash(name) { ... } is a method with this name.
+			list = slices.DeleteFunc(list, func(one directPlace) bool { return r.startsBody(mask, code, one.open, &work) })
+		}
+		found := calls[name]
+		clear := len(list) == len(found)
+		for i := 0; i < len(found) && clear && len(found) != 1; i++ {
+			if arguments := found[i].Args.List; len(arguments) != 0 && !arguments[0].Rest {
+				rest := bytes.TrimLeftFunc(mask[list[i].open+1:], unicode.IsSpace)
+				clear = bytes.HasPrefix(rest, firstWord(arguments[0].Value))
+				list[i].start = min(len(mask)-1, len(mask)-len(rest))
+			}
+		}
+		if !clear {
+			continue
+		}
+		for i, one := range found {
+			r.directAt[one] = list[i].start
+		}
+	}
+}
+
+// startsBody says if a { follows the bracket that starts here.
+func (r *jsRules) startsBody(mask []byte, code []bool, at int, work *parseWork) bool {
+	depth := 0
+	for end := min(len(mask), at+4*longestName); at < end && work.more(); at++ { // Parameters are short.
+		if !code[at] {
+			continue
+		}
+		switch mask[at] {
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				rest := bytes.TrimLeftFunc(mask[at+1:], unicode.IsSpace)
+				return len(rest) != 0 && rest[0] == '{'
+			}
+		}
+	}
+	return false
 }
 
 // Parser tokens are slices of parse.Input.Bytes. Match token addresses

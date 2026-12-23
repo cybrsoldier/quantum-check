@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,7 +20,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.19"
+	RuleVersion = "version-three.20"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -120,6 +121,12 @@ func InterruptionReason(ctx context.Context, fallback string) string {
 	return fallback
 }
 
+// A Caller is a place that calls the function with a finding in it.
+type Caller struct {
+	Locator string `json:"locator"`
+	Line    int    `json:"line"`
+}
+
 type Observation struct {
 	ID          string `json:"id"`
 	Source      string `json:"source"`
@@ -165,6 +172,11 @@ type Observation struct {
 	// another place is given the method here.
 	Through string `json:"through,omitempty"`
 
+	// Callers are the calls of a function of the project that lead to this
+	// finding, and MoreCallers is how many had no room here.
+	Callers     []Caller `json:"callers,omitempty"`
+	MoreCallers int      `json:"more_callers,omitempty"`
+
 	// RuleSource names the rule file of a finding that no rule of Quantum Check
 	// made, from --rules.
 	RuleSource string `json:"rule_source,omitempty"`
@@ -185,7 +197,11 @@ type Observation struct {
 	IgnoreReason string `json:"ignore_reason,omitempty"`
 	IgnoreUntil  string `json:"ignore_until,omitempty"` // The last day of the mark. Without ignored it is over.
 	MatchKey     string `json:"match_key,omitempty"`
-	New          *bool  `json:"new,omitempty"` // Set only when a baseline was given.
+
+	// LineKey is the match key that the same line has when nobody knows what
+	// the callers of its function give, as in a check of only that file.
+	LineKey string `json:"line_key,omitempty"`
+	New     *bool  `json:"new,omitempty"` // Set only when a baseline was given.
 }
 
 type Coverage struct {
@@ -374,8 +390,13 @@ type Run struct {
 
 	// ListedOnly says that the check was limited to a list of files, from
 	// --only-files, and Listed has their locators.
-	ListedOnly bool     `json:"listed_files_only,omitempty"`
-	Listed     []string `json:"listed_files,omitempty"`
+	ListedOnly bool `json:"listed_files_only,omitempty"`
+
+	// CallsLeft says that some calls of functions of the project were not
+	// followed, so a finding can be without what its callers give.
+	CallsLeft bool `json:"-"`
+
+	Listed []string `json:"listed_files,omitempty"`
 
 	// CountNames makes methods that are only named count, from --count-names.
 	CountNames bool `json:"count_names,omitempty"`
@@ -430,6 +451,13 @@ func (r *Run) Add(observation Observation) {
 	observation.ObservedAt = time.Now().UTC()
 	observation.Risks = Risks(observation)
 	r.Observations = append(r.Observations, observation)
+}
+
+// Number gives the findings their numbers again, after some came or went.
+func (r *Run) Number() {
+	for i := range r.Observations {
+		r.Observations[i].ID = fmt.Sprintf("observation-%06d", i+1)
+	}
 }
 
 func (r *Run) Skip(locator, reason string) {
@@ -507,6 +535,21 @@ func MatchKey(item Observation, path, content string) string {
 		digest.Write([]byte{0})
 	}
 	return hex.EncodeToString(digest.Sum(nil))
+}
+
+// GivenBy makes the match key of a finding whose size or version of TLS the
+// callers of a function give. Another one is another finding, although its line
+// stays the same.
+func GivenBy(item Observation) string {
+	if item.Bits == 0 && item.ProtocolVersion == "" {
+		return item.MatchKey
+	}
+	text := "quantum-check/given\x00" + item.MatchKey + "\x00" + strconv.Itoa(item.Bits)
+	if item.ProtocolVersion != "" {
+		text += "\x00" + item.ProtocolVersion
+	}
+	digest := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(digest[:])
 }
 
 var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)

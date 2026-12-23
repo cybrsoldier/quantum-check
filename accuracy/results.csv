@@ -295,12 +295,12 @@ javascript/clinic/device-certificates.js,42,step,RSA SHA-256,missed,
 javascript/clinic/device-certificates.js,48,call,SHA-1,right,SHA-1
 javascript/clinic/device-certificates.js,56,step,RSA,missed,
 javascript/clinic/letter-store.mjs,9,call,scrypt 256,right,scrypt
-javascript/clinic/letter-store.mjs,24,call,AES 256;GCM,right,AES gcm
-javascript/clinic/letter-store.mjs,29,step,AES 256;GCM,right,AES gcm
-javascript/clinic/letter-store.mjs,32,step,AES 256;GCM,right,AES gcm
-javascript/clinic/letter-store.mjs,44,call,AES 256;GCM,right,AES gcm
-javascript/clinic/letter-store.mjs,45,step,AES 256;GCM,right,AES gcm
-javascript/clinic/letter-store.mjs,46,step,AES 256;GCM,right,AES gcm
+javascript/clinic/letter-store.mjs,24,call,AES 256;GCM,right,AES 256 gcm
+javascript/clinic/letter-store.mjs,29,step,AES 256;GCM,right,AES 256 gcm
+javascript/clinic/letter-store.mjs,32,step,AES 256;GCM,right,AES 256 gcm
+javascript/clinic/letter-store.mjs,44,call,AES 256;GCM,right,AES 256 gcm
+javascript/clinic/letter-store.mjs,45,step,AES 256;GCM,right,AES 256 gcm
+javascript/clinic/letter-store.mjs,46,step,AES 256;GCM,right,AES 256 gcm
 javascript/clinic/letter-store.mjs,51,call,,right,?
 javascript/clinic/letter-store.mjs,52,step,,missed,
 javascript/game/accounts.js,21,call,bcrypt,right,bcrypt

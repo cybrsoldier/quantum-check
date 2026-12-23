@@ -21,6 +21,7 @@ Each folder has one table, `answers.csv`, sorted by file and line. Every line th
 | `method` | The method that a careful reader can tell from this file. Empty when the file does not show it, for example when the name comes from outside |
 | `detail` | Size, curve, version, mode or hash, separated by `;` |
 | `note` | A few words where the answer is not obvious |
+| `callers` | Only in the set with [functions of your own](README.md#functions-of-your-own). The places that lead to this row, as `path:line`, with spaces between them |
 
 | Kind | What it is |
 | --- | --- |
@@ -34,6 +35,13 @@ Each folder has one table, `answers.csv`, sorted by file and line. Every line th
 | `outside` | A report here is neither right nor wrong |
 
 Use these names for methods: RSA, ECC, DSA, DH, Ed25519, Ed448, X25519, X448, ML-KEM, ML-DSA, SLH-DSA, AES, ChaCha20, XSalsa20, 3DES, DES, RC2, RC4, Blowfish, SHA-1, SHA-2, SHA-3, MD5, BLAKE2, HMAC, PBKDF2, HKDF, scrypt, bcrypt, Argon2, TLS, SSH, PGP and JWT. ECC is for ECDSA, ECDH and every key on a NIST, Brainpool or secp256k1 curve.
+
+For the set with functions of your own, there are four more rules:
+
+- **A careful reader may read the whole project.** So `method` and `detail` have what the callers choose. When they choose different ones, the line of the library call has a row for each, with its own callers. When a choice cannot be known, there is a row for it with that part empty.
+- **A caller is the place where the value is written in a call**, also when it goes through another function on its way, or the place that makes the object when the class gets it there. When the caller chooses nothing, it is each place that calls the function directly. Leaving out a value with a default is a choice too.
+- **Calls in tests** are no callers, unless the function is in a test as well.
+- **The line that calls such a function** has no row of its own. A name that is written there as an argument is `outside`.
 
 ## Choices we made
 

@@ -12,13 +12,13 @@ Use it as a fast first look, not as proof that nothing is left.
 
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
 - **A compiled program shows less than its source code.** Names that are put together while it runs, scrambled code and native code made from Java or .NET are not visible. [What it can see](using.md#check-software-without-its-source-code)
-- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. A key size in a constant of another file is not known. In Java and Kotlin it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
+- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. A key size in a constant of another file is not known. It does follow what your code gives to [functions of your own](using.md#functions-of-your-own) in other files, in Go, JavaScript, TypeScript, Python, Java, Kotlin and C#, when it is clear which function is meant.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 - **It can point at code nobody uses.** It sees the code, not what runs.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
-- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found in Go, JavaScript, TypeScript, Python, Java, Kotlin and C#, when the key stays in the same file and it is clear which key is meant. A key that goes through a function of your own is not followed.
+- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found in Go, JavaScript, TypeScript, Python, Java, Kotlin and C#, when the key stays in the same file and it is clear which key is meant. A key that a function of your own hands out is not followed.
 - **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, the Rust crates of RustCrypto, aws-lc-rs, pqcrypto and liboqs, and the main parts of CIRCL.
 - **A suggested replacement is a starting point.** It follows the published standards, but it does not know your system, your partners or the rules you must follow.
 - **It decides what is test code by names.** A folder named `test` or `examples` that holds real code is not counted. Below `src/main`, and in Java and Kotlin package folders such as `com/example/app`, folder names like these are part of your product, so findings there count. Use `--include-tests` for a project where they still hold real code.
@@ -123,6 +123,28 @@ Up to version 0.13.0 a folder with a name that suggests a secret was left out as
 - gRPC for Go has its code for TLS in a folder `credentials`. The check of gRPC now shows 156 findings instead of 53. We compared each of the 103 new ones with its line, and they are right.
 - We also compared about 14,800 other files from real projects. 166 of them were read for the first time and gave 11 more findings. No finding was lost.
 - A test keeps a list of all files that are opened. In such folders these are only files with source code.
+
+### Functions of your own
+
+The same version follows calls of a project's own functions in Go, JavaScript, TypeScript, Python and C#, also in other files. An AI model that had not seen this part wrote 12 small projects with 297 places. In most of them the call of the library is in one file and the size or the method in another.
+
+| Version | All places, right | Sizes, right | Wrong names | False alarms |
+| --- | --- | --- | --- | --- |
+| Before this part | 128 of 297 (43%) | 17 of 56 | 0 | 0 |
+| With it, at the first try | 157 of 297 (53%) | 44 of 73 | 0 | 0 |
+| With the corrections | 198 of 297 (67%) | 81 of 108 | 0 | 0 |
+
+- **53% is the figure to trust for other code of this kind.** For the last line we had seen what was missed.
+- The right callers and no others are listed for 139 of the 174 places that have callers in the answers. [The third set](../accuracy#functions-of-your-own)
+- The first set has nearly no such calls, so its result stays the same: 464 of 733 places. It now shows the right size for 159 of 203 and not 153, because the size in a name such as `aes-256-gcm` is read too.
+
+We compared the two versions on five folders of real source code with about 32,000 files: the libraries of Go and Python themselves, modules of Go, packages of npm and a program of our own. We read everything that was different:
+
+- No finding was lost. The report now lists 4,675 calls for 1,529 of the 6,157 findings.
+- 33 findings without a size, a method or a line became 66 findings that have one. We compared each of them with its line, and they are right. 44 more findings count now, and 41 more are at risk.
+- **The check takes longer**, because it opens some files again. On a laptop that was busy with other work the library of Go took 9 seconds and not 6, the modules of Go 15 and not 8, the library of Python 13 and not 2, and 12,295 files from npm 52 and not 25. Python takes the most, because nearly every file of its library brings in many others.
+- When the time for the check runs out, it stops following calls and says so in the report. The findings themselves are complete by then.
+- Separate reviews wrote more than 7,000 small projects to find calls that go missing without a word. They found many, and nearly all are corrected. Some rare ways to load a file are left, such as `require(name)` with a variable or `importlib` in Python. There the size of such a call is missing from the report.
 
 ## Direct calls of libraries, version 0.11.0
 

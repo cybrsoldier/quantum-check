@@ -24,6 +24,15 @@ The [README](../README.md#read-your-report) shows a whole report and its four ma
 - What is not counted is still in the text and JSON reports. It does not change the exit code, the next steps or the GitHub Action's result. `--include-tests` and `--include-vendored` count the ones in folders again. A file in such a folder that could not be read is still a gap in what was checked.
 - The next steps come in the order we suggest, and only those that fit your findings are there.
 
+## Which calls lead to a finding
+
+When a function of your own calls cryptography, the finding is at that place, and the calls of your function stand below it:
+
+- `Called from partners.py:3` means that the code there uses this place.
+- `With 1024 bits when called from partners.py:3` means that the size comes from there too. Another call can give another size, and then it has a finding of its own.
+
+To change such a finding, start with the calls. When only one of them gives a weak size, only that one has to change. [Functions of your own](using.md#functions-of-your-own) says what is followed.
+
 ## The suggested replacement
 
 It is a starting point, not a decision. It comes from the NIST standards FIPS 203 (ML-KEM) and FIPS 204 (ML-DSA). For signatures that must last many years, such as on firmware, SLH-DSA (FIPS 205) is worth a look too. [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) explains the official plan for moving to the new methods. It does not know your system, your partners or the rules you must follow.

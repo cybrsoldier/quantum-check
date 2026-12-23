@@ -480,6 +480,8 @@ func (v *valueReader) assigned(here *collectBlock, words []statementWord, at int
 			}
 		case usedAfter[words[at-1].text], has(openWords) && !fixed && v.makes == nil, marked && !fixed:
 			return
+		case v.language == "java" && here.direct && !fixed && v.makes == nil && !has(wordSet("private")):
+			return // Another class of its package can change it.
 		case here.direct:
 			if member, declares = true, true; v.language == "c" && !has(wordSet("static constexpr")) {
 				return // Each object can get another one.
@@ -1170,7 +1172,7 @@ func (v *valueReader) use(value *fileValue, at namePlace, start int, first byte,
 	if next == wordToken && !v.ends(&v.sourceCursor) || bytes.ContainsAny(v.content[start:at.token.end], "\r\n") {
 		return
 	}
-	v.uses = append(v.uses, valueUse{start, at.token.end, value, key})
+	v.uses = append(v.uses, valueUse{start: start, end: at.token.end, value: value, key: key})
 }
 
 // before gives the sign or the word before a name that starts here.

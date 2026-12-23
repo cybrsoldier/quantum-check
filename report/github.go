@@ -69,6 +69,9 @@ func Annotations(run *engine.Run, folder string, most int) []byte {
 		if item.ReplaceWith != "" {
 			message += ". Suggested replacement: " + item.ReplaceWith
 		}
+		if called := calledFrom(item, callerPlace); called != "" {
+			message += ". " + called
+		}
 		if item.RuleSource != "" {
 			message += ". F" + ruleNote(item)[1:]
 		}
@@ -142,8 +145,11 @@ func Comment(run *engine.Run, folder string) []byte {
 	if len(found) != 0 {
 		var rows []string
 		for _, item := range found {
-			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", riskTitle(item), place(item.Locator, item.Line),
-				markdownText(item.Algorithm), markdownCell(item.ReplaceWith)))
+			where := place(item.Locator, item.Line)
+			if called := calledFrom(item, func(_ int, caller engine.Caller) string { return place(caller.Locator, caller.Line) }); called != "" {
+				where += "<br>" + called
+			}
+			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", riskTitle(item), where, markdownText(item.Algorithm), markdownCell(item.ReplaceWith)))
 		}
 		table("\n| Risk | Where | Found | Suggested replacement |\n| --- | --- | --- | --- |\n", rows, "in the summary of the run")
 	}
