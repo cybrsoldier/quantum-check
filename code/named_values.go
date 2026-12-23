@@ -552,16 +552,20 @@ func (v *valueReader) skipLine(at int) {
 // comes from the file itself.
 func (v *valueReader) directive(at int) {
 	line := v.content[at:min(len(v.content), at+longestValue)]
+	if end := bytes.IndexByte(line, '\n'); end >= 0 {
+		line = line[:end+1]
+	}
 	named := cDefines.FindSubmatchIndex(line)
 	if named == nil {
 		return
 	}
 	value := fileValue{start: at + named[2], to: len(v.text), shared: true, fixed: true}
 	if parts := cDefine.FindSubmatchIndex(line); parts != nil {
-		text := string(line[parts[4]:parts[5]])
-		known := valueOfInterest.MatchString(text) && (text[0] == '"' || fixedName(text))
+		text, known := string(line[parts[4]:parts[5]]), false
 		if text[0] >= '0' && text[0] <= '9' {
 			text, known = valueNumber(text)
+		} else {
+			known = (text[0] == '"' || fixedName(text)) && valueOfInterest.MatchString(text)
 		}
 		value.text, value.shared = text, !known
 	}

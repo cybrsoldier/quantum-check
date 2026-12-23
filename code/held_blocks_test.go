@@ -24,6 +24,8 @@ func TestValuesInShortStatements(t *testing.T) {
 		java("inside a handler that throws", "try { work();\n"+weak+"\n} catch (Exception e) {\ng.genKeyPair(); throw e; }", "7 RSA 1024 key_generation at_risk", "9 RSA key_generation at_risk"),
 		java("a long handler that throws", "try { work();\n"+weak+"\n} catch (Exception e) {\n"+strings.Repeat("log(e, 1, 2, 3); if (x) { log(e); }", 100)+"throw new Error(e) { int code; };\n}\ng.genKeyPair();", "7 RSA 1024 key_generation at_risk", "11 RSA 1024 key_generation at_risk"),
 		java("a handler that returns only sometimes", "try { work();\n"+weak+"\n} catch (Exception e) { log(e); if (x) { return; } }\ng.genKeyPair();", "7 RSA 1024 key_generation at_risk", "9 RSA key_generation at_risk"),
+		java("a value in a handler that throws", "try { work();\n"+weak+"\n} catch (Exception e) {\ng.initialize(2048); throw e;\n}\ng.genKeyPair();", "7 RSA 1024 key_generation at_risk", "9 RSA 2048 key_generation at_risk", "11 RSA 1024 key_generation at_risk"),
+		java("two methods and then two sizes", "if (x) {\n"+ec+"\n}\nif (y) {\ng = KeyPairGenerator.getInstance(\"RSA\"); g.initialize(4096);\n}\ng.initialize(2048);\ng.genKeyPair();", "7 ECC key_generation at_risk", "10 RSA 4096 key_generation at_risk", "13 RSA key_generation at_risk"),
 		java("two handlers, one goes on", "try { work();\n"+weak+"\n} catch (Exception e) { return; } catch (Error e) { }\ng.genKeyPair();", "7 RSA 1024 key_generation at_risk", "9 RSA key_generation at_risk"),
 		java("a handler with the same value", "try { work();\n"+weak+"\n} catch (Exception e) {\n"+weak+"\n}\ng.genKeyPair();", "7 RSA 1024 key_generation at_risk", "9 RSA 1024 key_generation at_risk", "11 RSA 1024 key_generation at_risk"),
 		java("a handler with another value", "try { work();\n"+weak+"\n} catch (Exception e) {\ng.initialize(2048);\n}\ng.genKeyPair();", "7 RSA 1024 key_generation at_risk", "9 RSA 2048 key_generation at_risk", "11 RSA key_generation at_risk"),
@@ -31,6 +33,10 @@ func TestValuesInShortStatements(t *testing.T) {
 		java("a value for this.f", "this.f = KeyPairGenerator.getInstance(\"EC\");\nthis.f.initialize(256);\nf.genKeyPair();", "6 ECC 256 key_generation at_risk", "8 ECC 256 key_generation at_risk"),
 	})
 	checkBound(t, "A.java", []boundCase{
+		{"the first size in a try", "import java.security.*;\nclass A { void m() {\nKeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\ntry {\ng.initialize(1024);\n} catch (Exception e) { log(e); }\ng.genKeyPair();\n} }\n",
+			[]string{"3 RSA key_generation at_risk", "5 RSA 1024 key_generation at_risk", "7 RSA key_generation at_risk"}},
+		{"the first size in a try that throws", "import java.security.*;\nclass A { void m() {\nKeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\ntry {\ng.initialize(1024);\n} catch (Exception e) { throw e; }\ng.genKeyPair();\n} }\n",
+			[]string{"3 RSA 1024 key_generation at_risk", "7 RSA 1024 key_generation at_risk"}},
 		{"a field with two values", "import java.security.*;\nclass A {\nprivate Signature s = Signature.getInstance(\"SHA256withRSA\");\nvoid m() throws Exception {\nthis.s = Signature.getInstance(\"SHA256withECDSA\");\nthis.s.update(d);\ns.update(d);\n} }\n",
 			[]string{"3 RSA signature at_risk", "5 ECC signature at_risk", "6 ECC signature at_risk", "7 ECC signature at_risk"}},
 	})
@@ -39,6 +45,10 @@ func TestValuesInShortStatements(t *testing.T) {
 			[]string{"3 RSA 1024 key_generation at_risk", "4 RSA 4096 key_generation at_risk", "5 RSA signature at_risk"}},
 		{"a local name like the field", "using System.Security.Cryptography;\nclass A {\nprivate AsymmetricAlgorithm key;\nvoid F() {\nvar key = RSA.Create(1024);\nthis.key.SignData(d, h, p);\nkey.SignData(d, h, p);\n} }\n",
 			[]string{"5 RSA 1024 key_generation at_risk", "7 RSA 1024 signature at_risk"}},
+		{"a value for the field beside a local name", "using System.Security.Cryptography;\nclass A {\nvoid F() {\nvar key = RSA.Create(4096);\nthis.key = RSA.Create(1024);\nkey.SignData(d, h, p);\n} }\n",
+			[]string{"4 RSA 4096 key_generation at_risk", "5 RSA 1024 key_generation at_risk", "6 RSA 4096 signature at_risk"}},
+		{"a method without a body, then one with", "using System.Security.Cryptography;\nabstract class A {\nabstract void F(RSA key);\nvoid G(RSA key) {\nkey.SignData(d, h, p);\n} }\n",
+			[]string{"5 RSA signature at_risk"}},
 		{"a field of a general type", "using System.Security.Cryptography;\nclass A {\nprivate AsymmetricAlgorithm key = RSA.Create(1024);\nvoid F() { key.SignData(d, h, p); }\nvoid G() { key = RSA.Create(4096); }\n}\n",
 			[]string{"3 RSA 1024 key_generation at_risk", "4 RSA signature at_risk", "5 RSA 4096 key_generation at_risk"}},
 		{"a handler with a condition", "using System.Security.Cryptography;\nclass A { void F() {\nvar k = RSA.Create(4096);\ntry { Work(); k = RSA.Create(1024); }\ncatch (Exception e) when (e.Old) { throw; }\ncatch { return; }\nk.SignData(d, h, p);\n} }\n",
@@ -49,6 +59,8 @@ func TestValuesInShortStatements(t *testing.T) {
 			[]string{"2 DH 1024 key_establishment at_risk", "3 DH 4096 key_establishment at_risk", "4 DH key_generation at_risk"}},
 		{"a written type", "import crypto from 'crypto';\nconst k: crypto.DiffieHellman | null = crypto.createDiffieHellman(1024);\nk.generateKeys();\n",
 			[]string{"2 DH 1024 key_establishment at_risk", "3 DH 1024 key_generation at_risk"}},
+		{"the colon of a case", "import crypto from 'crypto';\nlet k = load();\nswitch (x) { case k: other = crypto.createDiffieHellman(1024); k.generateKeys(); }\n",
+			[]string{"3 DH 1024 key_establishment at_risk"}},
 		{"a type with other signs", "import crypto from 'crypto';\nconst k: () => Key = crypto.createDiffieHellman(1024);\nk.generateKeys();\n",
 			[]string{"2 DH 1024 key_establishment at_risk"}},
 	})
@@ -71,12 +83,16 @@ func TestValuesInShortStatements(t *testing.T) {
 		python("a handler on one line", "try:\n    "+small+"except X: pass\nkey.sign(d)\n", "4 RSA 1024 key_generation at_risk", "6 RSA signature at_risk"),
 		python("one of two", "key = rsa.generate_private_key(65537, 1024) if old else rsa.generate_private_key(65537, 3072)\nkey.sign(d)\n", "3 RSA 1024 key_generation at_risk", "3 RSA 3072 key_generation at_risk", "4 RSA signature at_risk"),
 		python("one of two, the other is not known", "key = rsa.generate_private_key(65537, 1024) if old else load()\nkey.sign(d)\n", "3 RSA 1024 key_generation at_risk"),
+		python("one or the other", "key = rsa.generate_private_key(65537, 1024) or load()\nkey.sign(d)\n", "3 RSA 1024 key_generation at_risk"),
+		python("the colon of an if", "if key: other = rsa.generate_private_key(65537, 1024)\nkey.sign(d)\n", "3 RSA 1024 key_generation at_risk"),
+		python("a value in a handler that raises", "try:\n    "+small+"except X:\n    key = rsa.generate_private_key(65537, 2048)\n    raise\nkey.sign(d)\n", "4 RSA 1024 key_generation at_risk", "6 RSA 2048 key_generation at_risk", "8 RSA 1024 signature at_risk"),
 		python("a condition inside the call", "key = rsa.generate_private_key(65537, 1024, x if y else z)\nif y:\n    pass\nkey.sign(d)\n", "3 RSA 1024 key_generation at_risk", "6 RSA 1024 signature at_risk"),
 		python("a written type", "def f(d):\n    key: rsa.RSAPrivateKey = rsa.generate_private_key(65537, 1024)\n    key.sign(d)\n", "4 RSA 1024 key_generation at_risk", "5 RSA 1024 signature at_risk"),
 		python("a match", "match x:\n    case 1:\n        "+small+"    case 2:\n        key.sign(d)\nkey.sign(d)\n", "5 RSA 1024 key_generation at_risk", "7 RSA 4096 signature at_risk", "8 RSA signature at_risk"),
 		python("a match for every value", "match x:\n    case 1:\n        "+small+"    case _:\n        "+small+"key.sign(d)\n", "5 RSA 1024 key_generation at_risk", "7 RSA 1024 key_generation at_risk", "8 RSA 1024 signature at_risk"),
+		python("a match with a condition", "match x:\n    case 1:\n        "+small+"    case _ if y:\n        "+small+"key.sign(d)\n", "5 RSA 1024 key_generation at_risk", "7 RSA 1024 key_generation at_risk", "8 RSA signature at_risk"),
 		python("a name of the class", "class A:\n    "+small+"    def f(self):\n        key.sign(d)\n", "4 RSA 1024 key_generation at_risk", "6 RSA 4096 signature at_risk"),
-		python("a name of the class with two values", "class A:\n    k = rsa.generate_private_key(65537, 1024)\n    if old:\n\n        k = rsa.generate_private_key(65537, 3072)\n    def f(self):\n        self.k.sign(d)\n", "4 RSA 1024 key_generation at_risk", "7 RSA 3072 key_generation at_risk"),
+		python("a name of the class with two values", "class A:\n    k = rsa.generate_private_key(65537, 1024)\n    if old:\n\n# Not in line.\n        k = rsa.generate_private_key(65537, 3072)\n    def f(self):\n        self.k.sign(d)\n", "4 RSA 1024 key_generation at_risk", "8 RSA 3072 key_generation at_risk"),
 		python("a name of the class and one of a method", "class A:\n    k = rsa.generate_private_key(65537, 1024)\n    def f(self):\n        k = 3\n        self.k.sign(d)\n", "4 RSA 1024 key_generation at_risk", "7 RSA 1024 signature at_risk"),
 	})
 	checkValues(t, []valueCase{

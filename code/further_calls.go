@@ -733,7 +733,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 					all.last = last
 				}
 				if width > all.top().width {
-					all.enter(heldBlock{width: width, opener: first, function: first == "def", class: first == "class", straight: first == "with" || first == "match" || alwaysRuns[first] && !tried.partly[firstAt], leaves: tried.leaves[firstAt]}, at.position)
+					all.enter(heldBlock{width: width, opener: first, function: first == "def", class: first == "class", straight: first == "with" || first == "match" || alwaysRuns[first], leaves: tried.leaves[firstAt]}, at.position)
 				}
 				if first == "def" && all.top().function {
 					for _, name := range parameters {

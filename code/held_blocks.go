@@ -30,7 +30,7 @@ var leaves = wordSet("throw return break continue raise")
 // A triedBlocks tells how the try blocks of a file and their handlers run. Each
 // block is known by the place of its {, or in Python by the one of its line.
 type triedBlocks struct {
-	partly map[int]bool // The try can stop halfway, with the code after it running all the same.
+	partly map[int]bool // The try can stop halfway, with the code after it running all the same. Not for Python.
 	leaves map[int]bool // The handler ends with throw or the like.
 }
 
@@ -145,9 +145,8 @@ func (s *boundSource) triedLines(tried triedBlocks) {
 		start, width int
 		word         string
 		last         string // The first word of the last line in its block.
-		lastTry      int    // Where the last try in its block is.
 	}
-	open := []opened{{width: -1, lastTry: -1}}
+	open := []opened{{width: -1}}
 	see := func(at int) {
 		width := s.indentation(at)
 		if width < 0 {
@@ -156,21 +155,13 @@ func (s *boundSource) triedLines(tried triedBlocks) {
 		for len(open) > 1 && open[len(open)-1].width >= width {
 			over := open[len(open)-1]
 			open = open[:len(open)-1]
-			if over.word != "except" {
-				continue
-			}
-			if leaves[over.last] {
+			if over.word == "except" && leaves[over.last] {
 				tried.leaves[over.start] = true
-			} else if around := open[len(open)-1]; around.lastTry >= 0 {
-				tried.partly[around.lastTry] = true
 			}
 		}
 		word := s.firstWord(at + width)
-		around := &open[len(open)-1]
-		if around.last = word; word == "try" {
-			around.lastTry = at
-		}
-		open = append(open, opened{start: at, width: width, word: word, lastTry: -1})
+		open[len(open)-1].last = word
+		open = append(open, opened{start: at, width: width, word: word})
 	}
 	see(0)
 	for _, at := range s.lines {
@@ -259,15 +250,11 @@ func (s *boundSource) typedValue(colon, previous sourceToken) (end int, found bo
 	}
 	look := s.sourceCursor
 	look.next()
-	for depth, steps := 0, 0; steps < longestType; steps++ {
+	for steps := 0; steps < longestType; steps++ {
 		switch token := look.next(); token.kind {
-		case '[', '<':
-			depth++
-		case ']', '>':
-			depth--
-		case wordToken, stringToken, '.', '|', ',':
+		case wordToken, stringToken, '.', '|', ',', '[', ']', '<', '>':
 		case '=':
-			return token.end, depth == 0 && look.assigns(token)
+			return token.end, look.assigns(token)
 		default:
 			return 0, false
 		}
