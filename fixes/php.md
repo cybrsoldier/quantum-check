@@ -94,11 +94,11 @@ openssl s_client -connect www.example.com:443 -groups X25519MLKEM768 < /dev/null
 
 It works when the answer has `Negotiated TLS1.3 group: X25519MLKEM768`.
 
-**Connections that PHP makes.** In a new, empty folder, start a server with a throwaway certificate. It takes the new key exchange and the old one:
+**Connections that PHP makes.** In a new, empty folder, start a server with a throwaway certificate. It takes the new key exchange and the old ones:
 
 ```sh
 openssl req -x509 -newkey rsa:2048 -nodes -keyout test.key -out test.crt -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth -days 1
-openssl s_server -accept 8443 -cert test.crt -key test.key -groups X25519MLKEM768:X25519
+openssl s_server -accept 8443 -cert test.crt -key test.key -groups X25519MLKEM768:X25519:P-256:P-384
 ```
 
 Save this as `test.php` in that folder and start it in another window with `php test.php`. It calls the server once with curl and once with a stream. Put your own options in where you have some:

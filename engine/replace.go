@@ -107,7 +107,7 @@ func Replacement(item Observation) string {
 }
 
 // languageFixes are the guides for the source of a finding.
-var languageFixes = map[string]string{"go_source": "go", "java_source": "java", "go_program": "go", "java_program": "java", "javascript": "node", "javascript_source": "node", "typescript_source": "node", "python_source": "python", "csharp_source": "csharp", "dotnet_program": "csharp", "rust_source": "rust", "php_source": "php"}
+var languageFixes = map[string]string{"go_source": "go", "java_source": "java", "go_program": "go", "java_program": "java", "javascript": "node", "javascript_source": "node", "typescript_source": "node", "python_source": "python", "csharp_source": "csharp", "dotnet_program": "csharp", "rust_source": "rust", "php_source": "php", "c_source": "c", "native_program": "c"}
 
 // FixFor gives the name of the guide that says how to make the suggested
 // change, or nothing when there is no change or no guide for it.

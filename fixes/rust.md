@@ -62,7 +62,7 @@ Then look for these, because they can turn the method off:
 
 1. TLS 1.2 as the only or the highest version. The new key exchange needs TLS 1.3. In `rustls` it is `with_protocol_versions(&[&rustls::version::TLS12])`, in `reqwest` `tls_version_max` or the older `max_tls_version`, in `native-tls` `max_protocol_version`, in `openssl` `set_max_proto_version` or `SslOptions::NO_TLSV1_3`.
 2. `SslAcceptor::mozilla_intermediate` and `SslAcceptor::mozilla_modern` in `openssl`. Both turn TLS 1.3 off. Take `mozilla_intermediate_v5`. It no longer lets in programs that know only TLS 1.0 or 1.1. `mozilla_modern_v5` lets in only those with TLS 1.3.
-3. A list of your own: `kx_groups` in a `CryptoProvider` of `rustls`, `set_groups_list` or `set_tmp_ecdh` in `openssl`. Remove it. If you need a list, put `X25519MLKEM768` first. An OpenSSL before 3.5 does not know the name and gives an error.
+3. A list of your own: `kx_groups` in a `CryptoProvider` of `rustls`, `set_groups_list` or `set_tmp_ecdh` in `openssl`. Remove it. If you need a list, put `X25519MLKEM768` first. In `openssl`, write a `/` after it, as in `X25519MLKEM768/X25519:P-256:P-384`. With a `:` there, a server can take the old method although both sides know the new one. An OpenSSL before 3.5 does not know the name and gives an error.
 4. For `openssl` and `native-tls` on Linux, a line with `Groups`, `Curves` or `MaxProtocol` in the settings file of OpenSSL. `openssl version -d` shows its folder.
 
 For `openssl` and `native-tls`: on Red Hat 9, AlmaLinux 9 and Rocky Linux 9, the crypto policy of the system leaves the new key exchange out, also with OpenSSL 3.5. `update-crypto-policies --show` tells the policy. As root, set the same one with `:PQ` after it, such as `update-crypto-policies --set DEFAULT:PQ`, and restart the computer. This changes every program that follows the policy.
@@ -97,11 +97,11 @@ openssl s_client -connect localhost:8443 -groups X25519MLKEM768 < /dev/null
 
 It works when the answer has `Negotiated TLS1.3 group: X25519MLKEM768`. Any other answer, such as `handshake failure` or `TLSv1.2`, means that the server does not take it.
 
-**A program that calls others.** In a new, empty folder, start a server with a throwaway certificate. It takes the new key exchange and the old one:
+**A program that calls others.** In a new, empty folder, start a server with a throwaway certificate. It takes the new key exchange and the old ones:
 
 ```sh
 openssl req -x509 -newkey rsa:2048 -nodes -keyout test.key -out test.crt -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE -addext extendedKeyUsage=serverAuth -days 1
-openssl s_server -accept 8443 -cert test.crt -key test.key -groups X25519MLKEM768:X25519
+openssl s_server -accept 8443 -cert test.crt -key test.key -groups X25519MLKEM768:X25519:P-256:P-384
 ```
 
 Let your program call `https://localhost:8443`, and let it trust `test.crt` for this test only. In `reqwest` 0.13 that is `tls_certs_only`, in `rustls` the `RootCertStore`. The program then waits for an answer that never comes, so stop it. The window of the server shows what it offered:
