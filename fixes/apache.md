@@ -18,7 +18,9 @@ Without such a line, Apache 2.4 still allows the old ones.
 
 **3. Let the new key exchange in.** Apache leaves the choice to OpenSSL, and OpenSSL 3.5 or newer offers `X25519MLKEM768` first by itself. Two things turn it off, so remove them: a line `SSLOpenSSLConfCmd Groups` or `SSLOpenSSLConfCmd Curves` with only old names, and the name of a curve at the end of the file in the first `SSLCertificateFile` line. With an older OpenSSL, change nothing here until you can update it.
 
-Only if you need a list of your own, and only when the error log shows OpenSSL 3.5 or newer:
+On Red Hat 9, AlmaLinux 9 and Rocky Linux 9, the crypto policy of the system leaves the new key exchange out, also with OpenSSL 3.5. There, write the list below.
+
+Only there, or if you need a list of your own, and only when the error log shows OpenSSL 3.5 or newer:
 
 ```apache
 SSLOpenSSLConfCmd Groups X25519MLKEM768/X25519:secp384r1:prime256v1
@@ -49,3 +51,4 @@ Read on 20 December 2026.
 - [Apache: the program apachectl](https://httpd.apache.org/docs/2.4/programs/apachectl.html)
 - [OpenSSL: settings that a server can pass on](https://docs.openssl.org/3.5/man3/SSL_CONF_cmd/)
 - [OpenSSL: changes in each version](https://github.com/openssl/openssl/blob/master/CHANGES.md)
+- [Red Hat 9: the groups of the crypto policy](https://gitlab.com/redhat-crypto/fedora-crypto-policies/-/blob/rhel9/tests/outputs/DEFAULT-opensslcnf.txt), read on 23 December 2026
