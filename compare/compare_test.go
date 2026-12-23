@@ -116,6 +116,22 @@ func TestCompareWhatCounts(t *testing.T) {
 	}
 }
 
+// An older version has one finding for a function, and this one has one for each
+// size that its callers give.
+func TestCompareWithTheValuesOfCallers(t *testing.T) {
+	called := func(bits int, key string) engine.Observation {
+		item := rsa("keys.py", 3, bits, key)
+		item.LineKey, item.Callers = "line", []engine.Caller{{Locator: "app.py", Line: 2}}
+		return item
+	}
+	old, fresh := runWith(rsa("keys.py", 3, 0, "line")), runWith(called(1024, "a"), called(4096, "b"), rsa("other.py", 3, 1024, "c"))
+	old.Rules = "earlier"
+	expect(t, Compare(report(t, old), report(t, fresh)), 1, 2, 0, 0, 1)
+	// The same version sees that there is one more size.
+	old.Rules = fresh.Rules
+	expect(t, Compare(report(t, old), report(t, fresh)), 2, 1, 0, 0, 2)
+}
+
 func TestCompareWebsites(t *testing.T) {
 	site := func(group, result, until string) *engine.Run {
 		run := engine.NewRun("web", "example.com", "test")

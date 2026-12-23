@@ -11,6 +11,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
 - [Constants and later steps](#constants-and-later-steps)
+- [Functions of your own](#functions-of-your-own)
 - [Keys in AWS, Google Cloud and Azure](#keys-in-aws-google-cloud-and-azure)
 - [Settings for TLS in code](#settings-for-tls-in-code)
 - [Check smart contracts and wallets](#check-smart-contracts-and-wallets)
@@ -148,7 +149,7 @@ Give it two JSON reports, or two CycloneDX inventories. It lists what is new, ch
 git diff --relative --name-only -z HEAD | quantum-check code --only-files - .
 ```
 
-`--only-files` takes a file with one path on each line, or `-` for standard input. Paths are relative to the checked folder. The same rules hold as in a check of the whole folder, with the same ignore file. A file that was deleted is no problem, and a path outside the folder is left out with a note. With a baseline, files that are not in the list are not called gone. Quantum Check itself never runs git.
+`--only-files` takes a file with one path on each line, or `-` for standard input. Paths are relative to the checked folder. The same rules hold as in a check of the whole folder, with the same ignore file. A file that was deleted is no problem, and a path outside the folder is left out with a note. With a baseline, files that are not in the list are not called gone. Calls of [your own functions](#functions-of-your-own) are seen only when both files are in the list. Quantum Check itself never runs git.
 
 For [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml`:
 
@@ -223,7 +224,7 @@ Here the report puts the key under weak today, because it has only 1024 bits. It
 | Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java, Kotlin and C#. In Rust without fields |
 | A size or a curve that is set later, such as `maker.initialize(1024)` or `rsa.KeySize = 1024`. It is shown with the call that made the object | Java, Kotlin and C# |
 
-It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class.
+It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class. In Java and C# it does not count when other files can set it, as with `public int bits = 4096`, unless it is `final` or `readonly`.
 
 A key or an object can change on the way, as in `if old: key = other`. After that the name can hold either of the two. The report then says:
 
@@ -235,7 +236,7 @@ A key or an object can change on the way, as in `if old: key = other`. After tha
 
 Some forms are not read. The call then stands in the report without its size or its curve, or it is missing:
 
-- values and objects from another file, and those that go through a function of your own
+- constants and objects from another file. When another file changes a constant, [a finding without a size stands next to it](#functions-of-your-own). [Values that a function of your own gets](#functions-of-your-own) are read
 - the size as a calculation, such as `1024 * 2`
 - in Python, a curve that is kept without a call, as in `CURVE = ec.SECP384R1` and then `CURVE()`
 - in PHP, a property such as `$this->alg`
@@ -243,6 +244,66 @@ Some forms are not read. The call then stands in the report without its size or 
 - later calls on a key that the code tests or passes on first, as in `if key:` or `log(key)`. This works in Go and JavaScript, and for some declared types, such as `RSA key` in C# and `Signature s` in Java
 
 Later calls with AES, HMAC, a current hash or a post quantum method are only in the list for a full inventory. They do not change the exit code.
+
+## Functions of your own
+
+Many projects call cryptography in one place only, and the rest of the code calls that place:
+
+```python
+# keys.py
+def make_key(bits=3072):
+    return rsa.generate_private_key(65537, bits)
+
+# orders.py
+order_key = make_key()
+
+# partners.py
+partner_key = make_key(1024)
+```
+
+The report has the finding once, at the call of the library, and lists the calls of your function with it. So one helper that is used 200 times stays one finding:
+
+```text
+weak today
+  keys.py:4 · RSA   key_generation · classical key generation in supported source syntax · also at risk from quantum
+    With 1024 bits when called from partners.py:3
+
+at risk from quantum
+  keys.py:4 · RSA   key_generation · classical key generation in supported source syntax
+    With 3072 bits when called from orders.py:3
+```
+
+When the callers give different sizes or methods, there is one finding for each of them. Here you see at once that `partners.py` is the one to change first.
+
+This works in Go, JavaScript, TypeScript, Python and C#, in one file and across files of the checked folder, also when another file passes the function on, as in `export { makeKey } from './keys'`:
+
+| What it follows | For example |
+| --- | --- |
+| The size, curve, method or TLS version that a call gives | `make_key(1024)`, `makeKey({ curve: 'P-384' })`, `Keys.Make(bits: 2048)` |
+| What the function takes when the call leaves it out | `def make_key(bits=3072)`, `method = method or "sha256"`, `options.method ?? 'sha256'`, `if bits == 0 { bits = 3072 }` |
+| A class or a Go function that gets the method when an object is made | `new Signer('sha256')`, `sign.New(sha256.New)` |
+| A table in the file of the function | `CURVES[name]` |
+| Functions that call each other, up to six in a row | `new_customer()` calls `make_key(size)`, and that calls the library |
+
+- **The text report names five calls.** The JSON report and the inventory have them all, up to `--max-callers`, which is 1,000 for each finding. The number of further ones is in the report too.
+- **What is not sure stays open.** Sometimes a function can be called in a way that the tool cannot follow, as in `pool.map(make_key, sizes)`. Then the finding without a size stays next to the ones with a size. The same holds when the file that calls `keys.make(bits)` does not say what `keys` is, when a method is picked by a name that is put together, as in `getattr(keys, "make_" + kind)`, and when a decorator in Python can change what your function gets or let a framework call it. An unknown method that counts also stays when all calls give one that is only in the full inventory, such as SHA-256, so that no check passes because of a guess.
+- **A constant can change in another file.** With `BITS = 4096` in one file and `keys.BITS = 1024` in another, the finding with 4096 bits stays, and one without a size stands next to it.
+- **Tests do not count for product code.** When only a test calls your function with an old method, the finding of the function does not change. Copied libraries are not followed.
+- **A mark can stand at the call.** `quantum-check: ignore` on the line of `make_key(1024)` leaves that call out, and so does an entry for its file in `.quantum-check-ignore`. The finding with its size is then listed as marked, with the call that has the mark. When no other call is left, the finding of the function stays, without a size. To accept that one too, mark the line in the function.
+- **A new call can be a new finding.** With a [baseline](#stop-only-on-new-problems-baseline), the first `make_key(1024)` in a new file is new, even if `make_key(3072)` was there before. The line in the function itself stays known, also when its callers go away or their size is no longer clear.
+- **With `--only-files`** only these files are read, so calls from other files are not seen. The same holds for the editor when it checks one file after saving. A folder as the baseline is then read in the same way, so a size can count as new although another file uses it too. A JSON report of the whole project is the better baseline here.
+
+Java and Kotlin work in another way: there each call that gives a method is a finding of its own, and its field `through` has the place of the library call.
+
+Not followed are constants from another file, a key that one file makes and another file uses, values from the settings or the environment, and functions that choose the method with `if` or `switch`. The finding then stays as it is, often without a size, and still lists the calls of the function.
+
+Some calls can be missing without a note:
+
+- those in notebooks, Vue and Svelte files, Razor pages and scripts in HTML, because these are not read as source code
+- those of a framework that gets a whole object and calls its methods by their names, as Fire does in Python
+- those in a file that loads your function by a name that is put together, as with `importlib` or `require(name)`
+
+So a list of callers shows what is there, and does not prove that nothing else is.
 
 ## Keys in AWS, Google Cloud and Azure
 
@@ -277,7 +338,7 @@ Code can say which versions of TLS it takes, which key exchange groups and which
 
 The newest versions of many libraries choose the post quantum key exchange by themselves. A setting like these can switch it off without anyone noticing.
 
-The tool shows a setting only when the code has the value itself. A value may also stand in [a constant of the same file](#constants-and-later-steps). It says nothing when the value comes from another file, from the environment or from a function of your own, or when the code leaves the choice to the library. Code can also change a setting again later, so check the running system. For a server that anybody can reach, `quantum-check web` does that.
+The tool shows a setting only when the code has the value itself. A value may also stand in [a constant of the same file](#constants-and-later-steps). It can also come from [the call of a function of your own](#functions-of-your-own). It says nothing when the value comes from another file in another way, from the environment or from the result of a function, or when the code leaves the choice to the library. Code can also change a setting again later, so check the running system. For a server that anybody can reach, `quantum-check web` does that.
 
 If a program needs an old version on purpose, for example to test other servers, [mark the line](#mark-a-finding-you-have-checked).
 

@@ -1,0 +1,16 @@
+{
+  "name": "meadow-school-portal",
+  "version": "1.9.0",
+  "description": "Reports, exams and the timetable of a school",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "fastify": "^5.2.0",
+    "jose": "^5.9.6"
+  }
+}

@@ -1,0 +1,298 @@
+file,line,kind,method,result,reported,callers
+csharp/ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,36,call,bcrypt,right,bcrypt,all
+csharp/ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,54,call,PBKDF2 SHA-512,right,PBKDF2,some
+csharp/ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,54,call,PBKDF2 SHA-1,missed,,
+csharp/ClinicDesk/src/ClinicDesk/ClinicDesk.csproj,10,library,bcrypt,right,bcrypt.net-next,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,14,call,SHA-2 256,right,SHA-256,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,14,call,MD5,right,MD5,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,14,call,,right,?,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,17,step,SHA-2 256,right,SHA-256,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,17,step,MD5,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,17,step,,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,20,step,SHA-2 256,right,SHA-256,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,20,step,MD5,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,20,step,,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,26,call,SHA-2 256,right,SHA-256,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,38,call,AES 256;CBC,right,AES,none
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,38,call,AES 128;CBC,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,40,step,AES 256;CBC,right,AES,none
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,40,step,AES 128;CBC,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,41,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,47,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,53,call,AES 256;CBC,right,AES,none
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,53,call,AES 128;CBC,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,55,step,AES 256;CBC,right,AES,none
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,55,step,AES 128;CBC,missed,,
+csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,59,call,HKDF SHA-256,right,HKDF,all
+csharp/ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs,44,call,PBKDF2 SHA-1,right,PBKDF2,all
+csharp/ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs,45,step,PBKDF2 SHA-1,missed,,
+csharp/Northbank/Security/FieldProtector.cs,33,call,AES 256;GCM,right,AES gcm,all
+csharp/Northbank/Security/FieldProtector.cs,34,step,AES 256;GCM,right,AES gcm,all
+csharp/Northbank/Security/FieldProtector.cs,48,call,AES 256;GCM,right,AES gcm,all
+csharp/Northbank/Security/FieldProtector.cs,49,step,AES 256;GCM,right,AES gcm,all
+csharp/Northbank/Security/KeyTools.cs,16,call,HKDF SHA-256,right,HKDF,all
+csharp/Northbank/Security/KeyTools.cs,22,call,SHA-2 256,right,SHA-256,all
+csharp/Northbank/Security/KeyTools.cs,29,name,ML-DSA,missed,,
+csharp/Northbank/Security/KeyTools.cs,34,call,ML-DSA 65,right,ML-DSA 65,all
+csharp/Northbank/Security/StatementSigner.cs,24,call,ECC P-256,right,ECC 256 P-256,all
+csharp/Northbank/Security/StatementSigner.cs,24,call,ECC P-384,right,ECC 384 P-384,all
+csharp/Northbank/Security/StatementSigner.cs,30,step,ECC P-256;SHA-256,right,ECC 256 P-256,all
+csharp/Northbank/Security/StatementSigner.cs,30,step,ECC P-384;SHA-384,right,ECC 384 P-384,all
+csharp/Northbank/Security/StatementSigner.cs,39,step,ECC P-256;SHA-256,right,ECC 256 P-256,all
+csharp/Northbank/Security/StatementSigner.cs,39,step,ECC P-384;SHA-384,right,ECC 384 P-384,all
+csharp/Northbank/Statements/StatementExporter.cs,40,step,ML-DSA 65,missed,,
+csharp/Northbank/Statements/StatementExporter.cs,48,step,ML-DSA 65,missed,,
+csharp/SeedShop/Auth/TokenService.cs,23,call,HMAC SHA-256,missed,,
+csharp/SeedShop/Auth/TokenService.cs,23,call,RSA 2048;SHA-256,missed,,
+csharp/SeedShop/Auth/TokenService.cs,36,call,HMAC SHA-256,missed,,
+csharp/SeedShop/Auth/TokenService.cs,36,call,RSA 2048;SHA-256,missed,,
+csharp/SeedShop/Auth/TokenService.cs,49,call,HMAC SHA-256,missed,,
+csharp/SeedShop/Auth/TokenService.cs,49,call,RSA 2048;SHA-256,missed,,
+csharp/SeedShop/Orders/ReceiptService.cs,30,step,RSA SHA-256;PSS,right,RSA,all
+csharp/SeedShop/Payments/GatewayClient.cs,26,setting,TLS 1.3,right,TLS 1.2; TLS 1.3,some
+csharp/SeedShop/Payments/GatewayClient.cs,26,setting,TLS 1.2;1.3,missed,,
+csharp/SeedShop/Payments/WebhookSignature.cs,14,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,some
+csharp/SeedShop/Payments/WebhookSignature.cs,15,call,HMAC SHA-512,right,HMAC HMAC-SHA-512,some
+csharp/SeedShop/Program.cs,32,call,,right,?,
+csharp/SeedShop/Security/KeyFactory.cs,17,call,RSA 3072,right,RSA; RSA 3072,some
+csharp/SeedShop/Security/KeyFactory.cs,17,call,RSA 2048,right,RSA 2048,all
+csharp/SeedShop/Security/KeyFactory.cs,17,call,RSA,missed,,
+csharp/SeedShop/Security/KeyFactory.cs,24,call,RSA 2048,right,RSA,all
+csharp/SeedShop/Security/KeyFactory.cs,34,call,HMAC SHA-256,right,HMAC,all
+csharp/SeedShop/Security/KeyFactory.cs,40,step,RSA,missed,,
+csharp/SeedShop/SeedShop.csproj,11,library,JWT,right,system.identitymodel.tokens.jwt,
+go/kitefall/cmd/kitefall/main.go,43,call,Ed25519,right,Ed25519,
+go/kitefall/go.mod,6,library,JWT,right,github.com/golang-jwt/jwt/v5,
+go/kitefall/go.mod,8,library,,right,golang.org/x/crypto,
+go/kitefall/internal/players/account.go,63,call,bcrypt,right,bcrypt,all
+go/kitefall/internal/players/account.go,78,call,Argon2 id,right,Argon2id,all
+go/kitefall/internal/secure/box.go,36,call,AES 256;GCM,right,AES,some
+go/kitefall/internal/secure/box.go,36,call,AES 128;GCM,missed,,
+go/kitefall/internal/secure/box.go,40,step,AES 256;GCM,right,AES gcm,some
+go/kitefall/internal/secure/box.go,40,step,AES 128;GCM,missed,,
+go/kitefall/internal/secure/box.go,53,step,AES 256;GCM,right,AES gcm,none
+go/kitefall/internal/secure/box.go,53,step,AES 128;GCM,missed,,
+go/kitefall/internal/secure/box.go,62,step,AES 256;GCM,right,AES gcm,none
+go/kitefall/internal/secure/box.go,62,step,AES 128;GCM,missed,,
+go/kitefall/internal/secure/box.go,67,call,HKDF SHA-256,right,HKDF,all
+go/kitefall/internal/secure/box_test.go,14,call,SHA-2 256,right,SHA-256,all
+go/kitefall/internal/secure/token.go,22,call,HMAC SHA-256,missed,,
+go/kitefall/internal/secure/token.go,22,call,Ed25519,missed,,
+go/kitefall/internal/secure/token.go,31,step,HMAC SHA-256,missed,,
+go/kitefall/internal/secure/token.go,31,step,Ed25519,missed,,
+go/kitefall/internal/secure/token.go,41,call,HMAC SHA-256,place,?,
+go/kitefall/internal/secure/token.go,43,name,HMAC SHA-256,right,HMAC HMAC-SHA-256,
+go/parcelpost/cmd/parcelpost/server.go,85,name,MD5,missed,,
+go/parcelpost/internal/digest/digest.go,16,call,SHA-2 256,right,SHA-256,all
+go/parcelpost/internal/digest/digest.go,17,step,SHA-2 256,missed,,
+go/parcelpost/internal/digest/digest.go,20,step,SHA-2 256,right,SHA-256,all
+go/parcelpost/internal/digest/digest.go,25,call,SHA-2 256,right,SHA-256,all
+go/parcelpost/internal/digest/digest.go,34,name,MD5,missed,,
+go/parcelpost/internal/digest/digest.go,35,call,MD5,right,MD5,all
+go/parcelpost/internal/digest/digest.go,36,name,SHA-1,missed,,
+go/parcelpost/internal/digest/digest.go,37,call,SHA-1,right,SHA-1,
+go/parcelpost/internal/digest/digest.go,38,name,SHA-2 256,missed,,
+go/parcelpost/internal/digest/digest.go,39,call,SHA-2 256,right,SHA-256,
+go/parcelpost/internal/digest/digest.go,43,step,MD5,missed,,
+go/parcelpost/internal/digest/digest.go,44,step,MD5,missed,,
+go/parcelpost/internal/keys/keys.go,24,call,ECC P-256,right,ECC 256 P-256,all
+go/parcelpost/internal/keys/keys.go,24,call,ECC P-384,right,ECC 384 P-384,all
+go/parcelpost/internal/keys/keys.go,33,call,RSA 2048,right,RSA; RSA 2048,some
+go/parcelpost/internal/keys/keys.go,33,call,RSA 3072,right,RSA 3072,all
+go/parcelpost/internal/keys/keys.go,33,call,RSA,missed,,
+go/parcelpost/internal/keys/keys.go,56,call,RSA,place,?,
+go/parcelpost/internal/keys/keys.go,60,name,RSA,missed,,
+go/parcelpost/internal/label/label.go,45,call,SHA-2 256,right,SHA-256,none
+go/parcelpost/internal/label/label.go,46,call,ECC P-256;SHA-256,right,ECC,none
+go/parcelpost/internal/label/label.go,46,call,ECC P-384;SHA-256,missed,,
+go/parcelpost/internal/label/label.go,55,call,SHA-2 256,right,SHA-256,none
+go/parcelpost/internal/label/label.go,56,call,ECC P-256;SHA-256,right,ECC,none
+go/parcelpost/internal/label/label.go,56,call,ECC P-384;SHA-256,missed,,
+go/parcelpost/internal/label/label.go,61,call,SHA-2 256,right,SHA-256,all
+go/parcelpost/internal/label/label.go,62,call,RSA SHA-256;PKCS1v15,right,RSA,all
+go/parcelpost/internal/webhook/webhook.go,47,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+go/parcelpost/internal/webhook/webhook.go,47,call,HMAC SHA-1,right,HMAC SHA-1,all
+go/parcelpost/internal/webhook/webhook.go,48,step,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+go/parcelpost/internal/webhook/webhook.go,48,step,HMAC SHA-1,right,HMAC SHA-1,all
+go/parcelpost/internal/webhook/webhook.go,49,step,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+go/parcelpost/internal/webhook/webhook.go,49,step,HMAC SHA-1,right,HMAC SHA-1,all
+go/schoolgate/go.mod,5,library,,right,golang.org/x/crypto,
+go/schoolgate/internal/accounts/derive.go,38,call,PBKDF2 SHA-256,right,PBKDF2,some
+go/schoolgate/internal/accounts/derive.go,38,call,PBKDF2 SHA-512,missed,,
+go/schoolgate/internal/accounts/derive.go,38,call,PBKDF2 SHA-1,missed,,
+go/schoolgate/internal/reports/card.go,41,call,Ed25519,right,Ed25519,all
+go/schoolgate/internal/reports/card.go,51,call,Ed25519,right,Ed25519,all
+go/schoolgate/internal/reports/card.go,56,call,Ed25519,right,Ed25519,
+go/schoolgate/internal/seal/seal.go,39,name,AES 256;GCM,missed,,
+go/schoolgate/internal/seal/seal.go,40,call,AES 256;GCM,right,AES,none
+go/schoolgate/internal/seal/seal.go,44,step,AES 256;GCM,right,AES gcm,none
+go/schoolgate/internal/seal/seal.go,46,name,ChaCha20 Poly1305,missed,,
+go/schoolgate/internal/seal/seal.go,47,call,ChaCha20 Poly1305,right,XChaCha20-Poly1305,none
+go/schoolgate/internal/seal/seal.go,63,step,AES 256;GCM,missed,,
+go/schoolgate/internal/seal/seal.go,63,step,ChaCha20 Poly1305,missed,,
+go/schoolgate/internal/seal/seal.go,72,step,AES 256;GCM,missed,,
+go/schoolgate/internal/seal/seal.go,72,step,ChaCha20 Poly1305,missed,,
+go/schoolgate/internal/transport/transport.go,22,setting,TLS 1.2,right,TLS 1.2,all
+go/schoolgate/internal/transport/transport.go,22,setting,TLS 1.3,right,TLS 1.3,all
+go/schoolgate/internal/transport/transport.go,23,setting,ML-KEM 768,right,X25519MLKEM768,all
+go/schoolgate/internal/transport/transport.go,23,setting,X25519,right,X25519; X25519MLKEM768,all
+go/schoolgate/internal/transport/transport.go,23,setting,ECC P-256,right,ECC 256 P-256,none
+go/schoolgate/internal/transport/transport.go,25,setting,ECC,missed,,
+go/schoolgate/internal/transport/transport.go,25,setting,AES 256;GCM,right,AES 256 gcm,all
+go/schoolgate/internal/transport/transport.go,25,setting,SHA-2 384,right,SHA-384,all
+go/schoolgate/internal/transport/transport.go,26,setting,ECC,missed,,
+go/schoolgate/internal/transport/transport.go,26,setting,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
+go/schoolgate/internal/transport/transport.go,26,setting,SHA-2 256,right,SHA-256,all
+go/schoolgate/internal/transport/transport.go,46,setting,TLS 1.3,right,TLS 1.3,
+javascript/bank/package.json,11,library,,right,@noble/curves,
+javascript/bank/src/security/envelope.ts,16,name,AES 128;256;GCM,missed,,
+javascript/bank/src/security/envelope.ts,19,call,HKDF SHA-256,right,HKDF,all
+javascript/bank/src/security/envelope.ts,23,call,ECC P-256,place,?,
+javascript/bank/src/security/envelope.ts,23,call,ECC P-384,place,?,
+javascript/bank/src/security/envelope.ts,37,call,AES 256;GCM,right,?; AES 256 gcm,all
+javascript/bank/src/security/envelope.ts,37,call,AES 128;GCM,right,AES 128 gcm,all
+javascript/bank/src/security/envelope.ts,37,call,AES GCM,missed,,
+javascript/bank/src/security/envelope.ts,38,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/bank/src/security/envelope.ts,38,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/bank/src/security/envelope.ts,38,step,AES GCM,missed,,
+javascript/bank/src/security/envelope.ts,39,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/bank/src/security/envelope.ts,39,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/bank/src/security/envelope.ts,39,step,AES GCM,missed,,
+javascript/bank/src/security/envelope.ts,43,call,AES 256;GCM,right,?; AES 256 gcm,all
+javascript/bank/src/security/envelope.ts,43,call,AES 128;GCM,right,AES 128 gcm,all
+javascript/bank/src/security/envelope.ts,43,call,AES GCM,missed,,
+javascript/bank/src/security/envelope.ts,44,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/bank/src/security/envelope.ts,44,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/bank/src/security/envelope.ts,44,step,AES GCM,missed,,
+javascript/bank/src/security/envelope.ts,45,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/bank/src/security/envelope.ts,45,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/bank/src/security/envelope.ts,45,step,AES GCM,missed,,
+javascript/bank/src/security/keys.ts,11,name,ECC P-256;P-384,missed,,
+javascript/bank/src/security/keys.ts,12,name,SHA-2 256;384;512,missed,,
+javascript/bank/src/security/keys.ts,20,call,RSA 3072,right,RSA 3072,all
+javascript/bank/src/security/keys.ts,20,call,RSA 4096,right,RSA 4096,all
+javascript/bank/src/security/keys.ts,24,call,ECC P-256,right,ECC 256 P-256,all
+javascript/bank/src/security/keys.ts,24,call,ECC P-384,right,ECC 384 P-384,all
+javascript/bank/src/security/keys.ts,28,call,SHA-2 256,right,?; SHA-256,some
+javascript/bank/src/security/keys.ts,28,call,SHA-2 512,right,SHA-512,all
+javascript/bank/src/security/keys.ts,37,call,RSA 3072;PSS;SHA-256,place,?,
+javascript/bank/src/security/keys.ts,37,call,RSA 4096;PSS;SHA-256,missed,,
+javascript/bank/src/security/keys.ts,41,call,RSA 3072;PSS;SHA-256,place,?,
+javascript/bank/src/security/keys.ts,41,call,RSA 4096;PSS;SHA-256,missed,,
+javascript/bank/src/security/keys.ts,46,call,Ed25519,right,Ed25519,all
+javascript/school/package.json,14,library,JWT,right,jose,
+javascript/school/src/security/secrets.js,11,call,scrypt,missed,,
+javascript/school/src/security/secrets.js,17,call,scrypt,missed,,
+javascript/school/src/security/secrets.js,22,call,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
+javascript/school/src/security/secrets.js,23,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
+javascript/school/src/security/secrets.js,24,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
+javascript/school/src/security/secrets.js,29,call,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
+javascript/school/src/security/secrets.js,30,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
+javascript/school/src/security/secrets.js,31,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
+javascript/school/src/security/secrets.js,35,call,HMAC SHA-256,right,HMAC HMAC-SHA-256; HMAC HMAC-SHA-384,some
+javascript/school/src/security/secrets.js,35,call,HMAC SHA-384,right,HMAC HMAC-SHA-384,all
+javascript/school/src/security/secrets.js,35,call,ECC P-384;SHA-384,right,ECC 384 P-384,all
+javascript/school/src/security/secrets.js,36,step,HMAC SHA-256,missed,,
+javascript/school/src/security/secrets.js,36,step,HMAC SHA-384,missed,,
+javascript/school/src/security/secrets.js,36,step,ECC P-384;SHA-384,missed,,
+javascript/school/src/security/secrets.js,40,call,HMAC SHA-256,right,HMAC HMAC-SHA-256; HMAC HMAC-SHA-384,some
+javascript/school/src/security/secrets.js,40,call,HMAC SHA-384,right,HMAC HMAC-SHA-384,all
+javascript/school/src/security/secrets.js,47,setting,TLS 1.2,right,TLS 1.2,all
+javascript/school/src/security/secrets.js,47,setting,TLS 1.3,right,TLS 1.3,all
+javascript/school/src/security/secrets.js,47,setting,TLS,missed,,
+javascript/school/src/security/signer.js,7,call,ECC P-256,right,ECC 256 P-256,all
+javascript/school/src/security/signer.js,7,call,ECC P-384,right,ECC 384 P-384,all
+javascript/school/src/security/signer.js,26,call,ECC P-256;SHA-256,place,?,
+javascript/school/src/security/signer.js,26,call,ECC P-384;SHA-384,missed,,
+javascript/school/src/security/signer.js,33,call,ECC P-256;SHA-256,place,?,
+javascript/school/src/security/signer.js,33,call,ECC P-384;SHA-384,missed,,
+javascript/shop/lib/secure.js,12,call,SHA-2 256,right,SHA-256,all
+javascript/shop/lib/secure.js,12,call,MD5,right,MD5,all
+javascript/shop/lib/secure.js,17,call,HMAC SHA-256,right,?; HMAC HMAC-SHA-256,all
+javascript/shop/lib/secure.js,17,call,HMAC SHA-512,right,HMAC HMAC-SHA-512,all
+javascript/shop/lib/secure.js,17,call,HMAC,missed,,
+javascript/shop/lib/secure.js,28,call,AES 256;GCM,right,AES 256 gcm,all
+javascript/shop/lib/secure.js,28,call,AES 128;GCM,right,AES 128 gcm,all
+javascript/shop/lib/secure.js,29,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/shop/lib/secure.js,29,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/shop/lib/secure.js,30,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/shop/lib/secure.js,30,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/shop/lib/secure.js,35,call,AES 256;GCM,right,AES 256 gcm,all
+javascript/shop/lib/secure.js,35,call,AES 128;GCM,right,AES 128 gcm,all
+javascript/shop/lib/secure.js,36,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/shop/lib/secure.js,36,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/shop/lib/secure.js,38,step,AES 256;GCM,right,AES 256 gcm,all
+javascript/shop/lib/secure.js,38,step,AES 128;GCM,right,AES 128 gcm,all
+javascript/shop/lib/secure.js,42,call,bcrypt,right,bcrypt,all
+javascript/shop/lib/secure.js,46,call,bcrypt,right,bcrypt,all
+javascript/shop/lib/secure.js,50,call,HMAC SHA-256,right,HMAC HMAC-SHA-512,none
+javascript/shop/lib/secure.js,50,call,HMAC SHA-512,missed,,
+javascript/shop/lib/secure.js,54,call,HMAC SHA-256,right,HMAC HMAC-SHA-512,none
+javascript/shop/lib/secure.js,54,call,HMAC SHA-512,missed,,
+javascript/shop/package.json,12,library,bcrypt,right,bcryptjs,
+javascript/shop/package.json,14,library,JWT,right,jsonwebtoken,
+javascript/shop/test/secure.test.js,21,call,SHA-2 256,right,SHA-256,
+python/arcade/requirements.txt,2,library,Argon2,missed,,
+python/arcade/requirements.txt,3,library,,right,pycryptodome,
+python/arcade/requirements.txt,4,library,,right,pynacl,
+python/arcade/server/security.py,17,call,Argon2,right,Argon2,
+python/arcade/server/security.py,21,step,Argon2,right,Argon2,all
+python/arcade/server/security.py,26,step,Argon2,right,Argon2,all
+python/arcade/server/security.py,33,call,BLAKE2 128,right,BLAKE2b,all
+python/arcade/server/security.py,38,setting,TLS 1.2,right,TLS 1.2,all
+python/arcade/server/security.py,38,setting,TLS 1.3,right,TLS 1.3,all
+python/arcade/server/security.py,38,setting,TLS,missed,,
+python/arcade/server/security.py,47,call,scrypt,right,scrypt,all
+python/arcade/server/security.py,50,call,AES 256;GCM,right,AES gcm,none
+python/arcade/server/security.py,50,call,AES 128;GCM,missed,,
+python/arcade/server/security.py,51,step,AES 256;GCM,right,AES gcm,none
+python/arcade/server/security.py,51,step,AES 128;GCM,missed,,
+python/arcade/server/security.py,55,call,AES 256;GCM,right,AES gcm,none
+python/arcade/server/security.py,55,call,AES 128;GCM,missed,,
+python/arcade/server/security.py,56,step,AES 256;GCM,right,AES gcm,none
+python/arcade/server/security.py,56,step,AES 128;GCM,missed,,
+python/arcade/server/security.py,60,call,RC4,right,RC4,all
+python/arcade/server/security.py,65,call,Ed25519,right,Ed25519,all
+python/arcade/server/security.py,68,step,Ed25519,right,Ed25519,all
+python/arcade/server/security.py,72,step,Ed25519,missed,,
+python/clinic/app/vault.py,24,call,HKDF SHA-256,right,HKDF,all
+python/clinic/app/vault.py,25,step,HKDF SHA-256,right,HKDF,all
+python/clinic/app/vault.py,30,call,AES 256;GCM,right,AES gcm,all
+python/clinic/app/vault.py,31,step,AES 256;GCM,right,AES gcm,all
+python/clinic/app/vault.py,37,call,AES 256;GCM,right,AES gcm,all
+python/clinic/app/vault.py,39,step,AES 256;GCM,right,AES gcm,all
+python/clinic/app/vault.py,48,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+python/clinic/app/vault.py,52,call,SHA-2 256,right,SHA-256,all
+python/clinic/app/vault.py,52,call,MD5,right,MD5,all
+python/clinic/app/vault.py,52,call,SHA-1,right,SHA-1,all
+python/clinic/app/vault.py,52,call,,right,?,all
+python/clinic/app/vault.py,54,step,SHA-2 256,right,SHA-256,all
+python/clinic/app/vault.py,54,step,MD5,missed,,
+python/clinic/app/vault.py,54,step,SHA-1,missed,,
+python/clinic/app/vault.py,54,step,,missed,,
+python/clinic/app/vault.py,55,step,SHA-2 256,right,SHA-256,all
+python/clinic/app/vault.py,55,step,MD5,missed,,
+python/clinic/app/vault.py,55,step,SHA-1,missed,,
+python/clinic/app/vault.py,55,step,,missed,,
+python/clinic/app/vault.py,64,call,bcrypt,right,bcrypt,all
+python/clinic/app/vault.py,68,call,bcrypt,right,bcrypt,all
+python/clinic/requirements.txt,2,library,bcrypt,right,bcrypt,
+python/clinic/requirements.txt,3,library,,right,cryptography,
+python/parcels/parcelpost/keys.py,15,call,ECC P-256,right,ECC 256 P-256,all
+python/parcels/parcelpost/keys.py,15,call,ECC P-384,right,ECC 384 P-384,all
+python/parcels/parcelpost/keys.py,19,call,RSA 3072,right,RSA; RSA 3072,some
+python/parcels/parcelpost/keys.py,19,call,RSA 4096,right,RSA 4096,all
+python/parcels/parcelpost/keys.py,19,call,RSA,missed,,
+python/parcels/parcelpost/keys.py,23,call,,right,?,all
+python/parcels/parcelpost/keys.py,35,step,RSA OAEP;SHA-256,right,RSA,all
+python/parcels/parcelpost/keys.py,52,step,ECC P-256;SHA-256,right,ECC,none
+python/parcels/parcelpost/keys.py,52,step,ECC P-384;SHA-384,missed,,
+python/parcels/parcelpost/keys.py,56,step,ECC P-256;SHA-256,right,ECC,none
+python/parcels/parcelpost/keys.py,56,step,ECC P-384;SHA-384,missed,,
+python/parcels/parcelpost/tokens.py,22,call,ECC P-256;SHA-256,missed,,
+python/parcels/parcelpost/tokens.py,22,call,RSA SHA-256,right,RSA,all
+python/parcels/parcelpost/tokens.py,22,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+python/parcels/parcelpost/tokens.py,27,call,ECC P-256;SHA-256,place,?,
+python/parcels/parcelpost/tokens.py,27,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+python/parcels/pyproject.toml,7,library,,right,cryptography,
+python/parcels/pyproject.toml,9,library,JWT,right,pyjwt,

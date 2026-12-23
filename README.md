@@ -184,7 +184,7 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 | --- | --- | --- |
 | JavaScript and TypeScript | Node.js, Web Crypto, login tokens (JWT) and common packages, also for wallets | `node` |
 | Python | `cryptography`, `hashlib`, PyCryptodome, login tokens, `argon2`, `paramiko` and others | `python` |
-| Java | The cryptography of Java and Bouncy Castle, also through helper functions in other files | `java` |
+| Java | The cryptography of Java and Bouncy Castle | `java` |
 | Kotlin | The same as in Java, and what Android adds: its Keystore, Tink, OkHttp and Conscrypt | `kotlin` |
 | Go | The standard library, `golang.org/x/crypto` and CIRCL | `go` |
 | C# | .NET, Bouncy Castle, the login tokens of Microsoft and SSH.NET | `csharp` |
@@ -204,6 +204,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | **Certificates and keys** | Certificates and public keys: small RSA keys, SHA-1 signatures and dates that have passed or end within 30 days. For a private key it only notes that the file is there |
 | **TLS settings in code** | The oldest and newest TLS version, the key exchange groups and the ciphers that code sets, in all languages above except Solidity. It also shows settings that keep the post quantum key exchange out, such as `maxVersion: 'TLSv1.2'` |
 | **Constants and later steps** | A key size or a method in a constant of the same file, and later calls on a key or an object, such as `key.sign()`. [How it works](docs/using.md#constants-and-later-steps) |
+| **Functions of your own** | A size or a method that your code gives to its own function in another file. In Go, JavaScript, TypeScript, Python and C# the report has one finding, with the calls that lead to it. In Java and Kotlin each such call is a finding of its own. [How it works](docs/using.md#functions-of-your-own) |
 | **Keys in a cloud, in code** | Calls that make or use a key in AWS KMS, Google Cloud KMS or Azure Key Vault, in all languages above except Solidity. [How it works](docs/using.md#keys-in-aws-google-cloud-and-azure) |
 | **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |
 | **Cloud and Kubernetes** | Keys and TLS settings in Terraform, Kubernetes and Helm files. A value that comes from a variable is `unknown` |
@@ -310,7 +311,7 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 ## How accurate is it?
 
 - **The method it names is almost always right.** We checked it on 24 well known open source projects. In the second check, with 12 of them and version 0.9.0, none of 1,346 findings named a wrong method.
-- **It misses a lot.** In the last check it showed 11% of the places that have to do with cryptography. Calls through a project's own functions are mostly not found. That check was before the tool could read TLS settings, constants, later steps and keys in a cloud. An empty list does not mean that there is nothing to find.
+- **It misses a lot.** In the last check it showed 11% of the places that have to do with cryptography. That check was before the tool could read TLS settings, constants, later steps, keys in a cloud and the calls of a project's own functions. An empty list does not mean that there is nothing to find.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM. It cannot see if that code runs.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.

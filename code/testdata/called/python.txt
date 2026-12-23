@@ -1,0 +1,439 @@
+=== the order of parent classes
+== signers.py
+import hashlib
+
+class Base:
+    def sign(self, data, alg):
+        return hashlib.new(alg, data)
+
+class Logged(Base):
+    def log(self):
+        print("x")
+
+class Strict(Base):
+    def sign(self, data, alg):
+        return hashlib.new(alg, data, usedforsecurity=True)
+
+class Signer(Logged, Strict):
+    pass
+== main.py
+from signers import Signer
+Signer().sign(b"", "md5")
+-> signers.py:5 ?
+-> signers.py:13 MD5 <- main.py:2
+
+=== an object that is replaced
+== signers.py
+import hashlib
+
+class Legacy:
+    def sign(self, data, alg):
+        return hashlib.new(alg, data)
+
+class Modern:
+    def __init__(self, inner):
+        self.inner = inner
+    def sign(self, data, alg):
+        return hashlib.new(alg, data, usedforsecurity=True)
+== main.py
+from signers import Legacy, Modern
+
+def run(signer: Legacy, data):
+    signer = Modern(signer)
+    return signer.sign(data, "sha512")
+-> signers.py:5 ?
+-> signers.py:11 ?
+
+=== a name that another file does not offer
+== a.py
+import hashlib
+def digest(d, alg):
+    return hashlib.new(alg, d)
+== b.py
+import hashlib
+__all__ = ["other"]
+def digest(d, alg):
+    return hashlib.new(alg, d, usedforsecurity=False)
+def other():
+    pass
+== main.py
+from a import *
+from b import *
+digest(b"", "md5")
+-> a.py:3 MD5 <- main.py:3
+-> b.py:4 ?
+
+=== a table that changes
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import ec
+
+CURVES = {"default": ec.SECP256R1(), "strong": ec.SECP384R1()}
+CURVES["default"] = ec.SECP192R1()
+
+def make(name):
+    return ec.generate_private_key(CURVES[name])
+== main.py
+from keys import make
+make("default")
+-> keys.py:3 ECC P-256 named
+-> keys.py:3 ECC P-384 named
+-> keys.py:4 ECC P-192 named
+-> keys.py:7 ECC <- main.py:2
+
+=== values for a list of arguments
+== digests.py
+import hashlib
+
+def digest_all(*parts, alg="sha256"):
+    h = hashlib.new(alg)
+    for part in parts:
+        h.update(part)
+    return h.hexdigest()
+== main.py
+from digests import digest_all
+digest_all("md5", "sha1")
+-> digests.py:4 SHA-256 <- main.py:2
+-> digests.py:6 SHA-256 <- main.py:2
+-> digests.py:7 SHA-256 <- main.py:2
+
+=== a function without self
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+class Keys:
+    def make(exponent, bits):
+        return rsa.generate_private_key(public_exponent=exponent, key_size=bits)
+== main.py
+from keys import Keys
+Keys.make(65537, 2048)
+-> keys.py:5 RSA 2048 <- main.py:2
+
+=== the maker of a parent class
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+class KeyMaker:
+    def __init__(self, exponent, bits):
+        self.exponent = exponent
+        self.bits = bits
+
+    def make(self):
+        return rsa.generate_private_key(public_exponent=self.exponent, key_size=self.bits)
+== weak.py
+from keys import KeyMaker
+
+class Weak(KeyMaker):
+    def __init__(self):
+        KeyMaker.__init__(self, 65537, 1024)
+-> keys.py:9 RSA 1024 <- weak.py:5
+
+=== a method called on its class
+== k.py
+import hashlib
+class S:
+    def sign(self, data, alg):
+        return hashlib.new(alg, data)
+== main.py
+from k import S
+s = S()
+S.sign(s, "sha512", "md5")
+-> k.py:4 MD5 <- main.py:3
+
+=== a class that takes the maker of its parent
+== signers.py
+import hashlib
+class Signer:
+    def __init__(self, alg):
+        self.alg = alg
+    def sign(self, data):
+        return hashlib.new(self.alg, data)
+class Weak(Signer):
+    pass
+== main.py
+from signers import Signer, Weak
+Weak("md5").sign(b"")
+Signer("sha512").sign(b"")
+-> signers.py:6 MD5 <- main.py:2
+-> signers.py:6 SHA-512 <- main.py:3
+
+=== a class that makes itself
+== signers.py
+import hashlib
+class Signer:
+    def __init__(self, alg):
+        self.alg = alg
+    @classmethod
+    def legacy(cls):
+        return cls("sha1")
+    def sign(self, data):
+        return hashlib.new(self.alg, data)
+== main.py
+from signers import Signer
+Signer.legacy().sign(b"")
+Signer("sha512").sign(b"")
+-> signers.py:9 SHA-1 <- signers.py:7
+-> signers.py:9 SHA-512 <- main.py:3
+
+=== a name that a package hands on
+== acme/__init__.py
+from .keys import make as make_rsa_key
+== acme/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(bits):
+    return rsa.generate_private_key(public_exponent=65537, key_size=bits)
+== acme/strong.py
+from .keys import make
+make(4096)
+== main.py
+from acme import make_rsa_key
+make_rsa_key(1024)
+-> acme/keys.py:3 RSA 1024 <- main.py:2
+-> acme/keys.py:3 RSA 4096 <- acme/strong.py:2
+
+=== a field that a child class sets
+== signers.py
+import hashlib
+class Signer:
+    def __init__(self, alg):
+        self.alg = alg
+    def sign(self, data):
+        return hashlib.new(self.alg, data)
+== weak.py
+from signers import Signer
+class Weak(Signer):
+    def __init__(self):
+        super().__init__("sha512")
+        self.alg = "md5"
+-> signers.py:6 ?
+
+=== a field that changes later
+== signers.py
+import hashlib
+class Signer:
+    def __init__(self, alg):
+        self.alg = alg
+    def sign(self, data):
+        return hashlib.new(self.alg, data)
+== main.py
+from signers import Signer
+s = Signer("sha512")
+s.alg = "md5"
+s.sign(b"")
+-> signers.py:6 ? <- main.py:4
+
+=== a function that is given to a pool
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(bits):
+    return rsa.generate_private_key(public_exponent=65537, key_size=bits)
+== main.py
+from keys import make
+from concurrent.futures import ThreadPoolExecutor
+def run(sizes):
+    make(4096)
+    with ThreadPoolExecutor() as pool:
+        return list(pool.map(make, sizes))
+-> keys.py:3 RSA
+-> keys.py:3 RSA 4096 <- main.py:4
+
+=== a function with some values filled in
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(exp, bits):
+    return rsa.generate_private_key(public_exponent=exp, key_size=bits)
+== main.py
+from functools import partial
+from keys import make
+f = partial(make, 65537)
+f(1024)
+make(65537, 4096)
+-> keys.py:3 RSA
+-> keys.py:3 RSA 4096 <- main.py:5
+
+=== a list of arguments
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(bits):
+    return rsa.generate_private_key(public_exponent=65537, key_size=bits)
+== main.py
+from keys import make
+def run(args, kw):
+    make(4096)
+    make(*args)
+    make(**kw)
+-> keys.py:3 RSA <- main.py:4 main.py:5
+-> keys.py:3 RSA 4096 <- main.py:3
+
+=== a value that is filled in only sometimes
+== d.py
+import hashlib
+def digest(d, alg=None, legacy=False):
+    if legacy:
+        alg = alg or "md5"
+    return hashlib.new(alg or "sha512", d)
+== main.py
+from d import digest
+digest(b"")
+-> d.py:5 ? <- main.py:2
+
+=== a value that an inner function fills in
+== d.py
+import hashlib
+def digest(d, alg=None):
+    def inner(alg=None):
+        if alg is None:
+            alg = "md5"
+        return alg
+    return hashlib.new(alg, d)
+== main.py
+from d import digest
+digest(b"")
+-> d.py:7 ?
+
+=== a global name with two values
+== s.py
+import hashlib
+class Legacy:
+    def sign(self, d, alg):
+        return hashlib.new(alg, d)
+class Modern:
+    def sign(self, d, alg):
+        return hashlib.new(alg, d, usedforsecurity=True)
+== main.py
+from s import Legacy, Modern
+signer = Legacy()
+def upgrade():
+    global signer
+    signer = Modern()
+upgrade()
+signer.sign(b"", "sha512")
+-> s.py:4 ?
+-> s.py:7 ?
+
+=== a parent class of a library
+== s.py
+import hashlib
+from vendor_sdk import SdkSigner
+class Mixin:
+    def sign(self, d, alg):
+        return hashlib.new(alg, d)
+class Signer(SdkSigner, Mixin):
+    pass
+Signer().sign(b"", "md5")
+-> s.py:5 ?
+
+=== ways to change a parameter
+== k.py
+from cryptography.hazmat.primitives.asymmetric import rsa as R
+def a(bits):
+    for i, bits in x(): pass
+    return R.generate_private_key(65537, bits)
+def b(bits):
+    with x() as bits: pass
+    return R.generate_private_key(65537, bits)
+def c(bits):
+    [bits, y] = x()
+    return R.generate_private_key(65537, bits)
+def d(bits):
+    if (bits := x()): pass
+    return R.generate_private_key(65537, bits)
+def e(bits):
+    bits: int = x()
+    return R.generate_private_key(65537, bits)
+def f(bits):
+    y = bits = x()
+    return R.generate_private_key(65537, bits)
+def g(bits):
+    match x():
+        case {"bits": bits}: pass
+    return R.generate_private_key(65537, bits)
+def h(bits):
+    bits //= 2
+    return R.generate_private_key(65537, bits)
+def i(bits):
+    bits <<= 2
+    return R.generate_private_key(65537, bits)
+def j(bits):
+    bits **= 2
+    return R.generate_private_key(65537, bits)
+def k(bits):
+    if bits < 2048: bits = 2048
+    return R.generate_private_key(65537, bits)
+def l(bits):
+    x = 1; bits = 4096
+    return R.generate_private_key(65537, bits)
+def m(bits):
+    try: bits = int(bits)
+    except E: pass
+    return R.generate_private_key(65537, bits)
+def n(bits):
+    def up():
+        nonlocal bits
+        bits = 4096
+    up()
+    return R.generate_private_key(65537, bits)
+def o(bits):
+    def up():
+        return bits
+    return R.generate_private_key(65537, bits)
+def p(bits):
+    (bits) = 4096
+    return R.generate_private_key(65537, bits)
+def q(bits):
+    return [R.generate_private_key(65537, bits) for bits in (1, 2)]
+def r(bits):
+    from policy import bits
+    return R.generate_private_key(65537, bits)
+def s(bits):
+    x, (bits, y) = z()
+    return R.generate_private_key(65537, bits)
+def t(bits):
+    for (i, bits) in x(): pass
+    return R.generate_private_key(65537, bits)
+== main.py
+from k import *
+a(1024); b(1024); c(1024); d(1024); e(1024); f(1024); g(1024); h(1024); i(1024); j(1024); k(1024); l(1024); m(1024); n(1024); o(1024); p(1024); q(1024); r(1024); s(1024); t(1024)
+-> k.py:4 RSA <- main.py:2
+-> k.py:7 RSA <- main.py:2
+-> k.py:10 RSA <- main.py:2
+-> k.py:13 RSA <- main.py:2
+-> k.py:16 RSA <- main.py:2
+-> k.py:19 RSA <- main.py:2
+-> k.py:23 RSA <- main.py:2
+-> k.py:26 RSA <- main.py:2
+-> k.py:29 RSA <- main.py:2
+-> k.py:32 RSA <- main.py:2
+-> k.py:35 RSA <- main.py:2
+-> k.py:38 RSA <- main.py:2
+-> k.py:42 RSA <- main.py:2
+-> k.py:48 RSA <- main.py:2
+-> k.py:52 RSA 1024 <- main.py:2
+-> k.py:55 RSA <- main.py:2
+-> k.py:57 RSA <- main.py:2
+-> k.py:60 RSA <- main.py:2
+-> k.py:63 RSA <- main.py:2
+-> k.py:66 RSA <- main.py:2
+
+=== another name for a function
+== k.py
+from cryptography.hazmat.primitives.asymmetric import rsa as R
+def make(bits):
+    return R.generate_private_key(65537, bits)
+== main.py
+def a():
+    from k import make as mk
+    mk(1024)
+def b():
+    import k as kk
+    kk.make(3072)
+def c():
+    from k import make
+    make(4096)
+def d():
+    import k
+    build = k.make
+    build(7680)
+-> k.py:3 RSA 1024 <- main.py:3
+-> k.py:3 RSA 3072 <- main.py:6
+-> k.py:3 RSA 4096 <- main.py:9
+-> k.py:3 RSA 7680 <- main.py:13

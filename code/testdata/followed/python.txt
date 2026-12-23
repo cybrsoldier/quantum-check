@@ -1,0 +1,1194 @@
+=== + function
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+def make(bits):
+    return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import make
+
+make(4096)
+
+=== + method
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class KeyService:
+    def make(self, bits):
+        return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import KeyService
+
+KeyService().make(4096)
+
+=== + object
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Keys:
+    def __init__(self, bits=4096):
+        self.bits = bits
+
+    def make(self):
+        return rsa.generate_private_key(65537, self.bits)
+
+=== a subclass lowers the class attribute a Django view passes
+== + function
+== views.py
+from django.views import View
+from keys import make
+
+
+class RotateView(View):
+    key_size = 2048
+
+    def post(self, request):
+        return make(self.key_size)
+== legacy.py
+from views import RotateView
+
+
+class LegacyRotateView(RotateView):
+    key_size = 1024
+-> keys.py:5 RSA
+-> keys.py:5 RSA 2048 <- views.py:9
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a field set in the constructor is changed from another file
+== + function
+== a.py
+from keys import make
+
+
+class A:
+    def __init__(self):
+        self.size = 2048
+
+    def go(self):
+        make(self.size)
+== b.py
+from a import A
+
+one = A()
+one.size = 1024
+one.go()
+-> keys.py:5 RSA
+-> keys.py:5 RSA 2048 <- a.py:9
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== an or fallback to a module constant that another file lowers
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+BITS = 2048
+
+
+def make(bits=None):
+    return rsa.generate_private_key(65537, bits or BITS)
+== a.py
+from keys import make
+
+make()
+make(4096)
+== b.py
+import keys
+
+keys.BITS = 1024
+keys.make()
+-> keys.py:7 RSA
+-> keys.py:7 RSA 2048 <- a.py:3 b.py:4
+-> keys.py:7 RSA 4096 <- a.py:4
+
+=== an if None default taken from a module constant changed elsewhere
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+BITS = 2048
+
+
+def make(bits=None):
+    if bits is None:
+        bits = BITS
+    return rsa.generate_private_key(65537, bits)
+== a.py
+from keys import make
+
+make()
+make(4096)
+== b.py
+import keys
+
+keys.BITS = 1024
+-> keys.py:9 RSA
+-> keys.py:9 RSA 2048 <- a.py:3
+-> keys.py:9 RSA 4096 <- a.py:4
+
+=== an or fallback to a class attribute that a subclass lowers
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Keys:
+    bits = 2048
+
+    def make(self, bits=None):
+        return rsa.generate_private_key(65537, bits or self.bits)
+== a.py
+from keys import Keys
+
+Keys().make()
+== b.py
+from keys import Keys
+
+
+class Old(Keys):
+    bits = 1024
+-> keys.py:8 RSA
+-> keys.py:8 RSA 2048 <- a.py:3
+
+=== setattr in a loop can overwrite the size attribute
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Keys:
+    bits = 4096
+
+    def make(self):
+        return rsa.generate_private_key(65537, self.bits)
+== factory.py
+from keys import Keys
+
+
+def build(**attrs):
+    k = Keys()
+    for name, value in attrs.items():
+        setattr(k, name, value)
+    return k
+-> keys.py:8 RSA
+-> keys.py:8 RSA 4096
+
+=== a function lowers the size attribute on an object passed in
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Keys:
+    bits = 4096
+
+    def make(self):
+        return rsa.generate_private_key(65537, self.bits)
+== old.py
+def shrink(keys):
+    keys.bits = 1024
+-> keys.py:8 RSA
+-> keys.py:8 RSA 4096
+
+=== getattr on self with a method name joined from parts
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+
+class KeyService:
+    def generate(self, kind, bits):
+        return getattr(self, "make_" + kind)(bits)
+
+    def make_rsa(self, bits):
+        return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import KeyService
+
+KeyService().make_rsa(4096)
+== app.py
+from keys import KeyService
+
+KeyService().generate("rsa", 1024)
+-> keys.py:9 RSA
+-> keys.py:9 RSA 4096 <- good.py:3
+
+=== getattr with an f-string name saved and called later
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+
+class KeyService:
+    def generate(self, kind, bits):
+        maker = getattr(self, f"make_{kind}", None)
+        if maker is None:
+            raise ValueError(kind)
+        return maker(bits)
+
+    def make_rsa(self, bits):
+        return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import KeyService
+
+KeyService().make_rsa(4096)
+-> keys.py:12 RSA
+-> keys.py:12 RSA 4096 <- good.py:3
+
+=== getattr on self with a plain string method name
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+
+class KeyService:
+    def generate(self, bits):
+        return getattr(self, "make_rsa")(bits)
+
+    def make_rsa(self, bits):
+        return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import KeyService
+
+KeyService().make_rsa(4096)
+-> keys.py:9 RSA
+-> keys.py:9 RSA 4096 <- good.py:3
+
+=== method name and arguments read from a YAML file
+== + method
+== app.py
+import yaml
+from keys import KeyService
+
+service = KeyService()
+for step in yaml.safe_load(open("steps.yml")):
+    getattr(service, step["call"])(*step["args"])
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== getattr on the current module and a globals lookup
+== keys.py
+import sys
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+def make_rsa(bits):
+    return rsa.generate_private_key(65537, bits)
+
+
+def generate(kind, bits):
+    return getattr(sys.modules[__name__], "make_" + kind)(bits)
+
+
+def generate2(kind, bits):
+    return globals()["make_" + kind](bits)
+== good.py
+from keys import make_rsa
+
+make_rsa(4096)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a globals lookup with a joined function name, alone
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+def make_rsa(bits):
+    return rsa.generate_private_key(65537, bits)
+
+
+def generate2(kind, bits):
+    return globals()["make_" + kind](bits)
+== good.py
+from keys import make_rsa
+
+make_rsa(4096)
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a Flask blueprint route that also has a direct call
+== keys.py
+from flask import Blueprint
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+bp = Blueprint("keys", __name__)
+
+
+@bp.route("/<int:bits>")
+def make(bits):
+    return rsa.generate_private_key(65537, bits)
+== seed.py
+from keys import make
+
+make(4096)
+-> keys.py:9 RSA
+-> keys.py:9 RSA 4096 <- seed.py:3
+
+=== a project decorator stores the function for calls by name
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from app import register
+
+
+@register
+def make(bits):
+    return rsa.generate_private_key(65537, bits)
+== app.py
+HANDLERS = {}
+
+
+def register(fn):
+    HANDLERS[fn.__name__] = fn
+    return fn
+
+
+def run(name, *args):
+    return HANDLERS[name](*args)
+== seed.py
+from keys import make
+
+make(4096)
+-> keys.py:7 RSA
+-> keys.py:7 RSA 4096 <- seed.py:3
+
+=== a mixin in another file calls its sibling's method
+== + method
+== rotate.py
+class RotateMixin:
+    def rotate(self):
+        return self.make(1024)
+== app.py
+from keys import KeyService
+from rotate import RotateMixin
+
+
+class App(RotateMixin, KeyService):
+    pass
+
+
+App().rotate()
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a mixin and the joined class in one file, never run
+== + method
+== app.py
+from keys import KeyService
+
+
+class RotateMixin:
+    def rotate(self):
+        return self.make(1024)
+
+
+class App(RotateMixin, KeyService):
+    pass
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== an instance taken from a dict built with dict()
+== + method
+== app.py
+from keys import KeyService
+
+services = dict(keys=KeyService())
+services.get("keys").make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== an instance popped from a list built from a generator
+== + method
+== app.py
+from keys import KeyService
+
+pool = list(KeyService() for _ in range(3))
+pool.pop().make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a service stored as a field on an exception
+== + method
+== app.py
+from keys import KeyService
+
+err = RuntimeError("x")
+err.keys = KeyService()
+err.keys.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a service stored as a field on a logger
+== + method
+== app.py
+import logging
+from keys import KeyService
+
+logger = logging.getLogger("x")
+logger.keys = KeyService()
+logger.keys.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a service stored on a Python HTTPServer object
+== + method
+== server.py
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from keys import KeyService
+
+server = HTTPServer(("", 8000), SimpleHTTPRequestHandler)
+server.keys = KeyService()
+server.keys.make(768)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== an own retry decorator puts an extra first argument in
+== deco.py
+import functools
+
+
+def retry(times):
+    def outer(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            for attempt in range(times):
+                return fn(attempt, *args, **kwargs)
+        return inner
+    return outer
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from deco import retry
+
+
+@retry(3)
+def make(attempt, bits=4096):
+    return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import make
+
+make(1024)
+-> keys.py:7 RSA <- good.py:3
+
+=== an own decorator fills in the size keyword argument
+== deco.py
+import functools
+
+
+def small(fn):
+    @functools.wraps(fn)
+    def inner(*args, **kwargs):
+        kwargs.setdefault("bits", 1024)
+        return fn(*args, **kwargs)
+    return inner
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from deco import small
+
+
+@small
+def make(name, bits=4096):
+    return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import make
+
+make("a")
+-> keys.py:7 RSA <- good.py:3
+
+=== relative and absolute imports when the package root is scanned
+== __init__.py
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+def make(bits):
+    return rsa.generate_private_key(65537, bits)
+== good.py
+from .keys import make
+
+make(4096)
+== orders.py
+from shop.keys import make
+
+make(1024)
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a global statement makes a function-level import module wide
+== + function
+== lazy.py
+def load():
+    global count, make
+    from keys import make
+
+
+def go():
+    load()
+    return make(1024)
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a parameter typed with a Protocol of another name
+== + method
+== ports.py
+import typing as t
+
+
+class KeyMaker(t.Protocol):
+    def make(self, bits: int): ...
+== svc.py
+from ports import KeyMaker
+
+
+def go(maker: KeyMaker):
+    maker.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== getattr with a literal name on a new instance
+== + method
+== svc.py
+from keys import KeyService
+
+getattr(KeyService(), "make")(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== operator.methodcaller carries the method name and size
+== + method
+== svc.py
+from operator import methodcaller
+from keys import KeyService
+
+methodcaller("make", 1024)(KeyService())
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== an instance __dict__ updated with loaded values
+== + object
+== a.py
+from keys import Keys
+
+k = Keys(4096)
+k.__dict__.update(load())
+k.make()
+-> keys.py:9 RSA <- a.py:5
+
+=== vars() of an instance updated with a smaller size
+== + object
+== a.py
+from keys import Keys
+
+k = Keys(4096)
+vars(k).update(bits=1024)
+k.make()
+-> keys.py:9 RSA <- a.py:5
+
+=== an own registry decorator and a call by registered name
+== registry.py
+MAKERS = {}
+
+
+def register(name):
+    def wrap(fn):
+        MAKERS[name] = fn
+        return fn
+    return wrap
+
+
+def run(name, *args):
+    return MAKERS[name](*args)
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from registry import register
+
+
+@register("rsa")
+def make(bits):
+    return rsa.generate_private_key(65537, bits)
+== good.py
+from keys import make
+
+make(4096)
+== app.py
+from registry import run
+
+run("rsa", 1024)
+-> keys.py:7 RSA
+-> keys.py:7 RSA 4096 <- good.py:3
+
+=== a Django signal receiver reached through send
+== signals.py
+from django.dispatch import receiver, Signal
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+rotated = Signal()
+
+
+@receiver(rotated)
+def make(sender, bits=2048, **kwargs):
+    return rsa.generate_private_key(65537, bits)
+== good.py
+from signals import make
+
+make(None, 4096)
+== app.py
+from signals import rotated
+
+rotated.send(None, bits=1024)
+-> signals.py:9 RSA
+-> signals.py:9 RSA 4096 <- good.py:3
+
+=== a FastAPI route function that is also called directly
+== api.py
+from fastapi import APIRouter
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+router = APIRouter()
+
+
+@router.post("/keys")
+async def create_key(bits: int = 2048):
+    return rsa.generate_private_key(65537, bits)
+== seed.py
+from api import create_key
+
+create_key(4096)
+-> api.py:9 RSA
+-> api.py:9 RSA 4096 <- seed.py:3
+
+=== a service stored on an SSL context and used in a callback
+== + method
+== app.py
+import ssl
+from keys import KeyService
+
+ctx = ssl.create_default_context()
+ctx.keys = KeyService()
+
+
+def on_sni(sock, name, context: ssl.SSLContext):
+    context.keys.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== class level aliases for a method, including __call__
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Keys:
+    def make(self, bits):
+        return rsa.generate_private_key(65537, bits)
+
+    create = make
+    __call__ = make
+== good.py
+from keys import Keys
+
+Keys().make(4096)
+== app.py
+from keys import Keys
+
+Keys().create(1024)
+Keys()(768)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== partialmethod fixes a smaller size for a method
+== keys.py
+from functools import partialmethod
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Keys:
+    def make(self, bits):
+        return rsa.generate_private_key(65537, bits)
+
+    small = partialmethod(make, 1024)
+== good.py
+from keys import Keys
+
+Keys().make(4096)
+-> keys.py:7 RSA
+-> keys.py:7 RSA 4096 <- good.py:3
+
+=== a property that returns the function itself
+== + function
+== app.py
+from keys import make
+
+
+class App:
+    @property
+    def maker(self):
+        return make
+
+    def go(self):
+        self.maker(1024)
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== an abstract mixin method filled in by a sibling class
+== + method
+== mix.py
+class RotateMixin:
+    def make(self, bits):
+        raise NotImplementedError
+
+    def rotate(self):
+        return self.make(1024)
+== app.py
+from keys import KeyService
+from mix import RotateMixin
+
+
+class App(KeyService, RotateMixin):
+    pass
+
+
+App().rotate()
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a mixin class method builds cls and calls a sibling method
+== + method
+== app.py
+from keys import KeyService
+
+
+class Mixin:
+    @classmethod
+    def rotate(cls):
+        return cls().make(1024)
+
+
+class App(Mixin, KeyService):
+    pass
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a Django view calls a method from a sibling base
+== + method
+== app.py
+from django.views import View
+from keys import KeyService
+
+
+class RotateView(View):
+    def post(self, request):
+        return self.make(1024)
+
+
+class App(RotateView, KeyService):
+    pass
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== absolute imports that start at the root folder or above
+== shop/__init__.py
+== shop/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+def make(bits):
+    return rsa.generate_private_key(65537, bits)
+== shop/a.py
+from backend.shop.keys import make
+
+make(1024)
+== shop/b.py
+from shop.keys import make
+
+make(4096)
+-> shop/keys.py:5 RSA
+-> shop/keys.py:5 RSA 4096 <- shop/b.py:3
+
+=== a returned function passed on and then called
+== + function
+== a.py
+import keys
+
+
+def pick():
+    return keys.make
+
+
+def go(fn):
+    fn(1024)
+
+
+go(pick())
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a returned function stored in a table and never called
+== + function
+== a.py
+import keys
+
+
+def pick():
+    return keys.make
+
+
+table = {"a": pick()}
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a returned function stored in a table and then called
+== + function
+== a.py
+from keys import make
+
+
+def pick():
+    return make
+
+
+table = {"a": pick()}
+table["a"](1024)
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a returned function given to map
+== + function
+== a.py
+from keys import make
+
+
+def pick():
+    return make
+
+
+list(map(pick(), [1024]))
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a bound method returned by another method and handed on
+== + method
+== a.py
+from keys import KeyService
+
+
+class App:
+    def __init__(self):
+        self.svc = KeyService()
+
+    def maker(self):
+        return self.svc.make
+
+
+run(App().maker())
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a base class wrapped in six.with_metaclass
+== + method
+== a.py
+import six
+from keys import KeyService
+
+
+class Meta(type):
+    pass
+
+
+class App(six.with_metaclass(Meta, KeyService)):
+    def go(self):
+        return self.make(1024)
+
+
+App().make(768)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a base class that a local function returns
+== + method
+== a.py
+from keys import KeyService
+
+
+def base():
+    return KeyService
+
+
+class App(base()):
+    def go(self):
+        return self.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a base class loaded from a dotted name string
+== + method
+== a.py
+from django.utils.module_loading import import_string
+
+Base = import_string("keys.KeyService")
+
+
+class App(Base):
+    def go(self):
+        return self.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a base import that depends on an if branch
+== + method
+== other.py
+class KeyService:
+    def make(self, bits):
+        return None
+== a.py
+import sys
+if sys.argv:
+    from other import KeyService as Base
+else:
+    from keys import KeyService as Base
+
+
+class App(Base):
+    def go(self):
+        return self.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a call on an unknown parameter inside an f-string
+== + method
+== routes.py
+def go(keys):
+    return f"key {keys.make(1024)}"
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a method of a stored service handed to pool.map
+== + method
+== routes.py
+class View:
+    def __init__(self, service):
+        self.service = service
+
+    def rotate(self, pool, sizes):
+        return pool.map(self.service.make, sizes)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== an instance of a nested class held by the outer class
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Outer:
+    class Inner:
+        def make(self, bits):
+            return rsa.generate_private_key(65537, bits)
+
+    inner = Inner()
+== good.py
+from keys import Outer
+
+Outer.Inner().make(4096)
+== a.py
+from keys import Outer
+
+Outer.inner.make(1024)
+-> keys.py:7 RSA
+-> keys.py:7 RSA 4096 <- good.py:3
+
+=== a method from a parameter registered as a web route
+== + method
+== routes.py
+def setup(app):
+    app.router.add_post("/keys", app.keys.make)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a method from Flask's current_app handed to map
+== + method
+== routes.py
+from flask import current_app
+
+
+def go(sizes):
+    return list(map(current_app.keys.make, sizes))
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a method from a parameter handed to asyncio.to_thread
+== + method
+== routes.py
+import asyncio
+
+
+async def go(services, bits):
+    return await asyncio.to_thread(services.keys.make, bits)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a method kept in a local variable and then called
+== + method
+== routes.py
+def setup(app):
+    create = app.keys.make
+    return create(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a context method called inside a Python f-string
+== + method
+== routes.py
+def go(ctx):
+    return f"key {ctx.keys.make(512)}"
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== getattr with a literal name on a context attribute
+== + method
+== routes.py
+def go(ctx):
+    return getattr(ctx.keys, "make")(512)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a method passed as a keyword to a class and called
+== + method
+== routes.py
+class Job:
+    def __init__(self, create):
+        self.create = create
+
+
+def go(ctx):
+    return Job(create=ctx.keys.make).create(512)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== parameters, locals and loop variables hide the imported name
+== + function
+== a.py
+from keys import make
+
+
+def go(make):
+    make(1024)
+
+
+def go2():
+    make = lambda n: n
+    make(768)
+
+
+def go3():
+    for make in (print,):
+        make(512)
+
+
+def go4():
+    return [make(256) for make in (print,)]
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a class attribute overridden by a subclass in another file
+== + function
+== a.py
+from keys import make
+
+
+class A:
+    BITS = 2048
+
+    def go(self):
+        make(self.BITS)
+== b.py
+from a import A
+
+
+class B(A):
+    BITS = 1024
+
+
+B().go()
+-> keys.py:5 RSA
+-> keys.py:5 RSA 2048 <- a.py:8
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a module constant reassigned from another file
+== + function
+== a.py
+from keys import make
+
+BITS = 2048
+
+
+def go():
+    make(BITS)
+== b.py
+import a
+
+a.BITS = 1024
+a.go()
+-> keys.py:5 RSA
+-> keys.py:5 RSA 2048 <- a.py:7
+-> keys.py:5 RSA 4096 <- good.py:3
+
+=== a default of None falls back to a constant changed elsewhere
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+BITS = 2048
+
+
+def make(bits=None):
+    return rsa.generate_private_key(65537, bits or BITS)
+== a.py
+import keys
+
+keys.make()
+== b.py
+import keys
+
+keys.BITS = 1024
+-> keys.py:7 RSA
+-> keys.py:7 RSA 2048 <- a.py:3
+
+=== a nested class instance reached as a class attribute
+== shop.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+
+class Shop:
+    class Keys:
+        def make(self, bits):
+            return rsa.generate_private_key(65537, bits)
+
+    keys = Keys()
+== good.py
+from shop import Shop
+
+Shop.Keys().make(4096)
+== a.py
+from shop import Shop
+
+Shop.keys.make(1024)
+-> shop.py:7 RSA
+-> shop.py:7 RSA 4096 <- good.py:3
+
+=== an imported class aliased inside another class body
+== + method
+== app.py
+from keys import KeyService
+
+
+class App:
+    Service = KeyService
+    keys = Service()
+
+    def go(self):
+        self.keys.make(1024)
+-> keys.py:6 RSA
+-> keys.py:6 RSA 4096 <- good.py:3
+
+=== a local lambda hides the imported function
+== + function
+== a.py
+from keys import make
+
+
+def test_mode():
+    make = lambda bits: b"fixed"
+    return make(512)
+-> keys.py:5 RSA
+-> keys.py:5 RSA 4096 <- good.py:3

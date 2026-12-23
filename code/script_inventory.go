@@ -5,6 +5,8 @@ package code
 import (
 	"bytes"
 	"context"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -335,6 +337,8 @@ func (s *boundSource) tokenMethod(call sourceCall) string {
 	}
 }
 
+var cipherSize = regexp.MustCompile(`128|192|256`)
+
 // cipherNamed reads the name of a cipher in OpenSSL, such as aes-256-gcm.
 func cipherNamed(name string, plain bool) []sourceRule {
 	name = strings.ToLower(name)
@@ -345,6 +349,9 @@ func cipherNamed(name string, plain bool) []sourceRule {
 		}
 		for part := range strings.SplitSeq(rest, "-") {
 			rule = rule.modeOf(part) // AES-256-CBC, id-aes128-CCM or AES-128-CCM-8
+		}
+		if size := cipherSize.FindString(name); size != "" && rule.bits == 0 && (rule.algorithm == "AES" || rule.algorithm == "Camellia" || rule.algorithm == "ARIA") {
+			rule.bits, _ = strconv.Atoi(size)
 		}
 		return []sourceRule{rule}
 	}

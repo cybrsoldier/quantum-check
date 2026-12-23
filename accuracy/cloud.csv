@@ -108,13 +108,13 @@ javascript/patientRecords.mjs,14,call,ECC P-256,right,ECC 256 P-256
 javascript/patientRecords.mjs,15,call,RSA,right,RSA
 javascript/patientRecords.mjs,29,call,RSA,place,?
 javascript/patientRecords.mjs,30,call,RSA,missed,
-javascript/patientRecords.mjs,34,call,AES 256;GCM,right,AES gcm
-javascript/patientRecords.mjs,35,step,AES 256;GCM,right,AES gcm
+javascript/patientRecords.mjs,34,call,AES 256;GCM,right,AES 256 gcm
+javascript/patientRecords.mjs,35,step,AES 256;GCM,right,AES 256 gcm
 javascript/patientRecords.mjs,37,step,RSA OAEP;SHA-256,right,RSA
 javascript/patientRecords.mjs,42,call,RSA,missed,
 javascript/patientRecords.mjs,43,step,RSA OAEP;SHA-256,right,RSA
-javascript/patientRecords.mjs,44,call,AES 256;GCM,right,AES gcm
-javascript/patientRecords.mjs,46,step,AES 256;GCM,right,AES gcm
+javascript/patientRecords.mjs,44,call,AES 256;GCM,right,AES 256 gcm
+javascript/patientRecords.mjs,46,step,AES 256;GCM,right,AES 256 gcm
 javascript/patientRecords.mjs,50,call,RSA,missed,
 javascript/patientRecords.mjs,51,step,RSA OAEP;SHA-1,right,RSA
 javascript/patientRecords.mjs,59,call,ECC P-256,missed,

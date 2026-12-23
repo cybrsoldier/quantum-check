@@ -1,0 +1,281 @@
+=== ways to change a parameter
+== Keys.cs
+using System.Security.Cryptography;
+namespace Acme;
+public static class Keys {
+  public static RSA Make(int bytes) {
+    bytes *= 8;
+    return RSA.Create(bytes);
+  }
+  public static RSA Make2(int bits, List<int> r) {
+    r.ForEach(x => { bits = 4096; });
+    return RSA.Create(bits);
+  }
+  public static RSA Make3(int bits) {
+    bits <<= 1;
+    return RSA.Create(bits);
+  }
+}
+== App.cs
+using Acme;
+namespace App;
+class P { static void Main() { Keys.Make(256); Keys.Make2(1024, null);
+  Keys.Make3(1024); } }
+-> Keys.cs:6 RSA <- App.cs:3
+-> Keys.cs:10 RSA <- App.cs:3
+-> Keys.cs:14 RSA <- App.cs:4
+
+=== options that change
+== Keys.cs
+using System.Security.Cryptography;
+namespace Acme;
+public class KeyOptions { public int Bits { get; set; } }
+public static class Keys {
+  public static RSA Make(KeyOptions options) {
+    if (options.Bits < 2048) { options.Bits = 4096; }
+    return RSA.Create(options.Bits);
+  }
+}
+== App.cs
+using Acme;
+class P { static void Main() { Keys.Make(new KeyOptions { Bits = 1024 }); } }
+-> Keys.cs:7 RSA <- App.cs:2
+
+=== a method of the parent class
+== Base.cs
+using System.Security.Cryptography;
+namespace Acme;
+public class Base {
+  public HashAlgorithm Get(string alg, bool x) { return HashAlgorithm.Create(alg); }
+}
+public class Derived : Base {
+  public HashAlgorithm Get(string alg) { return HashAlgorithm.Create(alg); }
+}
+== App.cs
+using Acme;
+class P { static void Main() { var d = new Derived(); d.Get("SHA256"); d.Get("MD5", true); } }
+-> Base.cs:4 MD5 <- App.cs:2
+-> Base.cs:7 SHA-256 <- App.cs:2
+
+=== the number of arguments says which method it is
+== Base.cs
+using System.Security.Cryptography;
+namespace Acme;
+public class KeyFactory {
+  public virtual RSA Create(int bits, string label) { return RSA.Create(bits); }
+}
+public class HsmKeyFactory : KeyFactory {
+  public RSA Create(int slot) { return RSA.Create(slot); }
+}
+== App.cs
+using Acme;
+class P { void Go() {
+  var f = new HsmKeyFactory();
+  f.Create(1024, "legacy");
+  f.Create(3072);
+} }
+-> Base.cs:4 RSA 1024 <- App.cs:4
+-> Base.cs:7 RSA 3072 <- App.cs:5
+
+=== two interfaces with one name
+== A.cs
+namespace A;
+public interface IHasher { byte[] Hash(string alg, byte[] d); }
+public class User { private readonly IHasher _h; public User(IHasher h) { _h = h; }
+  public void Go() { _h.Hash("MD5", null); } }
+== B.cs
+using System.Security.Cryptography;
+namespace B;
+public interface IHasher { byte[] Hash(string alg, byte[] d); }
+public class NetHasher : IHasher {
+  public byte[] Hash(string alg, byte[] d) { return HashAlgorithm.Create(alg).ComputeHash(d); }
+}
+public class Uses { void Go(NetHasher n) { n.Hash("SHA256", null); } }
+-> B.cs:5 ?
+-> B.cs:5 SHA-256 <- B.cs:7
+
+=== an interface that another one extends
+== B.cs
+using System.Security.Cryptography;
+namespace B;
+public interface IHasher { byte[] Hash(string alg, byte[] d); }
+public interface IFastHasher : IHasher { }
+public class NetHasher : IHasher {
+  public byte[] Hash(string alg, byte[] d) { return HashAlgorithm.Create(alg).ComputeHash(d); }
+}
+public class FastHasher : IFastHasher {
+  public byte[] Hash(string alg, byte[] d) { return Native.Run(alg, d); }
+}
+== App.cs
+using B;
+class P { void Go(IHasher h) { h.Hash("MD5", null); } }
+-> B.cs:6 ?
+
+=== the default value of an interface
+== B.cs
+using System.Security.Cryptography;
+namespace B;
+public interface IHasher { HashAlgorithm Get(string alg = "SHA256"); }
+public class NetHasher : IHasher {
+  public HashAlgorithm Get(string alg = "MD5") { return HashAlgorithm.Create(alg); }
+}
+== App.cs
+using B;
+class P { void Go(IHasher h) { h.Get(); } }
+-> B.cs:5 ? <- App.cs:2
+
+=== a class in two files
+== A.cs
+using System.Security.Cryptography;
+namespace B;
+public partial class Digest {
+  private string _alg;
+  public Digest(string alg) { _alg = alg; }
+  public HashAlgorithm Get() { return HashAlgorithm.Create(_alg); }
+}
+== A2.cs
+namespace B;
+public partial class Digest {
+  public void Upgrade() { _alg = "SHA512"; }
+}
+== App.cs
+using B;
+class P { void Go() { var d = new Digest("MD5"); d.Upgrade(); d.Get(); } }
+-> A.cs:6 ? <- App.cs:2
+
+=== a method that is called on its first argument
+== K.cs
+using System.Security.Cryptography;
+namespace B;
+public static class Ext {
+  public static byte[] Digest(this byte[] data, string alg = "SHA256") { return HashAlgorithm.Create(alg).ComputeHash(data); }
+}
+== App.cs
+using B;
+class P { void Go(byte[] d) { d.Digest("MD5"); Ext.Digest(d, "SHA1"); d.Digest();
+ Ext.Digest(d); } }
+-> K.cs:4 ?
+-> K.cs:4 SHA-1 <- App.cs:2
+-> K.cs:4 SHA-256 <- App.cs:3
+
+=== a table that changes
+== K.cs
+using System.Security.Cryptography;
+namespace B;
+public class K {
+  static readonly Dictionary<string, string> Map = new() { ["weak"] = "MD5", ["good"] = "SHA256" };
+  static K() { Map["weak"] = "SHA512"; }
+  public static void B(string level) { HashAlgorithm.Create(Map[level]); }
+}
+== App.cs
+using B;
+class P { void Go() { K.B("weak"); } }
+-> K.cs:6 ? <- App.cs:2
+
+=== two services with the same names
+== src/A/ISigner.cs
+namespace A.Security { public interface ISigner { byte[] Sign(string alg, byte[] d); } }
+== src/A/Signer.cs
+using System.Security.Cryptography;
+namespace A.Security { public class Signer : ISigner {
+  public byte[] Sign(string alg, byte[] d) { return HashAlgorithm.Create(alg).ComputeHash(d); } } }
+== src/A/Use.cs
+using A.Security;
+namespace A.Web { class C { private readonly ISigner s; void Go() { s.Sign("SHA256", null); } } }
+== src/B/ISigner.cs
+namespace B.Security { public interface ISigner { byte[] Sign(string alg, byte[] d); } }
+== src/B/Signer.cs
+namespace B.Security { public class RemoteSigner : B.Security.Base.SignerBase { } }
+namespace B.Security.Base { public abstract class SignerBase : ISigner { public byte[] Sign(string alg, byte[] d) => null; } }
+== src/B/Use.cs
+using B.Security;
+namespace B.Web { class C { private readonly ISigner s; void Go() { s.Sign("MD5", null); } } }
+== src/C/Use.cs
+using Vendor.Security;
+namespace C.Web { class C { private readonly ISigner s; void Go() { s.Sign("SHA1", null); } } }
+-> src/A/Signer.cs:3 SHA-256 <- src/A/Use.cs:2
+
+=== an interface without its class
+== src/A/Signer.cs
+using System.Security.Cryptography;
+namespace A.Security { public interface ISigner { byte[] Sign(string alg, byte[] d); }
+public class Signer : ISigner {
+  public byte[] Sign(string alg, byte[] d) { return HashAlgorithm.Create(alg).ComputeHash(d); } } }
+== src/B/ISigner.cs
+namespace B.Security { public interface ISigner { byte[] Sign(string alg, byte[] d); } }
+== src/B/Use.cs
+using B.Security;
+namespace B.Web { class C { private readonly ISigner s; void Go() { s.Sign("MD5", null); } } }
+-> src/A/Signer.cs:4 ?
+
+=== functions that call themselves
+== K.cs
+using System.Security.Cryptography;
+namespace Acme;
+public static class K {
+  public static RSA A(int bits, int n) { if (n > 0) return A(4096, n - 1); return RSA.Create(bits); }
+  public static RSA B(int bits, int n) { if (n > 0) return C(bits, n - 1); return RSA.Create(bits); }
+  public static RSA C(int bits, int n) { return B(bits, n); }
+  public static RSA S1(int bits) => RSA.Create(bits);
+  public static RSA S2(int bits) => S1(bits);
+  public static RSA S3(int bits) => S2(bits);
+  public static RSA S4(int bits) => S3(bits);
+  public static RSA S5(int bits) => S4(bits);
+  public static RSA S6(int bits) => S5(bits);
+  public static RSA S7(int bits) => S6(bits);
+  public static RSA S8(int bits) => S7(bits);
+}
+== App.cs
+using Acme;
+class P { void Go() {
+  K.A(1024, 2);
+  K.B(2048, 2);
+  K.C(3072, 2);
+  K.S6(1024);
+  K.S7(512);
+  K.S8(4096);
+  K.S1(8192);
+} }
+-> K.cs:4 RSA 1024 <- App.cs:3
+-> K.cs:4 RSA 4096 <- K.cs:4
+-> K.cs:5 RSA 2048 <- App.cs:4
+-> K.cs:5 RSA 3072 <- App.cs:5
+-> K.cs:7 RSA <- K.cs:8
+-> K.cs:7 RSA 1024 <- App.cs:6
+-> K.cs:7 RSA 8192 <- App.cs:9
+
+=== a field that a child class sets
+== H.cs
+using System.Security.Cryptography;
+namespace Acme;
+public class Hasher {
+  protected string _alg;
+  public Hasher(string alg) { _alg = alg; }
+  public HashAlgorithm Get() { return HashAlgorithm.Create(_alg); }
+}
+== S.cs
+namespace Acme;
+public class Strong : Hasher { public Strong() : base("MD5") { _alg = "SHA512"; } }
+== App.cs
+using Acme;
+class P { void Go() { new Strong().Get(); } }
+-> H.cs:6 ? <- App.cs:2
+
+=== a record that checks its value
+== H.cs
+using System.Security.Cryptography;
+namespace Acme;
+public record KeySpec(int Bits) {
+  public int Bits { get; init; } = Math.Max(Bits, 2048);
+  public RSA Make() => RSA.Create(Bits);
+}
+public class Spec2(int bits) {
+  public int Bits { get; } = Math.Max(bits, 2048);
+  public RSA Make() => RSA.Create(Bits);
+}
+== App.cs
+using Acme;
+class P { void Go() { new KeySpec(1024).Make();
+  new Spec2(1024).Make(); } }
+-> H.cs:5 RSA <- App.cs:2
+-> H.cs:9 RSA <- App.cs:3

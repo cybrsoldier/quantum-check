@@ -1,0 +1,132 @@
+file,line,kind,code,method,detail,note,callers
+kitefall/cmd/kitefall/main.go,28,outside,base64.StdEncoding.DecodeString(,,,encoding,
+kitefall/cmd/kitefall/main.go,43,call,ed25519.GenerateKey(,Ed25519,,,
+kitefall/cmd/kitefall/main.go,73,trap,lobby.Seal(),,,closes a lobby of the game,
+kitefall/cmd/kitefall/main.go,82,trap,match.Sign(,,,direction of the wind,
+kitefall/go.mod,6,library,github.com/golang-jwt/jwt/v5,JWT,,,
+kitefall/go.mod,8,library,golang.org/x/crypto,,,many methods,
+kitefall/internal/match/lobby.go,38,trap,Seal(),,,closes a lobby of the game,
+kitefall/internal/match/lobby.go,63,outside,jwt.SigningMethodEdDSA,,,name written as an argument for a helper,
+kitefall/internal/match/lobby.go,68,outside,fnv.New32a(),,,plain checksum,
+kitefall/internal/match/lobby.go,69,outside,h.Write(,,,plain checksum,
+kitefall/internal/match/lobby.go,70,outside,h.Sum32(),,,plain checksum,
+kitefall/internal/match/lobby.go,74,trap,func Sign(,,,direction of the wind,
+kitefall/internal/players/account.go,33,outside,rand.Read(,,,random number,
+kitefall/internal/players/account.go,37,outside,enc.EncodeToString(,,,encoding,
+kitefall/internal/players/account.go,53,outside,jwt.SigningMethodHS256,,,name written as an argument for a helper,
+kitefall/internal/players/account.go,58,outside,"""$2""",,,how a stored hash begins,
+kitefall/internal/players/account.go,63,call,bcrypt.CompareHashAndPassword(,bcrypt,,the cost is in the stored hash,kitefall/internal/players/account.go:43
+kitefall/internal/players/account.go,66,outside,DecodeString(first),,,encoding,
+kitefall/internal/players/account.go,70,outside,DecodeString(second),,,encoding,
+kitefall/internal/players/account.go,78,call,argon2.IDKey(,Argon2,id,"2 rounds, 19 MiB, 1 thread",kitefall/internal/players/account.go:37 kitefall/internal/players/account.go:74
+kitefall/internal/secure/box.go,36,call,aes.NewCipher(,AES,256;GCM,the caller leaves the size out,kitefall/cmd/kitefall/main.go:32
+kitefall/internal/secure/box.go,36,call,aes.NewCipher(,AES,128;GCM,,kitefall/cmd/kitefall/main.go:36
+kitefall/internal/secure/box.go,40,step,cipher.NewGCM(,AES,256;GCM,the caller leaves the size out,kitefall/cmd/kitefall/main.go:32
+kitefall/internal/secure/box.go,40,step,cipher.NewGCM(,AES,128;GCM,,kitefall/cmd/kitefall/main.go:36
+kitefall/internal/secure/box.go,50,outside,rand.Read(,,,random number,
+kitefall/internal/secure/box.go,53,step,b.aead.Seal(,AES,256;GCM,the caller leaves the size out,kitefall/cmd/kitefall/main.go:32
+kitefall/internal/secure/box.go,53,step,b.aead.Seal(,AES,128;GCM,,kitefall/cmd/kitefall/main.go:36
+kitefall/internal/secure/box.go,62,step,b.aead.Open(,AES,256;GCM,the caller leaves the size out,kitefall/cmd/kitefall/main.go:32
+kitefall/internal/secure/box.go,62,step,b.aead.Open(,AES,128;GCM,,kitefall/cmd/kitefall/main.go:36
+kitefall/internal/secure/box.go,67,call,hkdf.New(sha256.New,HKDF,SHA-256,callers choose only the length of the key,kitefall/internal/secure/box.go:32 kitefall/internal/secure/token.go:52
+kitefall/internal/secure/box_test.go,14,call,sha256.Sum256(,SHA-2,256,helper of the tests,kitefall/internal/secure/box_test.go:20 kitefall/internal/secure/box_test.go:36
+kitefall/internal/secure/box_test.go,41,outside,jwt.SigningMethodHS512,,,"name written as an argument for a helper, in a test",
+kitefall/internal/secure/token.go,22,call,jwt.NewWithClaims(,HMAC,SHA-256,login token,kitefall/internal/players/account.go:53
+kitefall/internal/secure/token.go,22,call,jwt.NewWithClaims(,Ed25519,,login token,kitefall/internal/match/lobby.go:63
+kitefall/internal/secure/token.go,31,step,token.SignedString(,HMAC,SHA-256,login token,kitefall/internal/players/account.go:53
+kitefall/internal/secure/token.go,31,step,token.SignedString(,Ed25519,,login token,kitefall/internal/match/lobby.go:63
+kitefall/internal/secure/token.go,41,call,jwt.ParseWithClaims(,HMAC,SHA-256,login token,kitefall/cmd/kitefall/main.go:58
+kitefall/internal/secure/token.go,43,name,"""HS256""",HMAC,SHA-256,list of allowed names,
+parcelpost/cmd/parcelpost/main.go,39,outside,elliptic.P256(),,,name written as an argument for a helper,
+parcelpost/cmd/parcelpost/main.go,40,outside,elliptic.P384(),,,name written as an argument for a helper,
+parcelpost/cmd/parcelpost/main.go,43,outside,sha256.New,,,name written as an argument for a helper,
+parcelpost/cmd/parcelpost/main.go,44,outside,sha1.New,,,name written as an argument for a helper,
+parcelpost/cmd/parcelpost/main.go,45,outside,sha256.New,,,name written as an argument for a helper,
+parcelpost/cmd/parcelpost/server.go,84,outside,"""md5""",,,name written as an argument for a helper,
+parcelpost/cmd/parcelpost/server.go,85,name,Content-MD5,MD5,,name of a header,
+parcelpost/go.mod,5,trap,github.com/go-chi/chi/v5,,,library for web addresses,
+parcelpost/internal/digest/digest.go,16,call,sha256.New(),SHA-2,256,,parcelpost/cmd/parcelpost/main.go:69
+parcelpost/internal/digest/digest.go,17,step,"io.Copy(h, r)",SHA-2,256,feeds the hash made above,parcelpost/cmd/parcelpost/main.go:69
+parcelpost/internal/digest/digest.go,20,step,h.Sum(nil),SHA-2,256,,parcelpost/cmd/parcelpost/main.go:69
+parcelpost/internal/digest/digest.go,25,call,sha256.Sum256(data),SHA-2,256,,parcelpost/cmd/parcelpost/server.go:74 parcelpost/cmd/parcelpost/server.go:87
+parcelpost/internal/digest/digest.go,26,outside,hex.EncodeToString(sum[:]),,,encoding,
+parcelpost/internal/digest/digest.go,34,name,"case ""md5""",MD5,,,
+parcelpost/internal/digest/digest.go,35,call,md5.New(),MD5,,,parcelpost/cmd/parcelpost/server.go:84
+parcelpost/internal/digest/digest.go,36,name,"case ""sha1""",SHA-1,,,
+parcelpost/internal/digest/digest.go,37,call,sha1.New(),SHA-1,,no caller chooses it,
+parcelpost/internal/digest/digest.go,38,name,"case ""sha256""",SHA-2,256,,
+parcelpost/internal/digest/digest.go,39,call,sha256.New(),SHA-2,256,no caller chooses it,
+parcelpost/internal/digest/digest.go,43,step,h.Write(data),MD5,,the only method that a caller chooses,parcelpost/cmd/parcelpost/server.go:84
+parcelpost/internal/digest/digest.go,44,step,h.Sum(nil),MD5,,the only method that a caller chooses,parcelpost/cmd/parcelpost/server.go:84
+parcelpost/internal/keys/keys.go,24,call,ecdsa.GenerateKey(,ECC,P-256,,parcelpost/cmd/parcelpost/main.go:39
+parcelpost/internal/keys/keys.go,24,call,ecdsa.GenerateKey(,ECC,P-384,,parcelpost/cmd/parcelpost/main.go:40
+parcelpost/internal/keys/keys.go,33,call,rsa.GenerateKey(,RSA,2048,,parcelpost/cmd/parcelpost/main.go:77
+parcelpost/internal/keys/keys.go,33,call,rsa.GenerateKey(,RSA,3072,zero stands for the default,parcelpost/cmd/parcelpost/main.go:82
+parcelpost/internal/keys/keys.go,33,call,rsa.GenerateKey(,RSA,,size from the environment,parcelpost/cmd/parcelpost/main.go:80
+parcelpost/internal/keys/keys.go,38,outside,x509.MarshalPKCS8PrivateKey(,,,encoding,
+parcelpost/internal/keys/keys.go,42,outside,"pem.Block{Type: ""PRIVATE KEY""",,,encoding,
+parcelpost/internal/keys/keys.go,43,outside,pem.EncodeToMemory(,,,encoding,
+parcelpost/internal/keys/keys.go,52,outside,pem.Decode(,,,encoding,
+parcelpost/internal/keys/keys.go,56,call,x509.ParsePKIXPublicKey(,RSA,,only an RSA key passes the check below; the size is in the file,parcelpost/cmd/parcelpost/server.go:59
+parcelpost/internal/keys/keys.go,60,name,parsed.(*rsa.PublicKey),RSA,,check of the type,
+parcelpost/internal/label/label.go,45,call,sha256.Sum256(,SHA-2,256,,parcelpost/cmd/parcelpost/server.go:46
+parcelpost/internal/label/label.go,46,call,ecdsa.SignASN1(,ECC,P-256;SHA-256,,parcelpost/cmd/parcelpost/main.go:39
+parcelpost/internal/label/label.go,46,call,ecdsa.SignASN1(,ECC,P-384;SHA-256,,parcelpost/cmd/parcelpost/main.go:40
+parcelpost/internal/label/label.go,50,outside,base64.RawURLEncoding.EncodeToString(,,,encoding,
+parcelpost/internal/label/label.go,55,call,sha256.Sum256(,SHA-2,256,,parcelpost/cmd/parcelpost/server.go:57
+parcelpost/internal/label/label.go,56,call,ecdsa.VerifyASN1(,ECC,P-256;SHA-256,,parcelpost/cmd/parcelpost/main.go:39
+parcelpost/internal/label/label.go,56,call,ecdsa.VerifyASN1(,ECC,P-384;SHA-256,,parcelpost/cmd/parcelpost/main.go:40
+parcelpost/internal/label/label.go,61,call,sha256.Sum256(,SHA-2,256,,parcelpost/cmd/parcelpost/server.go:60
+parcelpost/internal/label/label.go,62,call,rsa.VerifyPKCS1v15(,RSA,SHA-256;PKCS1v15,the size is in the file of the carrier,parcelpost/cmd/parcelpost/server.go:60
+parcelpost/internal/webhook/webhook.go,43,outside,hex.DecodeString(,,,encoding,
+parcelpost/internal/webhook/webhook.go,47,call,hmac.New(,HMAC,SHA-256,,parcelpost/cmd/parcelpost/main.go:43 parcelpost/cmd/parcelpost/main.go:45
+parcelpost/internal/webhook/webhook.go,47,call,hmac.New(,HMAC,SHA-1,,parcelpost/cmd/parcelpost/main.go:44
+parcelpost/internal/webhook/webhook.go,48,step,mac.Write(,HMAC,SHA-256,,parcelpost/cmd/parcelpost/main.go:43 parcelpost/cmd/parcelpost/main.go:45
+parcelpost/internal/webhook/webhook.go,48,step,mac.Write(,HMAC,SHA-1,,parcelpost/cmd/parcelpost/main.go:44
+parcelpost/internal/webhook/webhook.go,49,step,mac.Sum(nil),HMAC,SHA-256,,parcelpost/cmd/parcelpost/main.go:43 parcelpost/cmd/parcelpost/main.go:45
+parcelpost/internal/webhook/webhook.go,49,step,mac.Sum(nil),HMAC,SHA-1,,parcelpost/cmd/parcelpost/main.go:44
+schoolgate/cmd/schoolgate/main.go,25,outside,seal.AESGCM,,,name written as an argument for a helper,
+schoolgate/cmd/schoolgate/main.go,26,outside,seal.XChaCha,,,name written as an argument for a helper,
+schoolgate/cmd/schoolgate/main.go,63,outside,tls.VersionTLS12,,,name written as an argument for a helper,
+schoolgate/cmd/schoolgate/main.go,64,outside,doors.ListenAndServeTLS(,,,starts the server; the settings have the answers,
+schoolgate/cmd/schoolgate/main.go,66,outside,tls.VersionTLS13,,,name written as an argument for a helper,
+schoolgate/cmd/schoolgate/main.go,67,outside,web.ListenAndServeTLS(,,,starts the server; the settings have the answers,
+schoolgate/cmd/schoolgate/main.go,71,outside,hex.DecodeString(,,,encoding,
+schoolgate/cmd/schoolgate/main.go,80,outside,hex.EncodeToString(,,,encoding,
+schoolgate/go.mod,5,library,golang.org/x/crypto,,,many methods,
+schoolgate/internal/accounts/derive.go,34,outside,sha256.New,,,default that the call below gets,
+schoolgate/internal/accounts/derive.go,38,call,pbkdf2.Key(,PBKDF2,SHA-256,default hash; 600000 rounds,schoolgate/internal/accounts/derive.go:43
+schoolgate/internal/accounts/derive.go,38,call,pbkdf2.Key(,PBKDF2,SHA-512,210000 rounds,schoolgate/internal/accounts/derive.go:48
+schoolgate/internal/accounts/derive.go,38,call,pbkdf2.Key(,PBKDF2,SHA-1,10000 rounds,schoolgate/internal/store/documents.go:51
+schoolgate/internal/accounts/derive.go,48,outside,sha512.New,,,name written as an argument for a helper,
+schoolgate/internal/reports/card.go,41,call,ed25519.NewKeyFromSeed(,Ed25519,,,schoolgate/cmd/schoolgate/main.go:21
+schoolgate/internal/reports/card.go,51,call,ed25519.Sign(,Ed25519,,,schoolgate/cmd/schoolgate/main.go:50
+schoolgate/internal/reports/card.go,56,call,ed25519.Verify(,Ed25519,,nobody calls this function,
+schoolgate/internal/seal/seal.go,18,outside,"""aes-256-gcm""",,,constant,
+schoolgate/internal/seal/seal.go,19,outside,"""xchacha20-poly1305""",,,constant,
+schoolgate/internal/seal/seal.go,39,name,case AESGCM,AES,256;GCM,,
+schoolgate/internal/seal/seal.go,40,call,aes.NewCipher(,AES,256;GCM,,schoolgate/cmd/schoolgate/main.go:25
+schoolgate/internal/seal/seal.go,44,step,cipher.NewGCM(,AES,256;GCM,,schoolgate/cmd/schoolgate/main.go:25
+schoolgate/internal/seal/seal.go,46,name,case XChaCha,ChaCha20,Poly1305,,
+schoolgate/internal/seal/seal.go,47,call,chacha20poly1305.NewX(,ChaCha20,Poly1305,with the long nonce,schoolgate/cmd/schoolgate/main.go:26
+schoolgate/internal/seal/seal.go,60,outside,rand.Read(,,,random number,
+schoolgate/internal/seal/seal.go,63,step,s.aead.Seal(,AES,256;GCM,,schoolgate/cmd/schoolgate/main.go:25
+schoolgate/internal/seal/seal.go,63,step,s.aead.Seal(,ChaCha20,Poly1305,,schoolgate/cmd/schoolgate/main.go:26
+schoolgate/internal/seal/seal.go,72,step,s.aead.Open(,AES,256;GCM,,schoolgate/cmd/schoolgate/main.go:25
+schoolgate/internal/seal/seal.go,72,step,s.aead.Open(,ChaCha20,Poly1305,,schoolgate/cmd/schoolgate/main.go:26
+schoolgate/internal/store/documents.go,51,outside,sha1.New,,,name written as an argument for a helper,
+schoolgate/internal/transport/transport.go,21,outside,&tls.Config{,,,only holds settings,
+schoolgate/internal/transport/transport.go,22,setting,MinVersion:       lowest,TLS,1.2,,schoolgate/cmd/schoolgate/main.go:63
+schoolgate/internal/transport/transport.go,22,setting,MinVersion:       lowest,TLS,1.3,,schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,23,setting,tls.X25519MLKEM768,ML-KEM,768,,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,23,setting,tls.X25519,X25519,,alone and together with ML-KEM,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,23,setting,tls.CurveP256,ECC,P-256,,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,25,setting,tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,ECC,,ECDHE and ECDSA,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,25,setting,tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,AES,256;GCM,,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,25,setting,tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,SHA-2,384,,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,26,setting,tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,ECC,,ECDHE and ECDSA,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,26,setting,tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,ChaCha20,Poly1305,,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,26,setting,tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,SHA-2,256,,schoolgate/cmd/schoolgate/main.go:63 schoolgate/cmd/schoolgate/main.go:66
+schoolgate/internal/transport/transport.go,39,outside,x509.NewCertPool(),,,empty list of certificates,
+schoolgate/internal/transport/transport.go,40,outside,AppendCertsFromPEM(,,,reads certificates from a file,
+schoolgate/internal/transport/transport.go,46,setting,MinVersion: tls.VersionTLS13,TLS,1.3,nobody calls this function,

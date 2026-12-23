@@ -208,6 +208,17 @@ func componentFor(observation engine.Observation) (component, bool) {
 	if observation.Through != "" {
 		common = append(common, detail("through", observation.Through))
 	}
+	if len(observation.Callers) != 0 {
+		var callers []string
+		for _, caller := range observation.Callers {
+			callers = append(callers, caller.Locator+":"+strconv.Itoa(caller.Line))
+		}
+		// One entry, because readers can refuse a name that is there twice.
+		common = append(common, detail("callers", strings.Join(callers, ",")))
+	}
+	if observation.MoreCallers != 0 {
+		common = append(common, detail("moreCallers", strconv.Itoa(observation.MoreCallers)))
+	}
 	if observation.RuleSource != "" {
 		common = append(common, detail("ruleSource", observation.RuleSource))
 	}

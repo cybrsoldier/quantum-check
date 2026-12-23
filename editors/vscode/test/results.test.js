@@ -23,6 +23,13 @@ test('exit codes 0, 1 and 2 are results and others are not', () => {
   for (const text of ['', 'text', 'null', '{}', '{"observations":{}}']) assert.match(outcome(null, text, '').problem, /no JSON report/);
 });
 
+test('the callers of a function come with their places', () => {
+  const callers = [{ locator: 'app/web.py', line: 9 }, { locator: 'file-0123456789abcdef', line: 1 }, { locator: '../../etc/x', line: 1 }, { locator: 'b.py' }, null, 'x'];
+  const [one, two] = findings({ observations: [risk({ callers }), risk({ callers: 'x' })] }, '/w', false, path.posix).files.get('/w/a.py');
+  assert.deepEqual(one.callers, [{ file: '/w/app/web.py', line: 8 }]);
+  assert.deepEqual(two.callers, []);
+});
+
 test('only what counts is shown', () => {
   const report = {
     observations: [risk(), risk({ ignored: true }), risk({ context: 'test' }), risk({ kind: 'NAMED' }), { ...risk(), result: 'unknown' }, { ...risk(), kind: 'INVENTORY', result: 'unknown' },

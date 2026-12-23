@@ -25,6 +25,7 @@ type answer struct {
 	File                             string
 	Line                             int
 	Kind, Code, Method, Detail, Note string
+	Callers                          string // The calls of the function around it, as path:line, with spaces between them.
 }
 
 // These kinds are counted. The others are trap, which has nothing to find, and
@@ -43,6 +44,8 @@ type report struct {
 	Line   int
 	Name   string // Empty when the tool says that a person has to look there.
 	Detail string // Size, curve, version and mode.
+
+	Callers string // As in an answer, when the tool lists them.
 }
 
 // These are the results of an answer.
@@ -56,7 +59,30 @@ type result struct {
 	answer
 	Result string
 	Said   string
-	Sized  bool // The size, curve or version is right too.
+	Sized  bool   // The size, curve or version is right too.
+	Called string // The callers that the tool lists.
+}
+
+// These are the results for the callers of an answer.
+const (
+	allCallers  = "all"
+	someCallers = "some"
+	noCallers   = "none"
+)
+
+// callers compares the callers that a tool lists with those of the answer.
+func (r result) callers() string {
+	want, got := strings.Fields(r.Callers), strings.Fields(r.Called)
+	slices.Sort(want)
+	switch {
+	case len(want) == 0 || r.Result != right:
+		return ""
+	case slices.Equal(want, got):
+		return allCallers
+	case slices.ContainsFunc(got, func(one string) bool { return slices.Contains(want, one) }):
+		return someCallers
+	}
+	return noCallers
 }
 
 // A mistake is a report that says something that is not so.
@@ -128,6 +154,9 @@ func judge(answers []answer, reports []report, neutral map[spot]bool) ([]result,
 		row := &results[number]
 		if value == right {
 			details[number] = words(details[number], one.Name, one.Detail)
+			called := append(strings.Fields(row.Called), strings.Fields(one.Callers)...)
+			slices.Sort(called)
+			row.Called = strings.Join(slices.Compact(called), " ")
 			row.Sized = row.sizedBy(details[number])
 		}
 		if row.Result != right {
@@ -325,6 +354,11 @@ func readAnswers(files fs.FS) ([]answer, error) {
 		}
 		for _, row := range rows {
 			row.File = path.Join(path.Dir(table), row.File)
+			callers := strings.Fields(row.Callers)
+			for i := range callers {
+				callers[i] = path.Join(path.Dir(table), callers[i])
+			}
+			row.Callers = strings.Join(callers, " ")
 			out = append(out, row)
 		}
 	}
@@ -338,7 +372,7 @@ func parseAnswers(input io.Reader) ([]answer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 || !slices.Equal(rows[0], columns) {
+	if len(rows) == 0 || !slices.Equal(rows[0], columns) && !slices.Equal(rows[0], append(slices.Clip(columns), "callers")) {
 		return nil, fmt.Errorf("the first line has to be %s", strings.Join(columns, ","))
 	}
 	var out []answer
@@ -347,7 +381,11 @@ func parseAnswers(input io.Reader) ([]answer, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, answer{row[0], line, row[2], row[3], row[4], row[5], row[6]})
+		one := answer{File: row[0], Line: line, Kind: row[2], Code: row[3], Method: row[4], Detail: row[5], Note: row[6]}
+		if len(row) > len(columns) {
+			one.Callers = row[len(columns)]
+		}
+		out = append(out, one)
 	}
 	return out, nil
 }
@@ -441,7 +479,7 @@ func readCBOM(input io.Reader, answers []answer) ([]report, left, error) {
 			case seen.Line == 0:
 				lost.noLine++
 			}
-			out = append(out, report{file, seen.Line, name, words(details...)})
+			out = append(out, report{File: file, Line: seen.Line, Name: name, Detail: words(details...)})
 		}
 	}
 	return out, lost, nil

@@ -247,7 +247,7 @@ func shareOf(run *engine.Run, credit bool) shared {
 			index[key] = at
 			groups[part] = append(groups[part], one)
 		}
-		places := []string{placeWords(item)}
+		places := []string{placeWords(item) + calledWords(item)}
 		if server {
 			places = item.OfferedNames
 		}

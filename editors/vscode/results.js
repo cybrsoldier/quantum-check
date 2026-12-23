@@ -69,6 +69,16 @@ function messageOf(item) {
   return text;
 }
 
+/** callersOf gives the calls of a function of the project that lead to a finding. */
+function callersOf(item, folder, paths) {
+  const list = Array.isArray(item.callers) ? item.callers : [];
+  return list.flatMap((one) => {
+    if (!one || !Number.isInteger(one.line) || one.line < 1 || /^file-[0-9a-f]{16}$/.test(one.locator)) return [];
+    const file = fileOf(folder, one.locator, paths);
+    return file ? [{ file, line: one.line - 1 }] : [];
+  });
+}
+
 /** findings gives what to show, by full file name, and how many have no place. */
 function findings(report, folder, showUnknown, paths = path) {
   const files = new Map();
@@ -88,6 +98,7 @@ function findings(report, folder, showUnknown, paths = path) {
       line: Number.isInteger(item.line) && item.line > 0 ? item.line - 1 : 0,
       risk,
       message: messageOf(item),
+      callers: callersOf(item, folder, paths),
       guide: typeof item.fix === 'string' && /^[a-z0-9-]+$/.test(item.fix) ? { name: item.fix, link: guides + item.fix + '.md' } : undefined,
     });
     shown++;

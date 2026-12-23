@@ -253,6 +253,72 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	if observation.ReplaceWith != "" {
 		fmt.Fprintf(output, "    Suggested replacement: %s\n", observation.ReplaceWith)
 	}
+	if called := calledFrom(observation, callerPlace); called != "" {
+		fmt.Fprintf(output, "    %s\n", called)
+	}
+}
+
+// shownCallers is how many calls a sentence names. The JSON report has them all.
+const shownCallers = 5
+
+func callerPlace(_ int, caller engine.Caller) string {
+	return fmt.Sprintf("%s:%d", caller.Locator, caller.Line)
+}
+
+// calledFrom says which calls of a function of the project lead to a finding
+// in it: "Called from a.py:3, b.py:9 and 4 more places". When these calls give
+// the size, it names it: "With 1024 bits when called from a.py:3".
+func calledFrom(item engine.Observation, place func(int, engine.Caller) string) string {
+	if len(item.Callers) == 0 {
+		return ""
+	}
+	shown := item.Callers[:min(shownCallers, len(item.Callers))]
+	var words []string
+	for i, caller := range shown {
+		words = append(words, place(i, caller))
+	}
+	switch more := len(item.Callers) - len(shown) + item.MoreCallers; {
+	case more == 1:
+		words = append(words, "1 more place")
+	case more > 1:
+		words = append(words, fmt.Sprintf("%d more places", more))
+	}
+	begin := "Called from "
+	if size := givenSize(item); size != "" {
+		begin = "With " + size + " when called from "
+	}
+	last := len(words) - 1
+	if last == 0 {
+		return begin + words[0]
+	}
+	return begin + strings.Join(words[:last], ", ") + " and " + words[last]
+}
+
+// calledWords is the same for a list of places: " (called from a.py:3)".
+func calledWords(item engine.Observation) string {
+	words := calledFrom(item, callerPlace)
+	if words == "" {
+		return ""
+	}
+	return " (" + strings.ToLower(words[:1]) + words[1:] + ")"
+}
+
+// givenSize is the size, the curve or the version that the callers give.
+func givenSize(item engine.Observation) string {
+	switch {
+	case item.LineKey == "":
+		return ""
+	case item.Algorithm == "TLS" || item.Algorithm == "legacy TLS":
+		if version := item.ProtocolVersion; version != "" && version[0] >= '0' && version[0] <= '9' {
+			return "TLS " + version
+		}
+		return item.ProtocolVersion
+	case item.Parameter != "":
+		return item.Parameter
+	case item.Bits != 0:
+		return fmt.Sprintf("%d bits", item.Bits)
+	}
+	return ""
 }
 
 // ruleNote says that a finding is from the rules of somebody else.

@@ -68,7 +68,7 @@ func TestLaterStepsOfListedMethods(t *testing.T) {
 	script := "import crypto from 'node:crypto';\n"
 	checkBound(t, "a.ts", []boundCase{
 		{"AES", script + "const c = crypto.createCipheriv('aes-256-gcm', k, iv);\nc.update(d);\nc.final();\nconst t = c.getAuthTag();\n",
-			[]string{"2 AES encryption unknown", "3 AES encryption unknown", "4 AES encryption unknown", "5 AES encryption unknown"}},
+			[]string{"2 AES 256 encryption unknown", "3 AES 256 encryption unknown", "4 AES 256 encryption unknown", "5 AES 256 encryption unknown"}},
 		{"fields", script + "class A {\n  private readonly h = crypto.createHmac('sha256', K);\n  private s;\n  constructor() {\n    this.s = crypto.createSign('RSA-SHA256');\n  }\n  f(d) {\n    this.h.update(d);\n    return this.s.sign(k);\n  }\n}\n",
 			[]string{"6 RSA signature at_risk", "10 RSA signature at_risk", "3 HMAC-SHA-256 mac unknown", "9 HMAC-SHA-256 mac unknown"}},
 	})

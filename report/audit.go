@@ -153,12 +153,17 @@ func groupRefs(page *shared) map[int]string {
 	return refs
 }
 
-// placesByFile writes each file once, with its lines.
+// placesByFile writes each file once, with its lines. A finding with callers
+// has a place of its own.
 func placesByFile(run *engine.Run, items []int) []string {
-	var files []string
+	var files, called []string
 	lines := map[string][]int{}
 	for _, number := range items {
 		item := run.Observations[number]
+		if words := calledWords(item); words != "" {
+			called = append(called, placeWords(item)+words)
+			continue
+		}
 		if _, known := lines[item.Locator]; !known {
 			files = append(files, item.Locator)
 			lines[item.Locator] = []int{}
@@ -177,7 +182,7 @@ func placesByFile(run *engine.Run, items []int) []string {
 			files[i] = file + ":" + strings.Join(words, ", ")
 		}
 	}
-	return files
+	return append(files, called...)
 }
 
 // refList names groups in the order of the report.
@@ -473,6 +478,10 @@ func safeCell(text string) string {
 	return text
 }
 
+// longestCell is how much text of callers one cell gets. Excel cuts a cell
+// after 32,767 characters.
+const longestCell = 32_000
+
 // FindingsCSV gives every entry of the result as a table, with the group, the
 // step and the rules that the audit report has for it.
 func FindingsCSV(run *engine.Run) ([]byte, error) {
@@ -486,7 +495,7 @@ func FindingsCSV(run *engine.Run) ([]byte, error) {
 	out.WriteString("\ufeff") // Without it Excel shows some letters wrong.
 	table := csv.NewWriter(&out)
 	rows := [][]string{{"id", "finding", "place", "line", "method", "parameter", "key_bits", "mode", "protocol_version", "names", "library", "library_version", "purpose", "result", "weak_today", "quantum_risk",
-		"counts", "why_it_does_not_count", "reason", "step", "suggested_replacement", "guide", "official_rules", "valid_until", "accepted_reason", "accepted_until", "new_since_baseline", "match_key"}}
+		"counts", "why_it_does_not_count", "reason", "step", "suggested_replacement", "guide", "official_rules", "valid_until", "accepted_reason", "accepted_until", "new_since_baseline", "match_key", "called_from"}}
 	yes := func(value bool) string {
 		if value {
 			return "yes"
@@ -521,9 +530,22 @@ func FindingsCSV(run *engine.Run) ([]byte, error) {
 		if item.New != nil {
 			added = yes(*item.New)
 		}
+		var callers []string
+		more, room := item.MoreCallers, longestCell
+		for i, caller := range item.Callers {
+			place := callerPlace(i, caller)
+			if room -= len(place) + 1; room < 0 {
+				more += len(item.Callers) - i
+				break
+			}
+			callers = append(callers, place)
+		}
+		if more != 0 {
+			callers = append(callers, fmt.Sprintf("and %d more", more))
+		}
 		row := []string{item.ID, refs[number], item.Locator, positive(item.Line), item.Algorithm, item.Parameter, positive(item.Bits), item.Mode, item.ProtocolVersion, strings.Join(item.OfferedNames, " "),
 			item.Package, item.Version, item.Purpose, item.Result, yes(slices.Contains(item.Risks, engine.WeakToday)), yes(slices.Contains(item.Risks, engine.Quantum)),
-			yes(auditCounts(run, item)), why, item.Reason, step, item.ReplaceWith, item.Fix, strings.Join(officialCodes(run, item), " "), item.NotAfter, item.IgnoreReason, item.IgnoreUntil, added, item.MatchKey}
+			yes(auditCounts(run, item)), why, item.Reason, step, item.ReplaceWith, item.Fix, strings.Join(officialCodes(run, item), " "), item.NotAfter, item.IgnoreReason, item.IgnoreUntil, added, item.MatchKey, strings.Join(callers, "\n")}
 		for i := range row {
 			row[i] = safeCell(row[i])
 		}

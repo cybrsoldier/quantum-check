@@ -1,0 +1,121 @@
+file,line,kind,code,method,detail,note,callers
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,26,outside,RandomNumberGenerator.GetBytes(,,,random number,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,27,outside,HashAlgorithmName.SHA512,,,name written as an argument for a helper,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,28,outside,Convert.ToBase64String(,,,encoding,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,34,outside,"""$2""",,,how a stored hash begins,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,36,call,BCrypt.Net.BCrypt.Verify(,bcrypt,,the cost is in the stored hash,ClinicDesk/src/ClinicDesk/Program.cs:44
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,40,outside,Convert.FromBase64String(parts[1]),,,encoding,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,41,outside,Convert.FromBase64String(parts[2]),,,encoding,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,43,outside,HashAlgorithmName.SHA1,,,name written as an argument for a helper,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,44,outside,HashAlgorithmName.SHA512,,,name written as an argument for a helper,
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,54,call,Rfc2898DeriveBytes.Pbkdf2(,PBKDF2,SHA-512,210000 rounds,ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs:27 ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs:44
+ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs,54,call,Rfc2898DeriveBytes.Pbkdf2(,PBKDF2,SHA-1,10000 rounds,ClinicDesk/src/ClinicDesk/Accounts/PasswordService.cs:43
+ClinicDesk/src/ClinicDesk/ClinicDesk.csproj,10,library,BCrypt.Net-Next,bcrypt,,,
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,14,call,IncrementalHash.CreateHash(,SHA-2,256,default of the helper,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:62
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,14,call,IncrementalHash.CreateHash(,MD5,,,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:59
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,14,call,IncrementalHash.CreateHash(,,,name from the settings,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:55
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,17,step,hash.AppendData(,SHA-2,256,default of the helper,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:62
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,17,step,hash.AppendData(,MD5,,,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:59
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,17,step,hash.AppendData(,,,name from the settings,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:55
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,20,step,hash.GetHashAndReset(),SHA-2,256,default of the helper,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:62
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,20,step,hash.GetHashAndReset(),MD5,,,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:59
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,20,step,hash.GetHashAndReset(),,,name from the settings,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:55
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,26,call,SHA256.HashDataAsync(,SHA-2,256,,ClinicDesk/src/ClinicDesk/Program.cs:36
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/Hashing.cs,27,outside,Convert.ToHexString(digest),,,encoding,
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,38,call,Aes.Create(),AES,256;CBC,the caller leaves the size out,ClinicDesk/src/ClinicDesk/Program.cs:12
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,38,call,Aes.Create(),AES,128;CBC,,ClinicDesk/src/ClinicDesk/Program.cs:14
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,39,outside,aes.Key = _key,,,gives the key to the object above,
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,40,step,aes.EncryptCbc(,AES,256;CBC,the caller leaves the size out,ClinicDesk/src/ClinicDesk/Program.cs:12
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,40,step,aes.EncryptCbc(,AES,128;CBC,,ClinicDesk/src/ClinicDesk/Program.cs:14
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,41,call,HMACSHA256.HashData(,HMAC,SHA-256,,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:39 ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:48
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,47,call,HMACSHA256.HashData(,HMAC,SHA-256,,ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:43 ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs:51
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,53,call,Aes.Create(),AES,256;CBC,the caller leaves the size out,ClinicDesk/src/ClinicDesk/Program.cs:12
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,53,call,Aes.Create(),AES,128;CBC,,ClinicDesk/src/ClinicDesk/Program.cs:14
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,54,outside,aes.Key = _key,,,gives the key to the object above,
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,55,step,aes.DecryptCbc(,AES,256;CBC,the caller leaves the size out,ClinicDesk/src/ClinicDesk/Program.cs:12
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,55,step,aes.DecryptCbc(,AES,128;CBC,,ClinicDesk/src/ClinicDesk/Program.cs:14
+ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,59,call,HKDF.DeriveKey(,HKDF,SHA-256,callers choose only the length of the key,ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs:32 ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs:33
+ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs,18,trap,GetHashCode() => HashCode.Combine(,,,number for a hash map,
+ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs,23,trap,string Description,,,,
+ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs,55,outside,new HashAlgorithmName(lab.Value.Checksum),,,argument for a helper; the name comes from the settings,
+ClinicDesk/src/ClinicDesk/Patients/PatientFiles.cs,59,outside,HashAlgorithmName.MD5,,,name written as an argument for a helper,
+ClinicDesk/src/ClinicDesk/Program.cs,7,outside,Convert.FromBase64String(,,,encoding,
+ClinicDesk/src/ClinicDesk/Program.cs,18,trap,new HashSet<string>(),,,list of letters,
+ClinicDesk/tests/ClinicDesk.Tests/ClinicDesk.Tests.csproj,10,trap,Microsoft.NET.Test.Sdk,,,library for tests,
+ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs,44,call,new Rfc2898DeriveBytes(,PBKDF2,SHA-1,helper of the tests; 10000 rounds,ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs:26
+ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs,45,step,stretch.GetBytes(32),PBKDF2,SHA-1,helper of the tests,ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs:26
+Northbank/Northbank.csproj,12,trap,Npgsql,,,library for a database,
+Northbank/Payments/PaymentService.cs,7,trap,string Description,,,,
+Northbank/Payments/PaymentService.cs,21,trap,int Sign(decimal amount),,,plus or minus of an amount,
+Northbank/Payments/PaymentService.cs,44,trap,Money.Sign(,,,plus or minus of an amount,
+Northbank/Program.cs,10,outside,Convert.FromBase64String(,,,encoding,
+Northbank/Program.cs,17,outside,ECCurve.NamedCurves.nistP256,,,name written as an argument for a helper,
+Northbank/Program.cs,17,outside,HashAlgorithmName.SHA256,,,name written as an argument for a helper,
+Northbank/Program.cs,20,outside,ECCurve.NamedCurves.nistP384,,,name written as an argument for a helper,
+Northbank/Program.cs,20,outside,HashAlgorithmName.SHA384,,,name written as an argument for a helper,
+Northbank/Security/FieldProtector.cs,31,outside,RandomNumberGenerator.Fill(,,,random number,
+Northbank/Security/FieldProtector.cs,33,call,new AesGcm(,AES,256;GCM,,Northbank/Payments/PaymentService.cs:52 Northbank/Payments/PaymentService.cs:53
+Northbank/Security/FieldProtector.cs,34,step,cipher.Encrypt(,AES,256;GCM,,Northbank/Payments/PaymentService.cs:52 Northbank/Payments/PaymentService.cs:53
+Northbank/Security/FieldProtector.cs,40,outside,Convert.ToBase64String(,,,encoding,
+Northbank/Security/FieldProtector.cs,45,outside,Convert.FromBase64String(,,,encoding,
+Northbank/Security/FieldProtector.cs,48,call,new AesGcm(,AES,256;GCM,,Northbank/Payments/PaymentService.cs:68
+Northbank/Security/FieldProtector.cs,49,step,cipher.Decrypt(,AES,256;GCM,,Northbank/Payments/PaymentService.cs:68
+Northbank/Security/KeyTools.cs,16,call,HKDF.DeriveKey(,HKDF,SHA-256,,Northbank/Security/FieldProtector.cs:23
+Northbank/Security/KeyTools.cs,22,call,SHA256.HashData(,SHA-2,256,,Northbank/Statements/StatementExporter.cs:39
+Northbank/Security/KeyTools.cs,23,outside,Convert.ToHexString(,,,encoding,
+Northbank/Security/KeyTools.cs,29,name,MLDsa.IsSupported,ML-DSA,,asks if the computer has the method,
+Northbank/Security/KeyTools.cs,34,call,MLDsa.GenerateKey(,ML-DSA,65,,Northbank/Statements/StatementExporter.cs:16
+Northbank/Security/StatementSigner.cs,24,call,ECDsa.Create(curve),ECC,P-256,,Northbank/Program.cs:17
+Northbank/Security/StatementSigner.cs,24,call,ECDsa.Create(curve),ECC,P-384,,Northbank/Program.cs:20
+Northbank/Security/StatementSigner.cs,30,step,_key.SignData(,ECC,P-256;SHA-256,,Northbank/Program.cs:17
+Northbank/Security/StatementSigner.cs,30,step,_key.SignData(,ECC,P-384;SHA-384,,Northbank/Program.cs:20
+Northbank/Security/StatementSigner.cs,39,step,_key.VerifyData(,ECC,P-256;SHA-256,,Northbank/Program.cs:17
+Northbank/Security/StatementSigner.cs,39,step,_key.VerifyData(,ECC,P-384;SHA-384,,Northbank/Program.cs:20
+Northbank/Statements/StatementExporter.cs,16,outside,MLDsaAlgorithm.MLDsa65,,,name written as an argument for a helper,
+Northbank/Statements/StatementExporter.cs,28,trap,Money.Sign(,,,plus or minus of an amount,
+Northbank/Statements/StatementExporter.cs,38,outside,Convert.ToBase64String(_signer,,,encoding,
+Northbank/Statements/StatementExporter.cs,40,step,_archive.SignData(,ML-DSA,65,,Northbank/Program.cs:34
+Northbank/Statements/StatementExporter.cs,47,outside,Convert.FromBase64String(statement.Signature),,,encoding,
+Northbank/Statements/StatementExporter.cs,48,step,_archive.VerifyData(,ML-DSA,65,,Northbank/Program.cs:36
+SeedShop/Auth/TokenService.cs,23,call,new SigningCredentials(,HMAC,SHA-256,login token,SeedShop/Program.cs:22
+SeedShop/Auth/TokenService.cs,23,call,new SigningCredentials(,RSA,2048;SHA-256,login token,SeedShop/Program.cs:26
+SeedShop/Auth/TokenService.cs,31,outside,new JwtSecurityToken(,,,"the content of the token, not signed yet",
+SeedShop/Auth/TokenService.cs,36,call,WriteToken(token),HMAC,SHA-256,login token,SeedShop/Program.cs:22
+SeedShop/Auth/TokenService.cs,36,call,WriteToken(token),RSA,2048;SHA-256,login token,SeedShop/Program.cs:26
+SeedShop/Auth/TokenService.cs,41,outside,new TokenValidationParameters,,,only holds settings,
+SeedShop/Auth/TokenService.cs,45,outside,IssuerSigningKey = ,,,gives the key to the settings,
+SeedShop/Auth/TokenService.cs,49,call,ValidateToken(token,HMAC,SHA-256,login token,SeedShop/Program.cs:22
+SeedShop/Auth/TokenService.cs,49,call,ValidateToken(token,RSA,2048;SHA-256,login token,SeedShop/Program.cs:26
+SeedShop/Orders/ReceiptService.cs,30,step,_key.SignData(,RSA,SHA-256;PSS,the size is in the file,SeedShop/Program.cs:54
+SeedShop/Orders/ReceiptService.cs,32,outside,HashAlgorithmName.SHA256,,,part of the signature above,
+SeedShop/Orders/ReceiptService.cs,33,outside,RSASignaturePadding.Pss,,,part of the signature above,
+SeedShop/Orders/ReceiptService.cs,34,outside,Convert.ToBase64String(,,,encoding,
+SeedShop/Payments/GatewayClient.cs,8,trap,string Description,,,,
+SeedShop/Payments/GatewayClient.cs,18,outside,Convert.FromBase64String(,,,encoding,
+SeedShop/Payments/GatewayClient.cs,24,outside,new SslClientAuthenticationOptions,,,only holds settings,
+SeedShop/Payments/GatewayClient.cs,26,setting,EnabledSslProtocols = protocols,TLS,1.3,,SeedShop/Program.cs:35
+SeedShop/Payments/GatewayClient.cs,26,setting,EnabledSslProtocols = protocols,TLS,1.2;1.3,,SeedShop/Program.cs:38
+SeedShop/Payments/GatewayClient.cs,30,outside,options.ClientCertificates = ,,,gives the certificate to the settings,
+SeedShop/Payments/GatewayClient.cs,35,outside,SslOptions = options,,,passes the settings on,
+SeedShop/Payments/GatewayClient.cs,47,outside,"""sha512""",,,name written as an argument for a helper,
+SeedShop/Payments/WebhookSignature.cs,14,call,HMACSHA256.HashData(,HMAC,SHA-256,,SeedShop/Payments/WebhookSignature.cs:30
+SeedShop/Payments/WebhookSignature.cs,15,call,HMACSHA512.HashData(,HMAC,SHA-512,,SeedShop/Payments/GatewayClient.cs:47
+SeedShop/Payments/WebhookSignature.cs,18,outside,Convert.ToHexString(,,,encoding,
+SeedShop/Payments/WebhookSignature.cs,29,outside,Convert.FromHexString(header,,,encoding,
+SeedShop/Payments/WebhookSignature.cs,30,outside,"Compute(""sha256""",,,name written as an argument for a helper,
+SeedShop/Program.cs,12,outside,ExportPkcs8PrivateKeyPem(),,,encoding,
+SeedShop/Program.cs,15,outside,ExportPkcs8PrivateKeyPem(),,,encoding,
+SeedShop/Program.cs,24,outside,SecurityAlgorithms.HmacSha256,,,name written as an argument for a helper,
+SeedShop/Program.cs,28,outside,SecurityAlgorithms.RsaSha256,,,name written as an argument for a helper,
+SeedShop/Program.cs,32,call,new X509Certificate2(,,,loads a certificate with its key; the method is in the file,
+SeedShop/Program.cs,35,outside,"SslProtocols.Tls13, certificate",,,name written as an argument for a helper,
+SeedShop/Program.cs,38,outside,SslProtocols.Tls12 | SslProtocols.Tls13,,,name written as an argument for a helper,
+SeedShop/Program.cs,61,outside,Convert.FromBase64String(,,,encoding,
+SeedShop/Security/KeyFactory.cs,17,call,RSA.Create(bits),RSA,3072,default of the helper,SeedShop/Program.cs:12
+SeedShop/Security/KeyFactory.cs,17,call,RSA.Create(bits),RSA,2048,,SeedShop/Program.cs:27
+SeedShop/Security/KeyFactory.cs,17,call,RSA.Create(bits),RSA,,size from the command line,SeedShop/Program.cs:15
+SeedShop/Security/KeyFactory.cs,24,call,new RsaSecurityKey(,RSA,2048,,SeedShop/Program.cs:27
+SeedShop/Security/KeyFactory.cs,34,call,new SymmetricSecurityKey(,HMAC,SHA-256,the only caller uses it for HS256,SeedShop/Program.cs:23
+SeedShop/Security/KeyFactory.cs,39,outside,RSA.Create();,,,empty object; the next line loads the key,
+SeedShop/Security/KeyFactory.cs,40,step,rsa.ImportFromPem(,RSA,,loads the key; the size is in the file,SeedShop/Orders/ReceiptService.cs:19
+SeedShop/SeedShop.csproj,11,library,System.IdentityModel.Tokens.Jwt,JWT,,,

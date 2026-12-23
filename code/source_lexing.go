@@ -148,7 +148,11 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 			i = stringEnd(&work, content, i, language)
 			expression = false
 			continue
-		case sourceWord(ch):
+		case sourceWord(ch) || script && privateName(content, i):
+			if ch == '#' {
+				masked[i], starts[i] = '_', true // this.#key is a field like any other.
+				i++
+			}
 			for i < len(content) && work.more() {
 				if language == "c" && cSeparator(content, start, i) {
 					masked[i] = '_' // 2'048 is one number.
@@ -189,6 +193,11 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 		return nil, nil
 	}
 	return masked, starts
+}
+
+// privateName says if the # at this place starts a name such as this.#key.
+func privateName(content []byte, at int) bool {
+	return content[at] == '#' && at+1 < len(content) && sourceWord(content[at+1]) && (content[at+1] < '0' || content[at+1] > '9') && (at == 0 || !sourceWord(content[at-1]))
 }
 
 func sourceWord(c byte) bool {

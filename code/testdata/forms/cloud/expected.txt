@@ -163,8 +163,8 @@
 ~ table.ts:4 RSA (3072), key_generation
 ~ table.ts:6 RSA (4096), key_generation
 ~ table.ts:7 ECC P-384 (384), key_generation
-  table.ts:10, key_generation
-  table.ts:12, signature
++ table.ts:10 RSA (4096), key_generation
++ table.ts:12 RSA other, signature
 + two-functions.js:2 RSA (2048), key_generation
 + two-functions.js:3 ECC P-256 (256), signature
 + two-functions.js:4 RSA (4096), key_generation

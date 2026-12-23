@@ -70,6 +70,8 @@ function activate(context, start = execFile) {
         const level = one.risk ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Information;
         const item = new vscode.Diagnostic(range, one.message, level);
         item.source = 'Quantum Check';
+        item.relatedInformation = one.callers.map((call) => new vscode.DiagnosticRelatedInformation(
+          new vscode.Location(vscode.Uri.file(call.file), new vscode.Position(call.line, 0)), 'A call that leads to this finding'));
         if (one.guide) item.code = { value: one.guide.name, target: vscode.Uri.parse(one.guide.link) };
         return item;
       });

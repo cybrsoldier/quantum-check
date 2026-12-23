@@ -1,0 +1,498 @@
+=== two modules with a package of one name
+== a/go.mod
+module app
+== a/keys/keys.go
+package keys
+
+import ("crypto/rand"; "crypto/rsa")
+
+func Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+== b/go.mod
+module app
+== b/keys/keys.go
+package keys
+
+import ("crypto/rand"; "crypto/rsa")
+
+func Make(bits int) (*rsa.PrivateKey, error) {
+	k, err := rsa.GenerateKey(rand.Reader, bits)
+	return k, err
+}
+== b/main.go
+package main
+
+import "app/keys"
+
+func main() {
+	keys.Make(1024)
+}
+-> a/keys/keys.go:6 RSA
+-> b/keys/keys.go:6 RSA 1024 <- b/main.go:6
+
+=== a variable that gets another type
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import ("crypto/rand"; "crypto/rsa")
+
+type Legacy struct{}
+type Modern struct{}
+
+func NewModern() *Modern { return &Modern{} }
+
+func (l *Legacy) Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func (m *Modern) Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+== main.go
+package main
+
+import "app/keys"
+
+func run(old bool) {
+	if old {
+		maker := &keys.Legacy{}
+		maker.Make(1024)
+	} else {
+		maker := keys.NewModern()
+		maker.Make(4096)
+	}
+}
+-> keys/keys.go:11 RSA
+-> keys/keys.go:15 RSA
+
+=== the nearest of two embedded methods
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import ("crypto/rand"; "crypto/rsa")
+
+type D struct{}
+
+func (D) Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+type C struct{ D }
+type B struct{}
+
+func (B) Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+type A struct {
+	C
+	B
+}
+== main.go
+package main
+
+import "app/keys"
+
+func main() {
+	a := keys.A{}
+	a.Make(1024)
+}
+-> keys/keys.go:8 RSA
+-> keys/keys.go:15 RSA 1024 <- main.go:7
+
+=== a table that changes
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import ("crypto/ecdsa"; "crypto/elliptic"; "crypto/rand")
+
+var curves = map[string]elliptic.Curve{"default": elliptic.P256(), "strong": elliptic.P384()}
+
+func init() {
+	curves["default"] = elliptic.P224()
+}
+
+func Make(name string) (*ecdsa.PrivateKey, error) {
+	return ecdsa.GenerateKey(curves[name], rand.Reader)
+}
+== main.go
+package main
+
+import "app/keys"
+
+func main() {
+	keys.Make("default")
+}
+-> keys/keys.go:5 ECC P-256 named
+-> keys/keys.go:5 ECC P-384 named
+-> keys/keys.go:8 ECC P-224 named
+-> keys/keys.go:12 ECC <- main.go:6
+
+=== a method as a value
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import ("crypto/rand"; "crypto/rsa")
+
+type K struct{}
+
+func (K) Make(a, bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+== main.go
+package main
+
+import "app/keys"
+
+func main() {
+	keys.K.Make(keys.K{}, 2048, 4096)
+}
+-> keys/keys.go:8 RSA 4096 <- main.go:6
+
+=== a name of an inner function
+== go.mod
+module app
+== main.go
+package main
+
+import ("crypto/rand"; "crypto/rsa")
+
+func Make(bits int) (*rsa.PrivateKey, error) {
+	const extra = 1
+	{
+		const bits = 4096
+		return rsa.GenerateKey(rand.Reader, bits)
+	}
+}
+
+func Two(bits int) (*rsa.PrivateKey, error) {
+	var x, bits2 = 1, 2
+	f := func() int { return bits }
+	return rsa.GenerateKey(rand.Reader, f())
+}
+
+func Three(bits int) (k *rsa.PrivateKey, err error) {
+	switch bits := any(bits).(type) {
+	case int:
+		return rsa.GenerateKey(rand.Reader, bits)
+	}
+	return
+}
+
+func main() {
+	Make(1024)
+	Two(1024)
+	Three(1024)
+}
+-> main.go:9 RSA <- main.go:28
+-> main.go:16 RSA <- main.go:29
+-> main.go:22 RSA <- main.go:30
+
+=== one function for each system
+== go.mod
+module app
+== keys/keys_linux.go
+package keys
+
+import ("crypto/rand"; "crypto/rsa")
+
+func Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+== keys/keys_windows.go
+package keys
+
+import ("crypto/rand"; "crypto/rsa")
+
+func Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+== main.go
+package main
+
+import "app/keys"
+
+func main() {
+	keys.Make(1024)
+}
+-> keys/keys_linux.go:5 RSA 1024 <- main.go:6
+-> keys/keys_windows.go:5 RSA 1024 <- main.go:6
+
+=== build tags in two files
+== go.mod
+module app
+== keys/keys_fips.go
+//go:build fips
+
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+== keys/keys_std.go
+//go:build !fips
+
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+== b/b.go
+package main
+
+import (
+	"app/keys"
+)
+
+func main() { keys.Make(1024) }
+-> keys/keys_fips.go:10 RSA 1024 <- b/b.go:7
+-> keys/keys_std.go:10 RSA 1024 <- b/b.go:7
+
+=== a comment with a bracket among the imports
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+== a/a.go
+package a
+
+import (
+	"fmt" // for output (see docs)
+
+	"app/keys"
+)
+
+func a() { keys.Make(1024); fmt.Println() }
+== b/b.go
+package main
+
+import (
+	"app/keys"
+)
+
+func main() { keys.Make(4096) }
+-> keys/keys.go:8 RSA 1024 <- a/a.go:9
+-> keys/keys.go:8 RSA 4096 <- b/b.go:7
+
+=== a file that is never built
+== go.mod
+module app
+== keys/gen.go
+//go:build ignore
+
+package main
+
+func main() {}
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+func init() { Make(4096) }
+== b/b.go
+package main
+
+import (
+	"app/keys"
+)
+
+func main() { keys.Make(1024) }
+-> keys/keys.go:8 RSA 1024 <- b/b.go:7
+-> keys/keys.go:8 RSA 4096 <- keys/keys.go:9
+
+=== a call through an interface
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Maker interface {
+	Make(bits int) (*rsa.PrivateKey, error)
+}
+type RSA struct{}
+
+func (RSA) Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+func NewRSA() *RSA { return &RSA{} }
+== b/b.go
+package main
+
+import (
+	"app/keys"
+)
+
+func issue(m keys.Maker) { m.Make(1024) }
+
+func main() {
+	r := keys.NewRSA()
+	r.Make(4096)
+	issue(r)
+}
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- b/b.go:11
+
+=== another name for a function
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+== main.go
+package main
+
+import (
+	"app/keys"
+)
+
+func main() {
+	keys.Make(4096)
+	mk := keys.Make
+	mk(1024)
+}
+-> keys/keys.go:8 RSA 1024 <- main.go:10
+-> keys/keys.go:8 RSA 4096 <- main.go:8
+
+=== a field that changes later
+== go.mod
+module app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Config struct{ Bits int }
+
+func (c *Config) normalize() { if c.Bits < 2048 { c.Bits = 2048 } }
+
+func Make(c *Config) (*rsa.PrivateKey, error) {
+	c.normalize()
+	return rsa.GenerateKey(rand.Reader, c.Bits)
+}
+== b.go
+package main
+
+import (
+	"app/keys"
+)
+
+func main() { keys.Make(&keys.Config{Bits: 1024}) }
+-> keys/keys.go:14 RSA <- b.go:7
+
+=== objects, options and lists
+== go.mod
+module app
+== keys/keys.go
+package kk
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type O struct{ N string; Bits int }
+type A struct{}
+type B struct{}
+func NewA() *A { return &A{} }
+func NewB() *B { return &B{} }
+func Pair() (*A, *B) { return nil, nil }
+func (a *A) Make(bits int) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits) }
+func (b *B) Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+func Opt(o O) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, o.Bits)
+}
+func Var(sizes ...int) {
+	for _, s := range sizes {
+		rsa.GenerateKey(rand.Reader, s)
+	}
+}
+func Var0(name string, sizes ...int) {
+	rsa.GenerateKey(rand.Reader, sizes[0])
+}
+func Two(a, b int) {
+	rsa.GenerateKey(rand.Reader, b)
+}
+func Named(bits int) (size int) {
+	size = bits
+	rsa.GenerateKey(rand.Reader, size)
+	return
+}
+== b.go
+package main
+
+import (
+	k "app/keys"
+)
+
+func sizes() (int, int) { return 1, 2 }
+
+func main() {
+	a, b := k.NewA(), k.NewB()
+	a.Make(1024)
+	b.Make(2048)
+	c, d := k.Pair()
+	c.Make(3072)
+	d.Make(4096)
+	k.Opt(k.O{"x", 1024})
+	k.Opt(k.O{Bits: 2048})
+	k.Var(1024)
+	k.Var0("x", 1024)
+	k.Two(sizes())
+	k.Two(1024, 2048)
+	f := a.Make
+	f(7680)
+	go a.Make(8192)
+	defer func() { a.Make(5120) }()
+	k.Named(1024)
+}
+-> keys/keys.go:14 RSA
+-> keys/keys.go:14 RSA 1024 <- b.go:11
+-> keys/keys.go:14 RSA 3072 <- b.go:14
+-> keys/keys.go:14 RSA 5120 <- b.go:25
+-> keys/keys.go:14 RSA 7680 <- b.go:23
+-> keys/keys.go:14 RSA 8192 <- b.go:24
+-> keys/keys.go:16 RSA
+-> keys/keys.go:16 RSA 2048 <- b.go:12
+-> keys/keys.go:19 RSA <- b.go:16
+-> keys/keys.go:19 RSA 2048 <- b.go:17
+-> keys/keys.go:23 RSA <- b.go:18
+-> keys/keys.go:27 RSA <- b.go:19
+-> keys/keys.go:30 RSA
+-> keys/keys.go:30 RSA 2048 <- b.go:21
+-> keys/keys.go:34 RSA <- b.go:26

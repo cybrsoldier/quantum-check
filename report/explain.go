@@ -71,6 +71,9 @@ func Explain(item engine.Observation) Explanation {
 	if item.Reason != "" {
 		explained.Why = append(explained.Why, "How it was found: "+period(item.Reason))
 	}
+	if called := calledFrom(item, callerPlace); called != "" {
+		explained.Why = append(explained.Why, "It is in a function of your own project. "+called+".")
+	}
 	if item.RuleSource != "" {
 		explained.Why = append(explained.Why, "It was "+ruleNote(item)+".")
 	}

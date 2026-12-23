@@ -1206,7 +1206,7 @@ func hashNamed(name string) []sourceRule {
 
 // followed adds what the calls of helpers show. A finding that there was no
 // room for is a note and no gap, because its file was read.
-func (s *scanner) followed() {
+func (s *scanner) followed() (finish func()) {
 	type spot struct {
 		locator string
 		line    int
@@ -1293,16 +1293,18 @@ func (s *scanner) followed() {
 		named[where][item.Algorithm] = true
 		directly[where] = directly[where] || direct
 	}
-	// A name that a helper is given is used, and not only named.
-	s.names = slices.DeleteFunc(s.names, func(item engine.Observation) bool {
-		return javaOrKotlin(item) && named[spot{item.Locator, item.Line}][item.Algorithm]
-	})
-	// Nor is a method open when the constant that names it was found.
-	s.inventory = slices.DeleteFunc(s.inventory, func(item engine.Observation) bool {
-		return javaOrKotlin(item) && item.Algorithm == "" && directly[spot{item.Locator, item.Line}]
-	})
 	if left != 0 || s.java.full {
 		s.run.Limitations = append(s.run.Limitations, "Some calls of helper functions in Java and Kotlin were not followed, because there are too many. --max-findings sets how many findings there is room for.")
+	}
+	return func() {
+		// A name that a helper is given is used, and not only named.
+		s.names = slices.DeleteFunc(s.names, func(item engine.Observation) bool {
+			return javaOrKotlin(item) && named[spot{item.Locator, item.Line}][item.Algorithm]
+		})
+		// Nor is a method open when the constant that names it was found.
+		s.inventory = slices.DeleteFunc(s.inventory, func(item engine.Observation) bool {
+			return javaOrKotlin(item) && item.Algorithm == "" && directly[spot{item.Locator, item.Line}]
+		})
 	}
 }
 

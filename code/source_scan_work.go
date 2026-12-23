@@ -10,6 +10,8 @@ import "context"
 type sourceScanWork struct {
 	traversal, fileBytes, buffers, lexer, searches, lines, findings uint
 
+	followed uint // What it took to follow the calls of functions, which comes after the scan of all files.
+
 	regexpLiterals, jsxElements, javaStrings, javaTextBlocks uint
 }
 

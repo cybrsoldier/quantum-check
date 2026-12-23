@@ -1,0 +1,853 @@
+=== + function
+== go.mod
+module example.com/app
+
+go 1.22
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+== good/good.go
+package good
+
+import "example.com/app/keys"
+
+func Good() { keys.Make(4096) }
+
+=== + method
+== go.mod
+module example.com/app
+
+go 1.22
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Maker struct{}
+
+func NewMaker() *Maker { return &Maker{} }
+
+func (*Maker) Make(bits int) (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+== good/good.go
+package good
+
+import "example.com/app/keys"
+
+func Good() { keys.NewMaker().Make(4096) }
+
+=== + object
+== go.mod
+module example.com/app
+
+go 1.22
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Maker struct {
+	Bits int
+	Name string
+}
+
+func New(bits int) *Maker { return &Maker{Bits: bits} }
+
+func (m *Maker) Make() (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, m.Bits)
+}
+== good/good.go
+package good
+
+import "example.com/app/keys"
+
+func Good() { keys.New(4096).Make() }
+
+=== cmp.Or gives back the project's object
+== + method
+== api/api.go
+package api
+
+import (
+	"cmp"
+
+	"example.com/app/keys"
+)
+
+type Opts struct{ Maker *keys.Maker }
+
+func Old(o Opts) {
+	m := cmp.Or(o.Maker, keys.NewMaker())
+	m.Make(1024)
+}
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== a method called directly on the result of cmp.Or
+== + method
+== api/api.go
+package api
+
+import (
+	"cmp"
+
+	"example.com/app/keys"
+)
+
+type S struct{ m *keys.Maker }
+
+func Old(a *keys.Maker) {
+	cmp.Or(a, keys.NewMaker()).Make(1024)
+}
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== an object held in a Go unique.Handle
+== + method
+== api/api.go
+package api
+
+import (
+	"unique"
+
+	"example.com/app/keys"
+)
+
+func Old() {
+	h := unique.Make(keys.NewMaker())
+	h.Value().Make(1024)
+}
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== an object held in a Go weak.Pointer
+== + method
+== api/api.go
+package api
+
+import (
+	"weak"
+
+	"example.com/app/keys"
+)
+
+var w weak.Pointer[keys.Maker]
+
+func Old(p *keys.Maker) {
+	w = weak.Make(p)
+	w.Value().Make(1024)
+	h := weak.Make(p)
+	h.Value().Make(768)
+}
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== no go.mod at the root, so the module path is unknown
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func Two() { Make(4096) }
+== good/good.go
+package good
+
+import "github.com/acme/app/keys"
+
+func Good() { keys.Make(1024) }
+-> keys/keys.go:8 RSA
+-> keys/keys.go:8 RSA 4096 <- keys/keys.go:9
+
+=== a map of slices with the element type left out twice
+== + object
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+var all = map[string][]keys.Maker{"weak": {{Bits: 1024}}}
+
+func Old() { for _, m := range all["weak"] { m.Make() } }
+-> keys/keys.go:16 RSA <- good/good.go:5
+-> keys/keys.go:16 RSA 4096 <- good/good.go:5
+
+=== a map of maps with the element type left out twice
+== + object
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+var all = map[string]map[string]*keys.Maker{"a": {"weak": {Bits: 1024}}}
+
+func Old() { all["a"]["weak"].Make() }
+-> keys/keys.go:16 RSA <- good/good.go:5
+-> keys/keys.go:16 RSA 4096 <- good/good.go:5
+
+=== a literal of a named slice type
+== + object
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type Makers []keys.Maker
+
+var all = Makers{{Bits: 1024}}
+
+func Old() { for _, m := range all { m.Make() } }
+-> keys/keys.go:16 RSA <- good/good.go:5
+-> keys/keys.go:16 RSA 4096 <- good/good.go:5
+
+=== a literal of a named map type
+== + object
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type Makers map[string]*keys.Maker
+
+var all = Makers{"weak": {Bits: 1024}}
+
+func Old() { all["weak"].Make() }
+-> keys/keys.go:16 RSA <- good/good.go:5
+-> keys/keys.go:16 RSA 4096 <- good/good.go:5
+
+=== a struct literal written with a type alias
+== + object
+== api/types.go
+package api
+
+import "example.com/app/keys"
+
+type M = keys.Maker
+== api/api.go
+package api
+
+func Old() { m := M{Bits: 1024}; m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:3 good/good.go:5
+-> keys/keys.go:16 RSA 4096 <- good/good.go:5
+
+=== toml.DecodeFile may overwrite the size in a struct
+== + object
+== api/api.go
+package api
+
+import (
+	"github.com/BurntSushi/toml"
+
+	"example.com/app/keys"
+)
+
+func Old() { m := keys.New(4096); toml.DecodeFile("conf.toml", m); m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:9 good/good.go:5
+
+=== viper.Unmarshal with a decode hook option
+== + object
+== api/api.go
+package api
+
+import (
+	"github.com/spf13/viper"
+
+	"example.com/app/keys"
+)
+
+func Old() { m := keys.New(4096); viper.Unmarshal(m, viper.DecodeHook(nil)); m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:9 good/good.go:5
+
+=== gin's ShouldBindJSON fills the struct from a request
+== + object
+== api/api.go
+package api
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"example.com/app/keys"
+)
+
+func Old(c *gin.Context) { m := keys.New(4096); c.ShouldBindJSON(m); m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:9 good/good.go:5
+
+=== echo's Bind fills the struct from a request
+== + object
+== api/api.go
+package api
+
+import (
+	"github.com/labstack/echo/v4"
+
+	"example.com/app/keys"
+)
+
+func Old(c echo.Context) { m := keys.New(4096); c.Bind(m); m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:9 good/good.go:5
+
+=== cleanenv.ReadEnv fills the struct from the environment
+== + object
+== api/api.go
+package api
+
+import (
+	"github.com/ilyakaznacheev/cleanenv"
+
+	"example.com/app/keys"
+)
+
+func Old() { m := keys.New(4096); cleanenv.ReadEnv(m); m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:9 good/good.go:5
+
+=== JSON decoded into a config that holds the maker
+== + object
+== api/api.go
+package api
+
+import (
+	"encoding/json"
+
+	"example.com/app/keys"
+)
+
+type Config struct {
+	Keys *keys.Maker
+	Port int
+}
+
+func Old(b []byte) {
+	c := Config{Keys: keys.New(4096)}
+	json.Unmarshal(b, &c)
+	c.Keys.Make()
+}
+-> keys/keys.go:16 RSA <- api/api.go:17 good/good.go:5
+
+=== mergo merges another value over the maker
+== + object
+== api/api.go
+package api
+
+import (
+	"dario.cat/mergo"
+
+	"example.com/app/keys"
+)
+
+func Old(o keys.Maker) { m := keys.New(4096); mergo.Merge(m, o, mergo.WithOverride); m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:9 good/good.go:5
+
+=== the whole struct overwritten through its pointer
+== + object
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+func Old(o keys.Maker) { m := keys.New(4096); *m = o; m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:5 good/good.go:5
+
+=== gorm loads a database row into the maker
+== + object
+== api/api.go
+package api
+
+import (
+	"gorm.io/gorm"
+
+	"example.com/app/keys"
+)
+
+func Old(db *gorm.DB) { m := keys.New(4096); db.First(m, 1); m.Make() }
+-> keys/keys.go:16 RSA <- api/api.go:9 good/good.go:5
+
+=== a package variable changed inside a top level closure
+== go.mod
+module example.com/app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+var Bits = 4096
+
+func Make() { rsa.GenerateKey(rand.Reader, Bits) }
+== main.go
+package main
+
+import (
+	"example.com/app/keys"
+)
+
+var _ = func() int { keys.Bits = 1024; return 0 }()
+func main() { keys.Make() }
+-> keys/keys.go:10 RSA <- main.go:8
+-> keys/keys.go:10 RSA 4096
+
+=== two folders declare the same Go module path
+== v1/go.mod
+module example.com/keys
+== v1/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func Good() { Make(4096) }
+== v2/go.mod
+module example.com/keys
+== v2/keys.go
+package keys
+
+func Make(bits int) {}
+== app/go.mod
+module example.com/app
+
+require example.com/keys v1.0.0
+== app/main.go
+package main
+
+import "example.com/keys"
+
+func main() { keys.Make(1024) }
+-> v1/keys.go:8 RSA
+-> v1/keys.go:8 RSA 4096 <- v1/keys.go:9
+
+=== a recursive call that halves the size
+== go.mod
+module example.com/app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func A(b int) {
+	if b > 1024 {
+		A(b / 2)
+	}
+	rsa.GenerateKey(rand.Reader, b)
+}
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+func Old() { keys.A(4096) }
+-> keys/keys.go:12 RSA
+-> keys/keys.go:12 RSA 4096 <- api/api.go:5
+
+=== a later local with the package's name has the same method
+== + function
+== store/store.go
+package store
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Keys struct{}
+
+func New() *Keys { return &Keys{} }
+
+func (*Keys) Make(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+== api/api.go
+package api
+
+import (
+	"example.com/app/keys"
+	"example.com/app/store"
+)
+
+func Old() {
+	keys.Make(1024)
+	keys := store.New()
+	keys.Make(3072)
+}
+-> keys/keys.go:9 RSA 1024 <- api/api.go:9
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+-> store/store.go:12 RSA 3072 <- api/api.go:11
+
+=== an element of a named slice type receiver
+== + method
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type Makers []*keys.Maker
+
+func (ms Makers) Old() { ms[0].Make(1024) }
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== an element of a package level named map
+== + method
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type Registry map[string]*keys.Maker
+
+var reg = Registry{"a": keys.NewMaker()}
+
+func Old() { reg["a"].Make(1024) }
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== an element of a named map held in a struct field
+== + method
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type Registry map[string]*keys.Maker
+
+type S struct{ r Registry }
+
+func (s *S) Old(n string) { s.r[n].Make(1024) }
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== two dot imports in one file
+== + function
+== api/api.go
+package api
+
+import (
+	. "fmt"
+
+	. "example.com/app/keys"
+)
+
+func Old() { Println("x"); Make(1024) }
+-> keys/keys.go:9 RSA
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+
+=== a standard library interface with a method of the same name
+== go.mod
+module example.com/app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Seeker struct{}
+
+func (*Seeker) Seek(offset int, whence int) (int64, error) {
+	rsa.GenerateKey(rand.Reader, offset)
+	return 0, nil
+}
+func Good(s *Seeker) { s.Seek(4096, 0) }
+== api/api.go
+package api
+
+import "io"
+
+func Old(s io.Seeker) { s.Seek(1024, 0) }
+-> keys/keys.go:11 RSA
+-> keys/keys.go:11 RSA 4096 <- keys/keys.go:14
+
+=== a slice named like the package, declared after the call
+== + function
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+func Old() []string {
+	keys.Make(1024)
+	keys := make([]string, 0)
+	return keys
+}
+-> keys/keys.go:9 RSA 1024 <- api/api.go:6
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+
+=== a typed var named like the package, declared after the call
+== + function
+== api/api.go
+package api
+
+import (
+	"strings"
+
+	"example.com/app/keys"
+)
+
+func Old() string {
+	keys.Make(1024)
+	var keys strings.Builder
+	return keys.String()
+}
+-> keys/keys.go:9 RSA 1024 <- api/api.go:10
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+
+=== a closure parameter of a project type named like the package
+== + function
+== store/store.go
+package store
+
+type Keys struct{}
+
+func (*Keys) Len() int { return 0 }
+== api/api.go
+package api
+
+import (
+	"example.com/app/keys"
+	"example.com/app/store"
+)
+
+func Old(run func(func(*store.Keys))) {
+	keys.Make(1024)
+	run(func(keys *store.Keys) { keys.Len() })
+}
+-> keys/keys.go:9 RSA 1024 <- api/api.go:9
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+
+=== a string closure parameter named like the package
+== + function
+== api/api.go
+package api
+
+import (
+	"sort"
+
+	"example.com/app/keys"
+)
+
+func Old(run func(func(string))) {
+	keys.Make(1024)
+	run(func(keys string) { _ = keys })
+	sort.Ints(nil)
+}
+-> keys/keys.go:9 RSA 1024 <- api/api.go:10
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+
+=== a block local named like the package ends before the call
+== + function
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+func Old(m map[string]int) {
+	if len(m) > 0 {
+		keys := len(m)
+		_ = keys
+	}
+	keys.Make(1024)
+}
+-> keys/keys.go:9 RSA 1024 <- api/api.go:10
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+
+=== a generic function called with two explicit type arguments
+== go.mod
+module example.com/app
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make[K any, V any](k K, v V, bits int) { rsa.GenerateKey(rand.Reader, bits) }
+
+func Good() { Make("a", 1, 4096) }
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+func Old() { keys.Make[string, int]("a", 1, 1024) }
+-> keys/keys.go:8 RSA 1024 <- api/api.go:5
+-> keys/keys.go:8 RSA 4096 <- keys/keys.go:10
+
+=== a maker embedded after seventeen other types
+== + method
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type A1 struct{}
+type A2 struct{}
+type A3 struct{}
+type A4 struct{}
+type A5 struct{}
+type A6 struct{}
+type A7 struct{}
+type A8 struct{}
+type A9 struct{}
+type A10 struct{}
+type A11 struct{}
+type A12 struct{}
+type A13 struct{}
+type A14 struct{}
+type A15 struct{}
+type A16 struct{}
+type A17 struct{}
+
+type S struct {
+	A1
+	A2
+	A3
+	A4
+	A5
+	A6
+	A7
+	A8
+	A9
+	A10
+	A11
+	A12
+	A13
+	A14
+	A15
+	A16
+	A17
+	*keys.Maker
+}
+
+func Old(s *S) { s.Make(1024) }
+-> keys/keys.go:13 RSA
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== a maker embedded after eight other types
+== + method
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type A1 struct{}
+type A2 struct{}
+type A3 struct{}
+type A4 struct{}
+type A5 struct{}
+type A6 struct{}
+type A7 struct{}
+type A8 struct{}
+
+type S struct {
+	A1
+	A2
+	A3
+	A4
+	A5
+	A6
+	A7
+	A8
+	*keys.Maker
+}
+
+func Old(s *S) { s.Make(1024) }
+-> keys/keys.go:13 RSA 1024 <- api/api.go:26
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== a maker embedded fifth, beside standard library types
+== + method
+== api/api.go
+package api
+
+import (
+	"log"
+	"net/http"
+	"sync"
+
+	"example.com/app/keys"
+)
+
+type Base struct{}
+
+type Server struct {
+	sync.Mutex
+	*log.Logger
+	http.Server
+	Base
+	*keys.Maker
+}
+
+func Old(s *Server) { s.Make(1024) }
+-> keys/keys.go:13 RSA 1024 <- api/api.go:21
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== a fifth embedded maker set by name in a literal
+== + method
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+type A struct{}
+type B struct{}
+type C struct{}
+type D struct{}
+type Server struct {
+	A
+	B
+	C
+	D
+	*keys.Maker
+}
+
+func Old() { s := &Server{Maker: keys.NewMaker()}; s.Make(1024) }
+-> keys/keys.go:13 RSA 1024 <- api/api.go:17
+-> keys/keys.go:13 RSA 4096 <- good/good.go:5
+
+=== a half written caller file outside the package
+== + function
+== api/api.go
+package api
+
+import "example.com/app/keys"
+
+func Old() { keys.Make(1024) }
+
+func Broken( {
+-> keys/keys.go:9 RSA
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
+
+=== a half written file inside the maker's own package
+== + function
+== keys/old.go
+package keys
+
+func Old() { Make(1024) }
+
+func Broken( {
+-> keys/keys.go:9 RSA
+-> keys/keys.go:9 RSA 4096 <- good/good.go:5
