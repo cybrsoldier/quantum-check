@@ -167,7 +167,7 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. Calls that start with `mbedtls_` need no header, because no other library has such names. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. A macro that is only a number or a name, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out.
+A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. Calls that start with `mbedtls_` need no header, because no other library has such names. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out.
 
 In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, and the tokens of `firebase/php-jwt`. A call on a variable, such as `$rsa->sign($text)`, is not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
@@ -188,15 +188,24 @@ class Signer:
         return self.key.sign(data, PADDING, HASH)
 ```
 
-Here the report says that the key has 1024 bits, which is weak today. It also lists the call `self.key.sign`, because the class gives `self.key` only one value.
+Here the report puts the key under weak today, because it has only 1024 bits. It also lists the call `self.key.sign`, because the class gives `self.key` only one value.
 
 | What it reads | Where |
 | --- | --- |
 | Sizes, curves, names of hashes and TLS settings in a constant or a variable of the same file, and short lists of them | Go, JavaScript, TypeScript, Python, Java, C#, Rust, C, C++ and PHP |
-| Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java and C# |
+| Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java and C#. In Rust without fields |
 | A size or a curve that is set later, such as `maker.initialize(1024)` or `rsa.KeySize = 1024`. It is shown with the call that made the object | Java and C# |
 
-It takes a value only when it is clear. When a name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class.
+It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class.
+
+A key or an object can change on the way, as in `if old: key = other`. The report then shows what is true in both cases: two RSA keys of different sizes give RSA without a size. In JavaScript files a later call counts only when the name gets one value.
+
+Some forms are not read. The call then stands in the report without its size or its curve, or it is missing:
+
+- values and objects from another file, and those that go through a function of your own
+- the size as a calculation, such as `1024 * 2`
+- in Python, a curve that is kept without a call, as in `CURVE = ec.SECP384R1` and then `CURVE()`
+- in PHP, a property such as `$this->alg`
 
 Later calls with AES, HMAC, a current hash or a post quantum method are only in the list for a full inventory. They do not change the exit code.
 
