@@ -168,37 +168,54 @@ func (s *boundSource) noteTyped(typeName string) {
 
 // A parameterList is one whose end was looked for.
 type parameterList struct {
-	end  int
-	body bool
+	start, end int
+	body       bool
 }
 
 // withBody says if the parameter list goes on to a body in { }. A method with
 // none, such as void M(RSA key) => Use(key); or an abstract one, has no block
-// that the parameter could last to. The end of a list is looked for once.
+// that the parameter could last to, and RSA one, two; is no such list. The end
+// of a list is looked for once, together with those of the brackets in it.
 func (s *boundSource) withBody(c sourceCursor) bool {
-	if list, known := s.lists[s.depth]; known && c.pos < list.end {
-		return list.body
+	known := s.lists[s.depth]
+	if i := sort.Search(len(known), func(i int) bool { return known[i].end > c.pos }); i < len(known) && known[i].start <= c.pos {
+		return known[i].body
 	}
-	depth := 0
-	for {
-		switch c.next().kind {
+	open := []int{c.pos}
+	body := false
+	over := func(end int) {
+		depth, last := s.depth+len(open)-1, len(open)-1
+		s.lists[depth] = append(s.lists[depth], parameterList{open[last], end, body})
+		open = open[:last]
+	}
+	for len(open) != 0 {
+		token := c.next()
+		body = false
+		switch token.kind {
 		case 0:
-			s.lists[s.depth] = parameterList{len(s.text), false}
-			return false
-		case '(':
-			depth++
-		case ')':
-			if depth--; depth < 0 {
-				end := c.pos
-				for c.peek().kind == wordToken || c.peek().kind == '.' || c.peek().kind == ',' {
-					c.next() // throws GeneralSecurityException, IOException
-				}
-				body := c.peek().kind == '{'
-				s.lists[s.depth] = parameterList{end, body}
-				return body
+			for len(open) != 0 {
+				over(len(s.text))
 			}
+		case ';', '{':
+			if len(open) == 1 {
+				over(token.end)
+			} else if token.kind == '{' {
+				open = append(open, token.end)
+			}
+		case '(', '[':
+			open = append(open, token.end)
+		case ']', '}':
+			over(token.end)
+		case ')':
+			look := c
+			for look.peek().kind == wordToken || look.peek().kind == '.' || look.peek().kind == ',' {
+				look.next() // throws GeneralSecurityException, IOException
+			}
+			body = look.peek().kind == '{'
+			over(token.end)
 		}
 	}
+	return body
 }
 
 // declaredTypes are the types whose name gives the method, by language.
@@ -339,7 +356,7 @@ func (s *boundSource) sometimes(start int) bool {
 		return !s.caseArrow(end) // () -> key = other
 	}
 	sign, word := s.before(start)
-	return sign == ')' || word == "else"
+	return sign == ')' || word == "else" || sign == '|' && s.language == "rust" // || key = other
 }
 
 // field gives where the value of the field is made that is used here.
@@ -682,7 +699,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			do()
 			return
 		}
-		all.enter(heldBlock{width: width + 1, opener: first}, start)
+		all.enter(heldBlock{width: width + 1, opener: first, choice: s.chained(start)}, start)
 		do()
 		after, ends := s.afterStatement(end)
 		branch, last, more := s.otherBranch(after)
@@ -718,7 +735,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 					all.settle(all.choice)
 					all.choice = nil
 				}
-				more, last := word == "elif" || word == "else" && all.openedBy(width, "if", "elif") != nil, false
+				more, last := word == "elif" || word == "else" && all.openedBy(width, "if", "elif", "except") != nil, false
 				switch word {
 				case "case":
 					more, last = all.openedBy(width, "case") != nil, s.anyCase(at.position+width)
@@ -733,7 +750,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 					all.last = last
 				}
 				if width > all.top().width {
-					all.enter(heldBlock{width: width, opener: first, function: first == "def", class: first == "class", straight: first == "with" || first == "match" || alwaysRuns[first], leaves: tried.leaves[firstAt]}, at.position)
+					all.enter(heldBlock{width: width, opener: first, function: first == "def", class: first == "class", straight: first == "with" && !s.suppresses(firstAt) || first == "match" || alwaysRuns[first], leaves: tried.leaves[firstAt]}, at.position)
 				}
 				if first == "def" && all.top().function {
 					for _, name := range parameters {
@@ -777,7 +794,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			}
 		case opens:
 			width++
-			block := heldBlock{width: width, class: fields.isClass(at.position), straight: s.straight[at.position] && !tried.partly[at.position], leaves: tried.leaves[at.position]}
+			block := heldBlock{width: width, class: fields.isClass(at.position), straight: s.straight[at.position] && !tried.partly[at.position], leaves: tried.leaves[at.position], choice: s.chained(at.position)}
 			if sign, _ := s.before(at.position); block.straight && sign == ':' {
 				block.opener = ":"
 			}
@@ -817,9 +834,14 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 					continue
 				}
 			}
-			if other, two := s.oneOfTwo(start); known && two {
-				rule, known := made[other]
-				given = (&heldName{}).common(given, heldValue{rule: rule, known: known, made: other + 1})
+			for from := start; known && given.known; {
+				other, two := s.oneOfTwo(from)
+				if !two {
+					break
+				}
+				rule, also := made[other]
+				given = (&heldName{}).common(given, heldValue{rule: rule, known: also, made: other + 1})
+				from = other
 			}
 			if item.declared && all.top().class && !all.top().waits && (held == nil || held.typed != item.start+1) {
 				all.declare(item.name, heldName{typed: item.start + 1}) // A field whose type says nothing.

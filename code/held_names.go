@@ -66,6 +66,20 @@ type heldChoice struct {
 	branches int  // How many are over.
 	complete bool // One of them runs in every case, as with an else.
 	ends     map[*heldName]*heldEnd
+	tried    map[*heldName]heldValue // At the end of the try, which goes on in its else.
+}
+
+// end notes what a name can hold at the end of a branch.
+func (c *heldChoice) end(held *heldName, value heldValue) {
+	if end := c.ends[held]; end != nil {
+		end.value = held.common(end.value, value)
+		end.branches++
+		return
+	}
+	if c.ends == nil {
+		c.ends = map[*heldName]*heldEnd{}
+	}
+	c.ends[held] = &heldEnd{value, 1}
 }
 
 // A heldEnd is what a name can hold at the end of the branches that gave it a
@@ -138,10 +152,15 @@ func (h *heldNames) field(name string) *heldName {
 
 func (h *heldNames) enter(block heldBlock, at int) {
 	around := h.top()
+	var tried map[*heldName]heldValue
 	if h.choice != nil && (h.starts == at || h.flat) {
 		block.choice, h.choice = h.choice, nil
 		block.choice.complete = block.choice.complete || h.last || block.opener == "else"
 		h.last = false
+		if block.opener == "else" && block.choice.tried != nil {
+			tried, block.choice.tried = block.choice.tried, nil
+			block.choice.branches--
+		}
 	}
 	switch {
 	case around.waits && around.width == block.width:
@@ -156,6 +175,10 @@ func (h *heldNames) enter(block heldBlock, at int) {
 		block.branch, block.since = !around.class && !block.class && len(h.blocks) > 1, at
 	}
 	h.blocks = append(h.blocks, block)
+	for held, value := range tried { // else: after except goes on after the try.
+		h.keep(heldBefore{held: held, value: held.value, local: held.local})
+		held.value, held.local = value, true
+	}
 }
 
 // leave ends the blocks that are further in than this. more says that another
@@ -185,6 +208,9 @@ func (h *heldNames) openedBy(width int, words ...string) *heldBlock {
 func (h *heldNames) settle(choice *heldChoice) {
 	if choice == nil {
 		return
+	}
+	for held, value := range choice.tried {
+		choice.end(held, value)
 	}
 	for held, end := range choice.ends {
 		value := end.value
@@ -222,20 +248,16 @@ func (h *heldNames) end(more bool) {
 				held.value, held.local, held.kept = before.value, before.local, before.kept
 				continue
 			}
-			if end := choice.ends[held]; end != nil {
-				end.value = held.common(end.value, held.value)
-				end.branches++
-			} else {
-				if choice.ends == nil {
-					choice.ends = map[*heldName]*heldEnd{}
-				}
-				choice.ends[held] = &heldEnd{held.value, 1}
-			}
 			if held.kept = before.kept; block.tries { // A handler can start before or after the new value.
+				if choice.tried == nil {
+					choice.tried = map[*heldName]heldValue{}
+				}
+				choice.tried[held] = held.value
 				h.keep(before)
 				held.value, held.local = held.common(before.value, held.value), true
 				continue
 			}
+			choice.end(held, held.value)
 			held.value, held.local = before.value, before.local
 		}
 		if more {
@@ -411,6 +433,7 @@ func (s *boundSource) otherBranch(at int) (start int, last, found bool) {
 }
 
 // afterStatement is where the statement ends that goes on here, after its ;.
+// This place can be in the arguments of its call.
 func (s *boundSource) afterStatement(at int) (int, bool) {
 	look := s.sourceCursor
 	look.pos, look.peeked, look.depth = at, false, 0
@@ -419,9 +442,11 @@ func (s *boundSource) afterStatement(at int) (int, bool) {
 		case '(', '[', '{':
 			depth++
 		case ')', ']', '}':
-			depth--
+			if depth--; token.kind == '}' && depth < 0 {
+				return 0, false
+			}
 		case ';':
-			if depth == 0 {
+			if depth <= 0 {
 				return token.end, true
 			}
 		case 0:

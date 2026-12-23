@@ -198,11 +198,12 @@ Here the report puts the key under weak today, because it has only 1024 bits. It
 
 It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class.
 
-A key or an object can change on the way, as in `if old: key = other`. After that the name can hold either of the two, and the report says only what is certain:
+A key or an object can change on the way, as in `if old: key = other`. After that the name can hold either of the two. The report then says:
 
 - Two RSA keys of different sizes give RSA without a size.
 - When one of the two methods is at risk and the other is not, the report shows the one at risk.
-- When both are at risk, or when the tool does not know one of them, it leaves the later call out. The lines that make the keys stay in the report. In Java and C# a declared type can still name the method, as in `RSA key`.
+- When both are at risk, or when the tool does not know one of them, it leaves the later call out. The lines that make the keys stay in the report.
+- In Java and C# the declared type counts too. `RSA key` in C# is always RSA. A type such as `KeyPairGenerator` in Java does not name the method, so the later call gets the first of two methods at risk, without a size.
 - In JavaScript files a later call counts only when the name gets one value.
 
 Some forms are not read. The call then stands in the report without its size or its curve, or it is missing:
@@ -212,7 +213,7 @@ Some forms are not read. The call then stands in the report without its size or 
 - in Python, a curve that is kept without a call, as in `CURVE = ec.SECP384R1` and then `CURVE()`
 - in PHP, a property such as `$this->alg`
 - later calls in C, C++ and PHP, and in Rust those on a field
-- in Python, TypeScript and Rust, and with `var` in C#, later calls on a key that the code tests or passes on first, as in `if key:` or `log(key)`
+- later calls on a key that the code tests or passes on first, as in `if key:` or `log(key)`. This works in Go and JavaScript, and for some declared types, such as `RSA key` in C# and `Signature s` in Java
 
 Later calls with AES, HMAC, a current hash or a post quantum method are only in the list for a full inventory. They do not change the exit code.
 

@@ -159,9 +159,10 @@ type boundSource struct {
 	withValue int          // In Python, where the value after with starts, or the next one after a comma.
 	withDepth int
 	cuts      []casePlace
-	straight  map[int]bool          // The { of the blocks that always run, as after try.
-	lists     map[int]parameterList // By how many brackets are around it.
-	lines     []int                 // In Python, where a line starts that goes on with no bracket of the one before.
+	straight  map[int]bool            // The { of the blocks that always run, as after try.
+	elseIfs   map[int]bool            // Where the branches of else if (...) start.
+	lists     map[int][]parameterList // By how many brackets are around it.
+	lines     []int                   // In Python, where a line starts that goes on with no bracket of the one before.
 
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
@@ -298,9 +299,11 @@ func (s *boundSource) collect() {
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
 	s.fieldUses, s.withValue, s.lines, s.cuts, s.straight = nil, 0, nil, nil, nil
-	s.lists = map[int]parameterList{}
+	s.lists = map[int][]parameterList{}
+	s.elseIfs = map[int]bool{}
 	always := -1   // How many brackets are open around using (...) and the like.
 	label := false // In case 1: or case 1 ->
+	elseIf := -1   // How many brackets are open in the condition of else if (...), 0 right after it, and -2 before it.
 	var file meanings = &javaNames{}
 	switch s.language {
 	case "python":
@@ -317,11 +320,21 @@ func (s *boundSource) collect() {
 	for {
 		token := s.next()
 		at := place{previous: previous.kind, last: last, depth: s.depth}
+		if elseIf == 0 {
+			s.elseIfs[token.start], elseIf = true, -1
+		}
 		if token.kind != wordToken {
 			switch token.kind {
 			case '(':
 				if always < 0 && alwaysRuns[last] {
 					always = s.depth
+				}
+				if elseIf == -2 {
+					elseIf = s.depth
+				}
+			case ')':
+				if s.depth == elseIf-1 {
+					elseIf = 0
 				}
 			case '{':
 				if strings.IndexByte(";{}:", previous.kind) >= 0 || label || alwaysRuns[last] || previous.kind == ')' && always == s.depth {
@@ -422,6 +435,9 @@ func (s *boundSource) collect() {
 			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic, begin: token.start})
 		}
 		file.see(s, token, at)
+		if at.word == "if" && last == "else" && s.language != "python" && s.language != "rust" {
+			elseIf = -2
+		}
 		before, previous, last = previous, token, end
 		if at.word == "const" && at.last == "as" {
 			last = "" // A type: {} as const.

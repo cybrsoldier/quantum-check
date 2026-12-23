@@ -71,8 +71,8 @@ The same version also reads constants in the same file and later steps on an obj
 Again we looked at these files first, so 50% is no fair measure for other code. We compared the two versions on seven folders of real source code, with the same libraries as above and the packages of a website:
 
 - Every finding that is at risk is still reported, with the same method. Four entries of the full inventory are gone. They named AES in the SSH library of Go, where the cipher comes from the caller and can be another one.
-- Three separate reviews found more than 30 mistakes that these folders did not show, such as a constant of one class that was used for another class. They are corrected, and the tests now have these cases.
-- We also let a script write thousands of small programs with branches, handlers and fields, and compared each later call with the values that are possible there. In the last runs, with about 920,000 later calls, none had a size or a method that is not possible.
+- Four separate reviews found more than 40 mistakes that these folders did not show, such as a constant of one class that was used for another class. They are corrected, and the tests now have these cases.
+- We also let a script write thousands of small programs with branches, handlers and fields, and compared each later call with the values that are possible there. In the last runs, with more than a million later calls, none had a size or a method that is not possible.
 - The check needs more processor time: 18 seconds instead of 14 for the packages of a website, 14 instead of 10 for hundreds of Rust packages, and 4.8 instead of 4.4 for the Go standard library.
 
 ## Direct calls of libraries, version 0.11.0

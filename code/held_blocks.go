@@ -24,8 +24,17 @@ func (s *boundSource) caseArrow(end int) bool {
 	return i >= 0 && s.cuts[i].arrow == end
 }
 
+// chained gives the choice of a branch after else if (...). The branch before
+// it can have no block and name nothing, as in if (a) log(); else if (b) ...
+func (s *boundSource) chained(at int) *heldChoice {
+	if !s.elseIfs[at] {
+		return nil
+	}
+	return &heldChoice{branches: 1}
+}
+
 // leaves are the words of a last statement that nothing comes after.
-var leaves = wordSet("throw return break continue raise")
+var leaves = wordSet("throw return continue raise")
 
 // A triedBlocks tells how the try blocks of a file and their handlers run. Each
 // block is known by the place of its {, or in Python by the one of its line.
@@ -237,13 +246,23 @@ func (s *boundSource) oneOfTwo(start int) (other int, two bool) {
 	}
 }
 
-// typedValue gives where the value starts in const key: Key = make();, or in
-// key: Key = make() in Python, when the token after the name is this colon.
+// suppresses says if with suppress(Error): stands on this line, which can stop
+// halfway as a try does.
+func (s *boundSource) suppresses(at int) bool {
+	line := s.text[at:min(len(s.text), at+longestCondition)]
+	if end := bytes.IndexByte(line, '\n'); end >= 0 {
+		line = line[:end]
+	}
+	return bytes.Contains(line, []byte("suppress("))
+}
+
+// typedValue gives where the value starts in const key: Key = make();, in Rust
+// with let, or in key: Key = make() in Python, when the token after the name is this colon.
 func (s *boundSource) typedValue(colon, previous sourceToken) (end int, found bool) {
 	switch {
 	case colon.kind != ':':
 		return 0, false
-	case s.language == "typescript" && previous.kind == wordToken && declares[s.word(previous)]:
+	case (s.language == "typescript" || s.language == "rust") && previous.kind == wordToken && declares[s.word(previous)]:
 	case s.language == "python" && (previous.kind == lineToken || previous.kind == ';'):
 	default:
 		return 0, false
@@ -262,7 +281,7 @@ func (s *boundSource) typedValue(colon, previous sourceToken) (end int, found bo
 	return 0, false
 }
 
-var declares = wordSet("const let var")
+var declares = wordSet("const let var mut")
 
 // longestType is how many words and signs a written type has at most.
 const longestType = 64
