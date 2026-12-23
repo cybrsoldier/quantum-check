@@ -14,13 +14,13 @@ Add `-list` to see each place that was missed and each wrong report.
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 276 | 153 (55%) | 14 | 109 | 33 of 54 |
-| Later steps with an object | 137 | 51 (37%) | 3 | 83 | 17 of 34 |
-| Settings | 152 | 75 (49%) | 0 | 77 | 57 of 60 |
-| Methods that are only named | 24 | 4 (17%) | 0 | 20 | 1 of 1 |
-| Libraries in dependency files | 42 | 32 (76%) | 0 | 10 | none |
-| Certificates and public keys | 22 | 14 (64%) | 0 | 8 | 12 of 12 |
-| All | 653 | 329 (50%) | 17 | 307 | 120 of 161 |
+| Calls of a library | 306 | 172 (56%) | 15 | 119 | 38 of 63 |
+| Later steps with an object | 164 | 64 (39%) | 5 | 95 | 19 of 40 |
+| Settings | 166 | 88 (53%) | 0 | 78 | 67 of 70 |
+| Methods that are only named | 27 | 4 (15%) | 0 | 23 | 1 of 1 |
+| Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
+| Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
+| All | 733 | 376 (51%) | 20 | 337 | 137 of 186 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -31,24 +31,25 @@ Wrong names: 1. False alarms: 0.
 | Go | 69 | 39 (57%) | 3 | 27 | 10 of 12 | 0 | 0 |
 | Java | 84 | 49 (58%) | 6 | 29 | 19 of 30 | 0 | 0 |
 | JavaScript and TypeScript | 84 | 54 (64%) | 3 | 27 | 16 of 27 | 0 | 0 |
+| Kotlin | 80 | 47 (59%) | 3 | 30 | 17 of 25 | 0 | 0 |
 | Certificates and public keys | 19 | 14 (74%) | 0 | 5 | 12 of 12 | 0 | 0 |
 | PHP | 42 | 17 (40%) | 2 | 23 | 6 of 6 | 0 | 0 |
 | Python | 74 | 44 (59%) | 2 | 28 | 11 of 19 | 1 | 0 |
 | Rust | 54 | 22 (41%) | 0 | 32 | 12 of 15 | 0 | 0 |
 | Settings and dependency files | 108 | 39 (36%) | 0 | 69 | 14 of 17 | 0 | 0 |
-| All | 653 | 329 (50%) | 17 | 307 | 120 of 161 | 1 | 0 |
+| All | 733 | 376 (51%) | 20 | 337 | 137 of 186 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 276 | 146 (53%) | 2 | 128 | 33 of 54 |
-| Later steps with an object | 137 | 47 (34%) | 3 | 87 | 16 of 33 |
-| Settings | 152 | 67 (44%) | 0 | 85 | 51 of 54 |
-| Methods that are only named | 24 | 0 (0%) | 0 | 24 | none |
-| Libraries in dependency files | 42 | 32 (76%) | 0 | 10 | none |
-| Certificates and public keys | 22 | 6 (27%) | 0 | 16 | 0 of 4 |
-| All | 653 | 298 (46%) | 5 | 350 | 100 of 145 |
+| Calls of a library | 306 | 165 (54%) | 2 | 139 | 38 of 63 |
+| Later steps with an object | 164 | 60 (37%) | 3 | 101 | 18 of 39 |
+| Settings | 166 | 78 (47%) | 0 | 88 | 59 of 62 |
+| Methods that are only named | 27 | 0 (0%) | 0 | 27 | none |
+| Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
+| Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
+| All | 733 | 343 (47%) | 5 | 385 | 115 of 168 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -70,18 +71,20 @@ One report counts for one answer. A report is neither right nor wrong when it is
 
 ## What these numbers can tell you
 
-The set has 100 files in 10 folders: ten programming languages, settings of servers and clouds, dependency files, certificates and keys.
+The set has 109 files in 11 folders: eleven programming languages, settings of servers and clouds, dependency files, certificates and keys.
 
-**Before we corrected Quantum Check with the help of this set**, it had these results:
+**Before we corrected Quantum Check with the help of this set**, it had these results. The folder for Kotlin came later, so these are the other 653 places:
 
 | Version | Calls of a library, right | All places, right | All places in the inventory, right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- | --- |
 | 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 146 of 653 (22%) | 1 | 0 |
 | 0.11.0, before the corrections | 148 of 276 (54%) | 239 of 653 (37%) | 210 of 653 (32%) | 1 | 0 |
 
+For Kotlin the first run showed 39 of the 80 places (49%), with no wrong name and no false alarm.
+
 - **We changed how we count after we had seen the first results.** At first 5 names counted as wrong. Then we decided that "elliptic curve" for X25519 is less exact and not wrong, which leaves 1. A review also made the count stricter and corrected 7 lines in the tables of answers. The numbers above are counted with the rules and answers of today. The right ones stayed the same, 170 and 239.
 - **The samples are made up.** They look like real projects, and real projects differ. The second measure below uses real code.
-- **AI models wrote the samples and the answers.** The writers knew nothing about Quantum Check: not its code, its rules or its results. Another model of the same maker then answered all files except the certificates, without seeing the first answers. It had almost the same rules as those in RULES.md. 634 of the first 697 answers had the same line and method (91%). Most of the others came from gaps in our rules, which we then closed. OpenSSL and `ssh-keygen` confirmed the certificates and keys. We did not build the samples in Java, C#, C and Rust. No independent cryptographer has checked the answers yet. If you are one and would like to, please open an issue.
+- **AI models wrote the samples and the answers.** The writers knew nothing about Quantum Check: not its code, its rules or its results. Another model of the same maker then answered all files except the certificates, without seeing the first answers. It had almost the same rules as those in RULES.md. 634 of the first 697 answers had the same line and method (91%). Most of the others came from gaps in our rules, which we then closed. OpenSSL and `ssh-keygen` confirmed the certificates and keys. We did not build the samples in Java, Kotlin, C#, C and Rust. Only one model has answered the files in Kotlin. No independent cryptographer has checked the answers yet. If you are one and would like to, please open an issue.
 - **A higher number later is no proof.** We can see these files, so each correction that we make for them raises the number. Compare two versions or two tools with it. For other code, trust the first figures in [How accurate is Quantum Check?](../docs/accuracy.md) more.
 
 ## Measure with real projects

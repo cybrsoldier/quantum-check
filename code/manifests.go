@@ -326,6 +326,8 @@ var javaPackages = map[string]bool{
 	"org.bouncycastle:bcprov-jdk18on": true, "org.bouncycastle:bcpkix-jdk18on": true,
 	"org.bouncycastle:bcprov-jdk15on": true, "com.google.crypto.tink:tink": true,
 	"com.nimbusds:nimbus-jose-jwt": true, "org.conscrypt:conscrypt-openjdk-uber": true,
+	"com.google.crypto.tink:tink-android": true, "org.conscrypt:conscrypt-android": true,
+	"androidx.security:security-crypto": true, "androidx.security:security-crypto-ktx": true,
 }
 
 func scanMaven(raw []byte, limit int) ([]engine.Observation, bool, string) {

@@ -129,7 +129,8 @@ func (javaNames) see(s *boundSource, token sourceToken, at place) {
 	}
 	next := s.peek()
 	declared := at.previous == ']' || at.previous == '.' || at.previous == '>' && !at.arrow ||
-		next.kind == '-' && s.follows(next, '>') && at.last != "case" || s.assigns(next)
+		next.kind == '-' && s.follows(next, '>') && at.last != "case" || s.assigns(next) ||
+		(at.previous == '(' || at.previous == ',') && s.lambdaName()
 	switch at.last {
 	case "", "return", "case", "throw", "new", "assert", "else", "yield":
 	default:
@@ -139,6 +140,28 @@ func (javaNames) see(s *boundSource, token sourceToken, at place) {
 		s.constants[at.word] = javaConstant{start: known.start}
 	}
 }
+
+// lambdaName says if the name that was just read is one of (a, b) -> ...
+func (s *boundSource) lambdaName() bool {
+	look := s.sourceCursor
+	for range lambdaNames {
+		switch look.next().kind {
+		case ')':
+			next := look.next()
+			return next.kind == '-' && look.follows(next, '>')
+		case ',':
+			if look.next().kind != wordToken {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// lambdaNames is how many names of (a, b) -> ... are read.
+const lambdaNames = 16
 
 func (s *boundSource) javaRules(path string, arguments []sourceArgument) []sourceRule {
 	owner, known := strings.CutSuffix(path, ".getInstance")

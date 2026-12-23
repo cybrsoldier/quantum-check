@@ -355,6 +355,86 @@ javascript/parcel/label-signing.ts,37,call,BLAKE2 BLAKE2b;160,right,BLAKE2b
 javascript/parcel/label-signing.ts,41,call,SHA-3 SHA3-256,missed,
 javascript/parcel/label-signing.ts,43,step,SHA-3 SHA3-256,missed,
 javascript/parcel/label-signing.ts,45,step,SHA-3 SHA3-256,missed,
+kotlin/bookshop/AccountPasswords.kt,25,call,Argon2,missed,
+kotlin/bookshop/AccountPasswords.kt,28,call,Argon2,missed,
+kotlin/bookshop/AccountPasswords.kt,29,call,scrypt,missed,
+kotlin/bookshop/AccountPasswords.kt,30,call,bcrypt,missed,
+kotlin/bookshop/AccountPasswords.kt,35,step,Argon2,missed,
+kotlin/bookshop/AccountPasswords.kt,41,step,,missed,
+kotlin/bookshop/AccountPasswords.kt,44,name,Argon2,missed,
+kotlin/bookshop/AccountPasswords.kt,51,call,MD5,right,MD5
+kotlin/bookshop/AccountPasswords.kt,52,call,PBKDF2 160;SHA-1,right,PBKDF2
+kotlin/bookshop/AccountPasswords.kt,53,step,PBKDF2 160;SHA-1,missed,
+kotlin/bookshop/TokenService.kt,31,call,RSA SHA-256,right,RSA
+kotlin/bookshop/TokenService.kt,32,call,ECC P-256;SHA-256,right,ECC 256 P-256
+kotlin/bookshop/TokenService.kt,33,name,RSA SHA-256,missed,
+kotlin/bookshop/TokenService.kt,33,name,ECC P-256;SHA-256,missed,
+kotlin/bookshop/TokenService.kt,36,call,,missed,
+kotlin/bookshop/TokenService.kt,47,step,,missed,
+kotlin/bookshop/TokenService.kt,59,call,HMAC SHA-512,missed,
+kotlin/bookshop/build.gradle.kts,30,library,JWT,missed,
+kotlin/bookshop/build.gradle.kts,31,library,JWT,missed,
+kotlin/bookshop/build.gradle.kts,32,library,,missed,
+kotlin/bookshop/build.gradle.kts,37,library,,right,org.bouncycastle:bcprov-jdk18on
+kotlin/bookshop/build.gradle.kts,38,library,,right,org.bouncycastle:bcpkix-jdk18on
+kotlin/bookshop/build.gradle.kts,52,call,SHA-2 256,right,SHA-256
+kotlin/clinic/ClinicHttp.kt,27,setting,TLS 1.3;1.2,right,TLS 1.2; TLS 1.3
+kotlin/clinic/ClinicHttp.kt,32,setting,TLS 1.0,right,legacy TLS 1.0
+kotlin/clinic/ClinicHttp.kt,33,setting,RSA,right,RSA
+kotlin/clinic/ClinicHttp.kt,33,setting,3DES CBC,right,3DES
+kotlin/clinic/ClinicHttp.kt,33,setting,SHA-1,missed,
+kotlin/clinic/ClinicHttp.kt,55,step,TLS,missed,
+kotlin/clinic/PatientRecordVault.kt,24,call,AES 256;GCM,right,AES gcm
+kotlin/clinic/PatientRecordVault.kt,25,step,AES 256;GCM,right,AES gcm
+kotlin/clinic/PatientRecordVault.kt,26,step,AES 256;GCM,missed,
+kotlin/clinic/PatientRecordVault.kt,30,call,AES 256;GCM,right,AES gcm
+kotlin/clinic/PatientRecordVault.kt,31,step,AES 256;GCM,right,AES gcm
+kotlin/clinic/PatientRecordVault.kt,33,step,AES 256;GCM,missed,
+kotlin/clinic/PatientRecordVault.kt,36,call,AES 256;GCM,missed,
+kotlin/clinic/PatientRecordVault.kt,47,call,AES 256;GCM,right,AES
+kotlin/clinic/PatientRecordVault.kt,48,step,AES 256;GCM,right,AES 256
+kotlin/game/MatchHandshake.kt,21,call,X25519,right,X25519
+kotlin/game/MatchHandshake.kt,26,call,X25519,right,X25519
+kotlin/game/MatchHandshake.kt,27,call,X25519,right,X25519
+kotlin/game/MatchHandshake.kt,28,step,X25519,right,X25519
+kotlin/game/MatchHandshake.kt,29,step,X25519,right,X25519
+kotlin/game/MatchHandshake.kt,34,call,HKDF 256;SHA-256,right,HKDF
+kotlin/game/MatchHandshake.kt,35,step,HKDF 256;SHA-256,right,HKDF
+kotlin/game/MatchHandshake.kt,36,step,HKDF 256;SHA-256,right,HKDF
+kotlin/game/MatchHandshake.kt,41,call,ChaCha20 256,right,ChaCha20
+kotlin/game/MatchHandshake.kt,44,call,ChaCha20 256;Poly1305,right,ChaCha20-Poly1305
+kotlin/game/MatchHandshake.kt,45,step,ChaCha20 256;Poly1305,right,ChaCha20-Poly1305
+kotlin/game/MatchHandshake.kt,46,step,ChaCha20 256;Poly1305,right,ChaCha20-Poly1305
+kotlin/game/SaveGameStore.kt,34,setting,AES 256;GCM,right,AES 256 gcm
+kotlin/game/SaveGameStore.kt,36,step,AES 256;GCM,missed,
+kotlin/game/SaveGameStore.kt,38,call,AES 256;GCM,missed,
+kotlin/game/SaveGameStore.kt,43,step,AES 256;GCM,missed,
+kotlin/game/SaveGameStore.kt,48,step,AES 256;GCM,missed,
+kotlin/game/SaveGameStore.kt,55,call,AES 256;SIV;GCM,right,AES 256
+kotlin/game/SaveGameStore.kt,58,call,AES 256;GCM,right,AES 256 gcm
+kotlin/game/SaveGameStore.kt,59,setting,AES 256;SIV,right,AES 256
+kotlin/game/SaveGameStore.kt,60,setting,AES 256;GCM,right,AES 256 gcm
+kotlin/game/SaveGameStore.kt,62,step,AES 256;SIV;GCM,missed,
+kotlin/parcel/DeliveryProof.kt,44,call,ECC P-256,right,ECC 256 P-256
+kotlin/parcel/DeliveryProof.kt,45,step,ECC P-256,missed,
+kotlin/parcel/DeliveryProof.kt,47,setting,ECC P-256,right,ECC 256 P-256
+kotlin/parcel/DeliveryProof.kt,52,step,ECC P-256,right,ECC 256 P-256
+kotlin/parcel/DeliveryProof.kt,56,call,ECC P-256,missed,
+kotlin/parcel/DeliveryProof.kt,57,call,ECC P-256;SHA-256,right,ECC
+kotlin/parcel/DeliveryProof.kt,58,step,ECC P-256;SHA-256,right,ECC
+kotlin/parcel/DeliveryProof.kt,59,step,ECC P-256;SHA-256,right,ECC
+kotlin/parcel/NorthlineGateway.kt,22,material,RSA 2048,missed,
+kotlin/parcel/NorthlineGateway.kt,39,setting,TLS 1.3,right,TLS 1.3
+kotlin/parcel/NorthlineGateway.kt,45,setting,TLS 1.3;1.2,right,TLS 1.2; TLS 1.3
+kotlin/parcel/NorthlineGateway.kt,46,setting,ML-KEM 768,right,X25519MLKEM768
+kotlin/parcel/NorthlineGateway.kt,46,setting,X25519,right,X25519; X25519MLKEM768
+kotlin/parcel/NorthlineGateway.kt,46,setting,ECC P-256,right,ECC 256 P-256
+kotlin/parcel/NorthlineGateway.kt,53,call,RSA 2048,missed,
+kotlin/parcel/NorthlineGateway.kt,65,call,RSA 2048;SHA-256;SHA-1,place,?
+kotlin/parcel/NorthlineGateway.kt,66,step,RSA 2048;SHA-256;SHA-1,place,?
+kotlin/parcel/NorthlineGateway.kt,67,step,RSA 2048;SHA-256;SHA-1,place,?
+kotlin/parcel/NorthlineGateway.kt,73,call,HMAC SHA-256,right,HMAC HMAC-SHA-256; HMAC-SHA-256
+kotlin/parcel/NorthlineGateway.kt,74,step,HMAC SHA-256,right,HMAC HMAC-SHA-256
 material/clinic/archive.crt,1,material,SLH-DSA SHA2-128s,right,SLH-DSA SHA2-128s
 material/clinic/portal.csr,1,material,ECC P-384,missed,
 material/game/lobby.crt,1,material,Ed25519,right,Ed25519 256

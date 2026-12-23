@@ -12,13 +12,13 @@ Use it as a fast first look, not as proof that nothing is left.
 
 - **It can miss things.** It knows common patterns, not every way to write code. An empty list does not mean there is nothing to find.
 - **A compiled program shows less than its source code.** Names that are put together while it runs, scrambled code and native code made from Java or .NET are not visible. [What it can see](using.md#check-software-without-its-source-code)
-- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. A key size in a constant of another file is not known. In Java it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
+- **It mostly reads each file by itself.** If one file makes a key and another file uses it, only the first one may be listed. A key size in a constant of another file is not known. In Java and Kotlin it also follows the name of a method through helper functions, classes and constants in other files of the folder, when it is clear which one is meant.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM or ML-DSA. It cannot see if that code runs. That is why it has its own part in the report, and why the JSON report and the inventory call it `unknown`.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 - **It can point at code nobody uses.** It sees the code, not what runs.
 - **It does not know if two methods work together.** If a file uses ML-KEM and also X25519 or an elliptic curve key exchange, the older one is listed as `unknown` with the words "possible hybrid". Using both together is a good step, and most systems move that way. Check that they really work together.
-- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found in Go, JavaScript, TypeScript, Python, Java and C#, when the key stays in the same file and it is clear which key is meant. A key that goes through a function of your own is not followed.
+- **It does not follow every object.** It lists the calls of a library, such as the one that reads a key. A later call on that key, as in `key.sign()`, is found in Go, JavaScript, TypeScript, Python, Java, Kotlin and C#, when the key stays in the same file and it is clear which key is meant. A key that goes through a function of your own is not followed.
 - **It does not know every new library.** It knows the new methods in Go, Java and .NET, Bouncy Castle, Node.js, `@noble/post-quantum`, Python's `cryptography` and `oqs`, the Rust crates of RustCrypto, aws-lc-rs, pqcrypto and liboqs, and the main parts of CIRCL.
 - **A suggested replacement is a starting point.** It follows the published standards, but it does not know your system, your partners or the rules you must follow.
 - **It decides what is test code by names.** A folder named `test` or `examples` that holds real code is not counted. Below `src/main`, and in Java and Kotlin package folders such as `com/example/app`, folder names like these are part of your product, so findings there count. Use `--include-tests` for a project where they still hold real code.
@@ -26,13 +26,13 @@ Use it as a fast first look, not as proof that nothing is left.
 
 ## Measure it yourself
 
-[The accuracy folder](../accuracy) has 100 small files with 653 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
+[The accuracy folder](../accuracy) has 109 small files with 733 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
 
 ```sh
 go run ./accuracy -list
 ```
 
-AI models that knew nothing about Quantum Check wrote the files and the answers. Before we corrected the tool with the help of these files:
+AI models that knew nothing about Quantum Check wrote the files and the answers. Before we corrected the tool with the help of these files, without those in Kotlin, which came later:
 
 | Version | Calls of a library, right | All places, right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- |
@@ -74,6 +74,22 @@ Again we looked at these files first, so 50% is no fair measure for other code. 
 - Four separate reviews found more than 40 mistakes that these folders did not show, such as a constant of one class that was used for another class. They are corrected, and the tests now have these cases.
 - We also let a script write thousands of small programs with branches, handlers and fields, and compared each later call with the values that are possible there. In the last runs, with more than a million later calls, none had a size or a method that is not possible.
 - The check needs between a tenth and a third more processor time. For the packages of a website that is 15 seconds instead of 12.
+
+### Kotlin and Android
+
+The same version reads Kotlin. A model that knew nothing about Quantum Check wrote nine files with 80 places, together with the answers. Several of them are from apps for Android.
+
+| | Right | Wrong names | False alarms |
+| --- | --- | --- | --- |
+| First run, before we had read the files | 39 of 80 (49%) | 0 | 0 |
+| With the Android Keystore, Tink and build scripts added | 47 of 80 (59%) | 0 | 0 |
+
+- We looked at these files before the second line, so 49% says more about other code than 59%.
+- Most of the 33 other places are hashes of passwords, tokens for a login, and later calls on a key of Tink.
+- These files are made up. We also ran it on about 1,300 real files in Kotlin, from React Native, Expo and other open code. Only a few of them use cryptography, and there was no false alarm. We have not tried a whole app for Android yet.
+- Kotlin is read as Java, so the same program has to give the same result in both. The tests compare such pairs of programs.
+- Two separate reviews found many mistakes that these files did not show, such as a size that counted although another one was possible. They are corrected, and the tests now have these cases.
+- More than a million broken files, made by a script from these samples, did not stop it, and every finding stayed on its line.
 
 ## Direct calls of libraries, version 0.11.0
 

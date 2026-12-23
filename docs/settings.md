@@ -168,7 +168,7 @@ These fields are in the JSON report when the file shows them. The inventory carr
 | `purpose` | What the call does: `key_generation`, `key_loading` (it reads a key and makes none), `signature`, `key_establishment`, `mac`, or `unknown`. For the inventory only also `hash`, `encryption`, `key_wrap` and `key_derivation` |
 | `risks` | For `at_risk`: `weak_today`, `quantum` or both |
 | `variant` | A close relative of the named method, such as `SHA-384` for SHA-512 code, or `pre-hash` for that form of ML-DSA |
-| `through` | The place of the library call, when the code gives the method to a helper function of its own, as in `Keys.java:12`. Java only |
+| `through` | The place of the library call, when the code gives the method to a helper function of its own, as in `Keys.java:12`. Java and Kotlin only |
 | `source` | How it was found, such as `java_source`. In compiled programs `java_program`, `dotnet_program`, `go_program` or `native_program` |
 | `mode`, `padding` | Such as `gcm`, and `oaep` or `pkcs1v15`. RSA-PSS is `other`, because CycloneDX has no word for it |
 | `protocol_version` | Such as `1.2` or `SSL 3.0` |

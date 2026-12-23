@@ -164,6 +164,9 @@ type boundSource struct {
 	lists     map[int][]parameterList // By how many brackets are around it.
 	lines     []int                   // In Python, where a line starts that goes on with no bracket of the one before.
 
+	keysRead bool           // The next one was looked for.
+	android  *androidReader // What the file says about keys in the Android Keystore.
+
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
 }

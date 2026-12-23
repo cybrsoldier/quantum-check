@@ -8,15 +8,15 @@ This is what we plan to build next. Plans can change, and there are no dates. To
 
 Guides for C#, Rust, PHP and C, in the same form as [those for other languages](fixes): what to change, how to test it and how to undo it.
 
-### Kotlin
-
-Reading Kotlin source code. Today the report only says that such files are there.
-
 ### Step by step guides on the website
 
 Guides that walk through common tasks from start to end, such as checking your first project, reading the report, adding the check to a pipeline, and making the changes it suggests.
 
 ## Done
+
+### Kotlin
+
+Quantum Check reads Kotlin source code, and in Java and Kotlin the Android Keystore and Tink. See [Check Kotlin and Android code](docs/using.md#check-kotlin-and-android-code). It will be part of the next version.
 
 ### A skill for AI coding tools
 

@@ -159,7 +159,7 @@ func TestJavaFollowingHasLimits(t *testing.T) {
 	options := Defaults()
 	options.MaxFindings = 20
 	run := followed(t, map[string]string{"Keys.java": javaHelper, "Use.java": use.String()}, options)
-	if len(run.Observations) > 20 || len(run.Coverage.Skipped) != 0 || !strings.Contains(strings.Join(run.Limitations, " "), "helper functions in Java were not followed") {
+	if len(run.Observations) > 20 || len(run.Coverage.Skipped) != 0 || !strings.Contains(strings.Join(run.Limitations, " "), "helper functions in Java and Kotlin were not followed") {
 		t.Errorf("%d findings, gaps %v, notes %q", len(run.Observations), run.Coverage.Skipped, run.Limitations)
 	}
 	if run := followed(t, map[string]string{"Keys.java": javaHelper, "Use.java": use.String()}, Defaults()); strings.Contains(strings.Join(run.Limitations, " "), "not followed") {
@@ -167,21 +167,41 @@ func TestJavaFollowingHasLimits(t *testing.T) {
 	}
 }
 
+// The names of (a, b) -> ... are not the constants of the class.
+func TestJavaNamesOfALambda(t *testing.T) {
+	run := followed(t, map[string]string{"A.java": "import java.security.*;\nclass A { static final String ALG = \"MD5\";\n" +
+		"  Object a() { return m.map((ALG, b) -> { return MessageDigest.getInstance(ALG); }); } }\n",
+		"B.java": "import java.security.*;\nclass B { static final String ALG = \"MD5\";\n" +
+			"  Object a() { return use(ALG, (a, b) -> MessageDigest.getInstance(ALG)); } }\n"}, Defaults())
+	for _, item := range run.Observations {
+		if known := item.Algorithm == "MD5"; known != strings.HasSuffix(item.Locator, "B.java") {
+			t.Errorf("%s:%d is %q", item.Locator, item.Line, item.Algorithm)
+		}
+	}
+	if len(run.Observations) != 2 {
+		t.Errorf("%+v", run.Observations)
+	}
+}
+
 // Helpers that call each other end, and broken or very long files are quick.
 func TestJavaFollowingStaysQuick(t *testing.T) {
 	size := 100000
 	for name, source := range map[string]string{
-		"a circle":         "class A { void a(String x) { b(x); } void b(String x) { a(x); } void c() { a(\"RSA\"); } }",
-		"above itself":     "class A extends B { A() { super(\"RSA\"); } } class B extends A { B(String x) { super(x); } Object a = f(\"RSA\"); }",
-		"many calls":       "import java.security.*; class A { void a(String x) { Signature.getInstance(x); } void b() { " + strings.Repeat("a(\"RSA\"); ", size) + "} }",
-		"many brackets":    "class A { void a() { " + strings.Repeat("a(", size) + strings.Repeat("{", size),
-		"many classes":     "class A { " + strings.Repeat("class B { ", size),
-		"many methods":     "class A { " + strings.Repeat("void a(String x) { a(x); } ", size) + "}",
-		"open signatures":  "class A { " + strings.Repeat("a(", size),
-		"open annotations": "class A { " + strings.Repeat("a(@B(", size),
-		"class words":      "class A { " + strings.Repeat("class a ", size),
-		"annotations":      "class A { " + strings.Repeat("@A(", size),
-		"signs":            "class A { void a() { " + strings.Repeat("a<b>c[d]e=f->g;", size) + "} }",
+		"a circle":          "class A { void a(String x) { b(x); } void b(String x) { a(x); } void c() { a(\"RSA\"); } }",
+		"above itself":      "class A extends B { A() { super(\"RSA\"); } } class B extends A { B(String x) { super(x); } Object a = f(\"RSA\"); }",
+		"many calls":        "import java.security.*; class A { void a(String x) { Signature.getInstance(x); } void b() { " + strings.Repeat("a(\"RSA\"); ", size) + "} }",
+		"many brackets":     "class A { void a() { " + strings.Repeat("a(", size) + strings.Repeat("{", size),
+		"many classes":      "class A { " + strings.Repeat("class B { ", size),
+		"many methods":      "class A { " + strings.Repeat("void a(String x) { a(x); } ", size) + "}",
+		"open signatures":   "class A { " + strings.Repeat("a(", size),
+		"open annotations":  "class A { " + strings.Repeat("a(@B(", size),
+		"class words":       "class A { " + strings.Repeat("class a ", size),
+		"annotations":       "class A { " + strings.Repeat("@A(", size),
+		"names in brackets": "class A { static final String B = \"MD5\"; void a() { " + strings.Repeat("a(B, B, B);", size) + "} }",
+		"static imports":    "import static com.google.crypto.tink.signature.SignatureKeyTemplates.*;\n" + strings.Repeat("import static com.google.crypto.tink.KeyTemplates.*;\n", size/10) + "class A { void a() { " + strings.Repeat("a(ECDSA_P256);", size) + "} }",
+		"tink templates":    "import com.google.crypto.tink.signature.*;\nclass A { void a() { " + strings.Repeat("SignatureKeyTemplates.createEcdsaKeyTemplate(", size/2) + "} }",
+		"enum words":        "import com.google.crypto.tink.*;\nclass A { " + strings.Repeat("enum E { A, B(", size) + "}",
+		"signs":             "class A { void a() { " + strings.Repeat("a<b>c[d]e=f->g;", size) + "} }",
 	} {
 		t.Run(name, func(t *testing.T) {
 			quick(t, func() { followed(t, map[string]string{"A.java": source}, Defaults()) })

@@ -113,17 +113,17 @@ func TestPairingsHaveNoReplacement(t *testing.T) {
 }
 
 func TestLanguagesThatAreNotRead(t *testing.T) {
-	files := map[string]string{"a.swift": "import CryptoKit", "b/c.SWIFT": "", "d.kt": "", "e.rb": "", "notes.txt": "", "f.py": "a = 1\n", "g.sol": "", "h.fs": ""}
+	files := map[string]string{"a.swift": "import CryptoKit", "b/c.SWIFT": "", "d.scala": "", "e.rb": "", "notes.txt": "", "f.py": "a = 1\n", "g.sol": "", "h.fs": ""}
 	run := scanFiles(t, files, Defaults())
-	if got := run.Coverage.NotReadWords(); got != "2 Swift files, 1 Kotlin file and 1 Ruby file" {
+	if got := run.Coverage.NotReadWords(); got != "2 Swift files, 1 Ruby file and 1 Scala file" {
 		t.Errorf("got %q", got)
 	}
 	if len(run.Coverage.Skipped) != 0 || run.Coverage.Checked != 2 || run.Coverage.Excluded != 6 {
 		t.Errorf("such a file is no gap: %+v", run.Coverage)
 	}
 	listed := Defaults()
-	listed.OnlyFiles = []string{"d.kt", "f.py"}
-	if got := scanFiles(t, files, listed).Coverage.NotReadWords(); got != "1 Kotlin file" {
+	listed.OnlyFiles = []string{"d.scala", "f.py"}
+	if got := scanFiles(t, files, listed).Coverage.NotReadWords(); got != "1 Scala file" {
 		t.Errorf("with a list of files: %q", got)
 	}
 	whole := Defaults()

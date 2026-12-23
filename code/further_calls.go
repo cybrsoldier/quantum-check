@@ -620,8 +620,11 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 		return events[i].kind == line && events[j].kind != line || events[i].kind == typed && events[j].kind == assigned
 	})
 	// aloneLater says if the name stands alone later on the line of this place,
-	// as in [key.sign(d) for key in keys].
+	// as in [key.sign(d) for key in keys]. Only Python has the name last.
 	aloneLater := func(name string, position int) bool {
+		if !python {
+			return false
+		}
 		list := later[name]
 		i := sort.SearchInts(list, position+1)
 		end := len(s.text)
@@ -861,7 +864,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			if !holds.known || s.derives(item.verb) || aloneLater(item.name, item.start) {
 				continue
 			}
-			if setLater[s.language][item.verb] {
+			if setLater[s.language][item.verb] || s.language == "java" && item.verb == "init" && holds.rule.purpose == "key_generation" && holds.rule.listed() { // KeyGenerator
 				statement(item.start, item.arguments, func() {
 					rule, before := holds.rule, holds.rule
 					if !holds.mixed {

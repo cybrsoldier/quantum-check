@@ -32,6 +32,7 @@ const (
 	followedKinds  = 4  // Library calls that one parameter can reach.
 	followedDepth  = 16 // Brackets in brackets in an argument.
 	followedNames  = 8  // Classes above a class, and classes around it.
+	followedSame   = 64 // Methods of one name in a class.
 )
 
 const constructor = "<init>"
@@ -47,6 +48,7 @@ var javaSinks = func() map[string]bool {
 
 type javaFile struct {
 	locator  string
+	kotlin   bool // It was written as Java first.
 	where    fileFacts
 	pack     string
 	imports  map[string]string // Class by its short name.
@@ -62,10 +64,13 @@ type javaType struct {
 	outer     *javaType
 	depth     int // Classes around it.
 	enum      bool
+	whole     bool // It stands for a file of Kotlin, with the functions outside of its classes.
 	open      bool // A second class of this name was found.
 	constants map[string]string
 	fields    map[string]*javaField
 	methods   map[string][]*javaMethod
+	holds     map[string]bool // Names of its fields.
+	start     *javaMethod     // What is declared where the class gives its fields a value.
 }
 
 // A javaField can hold what a constructor is given.
@@ -82,10 +87,14 @@ type javaParameter struct {
 type javaMethod struct {
 	class  *javaType
 	names  []string
-	text   []bool // The parameter is a String.
-	other  map[string]bool
+	text   []bool          // The parameter is a String.
+	spare  []bool          // It has a value when the call gives none, in Kotlin.
+	other  map[string]bool // Names that it declares, or that get another value.
+	inner  map[string]bool // Methods that are declared inside it.
 	reach  map[int][]javaReach
 	builds bool // It is a constructor.
+	hidden bool // It is private.
+	object bool // In Kotlin, the first parameter is the object that it is called on.
 }
 
 // A javaReach is a call of the library that a parameter gets to.
@@ -93,8 +102,9 @@ type javaReach struct{ class, place string }
 
 type javaArgument struct {
 	text  string
-	plain bool // A text in quotes.
-	name  bool // A name such as algorithm, this.algorithm or Names.RSA.
+	plain bool   // A text in quotes.
+	name  bool   // A name such as algorithm, this.algorithm or Names.RSA.
+	of    string // In Kotlin, the parameter that it names.
 }
 
 type javaCall struct {
@@ -109,6 +119,9 @@ type javaCall struct {
 // javaFollower holds the facts of one scan.
 type javaFollower struct {
 	types map[string]*javaType
+	alone map[string]*javaType // The class of a function of Kotlin that is in no class, by its name with the package.
+	loose map[string]*javaType // The same for constants.
+	named map[string]bool      // Methods of classes that take a text.
 	calls []javaCall
 	room  int
 	full  bool
@@ -140,13 +153,14 @@ type javaReader struct {
 	breaks   []int // Of the lines, once there is a call to keep.
 	scopes   []javaScope
 	next     *javaScope // What the next { opens.
+	group    []string   // The names alone in a ( ), as in (a, b) -> ...
 
-	static, final, given bool // In a member: its modifiers, and if it has a value.
+	static, final, private, given bool // In a member: its modifiers, and if it has a value.
 }
 
 // read keeps the facts of one file. where is called only when there is a call
 // that could become a finding.
-func (f *javaFollower) read(ctx context.Context, content []byte, locator string, where func(lines []int) fileFacts) {
+func (f *javaFollower) read(ctx context.Context, content []byte, locator string, kotlin bool, where func(lines []int) fileFacts) {
 	masked, starts := sourceMask(ctx, content, "java")
 	if ctx.Err() != nil || masked == nil {
 		return
@@ -154,7 +168,7 @@ func (f *javaFollower) read(ctx context.Context, content []byte, locator string,
 	r := javaReader{
 		sourceCursor: sourceCursor{text: masked, code: starts, language: "java", work: &parseWork{ctx: ctx}, long: map[int]int{}},
 		follower:     f, content: content,
-		file: &javaFile{locator: locator, imports: map[string]string{}, statics: map[string]string{}, declares: map[string]bool{}},
+		file: &javaFile{locator: locator, kotlin: kotlin, imports: map[string]string{}, statics: map[string]string{}, declares: map[string]bool{}},
 	}
 	first := len(f.calls)
 	r.walk()
@@ -175,7 +189,9 @@ func (r *javaReader) top() javaScope {
 	return r.scopes[len(r.scopes)-1]
 }
 
-func (r *javaReader) member() { r.static, r.final, r.given, r.next = false, false, false, nil }
+func (r *javaReader) member() {
+	r.static, r.final, r.private, r.given, r.next = false, false, false, false, nil
+}
 
 func (r *javaReader) walk() {
 	previous := sourceToken{kind: ';'}
@@ -204,12 +220,34 @@ func (r *javaReader) walk() {
 			r.member()
 		case '=':
 			r.given = r.given || r.assigns(token)
+		case '(':
+			r.group = nil
+		case ')':
+			if next := r.peek(); len(r.group) != 0 && next.kind == '-' && r.follows(next, '>') {
+				for _, name := range r.group {
+					r.top().around().other[name] = true
+				}
+			}
+			r.group = nil
 		case wordToken:
 			word = r.word(token)
 			token = r.see(token, word, last, previous)
 		}
 		previous, last = token, word
 	}
+}
+
+// around is the method that a place is in, or the start of its class.
+func (s javaScope) around() *javaMethod {
+	switch {
+	case s.method != nil:
+		return s.method
+	case s.class == nil:
+		return &javaMethod{other: map[string]bool{}, inner: map[string]bool{}}
+	case s.class.start == nil:
+		s.class.start = &javaMethod{other: map[string]bool{}, inner: map[string]bool{}}
+	}
+	return s.class.start
 }
 
 // near looks at what follows, but not far, so that a file with nothing but open
@@ -270,31 +308,60 @@ func (r *javaReader) see(token sourceToken, word, last string, previous sourceTo
 			r.static = true
 		case "final":
 			r.final = true
+		case "private":
+			r.private = true
 		case "String":
 			r.constant(scope.class)
 		default:
-			if r.peek().kind == '(' && previous.kind != '.' {
+			switch next := r.peek().kind; {
+			case next == '(' && previous.kind != '.':
 				r.signature(scope.class, token, word, last)
+			case (next == ';' || next == '=' || next == ',') && (previous.kind == wordToken || previous.kind == '>' || previous.kind == ']' || previous.kind == ','):
+				if scope.class.holds == nil {
+					scope.class.holds = map[string]bool{}
+				}
+				scope.class.holds[word] = true
 			}
 		}
 		return token
 	}
 	name, _, owner := r.dotted(token)
 	next := r.peek()
+	declares := name == word && (previous.kind == wordToken && !notDeclaring[last] && last != "instanceof" || previous.kind == '>' || previous.kind == ']')
 	switch {
+	case next.kind == '(' && declares && r.hasBody():
+		scope.around().inner[name] = true // A method in a method, or of new Name() { ... }.
 	case next.kind == '(' && previous.kind != '.':
 		if last == "new" {
 			name = "new " + name
 		}
 		r.call(scope, name, owner)
-	case previous.kind == '.' || scope.method == nil:
-	case r.assigns(next):
+	case previous.kind == '.':
+	case scope.method != nil && r.assigns(next):
 		r.assignment(scope, name, last, previous)
-	case name == word && (previous.kind == wordToken && !notDeclaring[last] && last != "instanceof" || previous.kind == '>' || previous.kind == ']') ||
-		next.kind == '-' && r.follows(next, '>'):
-		scope.method.other[name] = true // It declares a name of its own.
+	case declares || next.kind == '-' && r.follows(next, '>'):
+		scope.around().other[name] = true // It declares a name of its own.
+	case name == word && (previous.kind == '(' || previous.kind == ',') && (next.kind == ',' || next.kind == ')'):
+		r.group = append(r.group, name)
 	}
 	return sourceToken{kind: wordToken, start: token.start, end: next.start}
+}
+
+// hasBody says if the { of a method comes after the brackets that are next.
+func (r *javaReader) hasBody() bool {
+	look := r.near()
+	look.next()
+	for depth := 1; depth > 0; {
+		switch look.next().kind {
+		case 0:
+			return false
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+	}
+	return look.peek().kind == '{' || look.acceptWord("throws")
 }
 
 func (r *javaReader) imported() {
@@ -354,12 +421,16 @@ func (r *javaReader) declared(kind string) bool {
 	case class.depth > followedNames: // Its whole name would be very long.
 	case outer.class != nil:
 		class.name = outer.class.name + "." + name
+		if outer.class.whole {
+			class.name = strings.TrimPrefix(r.file.pack+"."+name, ".") // In Kotlin it stands beside the functions.
+		}
 		if !outer.body {
 			class.name += " " // A class inside a method has no name for others.
 		}
 	case r.file.pack != "":
 		class.name = r.file.pack + "." + name
 	}
+	class.whole = r.file.kotlin && outer.class == nil
 	r.file.declares[name] = true
 	if kind == "interface" {
 		class.constants[""] = "" // All its fields are constants.
@@ -388,7 +459,9 @@ func (r *javaReader) constant(class *javaType) {
 	value, plain := look.literal(look.next())
 	_, all := class.constants[""]
 	if plain && look.peek().kind == ';' && (r.static && r.final || all) {
-		class.constants[name] = value
+		if class.constants[name] = value; class.whole && !r.private {
+			r.follower.beside(r.follower.loose, r.file.pack, name, class)
+		}
 		return
 	}
 	class.field(name).other = true
@@ -406,8 +479,8 @@ func (t *javaType) field(name string) *javaField {
 func (r *javaReader) signature(class *javaType, token sourceToken, name, last string) {
 	look := r.near()
 	look.next()
-	method := &javaMethod{class: class, other: map[string]bool{}, reach: map[int][]javaReach{}}
-	words, depth, text := 0, 0, false
+	method := &javaMethod{class: class, other: map[string]bool{}, inner: map[string]bool{}, reach: map[int][]javaReach{}, hidden: r.private}
+	words, depth, text, spare := 0, 0, false, false
 	word := ""
 	for done := false; !done; {
 		part := look.next()
@@ -419,7 +492,8 @@ func (r *javaReader) signature(class *javaType, token sourceToken, name, last st
 			return
 		case '@':
 			if look.peek().kind == wordToken {
-				look.dotted(look.next())
+				name, _, _ := look.dotted(look.next())
+				spare = spare || name == kotlinSpare
 				if look.accept('(') {
 					for open := 1; open > 0; {
 						switch look.next().kind {
@@ -450,9 +524,9 @@ func (r *javaReader) signature(class *javaType, token sourceToken, name, last st
 				continue
 			}
 			if words != 0 {
-				method.names, method.text = append(method.names, word), append(method.text, text)
+				method.names, method.text, method.spare = append(method.names, word), append(method.text, text), append(method.spare, spare)
 			}
-			words, word, text, done = 0, "", false, part.kind == ')'
+			words, word, text, spare, done = 0, "", false, false, part.kind == ')'
 		}
 	}
 	for look.peek().kind == wordToken || look.peek().kind == '.' || look.peek().kind == ',' {
@@ -461,6 +535,8 @@ func (r *javaReader) signature(class *javaType, token sourceToken, name, last st
 	if look.peek().kind != '{' {
 		if class.enum && look.peek().kind == ';' && last == "" {
 			r.call(javaScope{class: class}, "new "+class.name[1+strings.LastIndexByte(class.name, '.'):], token.start)
+		} else if last != "" && len(method.names) != 0 {
+			class.methods[name] = append(class.methods[name], method) // abstract void sign(String name);
 		}
 		return
 	}
@@ -468,6 +544,13 @@ func (r *javaReader) signature(class *javaType, token sourceToken, name, last st
 		name, method.builds = constructor, true
 	}
 	class.methods[name] = append(class.methods[name], method)
+	method.object = r.file.kotlin && len(method.names) != 0 && strings.HasPrefix(method.names[0], kotlinObject)
+	if !class.whole && slices.Contains(method.text, true) {
+		r.follower.named[name] = true
+	}
+	if class.whole && !r.private {
+		r.follower.beside(r.follower.alone, r.file.pack, name, class)
+	}
 	r.take(look)
 	r.next = &javaScope{class: class, method: method}
 }
@@ -533,13 +616,24 @@ func (r *javaReader) call(scope javaScope, callee string, start int) {
 		case wordToken:
 			value.text, _, _ = look.dotted(token)
 			value.name = true
+			if r.file.kotlin && look.accept(':') { // make(algorithm: "RSA")
+				of := value.text
+				if value, token = (javaArgument{}), look.next(); token.kind == stringToken {
+					value.text, value.plain = look.literal(token)
+					value.plain = value.plain && namesMethod(value.text)
+				} else if token.kind == wordToken {
+					value.text, _, _ = look.dotted(token)
+					value.name = true
+				}
+				value.of = of
+			}
 		}
 		depth := 0
 		if strings.IndexByte("([{", token.kind) >= 0 {
 			depth = 1
 		}
 		for ending := look.peek().kind; depth > 0 || ending != ',' && ending != ')'; ending = look.peek().kind {
-			value = javaArgument{} // More than one word, such as "SHA" + size.
+			value = javaArgument{of: value.of} // More than one word, such as "SHA" + size.
 			switch look.next().kind {
 			case 0:
 				return
@@ -553,9 +647,7 @@ func (r *javaReader) call(scope javaScope, callee string, start int) {
 		}
 		useful = useful || value.plain || value.name && value.text != "null" && value.text != "this"
 		arguments = append(arguments, value)
-		if look.accept(',') && look.peek().kind == ')' {
-			return
-		}
+		look.accept(',')
 	}
 	if !useful || arguments[0].plain && r.library(callee) {
 		return // Signature.getInstance("Ed25519") is found where it stands.
@@ -644,99 +736,240 @@ func (f *javaFollower) over(class *javaType) *javaType {
 	return above
 }
 
-// method gives the one method that a call can mean, when it has a String at
-// this place.
-func (f *javaFollower) method(class *javaType, name string, count, place int) *javaMethod {
+// place gives the parameter that an argument is for, or -1 when the call does
+// not fit to the method.
+func (m *javaMethod) place(arguments []javaArgument, argument int, kotlin bool) int {
+	object := 0
+	if kotlin && m.object {
+		object = 1 // It stands before the call, or is this.
+	}
+	if len(arguments)+object > len(m.names) {
+		return -1
+	}
+	given, place := make([]bool, len(m.names)), -1
+	if object != 0 {
+		given[0] = true
+	}
+	for i, value := range arguments {
+		at := i + object
+		if value.of != "" {
+			at = slices.Index(m.names, value.of)
+		}
+		if at < 0 || given[at] {
+			return -1
+		}
+		if given[at] = true; i == argument {
+			place = at
+		}
+	}
+	for i := range given {
+		if !given[i] && !m.spare[i] {
+			return -1
+		}
+	}
+	return place
+}
+
+// method gives the one method that a call can mean, when it has a String for
+// this argument, and the place of that parameter.
+func (f *javaFollower) method(class *javaType, name string, arguments []javaArgument, argument int, kotlin bool) (*javaMethod, int) {
 	for step := 0; class != nil && step < followedNames; step++ {
 		var found *javaMethod
-		any := false
+		any, at := false, 0
+		if len(class.methods[name]) > followedSame {
+			return nil, 0
+		}
 		for _, method := range class.methods[name] {
-			if len(method.names) != count {
+			place := method.place(arguments, argument, kotlin)
+			if place < 0 || method.hidden && step > 0 {
 				continue
 			}
 			any = true
 			if method.text[place] {
 				if found != nil {
-					return nil // Two of them take a text there.
+					return nil, 0 // Two of them take a text there.
 				}
-				found = method
+				found, at = method, place
 			}
 		}
 		if any || name == constructor {
-			return found
+			return found, at
 		}
 		class = f.over(class)
 	}
-	return nil
+	return nil, 0
 }
 
 // target gives what an argument of a call reaches: calls of the library, or
 // the method of this scan that takes it.
-func (f *javaFollower) target(call *javaCall, place int) (*javaMethod, string) {
-	count := len(call.arguments)
+func (f *javaFollower) target(call *javaCall, argument int) (method *javaMethod, place int, library string) {
+	in := func(class *javaType, name string) (*javaMethod, int, string) {
+		method, place := f.method(class, name, call.arguments, argument, call.file.kotlin)
+		return method, place, ""
+	}
 	if name, made := strings.CutPrefix(call.callee, "new "); made {
 		class, _ := f.class(call.file, call.class, name)
-		return f.method(class, constructor, count, place), ""
+		return in(class, constructor)
 	}
 	switch call.callee {
 	case "this":
-		return f.method(call.class, constructor, count, place), ""
+		return in(call.class, constructor)
 	case "super":
-		return f.method(f.over(call.class), constructor, count, place), ""
+		return in(f.over(call.class), constructor)
 	}
 	dot := strings.LastIndexByte(call.callee, '.')
 	name := call.callee[dot+1:]
 	if dot < 0 {
+		if call.around().inner[name] {
+			return nil, 0, ""
+		}
 		for class, step := call.class, 0; class != nil && step < followedNames; class, step = class.outer, step+1 {
-			if found := f.method(class, name, count, place); found != nil || len(class.methods[name]) != 0 {
-				return found, ""
+			if found, _, _ := in(class, name); found != nil || len(class.methods[name]) != 0 {
+				return in(class, name)
 			}
 		}
 		if owner := call.file.statics[name]; owner != "" {
-			return f.method(f.types[owner], name, count, place), ""
+			return in(f.types[owner], name)
 		}
 		for _, owner := range call.file.wild {
 			if class := f.types[owner]; class != nil {
-				if found := f.method(class.clear(), name, count, place); found != nil {
-					return found, ""
+				if found, _, _ := in(class.clear(), name); found != nil {
+					return in(class.clear(), name)
 				}
 			}
 		}
-		return nil, ""
+		if call.file.kotlin {
+			if path := call.file.imports[name]; path != "" && f.alone[path] == nil { // import com.example.Keys.make
+				if class := f.types[strings.TrimSuffix(path, "."+name)]; class != nil {
+					return in(class.clear(), name)
+				}
+			}
+			return in(f.without(f.alone, call.file, name), name)
+		}
+		return nil, 0, ""
 	}
 	switch owner := call.callee[:dot]; owner {
 	case "this":
-		return f.method(call.class, name, count, place), ""
+		return in(call.class, name)
 	case "super":
-		return f.method(f.over(call.class), name, count, place), ""
+		return in(f.over(call.class), name)
 	default:
-		if first, _, _ := strings.Cut(owner, "."); call.method != nil && (call.method.other[first] || slices.Contains(call.method.names, first)) {
-			return nil, "" // A name of the method itself.
+		if method, place := f.onObject(call, name, argument); method != nil {
+			return method, place, ""
+		}
+		if first, _, _ := strings.Cut(owner, "."); call.hides(first) {
+			return nil, 0, "" // A name of the method itself.
+		}
+		if outer, own := strings.CutSuffix(owner, ".this"); own { // Keys.this.make("RSA")
+			owner = outer
 		}
 		class, library := f.class(call.file, call.class, owner)
-		if name == "getInstance" && javaSinks[library] && place == 0 && count <= 2 {
-			return nil, library
+		if class == nil && !call.file.kotlin { // Java has these names for an object of Kotlin.
+			if object, of := strings.CutSuffix(strings.TrimSuffix(owner, ".Companion"), ".INSTANCE"); of || object != owner {
+				class, _ = f.class(call.file, call.class, object)
+			}
 		}
-		return f.method(class, name, count, place), ""
+		if whole := call.class.top(); whole.whole && (whole.name == owner || strings.HasSuffix(whole.name, "."+owner)) {
+			class = whole // Another folder can have a file of the same name.
+		}
+		if name == "getInstance" && javaSinks[library] && argument == 0 && len(call.arguments) <= 2 {
+			return nil, 0, library
+		}
+		return in(class, name)
 	}
+}
+
+// onObject gives the function of Kotlin that a call of a value can mean, as in
+// data.hash("MD5") for fun ByteArray.hash(name: String). When a class of this
+// scan has such a method too, it can be that one.
+func (f *javaFollower) onObject(call *javaCall, name string, argument int) (*javaMethod, int) {
+	if !call.file.kotlin || f.named[name] {
+		return nil, 0
+	}
+	class := call.class.top()
+	if len(class.methods[name]) == 0 {
+		class = f.without(f.alone, call.file, name)
+	}
+	if class == nil || len(class.methods[name]) > followedSame {
+		return nil, 0
+	}
+	var found *javaMethod
+	at := 0
+	for _, method := range class.methods[name] {
+		if place := method.place(call.arguments, argument, true); method.object && place >= 0 && method.text[place] {
+			if found != nil {
+				return nil, 0
+			}
+			found, at = method, place
+		}
+	}
+	return found, at
+}
+
+// top is the class that is in no other one.
+func (t *javaType) top() *javaType {
+	for t.outer != nil {
+		t = t.outer
+	}
+	return t
+}
+
+// around is the method of a call, or the start of its class.
+func (c *javaCall) around() *javaMethod { return javaScope{class: c.class, method: c.method}.around() }
+
+// hides says if a name is one of the method around.
+func (c *javaCall) hides(name string) bool {
+	method := c.around()
+	return method.other[name] || slices.Contains(method.names, name)
+}
+
+// beside keeps the class of something in Kotlin that is in no class.
+func (f *javaFollower) beside(list map[string]*javaType, pack, name string, class *javaType) {
+	path := strings.TrimPrefix(pack+"."+name, ".")
+	if known, some := list[path]; some && known != class {
+		class = nil // Two files have it.
+	}
+	list[path] = class
+}
+
+// without gives the class of something in Kotlin that is in no class.
+func (f *javaFollower) without(list map[string]*javaType, file *javaFile, name string) *javaType {
+	if path := file.imports[name]; path != "" {
+		return list[path]
+	}
+	if class, some := list[strings.TrimPrefix(file.pack+"."+name, ".")]; some {
+		return class
+	}
+	var found *javaType
+	for _, pack := range file.wild {
+		if class := list[pack+"."+name]; class != nil {
+			if found != nil {
+				return nil
+			}
+			found = class
+		}
+	}
+	return found
 }
 
 // value gives the text of a constant.
 func (f *javaFollower) value(call *javaCall, name string) string {
 	dot := strings.LastIndexByte(name, '.')
 	if dot >= 0 {
-		first, _, _ := strings.Cut(name, ".")
-		if call.method != nil && (call.method.other[first] || slices.Contains(call.method.names, first)) {
+		if first, _, _ := strings.Cut(name, "."); call.hides(first) {
 			return ""
+		}
+		if whole := call.class.top(); whole.whole && (whole.name == name[:dot] || strings.HasSuffix(whole.name, "."+name[:dot])) {
+			return whole.constants[name[dot+1:]]
 		}
 		class, _ := f.class(call.file, call.class, name[:dot])
 		return f.constant(class, name[dot+1:])
 	}
-	if call.method != nil && (call.method.other[name] || slices.Contains(call.method.names, name)) {
+	if call.hides(name) {
 		return ""
 	}
 	for class, step := call.class, 0; class != nil && step < followedNames; class, step = class.outer, step+1 {
-		if value := f.constant(class, name); value != "" || class.fields[name] != nil {
+		if value, known := f.member(class, name); known {
 			return value
 		}
 	}
@@ -748,17 +981,32 @@ func (f *javaFollower) value(call *javaCall, name string) string {
 			return value
 		}
 	}
+	if call.file.kotlin {
+		if class := f.without(f.loose, call.file, name); class != nil {
+			return class.constants[name]
+		}
+	}
 	return ""
 }
 
 func (f *javaFollower) constant(class *javaType, name string) string {
-	for step := 0; class != nil && !class.open && step < followedNames && name != ""; step++ {
-		if value := class.constants[name]; value != "" {
-			return value
+	if class == nil || class.open {
+		return ""
+	}
+	value, _ := f.member(class, name)
+	return value
+}
+
+// member gives the text of a constant in a class or in one above it, and says
+// if there is something of this name.
+func (f *javaFollower) member(class *javaType, name string) (value string, known bool) {
+	for step := 0; class != nil && step < followedNames && name != ""; step++ {
+		if value := class.constants[name]; value != "" || class.fields[name] != nil || class.holds[name] {
+			return value, true
 		}
 		class = f.over(class)
 	}
-	return ""
+	return "", false
 }
 
 // sources are the parameters that an argument of a call can come from: one of
@@ -772,9 +1020,9 @@ func (f *javaFollower) sources(call *javaCall, name string) []javaParameter {
 			}
 			return []javaParameter{{call.method, place}}
 		}
-		if call.method.other[name] {
-			return nil
-		}
+	}
+	if !own && call.hides(name) {
+		return nil
 	}
 	if known := call.class.fields[field]; known != nil && !known.other {
 		return known.from
@@ -804,7 +1052,8 @@ type javaUse struct {
 func (f *javaFollower) follow(ctx context.Context) []javaUse {
 	type step struct {
 		call   *javaCall
-		place  int
+		given  int // Which argument it is,
+		place  int // and for which parameter.
 		method *javaMethod
 		class  string
 	}
@@ -818,8 +1067,8 @@ func (f *javaFollower) follow(ctx context.Context) []javaUse {
 			if !value.plain && !value.name {
 				continue
 			}
-			if method, class := f.target(call, place); method != nil || class != "" {
-				steps = append(steps, step{call, place, method, class})
+			if method, at, class := f.target(call, place); method != nil || class != "" {
+				steps = append(steps, step{call, place, at, method, class})
 			}
 		}
 	}
@@ -832,7 +1081,7 @@ func (f *javaFollower) follow(ctx context.Context) []javaUse {
 	for round, more := 0, true; more && round < followedRounds && ctx.Err() == nil; round++ {
 		more = false
 		for _, item := range steps {
-			if value := item.call.arguments[item.place]; value.name {
+			if value := item.call.arguments[item.given]; value.name {
 				for _, from := range f.sources(item.call, value.text) {
 					for _, reach := range reached(item) {
 						more = from.method.reaches(from.place, reach) || more
@@ -843,7 +1092,7 @@ func (f *javaFollower) follow(ctx context.Context) []javaUse {
 	}
 	var uses []javaUse
 	for _, item := range steps {
-		value := item.call.arguments[item.place]
+		value := item.call.arguments[item.given]
 		text := value.text
 		if value.name {
 			text = f.value(item.call, text)
@@ -964,7 +1213,7 @@ func (s *scanner) followed() {
 	}
 	at, byFile := map[spot][]int{}, map[string][]engine.Observation{}
 	for i, item := range s.run.Observations {
-		if item.Source == "java_source" {
+		if javaOrKotlin(item) {
 			at[spot{item.Locator, item.Line}] = append(at[spot{item.Locator, item.Line}], i)
 			byFile[item.Locator] = append(byFile[item.Locator], item)
 		}
@@ -977,7 +1226,9 @@ func (s *scanner) followed() {
 	for _, use := range s.java.follow(s.ctx) {
 		for _, rule := range followedRules(use.reach.class, use.value) {
 			item := rule.observation("java", use.call.line)
-			item.Locator = use.call.file.locator
+			if item.Locator = use.call.file.locator; use.call.file.kotlin {
+				item.Source = "kotlin_source"
+			}
 			if !use.direct {
 				item.Through = use.reach.place
 			}
@@ -1013,7 +1264,7 @@ func (s *scanner) followed() {
 		}
 		if computed >= 0 && item.Kind == engine.Inventory {
 			cue := sourceCue("java", item.Algorithm, item.Line) // As when it is written in the call.
-			cue.Locator, cue.Mode, cue.Padding = item.Locator, item.Mode, item.Padding
+			cue.Locator, cue.Source, cue.Mode, cue.Padding = item.Locator, item.Source, item.Mode, item.Padding
 			item = cue
 		}
 		shown.use.call.file.where.annotate(&item)
@@ -1044,15 +1295,19 @@ func (s *scanner) followed() {
 	}
 	// A name that a helper is given is used, and not only named.
 	s.names = slices.DeleteFunc(s.names, func(item engine.Observation) bool {
-		return item.Source == "java_source" && named[spot{item.Locator, item.Line}][item.Algorithm]
+		return javaOrKotlin(item) && named[spot{item.Locator, item.Line}][item.Algorithm]
 	})
 	// Nor is a method open when the constant that names it was found.
 	s.inventory = slices.DeleteFunc(s.inventory, func(item engine.Observation) bool {
-		return item.Source == "java_source" && item.Algorithm == "" && directly[spot{item.Locator, item.Line}]
+		return javaOrKotlin(item) && item.Algorithm == "" && directly[spot{item.Locator, item.Line}]
 	})
 	if left != 0 || s.java.full {
-		s.run.Limitations = append(s.run.Limitations, "Some calls of helper functions in Java were not followed, because there are too many. --max-findings sets how many findings there is room for.")
+		s.run.Limitations = append(s.run.Limitations, "Some calls of helper functions in Java and Kotlin were not followed, because there are too many. --max-findings sets how many findings there is room for.")
 	}
+}
+
+func javaOrKotlin(item engine.Observation) bool {
+	return item.Source == "java_source" || item.Source == "kotlin_source"
 }
 
 // placeOfLine is how a place is written, as in Keys.java:12.

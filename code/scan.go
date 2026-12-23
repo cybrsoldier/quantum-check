@@ -3,6 +3,7 @@
 package code
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -110,6 +111,9 @@ type scanner struct {
 	counted       map[string]int64 // Rust files read for their names, by the bytes counted, so no file counts twice.
 }
 
+// gradleKotlin is a build script that is a program in Kotlin.
+const gradleKotlin = "build.gradle.kts"
+
 const totalBytesGap = "total read budget reached; a larger --max-total-bytes reads more"
 
 const fileByteBudgetGap = "file exceeds available byte budget"
@@ -216,7 +220,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		run.Limitations = append(run.Limitations, programLimits...)
 	}
 	run.Limitations = append(run.Limitations,
-		"Selected source patterns in JavaScript, TypeScript, Python, Java, C#, Rust, Go, C, C++, PHP and Solidity, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
+		"Selected source patterns in JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, Go, C, C++, PHP and Solidity, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
 		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
@@ -227,7 +231,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 
 	ctx = context.WithValue(options.Rules.with(ctx), lastMaskKey{}, &lastMask{}) // Both readers of a file share its mask.
 	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
-	s.java = &javaFollower{types: map[string]*javaType{}, room: followedCalls * options.MaxFindings}
+	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
 	s.crates, s.counted = newCrateModules(s.moduleFile), map[string]int64{}
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
@@ -509,8 +513,10 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		scan = s.contextParser(scanPipfileLockContext)
 	case entry.Name() == "pom.xml":
 		scan = s.contextParser(scanMavenContext)
-	case entry.Name() == "build.gradle" || entry.Name() == "build.gradle.kts":
+	case entry.Name() == "build.gradle":
 		scan = s.contextParser(scanGradleContext)
+	case entry.Name() == gradleKotlin: // It names libraries, and is a program too.
+		scan = javaSource(s.ctx)
 	case entry.Name() == "gradle.lockfile":
 		scan = s.contextParser(scanGradleLockContext)
 	case nugetProject(entry.Name()):
@@ -552,8 +558,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(s.ctx, "typescript")
 		case ".py":
 			scan = boundedSource(s.ctx, "python")
-		case ".java":
-			scan = boundedSource(s.ctx, "java")
+		case ".java", ".kt", ".kts":
+			scan = javaSource(s.ctx) // Kotlin is written as Java first.
 		case ".cs":
 			scan = boundedSource(s.ctx, "csharp")
 		case ".rs":
@@ -623,7 +629,13 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 
 	var observations, named, inventory []engine.Observation
 	var overflow bool
-	values := content // The file with its constants in the places that use them.
+	text, language := content, sourceLanguage(name)
+	if language == "kotlin" && !settings {
+		text, language = kotlinAsJava(s.ctx, content, name), "java"
+	} else if language == "java" {
+		text = androidText(s.ctx, content)
+	}
+	values := text // The file with its constants in the places that use them.
 	findingsLeft := s.options.MaxFindings - len(s.run.Observations)
 	if settings {
 		var recognized bool
@@ -637,10 +649,10 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			return
 		}
 	} else {
-		values = withValues(s.ctx, content, sourceLanguage(name))
+		values = withValues(s.ctx, text, language)
 		observations, overflow, reason = scan(values, findingsLeft)
-		if strings.HasSuffix(reason, "syntax could not be fully parsed") && len(values) != 0 && &values[0] != &content[0] && s.ctx.Err() == nil {
-			values = content // With the values in it, the syntax may not be clear. When the time was over, a second reading would only take more of it.
+		if strings.HasSuffix(reason, "syntax could not be fully parsed") && len(values) != 0 && &values[0] != &text[0] && s.ctx.Err() == nil {
+			values = text // With the values in it, the syntax may not be clear. When the time was over, a second reading would only take more of it.
 			observations, overflow, reason = scan(values, findingsLeft)
 		}
 		if reason != jsEncodingGap && !overflow && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
@@ -655,6 +667,11 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 				besideNewMethod(observations) // The two readers see half of the file each.
 			}
 		}
+		if entry.Name() == gradleKotlin && !overflow {
+			libraries, more, gap := scanGradleContext(s.ctx, content, findingsLeft-len(observations))
+			observations, overflow = append(libraries, observations...), more
+			reason = cmp.Or(reason, gap)
+		}
 		var curves []engine.Observation
 		observations, inventory, curves = splitInventory(observations)
 		if reason == notKubernetes {
@@ -662,8 +679,11 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			s.run.Coverage.Excluded++
 			return
 		}
-		if language := sourceLanguage(name); language != "" && !infrastructure(language) && !overflow {
-			observations, inventory, named, overflow = s.withNames(content, values, language, observations, inventory, curves, findingsLeft)
+		if language != "" && !infrastructure(language) && !overflow {
+			observations, inventory, named, overflow = s.withNames(text, values, language, observations, inventory, curves, findingsLeft)
+		}
+		if sourceLanguage(name) == "kotlin" {
+			fromKotlin(observations, inventory, named)
 		}
 	}
 	if s.ctx.Err() != nil && reason == "" {
@@ -684,8 +704,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	}
 	where := s.facts(name)
 	where.read(s.ctx, content, settings, append(append(slices.Clip(observations), named...), inventory...))
-	if !settings && path.Ext(name) == ".java" && reason == "" {
-		s.java.read(s.ctx, content, locator, func(lines []int) fileFacts { return where.kept(s.ctx, content, lines) })
+	if language == "java" && !settings && reason == "" {
+		s.java.read(s.ctx, text, locator, sourceLanguage(name) == "kotlin", func(lines []int) fileFacts { return where.kept(s.ctx, content, lines) })
 	}
 	s.report(locator, where, observations, named, inventory)
 	if overflow {

@@ -173,6 +173,32 @@ In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions,
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
 
+## Check Kotlin and Android code
+
+Files that end in `.kt` or `.kts` are read like Java, because Kotlin uses the same cryptography. The tool knows the short forms of Kotlin:
+
+```kotlin
+private const val SIZE = 1024
+
+val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(SIZE) }.generateKeyPair()
+```
+
+Here the report says RSA with 1024 bits, which is weak today. A text that is put together from constants of the same file, such as `"$ALGORITHM/$MODE/$PADDING"`, is read too. In `build.gradle.kts` it reads the libraries and the code.
+
+In Java and in Kotlin it also reads what apps for Android use:
+
+- **The Android Keystore.** It knows the names in `KeyProperties`. The size or the curve in a `KeyGenParameterSpec` belongs to the key that is made with it, when both are in the same file.
+- **Tink.** It reads which kind of key the code asks for, as in `KeyTemplates.get("ECDSA_P256")` or `PredefinedSignatureParameters.ML_DSA_65`. It does not follow the later calls, such as `aead.encrypt()`.
+- **Stored settings and files.** `EncryptedSharedPreferences` and `EncryptedFile` are in the list for a full inventory.
+- **OkHttp.** The versions of TLS and the ciphers in a `ConnectionSpec`.
+
+Some things are not read in Kotlin:
+
+- libraries that were written for Kotlin, such as cryptography-kotlin, KotlinCrypto and the hashes of Ktor
+- libraries in a version catalog, such as `libs.versions.toml`
+- code of a Kotlin app for iPhone that calls the libraries of Apple
+- helper functions of a script, in a file that ends in `.kts`. Its own calls are read
+
 ## Constants and later steps
 
 Code often keeps a key size or the name of a method in a constant, and uses it further down. The tool puts the two together when both are in one file:
@@ -192,9 +218,9 @@ Here the report puts the key under weak today, because it has only 1024 bits. It
 
 | What it reads | Where |
 | --- | --- |
-| Sizes, curves, names of hashes and TLS settings in a constant or a variable of the same file, and short lists of them | Go, JavaScript, TypeScript, Python, Java, C#, Rust, C, C++ and PHP |
-| Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java and C#. In Rust without fields |
-| A size or a curve that is set later, such as `maker.initialize(1024)` or `rsa.KeySize = 1024`. It is shown with the call that made the object | Java and C# |
+| Sizes, curves, names of hashes and TLS settings in a constant or a variable of the same file, and short lists of them | Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++ and PHP |
+| Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java, Kotlin and C#. In Rust without fields |
+| A size or a curve that is set later, such as `maker.initialize(1024)` or `rsa.KeySize = 1024`. It is shown with the call that made the object | Java, Kotlin and C# |
 
 It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class.
 
@@ -219,7 +245,7 @@ Later calls with AES, HMAC, a current hash or a post quantum method are only in 
 
 ## Settings for TLS in code
 
-Code can say which versions of TLS it takes, which key exchange groups and which ciphers. The tool reads this in Go, JavaScript, TypeScript, Python, Java, C#, Rust, C, C++ and PHP:
+Code can say which versions of TLS it takes, which key exchange groups and which ciphers. The tool reads this in Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++ and PHP:
 
 | In the code | In the report |
 | --- | --- |
@@ -254,11 +280,11 @@ A blockchain decides which signatures it can check, so a contract cannot simply 
 
 ## Languages that are not read
 
-When a folder has source code in a language that this version does not read, such as Swift, Kotlin or Ruby, the report says so right after the line `Found`:
+When a folder has source code in a language that this version does not read, such as Swift, Scala or Ruby, the report says so right after the line `Found`:
 
 ```text
 Found: nothing
-Not read: 12 Swift files and 3 Kotlin files. This version does not read source code of this kind, so this report says nothing about it.
+Not read: 12 Swift files and 3 Scala files. This version does not read source code of this kind, so this report says nothing about it.
 ```
 
 It is a note and no gap, so the exit code stays the same. In the JSON report it is `coverage.not_read`. Files of a container image are not counted this way.
