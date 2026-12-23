@@ -127,3 +127,37 @@ func TestValuesOfOtherNamesStay(t *testing.T) {
 		{"a public label", "c", "class K { public: static constexpr int kBits = 1024; };\nvoid f() { use(K::kBits); }", "use(1024)"},
 	})
 }
+
+// These are places where a constant of the same file is easy to miss, or easy
+// to take for the value when it is not.
+func TestValuesInUnusualPlaces(t *testing.T) {
+	checkValues(t, []valueCase{
+		{"not in tests", "rust", "#[cfg(test)]\nconst BITS: usize = 1024;\n#[cfg(not(test))]\nuse crate::sizes::BITS;\nfn f() { use_it(BITS); }", ""},
+		{"a trait", "rust", "trait Sizes { const BITS: u32 = 1024; fn f() { use_it(Self::BITS); } }\nstruct New;\nimpl Sizes for New { const BITS: u32 = 4096; }", ""},
+		{"in two parts", "csharp", "partial class A { int bits = 1024; void F() { use(bits); } }\npartial class A { void G() { this.bits = 4096; } }", ""},
+		{"all names of another file", "python", "KEY_SIZE = 1024\nfrom local_settings import *\nuse(KEY_SIZE)\n", ""},
+		{"on one line", "python", "class A:\n    bits = 1024\n    def __init__(self, n): self.bits: int = n\n    def f(self): return use(self.bits)\n", ""},
+		{"by reference", "php", "function load(&$a) { $a = 'sha256'; }\n$alg = 'md5';\nload($alg);\nuse_it($alg);", ""},
+		{"by reference, C++", "c", "using namespace std;\nvoid load(int &n);\nvoid f() { int bits = 1024; load(bits); use(bits); }", ""},
+		{"one more", "javascript", "let bits = 1024;\n++bits;\nuse(bits);", ""},
+		{"away", "php", "$alg = 'md5';\nunset($alg);\nuse_it($alg);", ""},
+		{"after many lines", "c", "#include <a.h>\n#include <b.h>\n#include <c.h>\n#include <d.h>\n#define X 1\n#define Y 2\nstatic const int BITS = 1024;\nvoid f() { use(ctx, BITS); }", "use(ctx, 1024)"},
+		{"twice as much elsewhere", "c", "static const int BITS = 1024;\nvoid f() { int n = 2 * BITS; use(ctx, BITS); }", "use(ctx, 1024)"},
+		{"after a macro with an open bracket", "c", "#define BEGIN if (x) {\n#define LIST(a) (a\nstatic const int BITS = 1024;\nvoid f() { use(ctx, BITS); }", "use(ctx, 1024)"},
+		{"a curve", "c", "#define CURVE NID_secp521r1\nvoid f() { use(CURVE); }", "use(NID_secp521r1)"},
+		{"a variable's name", "c", "#define CURVE my_md5\nvoid f() { use(CURVE); }", ""},
+		{"a hash", "c", "#define MD EVP_md5()\nvoid f() { use(ctx, MD, 0); }", "use(ctx, EVP_md5(), 0)"},
+		{"a method of OQS", "c", "#define KEM OQS_KEM_alg_ml_kem_768\nvoid f() { use(KEM); }", "use(OQS_KEM_alg_ml_kem_768)"},
+		{"an option", "c", "#define OLD SSL_OP_NO_TLSv1_3\nvoid f() { use(c, OLD); }", "use(c, SSL_OP_NO_TLSv1_3)"},
+		{"a list of signs", "c", "static const char suites[] = \"RC4-SHA\";\nvoid f() { use(ctx, suites); }", "use(ctx, \"RC4-SHA\")"},
+		{"a curve", "csharp", "class A {\n  static readonly ECCurve C = ECCurve.NamedCurves.nistP256;\n  void F() { use(C); }\n}", "use(ECCurve.NamedCurves.nistP256)"},
+		{"two in one", "javascript", "const A = 1, BITS = 1024;\nuse(BITS);", "use(1024)"},
+		{"two in one", "java", "class K { static final int A = 1, BITS = 1024; void f() { use(BITS); } }", "use(1024)"},
+		{"an option", "php", "const OLD = CURL_SSLVERSION_TLSv1_0;\nuse_it(OLD);", "use_it(CURL_SSLVERSION_TLSv1_0)"},
+		{"three, the last one changed", "javascript", "let a = 1, bits = 1024, c = 3;\nbits = 4096;\nuse(bits);", ""},
+		{"a call in the list", "javascript", "const a = f(1, 2), bits = 1024;\nuse(bits);", "use(1024)"},
+		{"a function in the list", "javascript", "const a = (x) => { const bits = 4096; return bits }, b = 2;\nuse(bits);", "use(bits)"},
+		{"an import of another constant", "rust", "const BITS: usize = 1024;\nuse crate::sizes::BITS;\nfn f() { use_it(BITS); }", ""},
+		{"an import of the same constant", "rust", "const BITS: usize = 1024;\nfn f() { use_it(BITS); }\nmod tests { use super::BITS;\nfn g() { use_it(BITS); } }", "use_it(1024); } }"},
+	})
+}

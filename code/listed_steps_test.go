@@ -50,7 +50,7 @@ func TestLaterStepsOfListedMethods(t *testing.T) {
 		{"a size later", "import java.security.KeyPairGenerator;\nclass A {\n  void f() throws Exception {\n    KeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\n    g.initialize(1024, random);\n    g.generateKeyPair();\n  }\n}\n",
 			[]string{"4 RSA 1024 key_generation at_risk", "6 RSA 1024 key_generation at_risk"}},
 		{"two sizes later", "import java.security.KeyPairGenerator;\nclass A {\n  void f() throws Exception {\n    KeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\n    if (old) g.initialize(1024);\n    else g.initialize(3072);\n  }\n}\n",
-			[]string{"4 RSA 1024 key_generation at_risk", "6 RSA 3072 key_generation at_risk"}},
+			[]string{"4 RSA key_generation at_risk", "5 RSA 1024 key_generation at_risk", "6 RSA 3072 key_generation at_risk"}},
 		{"a size that is not known", "import java.security.KeyPairGenerator;\nclass A {\n  void f(int bits) throws Exception {\n    KeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\n    g.initialize(bits);\n    g.initialize(Math.max(1024, bits));\n  }\n}\n",
 			[]string{"4 RSA key_generation at_risk"}},
 		{"a curve later", "import java.security.KeyPairGenerator;\nclass A {\n  void f() throws Exception {\n    KeyPairGenerator g = KeyPairGenerator.getInstance(\"EC\");\n    g.initialize(new ECGenParameterSpec(\"secp384r1\"));\n    g.generateKeyPair();\n  }\n}\n",

@@ -111,46 +111,57 @@ var setLater = map[string]map[string]bool{
 // setValue reads such a call or property, as in generator.initialize(1024),
 // generator.initialize(new ECGenParameterSpec("secp384r1")) or
 // aes.Mode = CipherMode.ECB, and gives what the object is afterwards. The
-// value counts only when nothing else belongs to it, as in 1024 * factor.
-func (s *boundSource) setValue(rule sourceRule, use furtherUse) (sourceRule, bool) {
+// value counts only when nothing else belongs to it, unlike 1024 * factor.
+// Otherwise the size, the curve or the mode from before is over too.
+func (s *boundSource) setValue(rule sourceRule, use furtherUse) sourceRule {
 	c := s.lookahead(use.arguments)
 	defer func() { s.read += uint(argumentBytes - c.left) }()
 	ends := func() bool {
 		kind := c.peek().kind
 		return kind == ';' || kind == ',' || kind == ')'
 	}
-	before := rule
+	open := rule // When the value is not clear.
+	if open.mode = ""; use.verb != "Mode" {
+		open = rule
+		open.bits, open.parameter = 0, ""
+	}
+	when := func(clear bool, rule sourceRule) sourceRule {
+		if clear {
+			return rule
+		}
+		return open
+	}
 	inside := false // new ECGenParameterSpec(
 	for {
 		c.acceptWord("new")
 		token := c.next()
 		if token.kind == stringToken {
 			text, plain := c.literal(token)
-			rule = rule.set(text)
-			return rule, inside && plain && ends() && c.closesValue() && rule != before
+			set, fits := rule.set(text)
+			return when(fits && inside && plain && ends() && c.closesValue(), set)
 		}
 		if token.kind != wordToken {
-			return before, false
+			return open
 		}
 		if word := c.word(token); word[0] >= '0' && word[0] <= '9' {
-			rule.bits = keySize(strings.TrimRight(word, "uUlL"))
 			sized := rule.algorithm == "" || asymmetric[rule.algorithm] || rule.listed()
-			return rule, sized && rule.parameter == "" && ends() && (!inside || c.closesValue()) && rule != before
+			rule.bits = keySize(strings.TrimRight(word, "uUlL"))
+			return when(sized && rule.parameter == "" && ends() && (!inside || c.closesValue()), rule)
 		}
 		name, last, _ := c.dotted(token)
 		if use.verb == "Mode" {
-			if strings.HasSuffix(name, "CipherMode."+last) && rule.algorithm != "" {
+			if rule.mode = ""; strings.HasSuffix(name, "CipherMode."+last) && rule.algorithm != "" {
 				rule.mode = map[string]string{"CBC": "cbc", "ECB": "ecb", "CFB": "cfb", "OFB": "ofb"}[last]
 			}
-			return rule, rule.mode != "" && ends() && rule != before
+			return when(ends(), rule)
 		}
 		if !inside && c.peek().kind == '(' && (strings.Contains(last, "Spec") || strings.Contains(last, "Curve")) {
 			c.next()
 			inside = true
 			continue
 		}
-		rule = rule.set(last)
-		return rule, ends() && (!inside || c.closesValue()) && rule != before
+		set, fits := rule.set(last)
+		return when(fits && ends() && (!inside || c.closesValue()), set)
 	}
 }
 
@@ -172,16 +183,17 @@ func (c *sourceCursor) closesValue() bool {
 
 // set gives the rule with the curve or the parameter set that a name stands
 // for, when it fits.
-func (r sourceRule) set(name string) sourceRule {
+func (r sourceRule) set(name string) (sourceRule, bool) {
 	if method, known := postQuantumMethod(name); known {
 		if r.algorithm == "" || r.algorithm == method.algorithm {
 			method.purpose = r.purpose
-			return method
+			return method, true
 		}
-		return r
+		return r, false
 	}
 	if curve, bits := namedCurve(strings.ToLower(name)); curve != "" && r.algorithm == "ECC" {
 		r.parameter, r.bits = curve, bits
+		return r, true
 	}
-	return r
+	return r, false
 }

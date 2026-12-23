@@ -80,7 +80,7 @@ var (
 		"index ToArray ToList Select Where Any All First")
 	// These functions of PHP change the names that they are given.
 	phpChanges = wordSet("preg_match preg_match_all parse_str mb_parse_str sscanf exec settype sort rsort usort uasort uksort asort arsort ksort krsort shuffle " +
-		"array_push array_pop array_shift array_unshift array_splice array_walk array_multisort end reset next prev each getmxrr headers_sent is_callable")
+		"array_push array_pop array_shift array_unshift array_splice array_walk array_multisort unset end reset next prev each getmxrr headers_sent is_callable")
 )
 
 // valueReader finds the names of a file that hold one value.
@@ -97,9 +97,11 @@ type valueReader struct {
 
 	// For fields. makes gives where the call starts that makes a value, when
 	// it is a known one. reads are the places that read such a field.
-	makes func(c *sourceCursor) (int, bool)
-	reads map[int]*fileValue
-	empty map[int]bool // The places that give a field nothing, as in self.key = None.
+	makes    func(c *sourceCursor) (int, bool)
+	reads    map[int]*fileValue
+	changers map[string]bool // The functions of a PHP file that change what they are given.
+	allNames int             // Where the last from sizes import * is.
+	empty    map[int]bool    // The places that give a field nothing, as in self.key = None.
 }
 
 func newValueReader(cursor sourceCursor, content []byte) *valueReader {
@@ -217,18 +219,21 @@ func (v *valueReader) collect() {
 	var words []statementWord
 	var head classHead
 	var previous sourceToken
-	colon := -1       // The word before a colon, as in BITS: int = 1024.
-	marked := false   // An annotation comes first.
-	called := false   // The statement has a ( in it, so it declares no field.
-	assigned := false // It has a value already.
-	starts := true    // In Python, a new line.
+	colon := -1              // The word before a colon, as in BITS: int = 1024.
+	marked := false          // An annotation comes first.
+	called := false          // The statement has a ( in it, so it declares no field.
+	assigned := false        // It has a value already.
+	starts := true           // In Python, a new line.
+	block := 0               // How many brackets are around more.
+	var more []statementWord // const, in const A = 1, B = 2;
 	reset := func() {
-		words, colon, marked, called, assigned, starts = words[:0], -1, false, false, false, true
+		more = nil
+		words, colon, marked, called, assigned = words[:0], -1, false, false, false
 	}
-	reset()
 	for {
 		token := v.next()
 		if python && starts && len(open) == 1 && token.kind != lineToken && token.kind != 0 {
+			starts = false
 			width := v.width(token.start)
 			for len(indents) > 1 && indents[len(indents)-1].indent > width {
 				v.close(&indents[len(indents)-1], token.start)
@@ -258,6 +263,8 @@ func (v *valueReader) collect() {
 		case '#':
 			if v.language == "c" && lineStart(v.text, token.start) {
 				v.directive(token.start)
+				v.skipLine(token.start)
+				reset()
 			}
 		case '@':
 			marked = true
@@ -267,7 +274,6 @@ func (v *valueReader) collect() {
 			}
 			word := v.word(token)
 			v.words.see(word)
-			starts = false
 			switch next := v.peek(); {
 			case classWords[v.language][word] && previous.kind != '.' && previous.kind != ':' && previous.kind != ',' &&
 				(next.kind == wordToken || next.kind == '<' && word == "impl" || next.kind == '{' && (script || v.language == "php")):
@@ -275,7 +281,8 @@ func (v *valueReader) collect() {
 			case !head.on || head.generic != 0:
 			case word == "extends" || word == "implements":
 				head.named = true
-			case word == "for" && v.language == "rust":
+			case word == "for" && v.language == "rust": // impl Sizes for Old
+				head.bases = append(head.bases, head.name)
 				head.named, head.name = false, ""
 			case !head.named:
 				head.named, head.name = true, word
@@ -305,6 +312,7 @@ func (v *valueReader) collect() {
 			}
 		case '=':
 			if v.assigns(token) {
+				var before []statementWord
 				if at := len(words) - 1; at >= 0 && len(words) < 16 && (here.kind == 0 || here.kind == '{') {
 					if colon >= 0 {
 						at = colon
@@ -313,15 +321,22 @@ func (v *valueReader) collect() {
 					}
 					if at >= 0 {
 						v.assigned(here, words, at, colon >= 0, marked)
+						if at > 0 && !python && slices.ContainsFunc(words[:at], func(word statementWord) bool { return fixedWords[word.text] }) {
+							before, block = slices.Clone(words[:at]), len(open)
+						}
 					}
 				}
 				if len(open) == head.depth && head.generic == 0 {
 					head = classHead{}
 				}
 				reset()
-				starts, assigned = false, true
+				more, assigned = before, true
 			}
 		case '(', '[', '{':
+			if look := v.sourceCursor; token.kind == '[' && v.language == "c" && previous.kind == wordToken && look.accept(']') {
+				v.next()
+				continue // char name[] = "RC4-SHA";
+			}
 			block := collectBlock{kind: token.kind, from: token.start, class: here.class}
 			switch {
 			case token.kind == '[' && len(words) == 0 && v.language == "csharp":
@@ -354,6 +369,10 @@ func (v *valueReader) collect() {
 			if token.kind == '}' {
 				reset()
 			}
+		case ',':
+			if assigned && len(more) != 0 && len(open) == block {
+				words, colon = append(words[:0], more...), -1
+			}
 		case ';', lineToken:
 			if typed && here.direct && !called && !assigned && len(words) > 1 && previous.kind == wordToken {
 				v.member(words[len(words)-1].text, here.class).declare(words[len(words)-1].start) // private final Signature signer;
@@ -361,6 +380,7 @@ func (v *valueReader) collect() {
 			if token.kind == ';' {
 				head = classHead{}
 			}
+			starts = token.kind == lineToken
 			reset()
 		}
 		previous = token
@@ -517,6 +537,16 @@ func (v *valueReader) assigned(here *collectBlock, words []statementWord, at int
 	}
 }
 
+// skipLine goes on after a line for the preprocessor.
+func (v *valueReader) skipLine(at int) {
+	if end := bytes.IndexByte(v.text[at:], '\n'); end >= 0 {
+		v.pos = at + end
+	} else {
+		v.pos = len(v.text)
+	}
+	v.peeked = false
+}
+
 // directive reads #define BITS 1024. The mask leaves the value out, so it
 // comes from the file itself.
 func (v *valueReader) directive(at int) {
@@ -528,14 +558,25 @@ func (v *valueReader) directive(at int) {
 	value := fileValue{start: at + named[2], to: len(v.text), shared: true, fixed: true}
 	if parts := cDefine.FindSubmatchIndex(line); parts != nil {
 		text := string(line[parts[4]:parts[5]])
-		known := valueOfInterest.MatchString(text) && (text[0] == '"' || strings.ToUpper(text) == text || strings.HasPrefix(text, "EVP_"))
+		known := valueOfInterest.MatchString(text) && (text[0] == '"' || fixedName(text))
 		if text[0] >= '0' && text[0] <= '9' {
 			text, known = valueNumber(text)
 		}
-		value.text, value.shared = strings.TrimSuffix(text, "()"), !known
+		value.text, value.shared = text, !known
 	}
-	v.declareName(&collectBlock{}, string(line[named[2]:named[3]]), value)
+	name := string(line[named[2]:named[3]])
+	v.words.see(name) // The rest of the line is not read.
+	v.declareName(&collectBlock{}, name, value)
 }
+
+// fixedName says if a name in C or PHP is the one of a constant and not of a
+// variable. Most have only capitals.
+func fixedName(name string) bool {
+	return strings.ToUpper(name) == name || slices.ContainsFunc([]string{"EVP_", "NID_", "OQS_", "SSL_", "SN_", "CURL_"}, func(start string) bool { return strings.HasPrefix(name, start) })
+}
+
+// phpByReference matches function load(string &$name.
+var phpByReference = regexp.MustCompile(`function\s+&?\s*(\w+)\s*\([^(){}]*&\s*\$`)
 
 var (
 	cDefines = regexp.MustCompile(`^#[ \t]*define[ \t]+(\w+)`)
@@ -560,19 +601,20 @@ func (v *valueReader) phpDefine(start int, file *collectBlock) {
 
 // A readBracket is a bracket that is open while the names are followed.
 type readBracket struct {
-	kind     byte
-	start    int
-	from     int    // Where its names start in the list of names seen.
-	function int    // Where the function starts that it is in.
-	callee   string // The name of the call that it belongs to.
-	call     bool   // It holds the arguments of a call, or an index.
-	params   bool   // These are the parameters of a function.
-	control  bool   // It belongs to an if, a while and so on.
-	binds    bool   // It takes a value apart, as in const { bits } = sizes.
-	object   bool   // In JavaScript, the entries of an object.
-	arm      bool   // In Rust, what follows => in a match.
-	value    bool   // After an = sign, up to the next comma.
-	choices  int    // In JavaScript, a ? b : c that are open.
+	kind      byte
+	start     int
+	from      int    // Where its names start in the list of names seen.
+	function  int    // Where the function starts that it is in.
+	callee    string // The name of the call that it belongs to.
+	call      bool   // It holds the arguments of a call, or an index.
+	attribute bool   // In Rust, #[...].
+	params    bool   // These are the parameters of a function.
+	control   bool   // It belongs to an if, a while and so on.
+	binds     bool   // It takes a value apart, as in const { bits } = sizes.
+	object    bool   // In JavaScript, the entries of an object.
+	arm       bool   // In Rust, what follows => in a match.
+	value     bool   // After an = sign, up to the next comma.
+	choices   int    // In JavaScript, a ? b : c that are open.
 }
 
 // A namePlace is one of the names somewhere in the file.
@@ -591,6 +633,12 @@ type namePlace struct {
 // follow looks at each place that has one of the names. It finds the places
 // that use the value, and the names that have another meaning too.
 func (v *valueReader) follow() {
+	if v.language == "php" && bytes.Contains(v.content, []byte("&")) {
+		v.changers = map[string]bool{}
+		for _, function := range phpByReference.FindAllSubmatch(v.content, -1) {
+			v.changers[string(function[1])] = true
+		}
+	}
 	python, script, rust, php := v.language == "python", v.language == "typescript", v.language == "rust", v.language == "php"
 	open := []readBracket{{}}
 	var seen []*fileValue // The names in the brackets that are open, which can turn out to be new names.
@@ -603,7 +651,7 @@ func (v *valueReader) follow() {
 	at := namePlace{ownerAt: -1}
 	class, bodies := 0, 0
 	function, body, control := false, false, 0 // The next bracket has parameters. The next { is a function. The next ( belongs to an if.
-	lambda := -1
+	lambda, attribute := -1, false
 	loop, loopDepth, pattern, closure, impl := false, 0, false, false, false
 	statement := func() {
 		at.first, loop, pattern, closure, impl, function, body, lambda = "", false, false, false, false, false, false, -1
@@ -676,8 +724,14 @@ func (v *valueReader) follow() {
 			if script && at.first == "import" {
 				at.first = "-" // The import ends here.
 			}
+		case '#':
+			if v.language == "c" && lineStart(v.text, token.start) {
+				v.skipLine(token.start)
+				statement()
+			}
+			attribute = rust && next.kind == '['
 		case '(', '[', '{':
-			block := readBracket{kind: token.kind, start: token.start, from: len(seen), function: here.function, control: control > 0}
+			block := readBracket{attribute: attribute, kind: token.kind, start: token.start, from: len(seen), function: here.function, control: control > 0}
 			joined := at.previous.kind == wordToken && !usedAfter[at.last] && !bindingWords[v.language][at.last]
 			block.call = token.kind != '{' && (joined || at.previous.kind == ')' || at.previous.kind == ']')
 			block.binds = at.previous.kind == wordToken && bindingWords[v.language][at.last]
@@ -697,6 +751,7 @@ func (v *valueReader) follow() {
 					statement()
 				}
 			}
+			attribute = false
 			if len(open) < scriptBrackets {
 				open = append(open, block)
 			}
@@ -719,6 +774,9 @@ func (v *valueReader) follow() {
 			if block.params {
 				body = true
 			}
+			if block.attribute {
+				statement() // #[cfg(test)] use crate::sizes::BITS;
+			}
 			if loop && php && len(open) < loopDepth {
 				loop = false
 			}
@@ -731,9 +789,7 @@ func (v *valueReader) follow() {
 			if lambda == len(open) {
 				lambda = -1
 			} else if python && len(open) == 1 {
-				if seen = seen[:0]; at.first == "case" {
-					at.first = "-"
-				}
+				seen, at.first = seen[:0], "" // def f(self): self.bits: int = 4096
 			}
 			here.choices = max(0, here.choices-1)
 		case '?':
@@ -766,6 +822,9 @@ func (v *valueReader) follow() {
 			if token.kind == ';' || len(open) == 1 {
 				statement()
 			}
+		}
+		if python && token.kind == '*' && at.last == "import" {
+			v.allNames = token.start
 		}
 		if token.kind != wordToken && token.kind != '.' && token.kind != '?' {
 			at.owner, at.ownerAt = "", -1
@@ -804,7 +863,7 @@ func (v *valueReader) newNames(block, outer readBracket, token, next sourceToken
 
 // settle takes the meaning away from the names that turned out to be unclear.
 func (v *valueReader) settle() {
-	byReference := v.language == "c" && (bytes.Contains(v.text, []byte("::")) || bytes.Contains(v.text, []byte("class ")) || bytes.Contains(v.text, []byte("template")))
+	byReference := v.language == "c" && (bytes.Contains(v.text, []byte("::")) || bytes.Contains(v.text, []byte("class ")) || bytes.Contains(v.text, []byte("namespace")) || bytes.Contains(v.text, []byte("template")))
 	loose := v.language == "php" && (bytes.Contains(v.content, []byte("$GLOBALS")) || bytes.Contains(v.content, []byte("extract(")) || bytes.Contains(v.content, []byte("$$")))
 	if v.language == "c" && bytes.Contains(v.content, []byte("undef")) {
 		for _, line := range cUndef.FindAllSubmatch(v.content, -1) { // The mask leaves these lines out.
@@ -813,7 +872,19 @@ func (v *valueReader) settle() {
 			}
 		}
 	}
+	if v.language == "csharp" && bytes.Contains(v.content, []byte("partial")) {
+		for _, bodies := range v.classes {
+			for _, class := range bodies {
+				if len(bodies) > 1 {
+					v.bodies[class-1].open = true // The other part can change its fields.
+				}
+			}
+		}
+	}
 	for name, of := range v.names {
+		if value := of.plain; value != nil && value.start < v.allNames {
+			value.shared = true
+		}
 		if value := of.plain; value != nil && (byReference && !value.fixed && value.passed > 1 || loose && strings.HasPrefix(name, "$")) {
 			value.shared = true
 		}
@@ -831,7 +902,7 @@ func (v *valueReader) settle() {
 // shareBases takes the meaning away from this name in the classes that the
 // class builds on.
 func (v *valueReader) shareBases(of *fileName, class int) {
-	for steps, list := 0, []int{class}; len(list) != 0 && steps < 32; steps++ {
+	for steps, list := 0, []int{class}; len(list) != 0 && steps < 32 && v.work.more(); steps++ {
 		class, list = list[0], list[1:]
 		for _, base := range v.bodies[class-1].bases {
 			for _, one := range v.classes[base] {
@@ -869,8 +940,14 @@ func (v *valueReader) changes(next sourceToken) bool {
 // meaning. It gives the list of the names that are seen in the brackets.
 func (v *valueReader) place(of *fileName, at namePlace, seen []*fileValue) []*fileValue {
 	next, previous := at.next.kind, at.previous.kind
-	changed := v.changes(at.next)
+	changed := v.changes(at.next) || (previous == '+' || previous == '-') && at.before.kind == previous && v.language != "python" // ++bits
 	if v.empty[at.token.start] {
+		return seen
+	}
+	if at.member && v.language == "rust" && at.first == "use" {
+		if of.plain != nil && at.owner != "super" && at.owner != ".super" {
+			of.plain.shared = true // use crate::sizes::BITS; beside a constant that is there for tests only.
+		}
 		return seen
 	}
 	if at.member {
@@ -931,7 +1008,7 @@ func (v *valueReader) place(of *fileName, at namePlace, seen []*fileValue) []*fi
 		if use.start < at.here.function {
 			return seen // A function does not see the names outside it.
 		}
-		if at.here.kind == '(' && phpChanges[at.here.callee] {
+		if at.here.kind == '(' && (phpChanges[at.here.callee] || v.changers[at.here.callee]) {
 			use.shared = true
 			return seen
 		}
@@ -1070,19 +1147,19 @@ func (v *valueReader) use(value *fileValue, at namePlace, start int, first byte,
 }
 
 // before gives the sign or the word before a name that starts here.
-func (v *valueReader) before(at int) (byte, string) {
-	for at > 0 && v.blank(at-1, true) {
+func (c *sourceCursor) before(at int) (byte, string) {
+	for at > 0 && c.blank(at-1, true) {
 		at--
 	}
 	if at == 0 {
 		return 0, ""
 	}
-	if !sourceWord(v.text[at-1]) {
-		return v.text[at-1], ""
+	if !sourceWord(c.text[at-1]) {
+		return c.text[at-1], ""
 	}
 	start := at
-	for start > 0 && at-start < longestName && sourceWord(v.text[start-1]) {
+	for start > 0 && at-start < longestName && sourceWord(c.text[start-1]) {
 		start--
 	}
-	return wordToken, string(v.text[start:at])
+	return wordToken, string(c.text[start:at])
 }

@@ -54,7 +54,7 @@ var valueHints = func() map[string][][]byte {
 // method, a curve or a version. Others, such as an address, stay names. The
 // short names in the second part must stand alone: description is not DES.
 var valueOfInterest = regexp.MustCompile(`(?i)sha-?_?[0-9]|sha-?(?:$|[^a-z0-9])|shake|keccak|md[245]|blake[23]|ripemd|whirlpool|hmac|kdf|scrypt|bcrypt|argon2|hash_|` +
-	`rsa(?:$|[^a-z]|es|ssa|sha|with)|dsa(?:$|[^a-z]|with)|ecdh|ecies|eddsa|25519|[dx]448|curve|secp|sect[0-9]|prime[0-9]|brainpool|[^a-z0-9]p-?(?:224|256|384|521)|^p-?(?:224|256|384|521)|` +
+	`nistp|rsa(?:$|[^a-z]|es|ssa|sha|with)|dsa(?:$|[^a-z]|with)|ecdh|ecies|eddsa|25519|[dx]448|curve|secp|sect[0-9]|prime[0-9]|brainpool|[^a-z0-9]p-?(?:224|256|384|521)|^p-?(?:224|256|384|521)|` +
 	`aes(?:$|[^a-z]|gcm|ccm|cbc|wrap)|desede|3des|arc4|arcfour|chacha|salsa|poly1305|blowfish|camellia|(?:^|[^a-z])(?:cbc|gcm|ccm|ctr|ecb|cfb|ofb)(?:$|[^a-z])|` +
 	`tls|ssl|kem(?:$|[^a-z])|kyber|dilithium|falcon|sphincs|xmss|pkcs|oaep|[rpeh]s(?:256|384|512)|[ae]null|` +
 	`(?:^|[^a-z])(?:ec|dhe?|adh|edh|des|rc[24]|cast5?|idea|seed|lms|pss|high|null|xdh|gost|sm[234])(?:$|[^a-z])`)
@@ -248,7 +248,7 @@ func (v *valueReader) simple(c *sourceCursor) (string, bool) {
 	} else if name == last && !(c.language == "c" || c.language == "php" || c.language == "rust") {
 		return "", false // Another name of the file.
 	}
-	if name == last && (strings.HasPrefix(name, "$") || strings.ToUpper(name) != name && !strings.HasPrefix(name, "EVP_")) {
+	if name == last && (strings.HasPrefix(name, "$") || !fixedName(name)) {
 		return "", false
 	}
 	if c.language == "rust" || c.language == "php" {
@@ -350,7 +350,23 @@ func goValues(ctx context.Context, content []byte) []byte {
 		return content
 	}
 	g := goValueReader{content: content, base: fset.File(file.FileStart).Base(), names: map[string]*fileValue{}}
-	ast.Inspect(file, func(node ast.Node) bool { g.declared(node); return ctx.Err() == nil })
+	inside := 0 // How many nodes are around this one. To ask for its place would take a walk in a long chain of calls.
+	ast.Inspect(file, func(node ast.Node) bool {
+		if node == nil {
+			inside--
+			for len(g.blocks) != 0 && g.blocks[len(g.blocks)-1].inside > inside {
+				g.blocks = g.blocks[:len(g.blocks)-1]
+			}
+			return false
+		}
+		inside++
+		g.declared(node, inside)
+		if ctx.Err() != nil {
+			inside--
+			return false
+		}
+		return true
+	})
 	found := false
 	for _, value := range g.names {
 		found = found || !value.shared
@@ -370,8 +386,13 @@ type goValueReader struct {
 	content []byte
 	base    int
 	names   map[string]*fileValue
-	blocks  []ast.Node // That hold the node that is read now.
+	blocks  []goValueBlock // That hold the node that is read now.
 	uses    []valueUse
+}
+
+type goValueBlock struct {
+	node   ast.Node
+	inside int
 }
 
 func (g *goValueReader) at(pos token.Pos) int { return int(pos) - g.base }
@@ -434,11 +455,8 @@ func (g *goValueReader) name(name *ast.Ident, value ast.Expr) {
 			one.text, one.shared = text, false
 		}
 	}
-	for i := len(g.blocks) - 1; i >= 0; i-- {
-		if block := g.blocks[i]; one.start >= g.at(block.Pos()) && one.start < g.at(block.End()) {
-			one.from, one.to = one.start, g.at(block.End())
-			break
-		}
+	if len(g.blocks) != 0 {
+		one.from, one.to = one.start, g.at(g.blocks[len(g.blocks)-1].node.End())
 	}
 	g.names[name.Name] = one
 }
@@ -456,13 +474,10 @@ func (g *goValueReader) changed(target ast.Expr) {
 	}
 }
 
-func (g *goValueReader) declared(node ast.Node) {
-	for len(g.blocks) != 0 && node != nil && node.Pos() >= g.blocks[len(g.blocks)-1].End() {
-		g.blocks = g.blocks[:len(g.blocks)-1]
-	}
+func (g *goValueReader) declared(node ast.Node, inside int) {
 	switch node.(type) {
 	case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt:
-		g.blocks = append(g.blocks, node)
+		g.blocks = append(g.blocks, goValueBlock{node, inside})
 	}
 	switch n := node.(type) {
 	case *ast.ValueSpec:

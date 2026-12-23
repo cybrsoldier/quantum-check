@@ -158,7 +158,9 @@ type boundSource struct {
 	fieldUses []furtherUse // self.key.sign(data) and this.key.sign(data)
 	withValue int          // In Python, where the value after with starts, or the next one after a comma.
 	withDepth int
-	lines     []int // In Python, where a line starts that goes on with no bracket of the one before.
+	cuts      []casePlace
+	straight  map[int]bool // The { of the blocks that always run, as after try.
+	lines     []int        // In Python, where a line starts that goes on with no bracket of the one before.
 
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
@@ -262,6 +264,13 @@ type meanings interface {
 	see(s *boundSource, token sourceToken, at place)
 }
 
+// A casePlace is where a case of a switch starts.
+type casePlace struct {
+	start int
+	arrow bool // case 1 -> ..., which never goes on into the next one.
+	other bool // default
+}
+
 type place struct {
 	word, last string // This word and the word right before it.
 	previous   byte
@@ -287,7 +296,9 @@ func (s *boundSource) collect() {
 	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
-	s.fieldUses, s.withValue, s.lines = nil, 0, nil
+	s.fieldUses, s.withValue, s.lines, s.cuts, s.straight = nil, 0, nil, nil, nil
+	always := -1   // How many brackets are open around using (...) and the like.
+	label := false // In case 1: or case 1 ->
 	var file meanings = &javaNames{}
 	switch s.language {
 	case "python":
@@ -305,8 +316,33 @@ func (s *boundSource) collect() {
 		token := s.next()
 		at := place{previous: previous.kind, last: last, depth: s.depth}
 		if token.kind != wordToken {
-			if token.kind == '{' || token.kind == '}' {
+			switch token.kind {
+			case '(':
+				if always < 0 && alwaysRuns[last] {
+					always = s.depth
+				}
+			case '{':
+				if strings.IndexByte(";{}:", previous.kind) >= 0 || label || alwaysRuns[last] || previous.kind == ')' && always == s.depth {
+					if s.straight == nil {
+						s.straight = map[int]bool{}
+					}
+					s.straight[token.start] = true
+				}
+				always, label = -1, false
 				s.braces = append(s.braces, token.start)
+			case '}':
+				s.braces = append(s.braces, token.start)
+			case ':':
+				label = false
+			case '>':
+				if label && previous.kind == '-' && previous.end == token.start {
+					s.cuts[len(s.cuts)-1].arrow = true // case 1 -> ...
+				}
+			case ';':
+				label = false
+				if s.depth < always {
+					always = -1 // It had no block.
+				}
 			}
 			if token.kind == lineToken {
 				s.lines = append(s.lines, token.end)
@@ -329,6 +365,12 @@ func (s *boundSource) collect() {
 			continue
 		}
 		s.started = true
+		if (at.word == "case" || at.word == "default") && strings.IndexByte(";:{}", previous.kind) >= 0 && s.language != "python" && s.language != "rust" {
+			if next := s.peek().kind; at.word == "case" || next == ':' || next == '-' {
+				s.cuts = append(s.cuts, casePlace{start: token.start, other: at.word == "default"})
+				label = true
+			}
+		}
 		if s.language == "python" && (previous.kind == lineToken || last == "async") {
 			if s.withValue = 0; at.word == "with" {
 				s.withValue, s.withDepth = token.end, s.depth
@@ -409,6 +451,9 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || whole) ||
 		cueOwners[s.language][plainOwner(name)]
 }
+
+// alwaysRuns are the words before a block that runs in every case.
+var alwaysRuns = wordSet("try finally do using lock synchronized fixed unsafe checked unchecked")
 
 // statement reads an import or a constant, and says if it did.
 func (s *boundSource) statement(word, last string, previous sourceToken) bool {

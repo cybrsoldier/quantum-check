@@ -28,30 +28,10 @@ var goTypes = func() map[string]sourceRule {
 	return types
 }()
 
-// goValue is what a name or a field of a struct holds.
-type goValue struct {
-	rule   sourceRule
-	known  bool
-	typed  bool   // The type gives the method, and not a call.
-	of     string // It is a struct of this file.
-	unsure bool   // It held something else, which is not known.
-}
-
-type goBlock struct {
-	node  ast.Node
-	names []string // Of the values that end with it.
-}
-
-// A goHeld is what a name holds in one block.
-type goHeld struct {
-	value goValue
-	block int
-}
-
 // A goField is a field of a struct.
 type goField struct {
-	typed  goValue // What its type says.
-	value  goValue
+	typed  heldValue // What its type says.
+	value  heldValue
 	values int // How many places give it a value.
 }
 
@@ -64,17 +44,21 @@ type goSteps struct {
 	imports map[string]string
 	hidden  map[string]bool
 	made    map[ast.Expr]sourceRule
-	blocks  []goBlock
-	body    *ast.BlockStmt      // Of the function that was read last.
-	names   map[string][]goHeld // The last one is the one that counts.
+	names   *heldNames
+	opens   map[ast.Node]heldBlock // The blocks that the nodes read so far have in them.
 
 	structs map[string][]string // The fields of each struct in the file, in their order.
 	fields  map[string]*goField // By the name of the struct, a dot and the name of the field.
 	others  map[string]bool     // The fields with this name that get a value on an object whose type is not known.
 	uses    []goFieldUse
+	deep    int
+	inside  int
 
 	add func(rule sourceRule, call *ast.CallExpr, verb *ast.Ident)
 }
+
+// longestChain is how far a.b.c().d() is followed.
+const longestChain = 32
 
 type goFieldUse struct {
 	field, name string // The whole name of the field, and its own.
@@ -83,9 +67,8 @@ type goFieldUse struct {
 }
 
 func (g *goSteps) read(file *ast.File) {
-	g.names, g.structs, g.fields, g.others = map[string][]goHeld{}, map[string][]string{}, map[string]*goField{}, map[string]bool{}
+	g.names, g.opens, g.structs, g.fields, g.others = newHeldNames(false), map[ast.Node]heldBlock{}, map[string][]string{}, map[string]*goField{}, map[string]bool{}
 	g.declared(file)
-	g.blocks = []goBlock{{node: file}}
 	ast.Inspect(file, g.see)
 	for _, use := range g.uses {
 		if value := g.field(use.field, use.name); value.known {
@@ -124,39 +107,39 @@ func (g *goSteps) declared(file *ast.File) {
 }
 
 // bind gives a name a value. here says that the name is new.
-func (g *goSteps) bind(name ast.Expr, value goValue, here bool) {
+func (g *goSteps) bind(name ast.Expr, value heldValue, here bool) {
 	ident, plain := name.(*ast.Ident)
 	if !plain || ident.Name == "_" {
 		return
 	}
-	list := g.names[ident.Name]
-	last := len(g.blocks) - 1
-	if len(list) == 0 || here && list[len(list)-1].block != last {
-		g.names[ident.Name] = append(list, goHeld{value, last})
-		g.blocks[last].names = append(g.blocks[last].names, ident.Name)
+	held := g.names.find(ident.Name)
+	if here && (held == nil || held.width != g.names.top().width) {
+		g.names.declare(ident.Name, heldName{value: value})
 		return
 	}
-	held := &list[len(list)-1]
-	before := held.value
-	switch {
-	case here:
-	case before.typed && !value.known:
-		return // The type stays.
-	case held.block != last && !before.typed && (before.unsure || before.known && (!value.known || value.rule.algorithm != before.rule.algorithm)):
-		value = goValue{unsure: true} // It gets this value only when something is true, so which of the two it holds is not clear.
-	}
-	held.value = value
+	g.names.give(ident.Name, held, value)
 }
 
-func (g *goSteps) name(name string) goValue {
-	if list := g.names[name]; len(list) != 0 {
-		return list[len(list)-1].value
+// declare is bind for a name with a type.
+func (g *goSteps) declare(name *ast.Ident, of, value heldValue) {
+	if name.Name != "_" {
+		held := heldName{ofType: of, value: value}
+		if of.known {
+			held.typed = 1
+		}
+		g.names.declare(name.Name, held)
 	}
-	return goValue{}
+}
+
+func (g *goSteps) name(name string) heldValue {
+	if held := g.names.find(name); held != nil {
+		return held.now()
+	}
+	return heldValue{}
 }
 
 // field is what this field of the struct holds.
-func (g *goSteps) field(whole, name string) goValue {
+func (g *goSteps) field(whole, name string) heldValue {
 	field := g.fields[whole]
 	switch {
 	case field == nil:
@@ -165,11 +148,11 @@ func (g *goSteps) field(whole, name string) goValue {
 	default:
 		return field.typed
 	}
-	return goValue{}
+	return heldValue{}
 }
 
 // set gives a field of a struct a value.
-func (g *goSteps) set(of, name string, value goValue) {
+func (g *goSteps) set(of, name string, value heldValue) {
 	if field := g.fields[of+"."+name]; of != "" && field != nil {
 		field.values++
 		field.value = value
@@ -179,8 +162,12 @@ func (g *goSteps) set(of, name string, value goValue) {
 }
 
 // value is what an expression gives.
-func (g *goSteps) value(of ast.Expr) goValue {
-	unsure := goValue{unsure: true}
+func (g *goSteps) value(of ast.Expr) heldValue {
+	if g.deep == longestChain {
+		return heldValue{}
+	}
+	g.deep++
+	defer func() { g.deep-- }()
 	switch of := of.(type) {
 	case *ast.ParenExpr:
 		return g.value(of.X)
@@ -192,11 +179,9 @@ func (g *goSteps) value(of ast.Expr) goValue {
 		return g.value(of.X)
 	case *ast.Ident:
 		if of.Name == "nil" {
-			return goValue{}
+			return heldValue{empty: true}
 		}
-		value := g.name(of.Name)
-		value.unsure = !value.known
-		return value
+		return g.name(of.Name)
 	case *ast.CompositeLit:
 		return g.typed(of.Type)
 	case *ast.TypeAssertExpr:
@@ -211,7 +196,7 @@ func (g *goSteps) value(of ast.Expr) goValue {
 		}
 	case *ast.CallExpr:
 		if rule, known := g.made[of]; known {
-			return goValue{rule: rule, known: true}
+			return heldValue{rule: rule, known: true}
 		}
 		switch called := of.Fun.(type) {
 		case *ast.SelectorExpr:
@@ -224,76 +209,141 @@ func (g *goSteps) value(of ast.Expr) goValue {
 			}
 		}
 	}
-	return unsure
+	return heldValue{}
 }
 
 // typed is what a type says about its values.
-func (g *goSteps) typed(of ast.Expr) goValue {
+func (g *goSteps) typed(of ast.Expr) heldValue {
 	if pointer, is := of.(*ast.StarExpr); is {
 		of = pointer.X
 	}
 	switch of := of.(type) {
 	case *ast.Ident:
 		if _, own := g.structs[of.Name]; own {
-			return goValue{of: of.Name, unsure: true}
+			return heldValue{of: of.Name}
 		}
 	case *ast.SelectorExpr:
 		if pkg, plain := of.X.(*ast.Ident); plain && !g.hidden[pkg.Name] {
 			rule, known := goTypes[g.imports[pkg.Name]+"."+of.Sel.Name]
-			return goValue{rule: rule, known: known, typed: known, unsure: !known}
+			return heldValue{rule: rule, known: known, fromType: known}
 		}
 	}
-	return goValue{unsure: true}
+	return heldValue{}
 }
 
+// see reads a node on its way in, and ends the blocks that are over on the way
+// out, which ast.Inspect tells with nil. The place of a node is not asked for,
+// because in a long chain of calls each answer takes a walk to its start.
 func (g *goSteps) see(node ast.Node) bool {
-	if g.nodes++; node == nil || g.nodes%256 == 0 && g.ctx.Err() != nil {
+	if node != nil {
+		goes := g.look(node)
+		if goes {
+			g.inside++
+		}
+		return goes
+	}
+	g.inside--
+	g.names.leave(g.inside, false)
+	return false
+}
+
+// branches notes the blocks of an if or a switch. Only one of them runs.
+func (g *goSteps) branches(complete bool, blocks ...ast.Node) {
+	for i, one := range blocks {
+		block := heldBlock{more: i+1 < len(blocks)}
+		if i == 0 {
+			block.choice = &heldChoice{complete: complete}
+		}
+		g.opens[one] = block
+	}
+}
+
+// cases does this for the cases of a switch or a select.
+func (g *goSteps) cases(body *ast.BlockStmt, complete bool) {
+	var blocks []ast.Node
+	for _, one := range body.List {
+		blocks = append(blocks, one)
+		if clause, is := one.(*ast.CaseClause); is {
+			complete = complete || clause.List == nil
+			if len(clause.Body) != 0 {
+				if last, is := clause.Body[len(clause.Body)-1].(*ast.BranchStmt); is && last.Tok == token.FALLTHROUGH {
+					return // What the next case starts with is not clear.
+				}
+			}
+		}
+	}
+	g.branches(complete, blocks...)
+}
+
+func (g *goSteps) look(node ast.Node) bool {
+	if g.nodes++; g.nodes%256 == 0 && g.ctx.Err() != nil {
 		return false
 	}
-	for len(g.blocks) > 1 && node.Pos() >= g.blocks[len(g.blocks)-1].node.End() {
-		for _, name := range g.blocks[len(g.blocks)-1].names {
-			g.names[name] = g.names[name][:len(g.names[name])-1]
-		}
-		g.blocks = g.blocks[:len(g.blocks)-1]
+	block, opens := g.opens[node]
+	if delete(g.opens, node); block.waits {
+		opens = false // It belongs to the parameters.
 	}
 	switch n := node.(type) {
 	case *ast.BlockStmt:
-		if n == g.body { // It belongs to the parameters.
-			break
+		opens, block.straight = !block.waits, block.choice == nil && !block.more && !opens
+	case *ast.FuncDecl:
+		opens, g.opens[n.Body] = true, heldBlock{waits: true}
+	case *ast.FuncLit:
+		opens, g.opens[n.Body] = true, heldBlock{waits: true}
+	case *ast.IfStmt:
+		if block.straight, opens = !opens, true; n.Else != nil {
+			g.branches(true, n.Body, n.Else)
+		} else {
+			g.branches(false, n.Body)
 		}
-		g.blocks = append(g.blocks, goBlock{node: node})
-	case *ast.FuncDecl, *ast.FuncLit, *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.CaseClause, *ast.CommClause:
-		g.blocks = append(g.blocks, goBlock{node: node})
+	case *ast.ForStmt:
+		opens, block.straight, g.opens[n.Body] = true, true, heldBlock{}
+	case *ast.RangeStmt:
+		opens, block.straight, g.opens[n.Body] = true, true, heldBlock{}
+	case *ast.SwitchStmt:
+		opens, block.straight = true, true
+		g.cases(n.Body, false)
+	case *ast.TypeSwitchStmt:
+		opens, block.straight = true, true
+		g.cases(n.Body, false)
+	case *ast.SelectStmt:
+		opens, block.straight = true, true
+		g.cases(n.Body, true)
+	case *ast.CaseClause, *ast.CommClause:
+		opens = true
+	}
+	if opens {
+		block.width = g.inside + 1
+		g.names.enter(block, 0)
 	}
 	switch n := node.(type) {
 	case *ast.FuncDecl:
-		g.body = n.Body
 		g.parameters(n.Recv, n.Type.Params, n.Type.Results)
 	case *ast.FuncLit:
-		g.body = n.Body
 		g.parameters(n.Type.Params, n.Type.Results)
 	case *ast.FuncType, *ast.InterfaceType, *ast.StructType:
 		return false // The names in a type are none of the function.
 	case *ast.ValueSpec:
 		for i, name := range n.Names {
-			value := goValue{}
-			if n.Type != nil {
-				if value = g.typed(n.Type); !value.known {
-					value.unsure = false // It holds nothing yet.
-				}
-			}
+			value := heldValue{empty: n.Values == nil}
 			if len(n.Values) == len(n.Names) || i == 0 && len(n.Values) == 1 {
-				if made := g.value(n.Values[i]); made.known || !value.known {
-					value = made
-				}
+				value = g.value(n.Values[i])
 			}
-			g.bind(name, value, true)
+			if n.Type == nil {
+				g.bind(name, value, true)
+				continue
+			}
+			of := g.typed(n.Type)
+			if !value.known && !value.empty {
+				value = of
+			}
+			g.declare(name, of, value)
 		}
 	case *ast.AssignStmt:
 		g.assign(n)
 	case *ast.RangeStmt:
-		g.bind(n.Key, goValue{unsure: true}, n.Tok == token.DEFINE)
-		g.bind(n.Value, goValue{unsure: true}, n.Tok == token.DEFINE)
+		g.bind(n.Key, heldValue{}, n.Tok == token.DEFINE)
+		g.bind(n.Value, heldValue{}, n.Tok == token.DEFINE)
 	case *ast.CompositeLit:
 		g.literal(n)
 	case *ast.CallExpr:
@@ -323,16 +373,16 @@ func (g *goSteps) parameters(lists ...*ast.FieldList) {
 		}
 		for _, field := range fields.List {
 			for _, name := range field.Names {
-				g.bind(name, g.typed(field.Type), true)
+				of := g.typed(field.Type)
+				g.declare(name, of, of)
 			}
 		}
 	}
 }
 
 func (g *goSteps) assign(n *ast.AssignStmt) {
-	values := make([]goValue, len(n.Lhs))
+	values := make([]heldValue, len(n.Lhs))
 	for i := range n.Lhs {
-		values[i].unsure = true
 		// key, err := rsa.GenerateKey(...) gives the key first.
 		if len(n.Rhs) == len(n.Lhs) || i == 0 && len(n.Rhs) == 1 {
 			values[i] = g.value(n.Rhs[i])
@@ -373,13 +423,13 @@ func (g *goSteps) call(call *ast.CallExpr) {
 	}
 }
 
-func (g *goSteps) shown(value goValue, call *ast.CallExpr, verb *ast.Ident) {
+func (g *goSteps) shown(value heldValue, call *ast.CallExpr, verb *ast.Ident) {
 	if value.known {
 		g.show(value, call, verb)
 	}
 }
 
-func (g *goSteps) show(value goValue, call *ast.CallExpr, verb *ast.Ident) {
+func (g *goSteps) show(value heldValue, call *ast.CallExpr, verb *ast.Ident) {
 	purpose, known := furtherVerbs["go"][verb.Name]
 	shown := false
 	var rule sourceRule
@@ -391,7 +441,7 @@ func (g *goSteps) show(value goValue, call *ast.CallExpr, verb *ast.Ident) {
 			return
 		}
 	}
-	if value.typed && rule.reason == furtherCall {
+	if value.fromType && rule.reason == furtherCall {
 		rule.reason = declaredCall
 	}
 	g.add(rule, call, verb)
