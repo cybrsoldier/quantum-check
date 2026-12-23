@@ -235,6 +235,9 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 		if observation.Mode != "" {
 			purpose += " · " + strings.ToUpper(observation.Mode)
 		}
+		if observation.ProtocolVersion != "" {
+			purpose += " · " + observation.ProtocolVersion
+		}
 	}
 	fmt.Fprintf(output, "  %s%s · %s %s %s %s%s%s\n", observation.Locator, line,
 		observation.Algorithm, observation.Package, observation.Version, purpose, reason, note)

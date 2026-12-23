@@ -27,6 +27,7 @@ const (
 	aead        = "AES-256-GCM"
 	newerTLS    = "TLS 1.3, which post quantum key exchange needs, or TLS 1.2 at least"
 	sshSHA2     = "remove it, and use SSH methods with SHA-256 or stronger"
+	hybridTLS   = "TLS 1.3 with a hybrid key exchange such as X25519MLKEM768"
 	modernSuite = "remove it, and use cipher suites with AES-GCM or ChaCha20-Poly1305"
 	onChain     = "the method that your blockchain moves to; until then, keep this check in a part that can be replaced"
 	largerRSA   = "an RSA key of 3072 bits or more as a stopgap, then "
@@ -60,6 +61,9 @@ func Replacement(item Observation) string {
 			return modernSuite
 		}
 	}
+	if item.Purpose == "protocol_configuration" && strings.HasSuffix(item.Source, "_source") && strings.Contains(item.Reason, "option configured") {
+		return modernSuite // A cipher suite that code allows.
+	}
 	switch item.Algorithm {
 	case "MD5", "SHA-1":
 		if item.Source == "certificate_signature" {
@@ -72,6 +76,11 @@ func Replacement(item Observation) string {
 		return aead
 	case "legacy TLS":
 		return newerTLS
+	case "TLS":
+		if item.Result == AtRisk {
+			return hybridTLS
+		}
+		return ""
 	case "X25519", "DH":
 		return exchange
 	case "DSA", "Ed25519":
