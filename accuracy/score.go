@@ -271,7 +271,7 @@ func beside(one report, answers []answer, rows []int) bool {
 
 // imports are the forms of the lines that only bring in a library.
 var imports = map[string]*regexp.Regexp{
-	".py": regexp.MustCompile(`^\s*(import|from)\s`), ".go": regexp.MustCompile(`^\s*(import\s+)?([\w.]+\s+)?"[^"]+"$`), ".java": regexp.MustCompile(`^\s*import\s`),
+	".py": regexp.MustCompile(`^\s*(import|from)\s`), ".go": regexp.MustCompile(`^\s*(import\s+)?([\w.]+\s+)?"[^"]+"$`), ".java": regexp.MustCompile(`^\s*import\s`), ".kt": regexp.MustCompile(`^\s*import\s`), ".kts": regexp.MustCompile(`^\s*import\s`),
 	".cs": regexp.MustCompile(`^\s*(global\s+)?using\s[^(]*;`), ".rs": regexp.MustCompile(`^\s*(pub\s+)?(use|extern crate)\s`), ".php": regexp.MustCompile(`^\s*(use|require|require_once|include)\s`),
 	".js": script, ".mjs": script, ".ts": script, ".c": include, ".cpp": include,
 }

@@ -114,6 +114,9 @@ var setLater = map[string]map[string]bool{
 // value counts only when nothing else belongs to it, unlike 1024 * factor.
 // Otherwise the size, the curve or the mode from before is over too.
 func (s *boundSource) setValue(rule sourceRule, use furtherUse) sourceRule {
+	if key, found := s.setKey(rule, use); found {
+		return key
+	}
 	c := s.lookahead(use.arguments)
 	defer func() { s.read += uint(argumentBytes - c.left) }()
 	ends := func() bool {

@@ -26,7 +26,7 @@ func TestFileList(t *testing.T) {
 func TestOnlyListedFiles(t *testing.T) {
 	root := t.TempDir()
 	const key = "from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 2048)\n"
-	for _, name := range []string{"src/a.py", "src/b.py", "src/skip/c.py", "tests/test_d.py", "node_modules/e.py", "notes.txt", "secret/f.py"} {
+	for _, name := range []string{"src/a.py", "src/b.py", "src/skip/c.py", "tests/test_d.py", "node_modules/e.py", "notes.txt", "secret/f.py", "secret/f.json"} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -71,8 +71,11 @@ func TestOnlyListedFiles(t *testing.T) {
 	if run = check(); run.Status(true) != 0 || run.Coverage.Visited != 0 {
 		t.Errorf("an empty list gave %+v", run.Coverage)
 	}
-	if run = check("secret/f.py"); len(run.Observations) != 0 || run.Status(false) != 2 {
+	if run = check("secret/f.json"); len(run.Observations) != 0 || run.Status(false) != 2 {
 		t.Errorf("a sensitive name must stay a gap: %+v", run.Coverage)
+	}
+	if run = check("secret/f.py"); !slices.Equal(places(run), []string{"secret/f.py"}) || len(run.Coverage.Skipped) != 0 {
+		t.Errorf("source code in such a folder was not read: %+v", run.Coverage)
 	}
 
 	// A link to a folder outside stays a link, and nothing behind it is read.

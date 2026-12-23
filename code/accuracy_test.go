@@ -341,7 +341,7 @@ func TestNamesOfSecrets(t *testing.T) {
 	for _, item := range run.Observations {
 		got = append(got, item.Locator)
 	}
-	if strings.Join(got, " ") != "App.Environment/b.py Media.Keyframes/a.py secret_key.py" || len(run.Coverage.Skipped) != 4 {
+	if strings.Join(got, " ") != "App.Environment/b.py Media.Keyframes/a.py secret_key.py secrets/c.py" || len(run.Coverage.Skipped) != 3 {
 		t.Errorf("%v %+v", got, run.Coverage.Skipped)
 	}
 }

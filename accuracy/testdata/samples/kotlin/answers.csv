@@ -1,0 +1,117 @@
+file,line,kind,code,method,detail,note
+bookshop/AccountPasswords.kt,25,call,DelegatingPasswordEncoder(,Argon2,,argon2 is the choice for new hashes
+bookshop/AccountPasswords.kt,28,call,Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8(),Argon2,,
+bookshop/AccountPasswords.kt,29,call,SCryptPasswordEncoder.defaultsForSpringSecurity_v5_8(),scrypt,,
+bookshop/AccountPasswords.kt,30,call,BCryptPasswordEncoder(12),bcrypt,,work factor 12
+bookshop/AccountPasswords.kt,35,step,encoder.encode(password),Argon2,,the encoder uses argon2 for new hashes
+bookshop/AccountPasswords.kt,41,step,"encoder.matches(password, stored)",,,"argon2, scrypt or bcrypt, as the stored hash says"
+bookshop/AccountPasswords.kt,44,name,"startsWith(""{argon2}"")",Argon2,,comparison with the prefix of the stored hash
+bookshop/AccountPasswords.kt,51,call,"MessageDigest.getInstance(""MD5"")",MD5,,password hash of an old shop
+bookshop/AccountPasswords.kt,52,call,"SecretKeyFactory.getInstance(""PBKDF2WithHmacSHA1"")",PBKDF2,160;SHA-1,"20,000 rounds"
+bookshop/AccountPasswords.kt,53,step,.generateSecret(PBEKeySpec(,PBKDF2,160;SHA-1,"20,000 rounds"
+bookshop/TokenService.kt,31,call,Algorithm.RSA256(,RSA,SHA-256,
+bookshop/TokenService.kt,32,call,Algorithm.ECDSA256(,ECC,P-256;SHA-256,
+bookshop/TokenService.kt,33,name,RS256,RSA,SHA-256,error text
+bookshop/TokenService.kt,33,name,ES256,ECC,P-256;SHA-256,error text
+bookshop/TokenService.kt,36,call,JWT.require(algorithm),,,"RSA or ECC, the setting decides"
+bookshop/TokenService.kt,41,outside,JWT.create(),,,makes an empty token
+bookshop/TokenService.kt,47,step,.sign(algorithm),,,"RSA or ECC, the setting decides"
+bookshop/TokenService.kt,52,outside,"jwt(""customer"")",,,holds the settings of the login
+bookshop/TokenService.kt,53,outside,verifier(tokens.verifier),,,hands on the object from above
+bookshop/TokenService.kt,58,outside,"jwt(""supplier"")",,,holds the settings of the login
+bookshop/TokenService.kt,59,call,Algorithm.HMAC512(settings.supplierSecret),HMAC,SHA-512,
+bookshop/build.gradle.kts,12,trap,description = ,,,describes the project
+bookshop/build.gradle.kts,30,library,ktor-server-auth-jwt-jvm,JWT,,login with tokens for the web server
+bookshop/build.gradle.kts,31,library,com.auth0:java-jwt,JWT,,
+bookshop/build.gradle.kts,32,library,spring-security-crypto,,,password hashes and encryption
+bookshop/build.gradle.kts,34,outside,commons-codec:commons-codec,,,"mainly encoding, also hashes"
+bookshop/build.gradle.kts,37,library,bcprov-jdk18on,,,Bouncy Castle
+bookshop/build.gradle.kts,38,library,bcpkix-jdk18on,,,"Bouncy Castle, certificates"
+bookshop/build.gradle.kts,52,call,"MessageDigest.getInstance(""SHA-256"")",SHA-2,256,
+bookshop/build.gradle.kts,53,outside,HexFormat.of().formatHex(digest),,,encoding
+clinic/ClinicHttp.kt,18,trap,"ECC(""Emergency Care Centre""",,,name of a building
+clinic/ClinicHttp.kt,19,trap,"DES(""Day Eye Surgery""",,,name of a building
+clinic/ClinicHttp.kt,26,outside,ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS),,,holds the settings of the next line
+clinic/ClinicHttp.kt,27,setting,".tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2)",TLS,1.3;1.2,
+clinic/ClinicHttp.kt,31,outside,ConnectionSpec.Builder(ConnectionSpec.COMPATIBLE_TLS),,,holds the settings of the next lines
+clinic/ClinicHttp.kt,32,setting,.tlsVersions(TlsVersion.TLS_1_0),TLS,1.0,
+clinic/ClinicHttp.kt,33,setting,TLS_RSA_WITH_3DES_EDE_CBC_SHA,RSA,,
+clinic/ClinicHttp.kt,33,setting,TLS_RSA_WITH_3DES_EDE_CBC_SHA,3DES,CBC,
+clinic/ClinicHttp.kt,33,setting,TLS_RSA_WITH_3DES_EDE_CBC_SHA,SHA-1,,
+clinic/ClinicHttp.kt,37,outside,Conscrypt.newProvider(),,,brings in a library
+clinic/ClinicHttp.kt,40,outside,.connectionSpecs(listOf(strict)),,,hands on the settings from above
+clinic/ClinicHttp.kt,53,outside,HandshakeCertificates.Builder().addTrustedCertificate(certificate),,,holds a certificate that comes from outside
+clinic/ClinicHttp.kt,55,step,trusted.sslSocketFactory(),TLS,,makes the TLS sockets
+clinic/ClinicHttp.kt,56,outside,.connectionSpecs(listOf(analyser)),,,hands on the settings from above
+clinic/PatientRecordVault.kt,21,outside,"KeyStore.getInstance(""AndroidKeyStore"")",,,"opens the key store, no key yet"
+clinic/PatientRecordVault.kt,24,call,Cipher.getInstance(TRANSFORMATION),AES,256;GCM,from a constant
+clinic/PatientRecordVault.kt,25,step,"cipher.init(Cipher.ENCRYPT_MODE, recordKey())",AES,256;GCM,
+clinic/PatientRecordVault.kt,26,step,it.doFinal(record),AES,256;GCM,
+clinic/PatientRecordVault.kt,30,call,Cipher.getInstance(TRANSFORMATION),AES,256;GCM,from a constant
+clinic/PatientRecordVault.kt,31,step,"init(Cipher.DECRYPT_MODE, recordKey()",AES,256;GCM,
+clinic/PatientRecordVault.kt,33,step,doFinal(entry.body),AES,256;GCM,
+clinic/PatientRecordVault.kt,36,call,"keyStore.getKey(KEY_ALIAS, null)",AES,256;GCM,the key made further down
+clinic/PatientRecordVault.kt,40,outside,"KeyGenParameterSpec.Builder(KEY_ALIAS, purposes)",,,holds the settings of the key
+clinic/PatientRecordVault.kt,41,outside,.setBlockModes(KeyProperties.BLOCK_MODE_GCM),,,only the mode
+clinic/PatientRecordVault.kt,47,call,KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,AES,256;GCM,
+clinic/PatientRecordVault.kt,48,step,generator.apply { init(spec) }.generateKey(),AES,256;GCM,
+clinic/PatientRecordVault.kt,61,trap,.setDescription(,,,text in the dialog
+clinic/PatientRecordVault.kt,65,outside,BiometricPrompt.CryptoObject(cipher),,,only wraps the cipher
+clinic/PatientRecordVault.kt,70,outside,"TRANSFORMATION = ""AES/GCM/NoPadding""",,,constant for two calls
+game/MatchHandshake.kt,21,call,"KeyPairGenerator.getInstance(""X25519"")",X25519,,
+game/MatchHandshake.kt,26,call,"KeyFactory.getInstance(""X25519"")",X25519,,
+game/MatchHandshake.kt,27,call,"KeyAgreement.getInstance(""X25519"")",X25519,,
+game/MatchHandshake.kt,28,step,"agreement.doPhase(peer, true)",X25519,,
+game/MatchHandshake.kt,29,step,agreement.generateSecret(),X25519,,
+game/MatchHandshake.kt,34,call,HKDFBytesGenerator(SHA256Digest()),HKDF,256;SHA-256,
+game/MatchHandshake.kt,35,step,generator.init(HKDFParameters(,HKDF,256;SHA-256,
+game/MatchHandshake.kt,36,step,"generator.generateBytes(it, 0, size)",HKDF,256;SHA-256,
+game/MatchHandshake.kt,41,call,"SecretKeySpec(key, ""ChaCha20"")",ChaCha20,256,"the key has 32 bytes, see expand"
+game/MatchHandshake.kt,44,call,"Cipher.getInstance(""ChaCha20-Poly1305"")",ChaCha20,256;Poly1305,
+game/MatchHandshake.kt,45,step,"init(Cipher.ENCRYPT_MODE, key",ChaCha20,256;Poly1305,
+game/MatchHandshake.kt,46,step,doFinal(packet),ChaCha20,256;Poly1305,
+game/SaveGameStore.kt,21,trap,"BLOWFISH(""Old Blowfish"")",,,a fish in the game
+game/SaveGameStore.kt,31,outside,AeadConfig.register(),,,sets up the library
+game/SaveGameStore.kt,32,outside,AndroidKeysetManager.Builder(),,,holds the settings of the key
+game/SaveGameStore.kt,34,setting,"KeyTemplates.get(""AES256_GCM"")",AES,256;GCM,
+game/SaveGameStore.kt,35,outside,".withMasterKeyUri(""android-keystore://reef_save_games"")",,,names the key that protects the key
+game/SaveGameStore.kt,36,step,.build(),AES,256;GCM,loads the key or makes it
+game/SaveGameStore.kt,38,call,".getPrimitive(RegistryConfiguration.get(), Aead::class.java)",AES,256;GCM,
+game/SaveGameStore.kt,43,step,"aead.encrypt(plain, label(slot))",AES,256;GCM,
+game/SaveGameStore.kt,48,step,"aead.decrypt(it.readBytes(), label(slot))",AES,256;GCM,
+game/SaveGameStore.kt,55,call,EncryptedSharedPreferences.create(,AES,256;SIV;GCM,
+game/SaveGameStore.kt,58,call,setKeyScheme(MasterKey.KeyScheme.AES256_GCM),AES,256;GCM,
+game/SaveGameStore.kt,59,setting,PrefKeyEncryptionScheme.AES256_SIV,AES,256;SIV,
+game/SaveGameStore.kt,60,setting,PrefValueEncryptionScheme.AES256_GCM,AES,256;GCM,
+game/SaveGameStore.kt,62,step,"old.getString(""friend_code"", null)",AES,256;SIV;GCM,decrypts the value
+parcel/DeliveryProof.kt,20,trap,"""Des Moines""",,,a city
+parcel/DeliveryProof.kt,33,trap,SignaturePad.toPng(),,,drawn by hand
+parcel/DeliveryProof.kt,34,trap,signatureBitmap.compress(,,,drawn by hand
+parcel/DeliveryProof.kt,40,outside,"KeyStore.getInstance(""AndroidKeyStore"")",,,"opens the key store, no key yet"
+parcel/DeliveryProof.kt,44,call,KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC,ECC,P-256,
+parcel/DeliveryProof.kt,45,step,generator.initialize(,ECC,P-256,
+parcel/DeliveryProof.kt,46,outside,"KeyGenParameterSpec.Builder(PROOF_KEY, KeyProperties.PURPOSE_SIGN)",,,holds the settings of the key
+parcel/DeliveryProof.kt,47,setting,"ECGenParameterSpec(""secp256r1"")",ECC,P-256,
+parcel/DeliveryProof.kt,48,outside,.setDigests(KeyProperties.DIGEST_SHA256),,,only the hash of the signature
+parcel/DeliveryProof.kt,52,step,generator.generateKeyPair(),ECC,P-256,
+parcel/DeliveryProof.kt,56,call,"keyStore.getKey(PROOF_KEY, null)",ECC,P-256,the key made in enroll
+parcel/DeliveryProof.kt,57,call,"JcaSignature.getInstance(""SHA256withECDSA"")",ECC,P-256;SHA-256,
+parcel/DeliveryProof.kt,58,step,signature.update(proof.toBytes()),ECC,P-256;SHA-256,
+parcel/DeliveryProof.kt,59,step,signature.sign(),ECC,P-256;SHA-256,
+parcel/NorthlineGateway.kt,19,outside,"LABEL_MAC = ""HmacSHA256""",,,constant for a call
+parcel/NorthlineGateway.kt,22,material,-----BEGIN PUBLIC KEY-----,RSA,2048,
+parcel/NorthlineGateway.kt,39,setting,"SSLContext.getInstance(""TLSv1.3"")",TLS,1.3,
+parcel/NorthlineGateway.kt,42,outside,.sslContext(tls),,,hands on the object from above
+parcel/NorthlineGateway.kt,44,outside,SSLParameters(),,,holds the settings of the next lines
+parcel/NorthlineGateway.kt,45,setting,"protocols = arrayOf(""TLSv1.3"", ""TLSv1.2"")",TLS,1.3;1.2,
+parcel/NorthlineGateway.kt,46,setting,X25519MLKEM768,ML-KEM,768,hybrid group
+parcel/NorthlineGateway.kt,46,setting,x25519,X25519,,also a part of the hybrid group
+parcel/NorthlineGateway.kt,46,setting,secp256r1,ECC,P-256,
+parcel/NorthlineGateway.kt,52,outside,PEMParser(StringReader(NORTHLINE_KEY)),,,encoding
+parcel/NorthlineGateway.kt,53,call,JcaPEMKeyConverter().getPublicKey(,RSA,2048,
+parcel/NorthlineGateway.kt,64,outside,"""SHA256withRSA"" else ""SHA1withRSA""",,,names for the next line
+parcel/NorthlineGateway.kt,65,call,Signature.getInstance(algorithm),RSA,2048;SHA-256;SHA-1,the version of the message decides on the hash
+parcel/NorthlineGateway.kt,66,step,verifier.update(message.body),RSA,2048;SHA-256;SHA-1,
+parcel/NorthlineGateway.kt,67,step,verifier.verify(message.signature),RSA,2048;SHA-256;SHA-1,
+parcel/NorthlineGateway.kt,73,call,Mac.getInstance(LABEL_MAC),HMAC,SHA-256,from a constant
+parcel/NorthlineGateway.kt,74,step,mac.doFinal(,HMAC,SHA-256,

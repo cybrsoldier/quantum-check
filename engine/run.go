@@ -19,7 +19,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.18"
+	RuleVersion = "version-three.19"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -544,17 +544,20 @@ var (
 	secretEnding = regexp.MustCompile(`(?:^|/)\.env|\.(?:env|pem|key|p12|pfx)s?(?:[^a-z]|$)|\.key(?:store|pair|tab|ring)$|\.npmrc`)
 	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
 	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
-	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php|sol)$`)
+	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|kts?|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php|sol)$`)
 )
 
 // SensitiveName says if a name suggests a secret. Source code that works with
-// secrets, such as SecretKey.java, is code like any other.
+// secrets, such as SecretKey.java or credentials/store.go, is code like any
+// other. The name of a folder can end with a slash.
 func SensitiveName(path string) bool {
 	path = strings.ToLower(path)
 	if !slices.ContainsFunc(secretParts, func(part string) bool { return strings.Contains(path, part) }) {
 		return false // Most names, and quicker than the patterns.
 	}
-	folder := path[:strings.LastIndexByte(path, '/')+1]
-	return secretEnding.MatchString(path) || secretWord.MatchString(folder) ||
-		secretWord.MatchString(path) && !sourceEnding.MatchString(path)
+	return secretEnding.MatchString(path) || secretWord.MatchString(path) && !sourceEnding.MatchString(path)
 }
+
+// MayHoldCode says if a folder with a sensitive name can have source code to
+// read, as com/acme/credentials does. A folder such as .env never has.
+func MayHoldCode(folder string) bool { return !secretEnding.MatchString(strings.ToLower(folder)) }

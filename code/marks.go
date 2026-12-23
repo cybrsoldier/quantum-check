@@ -37,9 +37,10 @@ var testEndings = []string{"integration_tests", "integration-tests", "unit_tests
 // fileContext says if a file is test code, an example or a copied library.
 // The first folder from the top decides, so vendor/x/tests is vendored. Below
 // src/main, the product in a Maven or Gradle project, folder names say
-// nothing. In files for the Java platform, neither do the folders below com,
-// org, net or io, which are a package name as in com/example/app, except for
-// a set of test sources such as src/test or src/androidTest.
+// nothing, and in Kotlin the same goes for src/commonMain. In files for the
+// Java platform, neither do the folders below com, org, net or io, which are a
+// package name as in com/example/app, except for a set of test sources such as
+// src/test or src/androidTest.
 func fileContext(name string) string {
 	parts := strings.Split(name, "/")
 	base := parts[len(parts)-1]
@@ -49,7 +50,7 @@ func fileContext(name string) string {
 	for i, folder := range parts[:len(parts)-1] {
 		lower := strings.ToLower(folder)
 		if i > 0 && strings.EqualFold(parts[i-1], "src") {
-			if lower == "main" {
+			if lower == "main" || jvm && strings.HasSuffix(folder, "Main") { // src/commonMain/kotlin
 				break
 			}
 			if jvm && testSources.MatchString(strings.Join(parts[i-1:], "/")) {
@@ -152,6 +153,8 @@ func sourceLanguage(name string) string {
 		return "python"
 	case ".java":
 		return "java"
+	case ".kt", ".kts":
+		return "kotlin"
 	case ".cs":
 		return "csharp"
 	case ".rs":
@@ -194,6 +197,8 @@ func commentSpans(ctx context.Context, content []byte, language string, lines []
 		return terraformComments(ctx, content)
 	case "kubernetes":
 		return yamlComments(ctx, content)
+	case "kotlin":
+		kotlinTokens(&parseWork{ctx: ctx}, content, func(start, end int) { spans = append(spans, [2]int{start, end}) })
 	case "go":
 		var source goscanner.Scanner
 		file := token.NewFileSet().AddFile("", -1, len(content))

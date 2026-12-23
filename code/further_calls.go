@@ -85,11 +85,12 @@ type assignment struct {
 // bareWord is a name alone, as a parameter, a loop variable or an argument.
 // After it, the name may hold something else, so what it held is forgotten.
 // declared says that a type or a word such as var comes right before it, so
-// it starts a new name.
+// it starts a new name, and empty that it has no value yet, as in Mac mac;.
 type bareWord struct {
 	name     string
 	start    int
 	declared bool
+	empty    bool
 }
 
 // typedName is a name declared with a type that gives the method, in C# and
@@ -129,7 +130,7 @@ func (s *boundSource) noteAssignment(name string, start int, previous sourceToke
 	if _, arrow := s.afterArrow(start); arrow {
 		declared = false // () -> key = other
 	}
-	s.bare = append(s.bare, bareWord{name, start, declared})
+	s.bare = append(s.bare, bareWord{name, start, declared, declared && s.peek().kind == ';'})
 	if previous.kind == '(' || previous.kind == ',' || previous.kind == '[' {
 		return // A parameter or a named argument, as in f(key=value): what it held is forgotten.
 	}
@@ -620,8 +621,11 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 		return events[i].kind == line && events[j].kind != line || events[i].kind == typed && events[j].kind == assigned
 	})
 	// aloneLater says if the name stands alone later on the line of this place,
-	// as in [key.sign(d) for key in keys].
+	// as in [key.sign(d) for key in keys]. Only Python has the name last.
 	aloneLater := func(name string, position int) bool {
+		if !python {
+			return false
+		}
 		list := later[name]
 		i := sort.SearchInts(list, position+1)
 		end := len(s.text)
@@ -783,6 +787,8 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 				if all.give(item.name, held, heldValue{}); first == "global" || first == "nonlocal" {
 					all.find(item.name).covers = true
 				}
+			case item.empty && len(all.blocks) > 1 && !all.top().class && (held == nil || held.typed == 0): // A try or an if gives it a value.
+				all.declare(item.name, heldName{value: heldValue{empty: true}})
 			case held == nil || held.ofType.known && !item.declared:
 			case item.declared && held.typed != 0 && held.field && all.top().class: // The parameter of a method, which comes before its {.
 				all.enter(heldBlock{width: width + 1, waits: true}, at.position)
@@ -861,7 +867,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			if !holds.known || s.derives(item.verb) || aloneLater(item.name, item.start) {
 				continue
 			}
-			if setLater[s.language][item.verb] {
+			if setLater[s.language][item.verb] || s.language == "java" && item.verb == "init" && holds.rule.purpose == "key_generation" && holds.rule.listed() { // KeyGenerator
 				statement(item.start, item.arguments, func() {
 					rule, before := holds.rule, holds.rule
 					if !holds.mixed {

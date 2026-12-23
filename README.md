@@ -185,6 +185,7 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 | JavaScript and TypeScript | Node.js, Web Crypto, login tokens (JWT) and common packages, also for wallets | `node` |
 | Python | `cryptography`, `hashlib`, PyCryptodome, login tokens, `argon2`, `paramiko` and others | `python` |
 | Java | The cryptography of Java and Bouncy Castle, also through helper functions in other files | `java` |
+| Kotlin | The same as in Java, and what Android adds: its Keystore, Tink, OkHttp and Conscrypt | `kotlin` |
 | Go | The standard library, `golang.org/x/crypto` and CIRCL | `go` |
 | C# | .NET, Bouncy Castle, the login tokens of Microsoft and SSH.NET | `csharp` |
 | Rust | RustCrypto, ring, aws-lc-rs, OpenSSL and others | `rust` |
@@ -192,7 +193,7 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 | PHP | OpenSSL, sodium, phpseclib and login tokens | `php` |
 | Solidity | Signature checks in contracts, OpenZeppelin and Solady | |
 
-The guides `old-hashes`, `small-keys` and `signatures` help in every language. When a folder has a language that is not read yet, such as Kotlin, Swift or Ruby, the report says so.
+The guides `old-hashes`, `small-keys` and `signatures` help in every language. When a folder has a language that is not read yet, such as Swift or Ruby, the report says so.
 
 <details>
 <summary><b>Everything else it reads: libraries, certificates, settings, cloud files, containers, programs and servers</b></summary>

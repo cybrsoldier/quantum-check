@@ -273,7 +273,7 @@ func domainSiteSettingsName(base string) bool {
 	suffix := strings.ToLower(path.Ext(base))
 	switch suffix {
 	case "", ".", ".txt", ".md", ".html", ".css", ".json", ".xml", ".yml", ".yaml", ".toml",
-		".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".py", ".go", ".java",
+		".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".py", ".go", ".java", ".kt", ".kts",
 		".svelte", ".vue", ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock":
 		return false
 	}

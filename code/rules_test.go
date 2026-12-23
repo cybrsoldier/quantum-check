@@ -50,6 +50,10 @@ func TestRulesInEveryLanguage(t *testing.T) {
 		{"A.java", "com.acme", "com.acme.Seal.sign",
 			[]string{"import com.acme.Seal;\nclass A { void f() { Seal.sign(x); } }", "import com.acme.*;\nclass A { void f() { Seal.sign(x); } }", "class A { void f() { com.acme.Seal.sign(x); } }"},
 			[]string{"import org.other.Seal;\nclass A { void f() { Seal.sign(x); } }"}},
+		{"A.kt", "com.acme", "com.acme.Seal.sign",
+			[]string{"import com.acme.Seal\nfun f() = Seal.sign(x)", "import com.acme.*\nfun f() { Seal.sign(x) }", "import com.acme.Seal as Other\nval a = Other.sign(x)", "fun f() = com.acme.Seal.sign(x)"},
+			[]string{"import org.other.Seal\nfun f() = Seal.sign(x)", "import com.acme.Seal\n/* /* */ Seal.sign(x) */"}},
+		{"B.kt", "com.acme", "com.acme.Seal", []string{"import com.acme.Seal\nval a = Seal(x)", "import com.acme.Seal\nval a = Seal(x).apply { open() }"}, []string{"import com.acme.Seal\nfun f(a: Seal) = a"}},
 		{"A.cs", "Acme.Seal", "Acme.Seal.Signer",
 			[]string{"using Acme.Seal;\nclass A { void F() { var s = new Signer(); } }", "class A { object F() => new Acme.Seal.Signer(); }"},
 			[]string{"using Other.Seal;\nclass A { void F() { var s = new Signer(); } }"}},
@@ -61,6 +65,9 @@ func TestRulesInEveryLanguage(t *testing.T) {
 			[]string{"package a\nimport \"example.com/seal\"\nfunc f() { seal.Sign(x) }", "package a\nimport \"example.com/seal/v2\"\nfunc f() { seal.Other(x) }"}},
 	} {
 		language := sourceLanguage(sample.file)
+		if language == "kotlin" {
+			language = "java" // One rule is for both.
+		}
 		options := Defaults()
 		options.Rules = rulesOf(t, Rule{Language: language, Library: sample.library, Calls: []string{sample.call}, Method: "Ed25519", Purpose: "signature", Result: engine.AtRisk})
 		scan := func(text string, options Options) []engine.Observation {

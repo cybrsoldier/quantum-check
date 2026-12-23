@@ -8,7 +8,7 @@
 </picture>
 
 1. **Open.** You name a folder. The tool looks only inside it and does not follow links out of it.
-2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env` or a folder `secrets`. Source code with such a word in its name, such as `SecretKey.java`, is read.
+2. **Choose.** It picks the files it understands. It skips `node_modules`, `.git` and names that suggest a secret, such as `.env` or `secrets.json`. Source code with such a word in its name, such as `SecretKey.java`, is read. In a folder such as `secrets` or `credentials` it opens only source code, and the report says when other files are there.
 3. **Read.** It reads each file as text. It never runs your code or installs anything. For a private key, it only notes that the file is there.
 4. **Sort.** It puts each finding under one of the [words of the report](reading-a-report.md). When it is not sure, it says `unknown`.
 5. **Report.** It tells you what it found, what to do next, what it checked and what it left out.
