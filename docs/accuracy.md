@@ -73,7 +73,7 @@ Again we looked at these files first, so 50% is no fair measure for other code. 
 - Every finding that is at risk is still reported, with the same method. Four entries of the full inventory are gone. They named AES in the SSH library of Go, where the cipher comes from the caller and can be another one.
 - Four separate reviews found more than 40 mistakes that these folders did not show, such as a constant of one class that was used for another class. They are corrected, and the tests now have these cases.
 - We also let a script write thousands of small programs with branches, handlers and fields, and compared each later call with the values that are possible there. In the last runs, with more than a million later calls, none had a size or a method that is not possible.
-- The check needs more processor time: 18 seconds instead of 14 for the packages of a website, 14 instead of 10 for hundreds of Rust packages, and 4.8 instead of 4.4 for the Go standard library.
+- The check needs between a tenth and a third more processor time. For the packages of a website that is 15 seconds instead of 12.
 
 ## Direct calls of libraries, version 0.11.0
 
