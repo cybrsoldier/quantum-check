@@ -39,7 +39,7 @@ c/game/save_sync.cpp,53,call,X25519,right,X25519
 c/game/save_sync.cpp,54,call,X25519,right,X25519
 c/game/save_sync.cpp,59,call,Ed25519,right,Ed25519
 c/game/save_sync.cpp,65,call,BLAKE2 BLAKE2b;256,missed,
-c/parcel/device_keys.c,18,call,RSA 2048,right,RSA
+c/parcel/device_keys.c,18,call,RSA 2048,right,RSA 2048
 c/parcel/device_keys.c,28,call,ECC P-256,right,ECC 256 P-256
 c/parcel/device_keys.c,30,step,ECC P-256,right,ECC
 c/parcel/device_keys.c,44,call,SHA-2 SHA-256,missed,
@@ -55,7 +55,7 @@ c/parcel/gateway_link.c,36,call,ECC SHA-256,right,ECC
 c/parcel/gateway_link.c,46,call,SHA-2 SHA-256,missed,
 csharp/BookShop/GiftCardCipher.cs,17,call,PBKDF2 256;SHA-256,right,PBKDF2
 csharp/BookShop/GiftCardCipher.cs,28,call,AES 256;GCM,right,AES gcm
-csharp/BookShop/GiftCardCipher.cs,29,step,AES 256;GCM,missed,
+csharp/BookShop/GiftCardCipher.cs,29,step,AES 256;GCM,right,AES gcm
 csharp/BookShop/GiftCardCipher.cs,36,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
 csharp/Clinic/AccessTokens.cs,18,call,RSA,right,RSA
 csharp/Clinic/AccessTokens.cs,19,step,RSA,missed,
@@ -97,7 +97,7 @@ csharp/Game/SaveFileReader.cs,29,step,3DES CBC,missed,
 csharp/Game/SaveFileReader.cs,36,call,AES,right,AES
 csharp/Game/SaveFileReader.cs,37,step,AES,missed,
 csharp/Game/SaveFileReader.cs,38,step,AES,missed,
-csharp/Game/SaveFileReader.cs,39,step,AES,missed,
+csharp/Game/SaveFileReader.cs,39,step,AES,right,AES
 csharp/Game/SaveFileReader.cs,45,call,MD5,right,MD5
 csharp/Game/SaveFileReader.cs,46,step,MD5,missed,
 csharp/Game/SaveFileReader.cs,49,call,SHA-1,right,SHA-1
@@ -116,7 +116,7 @@ csharp/Parcel/FirmwareSigner.cs,27,step,ML-DSA 65,missed,
 csharp/Parcel/FirmwareSigner.cs,33,call,ECC P-384;SHA-384,missed,
 csharp/Parcel/FirmwareSigner.cs,36,step,ECC P-384;SHA-384,missed,
 csharp/Parcel/FirmwareSigner.cs,42,call,ML-KEM 768,right,ML-KEM 768
-csharp/Parcel/FirmwareSigner.cs,43,step,ML-KEM 768,missed,
+csharp/Parcel/FirmwareSigner.cs,43,step,ML-KEM 768,right,ML-KEM 768
 csharp/Parcel/FirmwareSigner.cs,45,call,HKDF 256;SHA-256,right,HKDF
 go/bookshop/internal/accounts/password.go,38,call,Argon2 Argon2id,right,Argon2id
 go/bookshop/internal/accounts/password.go,55,call,PBKDF2 SHA-256,right,PBKDF2
@@ -157,7 +157,7 @@ go/game/match/handshake.go,31,call,X25519,right,X25519
 go/game/match/handshake.go,35,call,ML-KEM 768,right,ML-KEM 768
 go/game/match/handshake.go,39,step,ML-KEM 768,missed,
 go/game/match/handshake.go,45,call,X25519,right,X25519
-go/game/match/handshake.go,49,step,ML-KEM 768,missed,
+go/game/match/handshake.go,49,step,ML-KEM 768,right,ML-KEM 768
 go/game/match/handshake.go,58,call,HKDF SHA-256,right,HKDF
 go/game/match/handshake.go,59,step,HKDF 256;SHA-256,missed,
 go/game/match/handshake.go,62,call,ChaCha20 256;Poly1305,right,ChaCha20-Poly1305
@@ -185,15 +185,15 @@ go/parcel/webhook/verify.go,26,name,SHA-1,missed,
 go/parcel/webhook/verify.go,27,name,SHA-2 SHA-256,missed,
 go/parcel/webhook/verify.go,28,name,SHA-2 SHA-512,missed,
 go/parcel/webhook/verify.go,61,call,HMAC,right,HMAC HMAC
-go/parcel/webhook/verify.go,62,step,HMAC,missed,
-go/parcel/webhook/verify.go,63,step,HMAC,missed,
+go/parcel/webhook/verify.go,62,step,HMAC,right,HMAC HMAC
+go/parcel/webhook/verify.go,63,step,HMAC,right,HMAC HMAC
 java/bookshop/CardVault.java,20,call,PBKDF2 256;SHA-512,right,PBKDF2
-java/bookshop/CardVault.java,21,step,PBKDF2 256;SHA-512,missed,
+java/bookshop/CardVault.java,21,step,PBKDF2 256;SHA-512,right,PBKDF2
 java/bookshop/CardVault.java,22,call,AES 256,right,AES
 java/bookshop/CardVault.java,27,call,AES 256;GCM,right,AES gcm
-java/bookshop/CardVault.java,28,step,AES 256;GCM,missed,
-java/bookshop/CardVault.java,29,step,AES 256;GCM,missed,
-java/bookshop/CardVault.java,30,step,AES 256;GCM,missed,
+java/bookshop/CardVault.java,28,step,AES 256;GCM,right,AES gcm
+java/bookshop/CardVault.java,29,step,AES 256;GCM,right,AES gcm
+java/bookshop/CardVault.java,30,step,AES 256;GCM,right,AES gcm
 java/bookshop/StaffTokenService.java,25,call,ECC P-256;SHA-256,missed,
 java/bookshop/StaffTokenService.java,26,call,ECC P-256,missed,
 java/bookshop/StaffTokenService.java,29,call,HMAC SHA-512,missed,
@@ -219,9 +219,9 @@ java/clinic/PartnerConnections.java,39,step,TLS,missed,
 java/clinic/PartnerConnections.java,40,setting,TLS 1.0;1.2,right,TLS 1.2; legacy TLS 1.0
 java/clinic/PartnerConnections.java,41,step,TLS 1.0;1.2,missed,
 java/clinic/PartnerConnections.java,42,name,TLS 1.0,missed,
-java/clinic/ReferralEnvelope.java,32,call,ECC P-256,right,ECC
+java/clinic/ReferralEnvelope.java,32,call,ECC P-256,right,ECC 256 P-256
 java/clinic/ReferralEnvelope.java,33,step,ECC P-256,right,ECC 256 P-256
-java/clinic/ReferralEnvelope.java,34,step,ECC P-256,right,ECC
+java/clinic/ReferralEnvelope.java,34,step,ECC P-256,right,ECC 256 P-256
 java/clinic/ReferralEnvelope.java,39,call,RSA,missed,
 java/clinic/ReferralEnvelope.java,44,call,RSA OAEP;SHA-256,right,RSA
 java/clinic/ReferralEnvelope.java,44,call,AES 256;GCM,missed,
@@ -237,33 +237,33 @@ java/clinic/WebSecurityConfig.java,47,call,SHA-2 SHA-256,missed,
 java/clinic/WebSecurityConfig.java,49,call,MD5,missed,
 java/clinic/WebSecurityConfig.java,56,setting,RSA SHA-256,right,RSA
 java/game/MatchHandshake.java,23,call,X25519,right,X25519
-java/game/MatchHandshake.java,25,call,ML-KEM 768,right,ML-KEM
-java/game/MatchHandshake.java,26,step,ML-KEM 768,missed,
-java/game/MatchHandshake.java,27,step,ML-KEM 768,missed,
+java/game/MatchHandshake.java,25,call,ML-KEM 768,right,ML-KEM 768
+java/game/MatchHandshake.java,26,step,ML-KEM 768,right,ML-KEM 768
+java/game/MatchHandshake.java,27,step,ML-KEM 768,right,ML-KEM 768
 java/game/MatchHandshake.java,36,call,X25519,place,ECC
 java/game/MatchHandshake.java,37,step,X25519,place,ECC
 java/game/MatchHandshake.java,38,step,X25519,place,ECC
 java/game/MatchHandshake.java,39,step,X25519,place,ECC
 java/game/MatchHandshake.java,41,call,ML-KEM 768,right,ML-KEM
-java/game/MatchHandshake.java,42,step,ML-KEM 768,missed,
+java/game/MatchHandshake.java,42,step,ML-KEM 768,right,ML-KEM
 java/game/MatchHandshake.java,44,call,SHA-3 SHA3-256,right,SHA3-256
-java/game/MatchHandshake.java,45,step,SHA-3 SHA3-256,missed,
-java/game/MatchHandshake.java,46,step,SHA-3 SHA3-256,missed,
+java/game/MatchHandshake.java,45,step,SHA-3 SHA3-256,right,SHA3-256
+java/game/MatchHandshake.java,46,step,SHA-3 SHA3-256,right,SHA3-256
 java/game/MatchHandshake.java,46,call,ChaCha20 256,right,ChaCha20
-java/parcel/ArchiveSealer.java,23,call,ML-DSA 65,right,ML-DSA
-java/parcel/ArchiveSealer.java,24,step,ML-DSA 65,missed,
-java/parcel/ArchiveSealer.java,25,step,ML-DSA 65,missed,
+java/parcel/ArchiveSealer.java,23,call,ML-DSA 65,right,ML-DSA 65
+java/parcel/ArchiveSealer.java,24,step,ML-DSA 65,right,ML-DSA 65
+java/parcel/ArchiveSealer.java,25,step,ML-DSA 65,right,ML-DSA 65
 java/parcel/ArchiveSealer.java,29,call,ML-DSA 65,right,ML-DSA
-java/parcel/ArchiveSealer.java,30,step,ML-DSA 65,missed,
+java/parcel/ArchiveSealer.java,30,step,ML-DSA 65,right,ML-DSA
 java/parcel/ArchiveSealer.java,31,step,ML-DSA 65,right,ML-DSA
-java/parcel/ArchiveSealer.java,32,step,ML-DSA 65,missed,
+java/parcel/ArchiveSealer.java,32,step,ML-DSA 65,right,ML-DSA
 java/parcel/ArchiveSealer.java,36,call,BLAKE2 256,right,BLAKE2b
-java/parcel/ArchiveSealer.java,37,step,BLAKE2 256,missed,
-java/parcel/ArchiveSealer.java,39,step,BLAKE2 256,missed,
+java/parcel/ArchiveSealer.java,37,step,BLAKE2 256,right,BLAKE2b
+java/parcel/ArchiveSealer.java,39,step,BLAKE2 256,right,BLAKE2b
 java/parcel/ArchiveSealer.java,45,call,ChaCha20 Poly1305,right,ChaCha20-Poly1305
-java/parcel/ArchiveSealer.java,46,step,ChaCha20 Poly1305,missed,
-java/parcel/ArchiveSealer.java,48,step,ChaCha20 Poly1305,missed,
-java/parcel/ArchiveSealer.java,49,step,ChaCha20 Poly1305,missed,
+java/parcel/ArchiveSealer.java,46,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305
+java/parcel/ArchiveSealer.java,48,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305
+java/parcel/ArchiveSealer.java,49,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305
 java/parcel/CustomsDeclarationSigner.java,30,name,SHA-1,missed,
 java/parcel/CustomsDeclarationSigner.java,33,call,,right,?
 java/parcel/CustomsDeclarationSigner.java,34,step,,right,?
@@ -278,7 +278,7 @@ javascript/bookshop/old-orders.js,32,call,AES 256,right,AES
 javascript/bookshop/old-orders.js,35,call,SHA-1,right,SHA-1
 javascript/bookshop/webhooks.js,9,material,Ed25519,missed,
 javascript/bookshop/webhooks.js,13,call,Ed25519,place,?
-javascript/bookshop/webhooks.js,18,call,HMAC SHA-256,place,?
+javascript/bookshop/webhooks.js,18,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
 javascript/bookshop/webhooks.js,23,call,MD5,right,MD5
 javascript/bookshop/webhooks.js,27,call,Ed25519,place,?
 javascript/clinic/archive-seal.ts,39,call,X25519,right,X25519
@@ -296,11 +296,11 @@ javascript/clinic/device-certificates.js,48,call,SHA-1,missed,
 javascript/clinic/device-certificates.js,56,step,RSA,missed,
 javascript/clinic/letter-store.mjs,9,call,scrypt 256,right,scrypt
 javascript/clinic/letter-store.mjs,24,call,AES 256;GCM,right,AES gcm
-javascript/clinic/letter-store.mjs,29,step,AES 256;GCM,missed,
-javascript/clinic/letter-store.mjs,32,step,AES 256;GCM,missed,
+javascript/clinic/letter-store.mjs,29,step,AES 256;GCM,right,AES gcm
+javascript/clinic/letter-store.mjs,32,step,AES 256;GCM,right,AES gcm
 javascript/clinic/letter-store.mjs,44,call,AES 256;GCM,right,AES gcm
-javascript/clinic/letter-store.mjs,45,step,AES 256;GCM,missed,
-javascript/clinic/letter-store.mjs,46,step,AES 256;GCM,missed,
+javascript/clinic/letter-store.mjs,45,step,AES 256;GCM,right,AES gcm
+javascript/clinic/letter-store.mjs,46,step,AES 256;GCM,right,AES gcm
 javascript/clinic/letter-store.mjs,51,call,,right,?
 javascript/clinic/letter-store.mjs,52,step,,missed,
 javascript/game/accounts.js,21,call,bcrypt,right,bcrypt
@@ -437,26 +437,26 @@ python/clinic/archive_digest.py,37,step,,missed,
 python/clinic/records_vault.py,25,call,HKDF SHA-256,right,HKDF
 python/clinic/records_vault.py,30,call,AES 256;GCM,right,AES gcm
 python/clinic/records_vault.py,37,call,AES 256;GCM,right,AES gcm
-python/clinic/records_vault.py,39,step,AES 256;GCM,missed,
+python/clinic/records_vault.py,39,step,AES 256;GCM,right,AES gcm
 python/clinic/records_vault.py,45,call,AES CTR,right,AES ctr
-python/clinic/records_vault.py,46,step,AES CTR,missed,
-python/game/lobby_handshake.py,18,call,ML-KEM 768,place,?
+python/clinic/records_vault.py,46,step,AES CTR,right,AES ctr
+python/game/lobby_handshake.py,18,call,ML-KEM 768,right,ML-KEM 768
 python/game/lobby_handshake.py,22,call,X25519,missed,
-python/game/lobby_handshake.py,23,step,ML-KEM 768,missed,
+python/game/lobby_handshake.py,23,step,ML-KEM 768,right,ML-KEM 768
 python/game/lobby_handshake.py,28,call,Ed25519,right,Ed25519
 python/game/lobby_handshake.py,32,call,X25519,missed,
-python/game/lobby_handshake.py,33,step,ML-KEM 768,missed,
+python/game/lobby_handshake.py,33,step,ML-KEM 768,right,ML-KEM 768
 python/game/lobby_handshake.py,34,call,BLAKE2 BLAKE2b;256,right,BLAKE2b
 python/game/lobby_handshake.py,35,call,XSalsa20 256;Poly1305,right,XSalsa20-Poly1305
 python/game/lobby_handshake.py,40,call,ML-DSA 65,right,ML-DSA 65
-python/game/lobby_handshake.py,41,step,ML-DSA 65,missed,
+python/game/lobby_handshake.py,41,step,ML-DSA 65,right,ML-DSA 65
 python/game/savegame.py,19,call,scrypt,right,scrypt
 python/game/savegame.py,24,call,AES 256;GCM,right,AES gcm
-python/game/savegame.py,25,step,AES 256;GCM,missed,
+python/game/savegame.py,25,step,AES 256;GCM,right,AES gcm
 python/game/savegame.py,34,call,RC4,right,RC4
 python/game/savegame.py,36,call,3DES CBC,right,3DES
 python/game/savegame.py,42,call,AES 256;GCM,right,AES gcm
-python/game/savegame.py,43,step,AES 256;GCM,missed,
+python/game/savegame.py,43,step,AES 256;GCM,right,AES gcm
 python/parcel/depot_upload.py,19,call,SSH,missed,
 python/parcel/depot_upload.py,20,step,SSH,missed,
 python/parcel/depot_upload.py,21,call,Ed25519,right,Ed25519
@@ -481,7 +481,7 @@ python/parcel/tls.py,17,step,TLS,missed,
 python/parcel/tls.py,23,call,TLS,missed,
 python/parcel/tls.py,24,setting,TLS 1.0,right,legacy TLS 1.0
 python/parcel/tls.py,26,step,TLS,missed,
-python/parcel/tls.py,33,call,TLS,missed,
+python/parcel/tls.py,33,call,TLS,place,AES gcm
 python/requirements.txt,16,library,Argon2,missed,
 python/requirements.txt,17,library,bcrypt,right,bcrypt
 python/requirements.txt,18,library,JWT,right,pyjwt
@@ -498,9 +498,9 @@ rust/bookshop/src/accounts/password.rs,49,call,Argon2,missed,
 rust/bookshop/src/accounts/password.rs,50,step,Argon2,missed,
 rust/bookshop/src/auth/session.rs,30,call,ECC P-256,right,ECC
 rust/bookshop/src/auth/session.rs,31,call,ECC P-256,right,ECC
-rust/bookshop/src/auth/session.rs,43,call,ECC P-256;SHA-256,missed,
+rust/bookshop/src/auth/session.rs,43,call,ECC P-256;SHA-256,right,ECC 256 P-256
 rust/bookshop/src/auth/session.rs,44,call,ECC P-256;SHA-256,missed,
-rust/bookshop/src/auth/session.rs,48,call,ECC P-256;SHA-256,missed,
+rust/bookshop/src/auth/session.rs,48,call,ECC P-256;SHA-256,right,ECC 256 P-256
 rust/bookshop/src/auth/session.rs,51,call,ECC P-256;SHA-256,missed,
 rust/clinic/src/net/tls.rs,11,setting,AES 256;GCM,right,AES 256 gcm
 rust/clinic/src/net/tls.rs,11,setting,SHA-2 SHA-384,right,SHA-384
@@ -652,3 +652,4 @@ settings/warehouse/Warehouse.Api.csproj,12,library,bcrypt,right,bcrypt.net-next
 settings/warehouse/Warehouse.Api.csproj,13,library,,right,bouncycastle.cryptography
 settings/warehouse/Warehouse.Api.csproj,18,library,SSH,missed,
 settings/warehouse/Warehouse.Api.csproj,20,library,JWT,right,system.identitymodel.tokens.jwt
+python/parcel/tls.py,33,,,wrong name,AES gcm

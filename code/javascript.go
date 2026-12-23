@@ -43,10 +43,98 @@ type jsRules struct {
 	declared        map[*js.Var]int          // How often var or let gives each name a value.
 	pending         map[*js.CallExpr]*js.Var // const name = call(), for further calls on the name.
 	held            map[*js.Var]sourceRule
+	fieldNames      map[string]fieldName
+	fields          map[*byte]*fileValue        // Where such a name is set or used, when it gets one value in its class.
+	fieldCalls      map[*js.CallExpr]*fileValue // this.name = call()
+	fieldHeld       map[*fileValue]sourceRule
+	fieldUses       []jsFieldUse
 	findings        []engine.Observation
 	limit           int
 	overflow        bool
 	collect         bool
+}
+
+// A jsFieldUse is this.name.verb(...).
+// A fieldName says if this.name = call() is in the file, and a call such as
+// this.name.sign(...). Only a file with both for one name is read for it.
+type fieldName struct{ made, used bool }
+
+func (r *jsRules) noteField(value js.IExpr, made, used bool) {
+	if ownField(value) == nil {
+		return
+	}
+	if r.fieldNames == nil {
+		r.fieldNames = map[string]fieldName{}
+	}
+	name := methodName(value.(*js.DotExpr).Y)
+	known := r.fieldNames[name]
+	r.fieldNames[name] = fieldName{known.made || made, known.used || used}
+}
+
+func (r *jsRules) usesFields() bool {
+	for _, name := range r.fieldNames {
+		if name.made && name.used {
+			return true
+		}
+	}
+	return false
+}
+
+type jsFieldUse struct {
+	field *fileValue
+	verb  js.IExpr
+}
+
+// ownField is where the name in this.name stands.
+func ownField(value js.IExpr) *byte {
+	dot, ok := value.(*js.DotExpr)
+	if !ok {
+		return nil
+	}
+	if this, ok := dot.X.(*js.LiteralExpr); !ok || this.TokenType != js.ThisToken {
+		return nil
+	}
+	if site := tokenOf(dot.Y); len(site) != 0 {
+		return &site[0]
+	}
+	return nil
+}
+
+func tokenOf(name js.IExpr) []byte {
+	switch name := name.(type) {
+	case js.LiteralExpr:
+		return name.Data
+	case *js.LiteralExpr:
+		return name.Data
+	}
+	return nil
+}
+
+// readFields finds the fields that get one value in their class, from a call.
+func (r *jsRules) readFields() {
+	masked, starts := sourceMask(r.ctx, r.source, "javascript")
+	if masked == nil || r.ctx.Err() != nil {
+		return
+	}
+	cursor := sourceCursor{text: masked, code: starts, language: "typescript", optional: true, work: &parseWork{ctx: r.ctx}, long: map[int]int{}}
+	fields := newValueReader(cursor, r.source)
+	fields.makes = fields.wholeCall
+	fields.collect()
+	fields.sourceCursor = cursor
+	fields.follow()
+	r.fields, r.fieldCalls, r.fieldHeld = map[*byte]*fileValue{}, map[*js.CallExpr]*fileValue{}, map[*fileValue]sourceRule{}
+	for _, of := range fields.names {
+		for _, value := range of.members {
+			if !value.shared {
+				r.fields[&r.source[value.start]] = value
+			}
+		}
+	}
+	for at, value := range fields.reads {
+		if !value.shared {
+			r.fields[&r.source[at]] = value
+		}
+	}
 }
 
 func scanJavaScript(source []byte, limit int) ([]engine.Observation, bool, string) {
@@ -87,8 +175,15 @@ func scanJavaScriptContext(ctx context.Context, source []byte, limit int) ([]eng
 			delete(rules.requires, variable)
 		}
 	}
-	rules.collect = false
+	if rules.collect = false; rules.usesFields() {
+		rules.readFields()
+	}
 	js.Walk(&rules, tree)
+	for _, use := range rules.fieldUses {
+		if held, known := rules.fieldHeld[use.field]; known {
+			rules.furtherOn(held, use.verb)
+		}
+	}
 	rules.setLocations()
 	if ctx.Err() != nil {
 		return nil, false, jsDeadlineGap
@@ -112,6 +207,9 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 		case *js.BinaryExpr:
 			if isAssignment(n.Op) {
 				r.change(n.X)
+				if _, called := n.Y.(*js.CallExpr); called {
+					r.noteField(n.X, true, false)
+				}
 			}
 		case *js.UnaryExpr:
 			if n.Op == js.PreIncrToken || n.Op == js.PreDecrToken || n.Op == js.PostIncrToken || n.Op == js.PostDecrToken {
@@ -126,6 +224,11 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 		case *js.CallExpr:
 			if name, ok := n.X.(*js.Var); ok && string(name.Name()) == "eval" && rootVar(name).Decl == js.NoDecl {
 				r.unsure = true
+			}
+			if dot, ok := n.X.(*js.DotExpr); ok {
+				if _, verb := furtherVerbs["typescript"][methodName(dot.Y)]; verb {
+					r.noteField(dot.X, false, true)
+				}
 			}
 		}
 		return r
@@ -145,15 +248,26 @@ func (r *jsRules) Enter(node js.INode) js.IVisitor {
 		if variable, named := assign.X.(*js.Var); named && r.held != nil {
 			delete(r.held, rootVar(variable)) // It gets another value.
 		}
+		if call, called := assign.Y.(*js.CallExpr); called {
+			if field := r.fields[ownField(assign.X)]; field != nil {
+				r.fieldCalls[call] = field
+			}
+		}
 	}
 	if call, ok := node.(*js.CallExpr); ok {
 		before := len(r.findings)
 		r.inspect(call)
-		if variable := r.pending[call]; variable != nil && len(r.findings) > before {
+		variable, field := r.pending[call], r.fieldCalls[call]
+		if (variable != nil || field != nil) && len(r.findings) > before {
 			item := r.findings[len(r.findings)-1]
 			if item.Algorithm != "" {
-				r.held[variable] = sourceRule{algorithm: item.Algorithm, parameter: item.Parameter, bits: item.Bits,
+				rule := sourceRule{algorithm: item.Algorithm, parameter: item.Parameter, bits: item.Bits,
 					purpose: item.Purpose, result: item.Result, reason: item.Reason}
+				if variable != nil {
+					r.held[variable] = rule
+				} else {
+					r.fieldHeld[field] = rule
+				}
 			}
 		} else if len(r.findings) == before {
 			r.further(call)
@@ -169,24 +283,26 @@ func (r *jsRules) further(call *js.CallExpr) {
 	if !ok {
 		return
 	}
-	variable, ok := dot.X.(*js.Var)
-	if !ok {
+	if at := ownField(dot.X); at != nil {
+		if _, verb := furtherVerbs["typescript"][methodName(dot.Y)]; verb && r.fields[at] != nil {
+			r.fieldUses = append(r.fieldUses, jsFieldUse{r.fields[at], dot.Y})
+		}
 		return
 	}
-	held, known := r.held[rootVar(variable)]
-	purpose, verb := furtherVerbs["typescript"][methodName(dot.Y)]
-	if !known || !verb {
+	if variable, ok := dot.X.(*js.Var); ok {
+		if held, known := r.held[rootVar(variable)]; known {
+			r.furtherOn(held, dot.Y)
+		}
+	}
+}
+
+func (r *jsRules) furtherOn(held sourceRule, method js.IExpr) {
+	purpose, verb := furtherVerbs["typescript"][methodName(method)]
+	if !verb {
 		return
 	}
 	if rule, shown := furtherRule(held, purpose); shown {
-		var site []byte
-		switch name := dot.Y.(type) {
-		case js.LiteralExpr:
-			site = name.Data
-		case *js.LiteralExpr:
-			site = name.Data
-		}
-		r.add(rule.algorithm, rule.parameter, rule.purpose, rule.result, rule.reason, site, rule.bits)
+		r.add(rule.algorithm, rule.parameter, rule.purpose, rule.result, rule.reason, tokenOf(method), rule.bits)
 	}
 }
 

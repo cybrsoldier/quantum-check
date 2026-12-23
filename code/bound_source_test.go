@@ -130,7 +130,7 @@ func TestPythonImportedLibraries(t *testing.T) {
 
 func TestJavaImportedLibraries(t *testing.T) {
 	checkBound(t, "Input.java", []boundCase{
-		{"RSA", "import java.security.KeyPairGenerator;\nclass A { void k() throws Exception {\n KeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\n g.initialize(2048); } }\n", []string{"3 RSA key_generation at_risk"}},
+		{"RSA", "import java.security.KeyPairGenerator;\nclass A { void k() throws Exception {\n KeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\n g.initialize(2048); } }\n", []string{"3 RSA 2048 key_generation at_risk"}},
 		{"all of java.security", "package a;\nimport java.security.*;\nclass A { Object a = KeyPairGenerator.getInstance(\"EC\", \"BC\");\n Object b = Signature.getInstance(\"SHA256withECDSA\"); }\n", []string{"3 ECC key_generation at_risk", "4 ECC signature at_risk"}},
 		{"full name", "class A { Object a = java.security.KeyPairGenerator.getInstance(\"Ed25519\"); }\n", []string{"1 Ed25519 key_generation at_risk"}},
 		{"old hash in a signature", "import java.security.Signature;\nclass A { Object a = Signature.getInstance(\"SHA1withRSA\");\n Object b = Signature.getInstance(\"SHA256withRSA/PSS\"); }\n", []string{"2 RSA signature at_risk", "2 SHA-1 signature at_risk", "3 RSA signature at_risk"}},

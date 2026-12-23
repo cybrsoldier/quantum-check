@@ -10,6 +10,8 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
+- [Constants and later steps](#constants-and-later-steps)
+- [Settings for TLS in code](#settings-for-tls-in-code)
 - [Check smart contracts and wallets](#check-smart-contracts-and-wallets)
 - [Languages that are not read](#languages-that-are-not-read)
 - [Save an inventory file (CBOM)](#save-an-inventory-file-cbom)
@@ -165,11 +167,55 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. Calls that start with `mbedtls_` need no header, because no other library has such names. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. Macros are not followed, so a key size behind a macro is not shown, and code after `#if 0` is left out.
+A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. Calls that start with `mbedtls_` need no header, because no other library has such names. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out.
 
 In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, and the tokens of `firebase/php-jwt`. A call on a variable, such as `$rsa->sign($text)`, is not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
+
+## Constants and later steps
+
+Code often keeps a key size or the name of a method in a constant, and uses it further down. The tool puts the two together when both are in one file:
+
+```python
+KEY_SIZE = 1024
+
+class Signer:
+    def __init__(self):
+        self.key = rsa.generate_private_key(65537, KEY_SIZE)
+
+    def sign(self, data):
+        return self.key.sign(data, PADDING, HASH)
+```
+
+Here the report puts the key under weak today, because it has only 1024 bits. It also lists the call `self.key.sign`, because the class gives `self.key` only one value.
+
+| What it reads | Where |
+| --- | --- |
+| Sizes, curves, names of hashes and TLS settings in a constant or a variable of the same file, and short lists of them | Go, JavaScript, TypeScript, Python, Java, C#, Rust, C, C++ and PHP |
+| Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java and C#. In Rust without fields |
+| A size or a curve that is set later, such as `maker.initialize(1024)` or `rsa.KeySize = 1024`. It is shown with the call that made the object | Java and C# |
+
+It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class.
+
+A key or an object can change on the way, as in `if old: key = other`. After that the name can hold either of the two. The report then says:
+
+- Two RSA keys of different sizes give RSA without a size.
+- When one of the two methods is at risk and the other is not, the report shows the one at risk.
+- When both are at risk, or when the tool does not know one of them, it leaves the later call out. The lines that make the keys stay in the report.
+- In Java and C# the declared type counts too. `RSA key` in C# is always RSA. A type such as `KeyPairGenerator` in Java does not name the method, so the later call gets the first of two methods at risk, without a size.
+- In JavaScript files a later call counts only when the name gets one value.
+
+Some forms are not read. The call then stands in the report without its size or its curve, or it is missing:
+
+- values and objects from another file, and those that go through a function of your own
+- the size as a calculation, such as `1024 * 2`
+- in Python, a curve that is kept without a call, as in `CURVE = ec.SECP384R1` and then `CURVE()`
+- in PHP, a property such as `$this->alg`
+- later calls in C, C++ and PHP, and in Rust those on a field
+- later calls on a key that the code tests or passes on first, as in `if key:` or `log(key)`. This works in Go and JavaScript, and for some declared types, such as `RSA key` in C# and `Signature s` in Java
+
+Later calls with AES, HMAC, a current hash or a post quantum method are only in the list for a full inventory. They do not change the exit code.
 
 ## Settings for TLS in code
 
@@ -185,7 +231,7 @@ Code can say which versions of TLS it takes, which key exchange groups and which
 
 The newest versions of many libraries choose the post quantum key exchange by themselves. A setting like these can switch it off without anyone noticing.
 
-The tool shows a setting only when the code has the value itself. It says nothing when the value comes from a variable, from the environment or from a function of your own, or when the code leaves the choice to the library. Code can also change a setting again later, so check the running system. For a server that anybody can reach, `quantum-check web` does that.
+The tool shows a setting only when the code has the value itself. A value may also stand in [a constant of the same file](#constants-and-later-steps). It says nothing when the value comes from another file, from the environment or from a function of your own, or when the code leaves the choice to the library. Code can also change a setting again later, so check the running system. For a server that anybody can reach, `quantum-check web` does that.
 
 If a program needs an old version on purpose, for example to test other servers, [mark the line](#mark-a-finding-you-have-checked).
 

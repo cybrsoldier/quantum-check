@@ -493,7 +493,7 @@ func (s *scanner) unit(from, name, source string, unit programUnit) {
 	found, inventory, curves := splitInventory(found)
 	var named []engine.Observation
 	if !overflow {
-		found, inventory, named, overflow = s.withNames(content, unit.language, found, inventory, curves, room)
+		found, inventory, named, overflow = s.withNames(content, content, unit.language, found, inventory, curves, room)
 	}
 	if gap != "" {
 		s.run.Skip(locator, engine.InterruptionReason(s.ctx, gap))

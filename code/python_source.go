@@ -393,11 +393,13 @@ func (s *boundSource) pythonImport(word string) bool {
 		}
 		s.accept('(')
 		for s.peek().kind == wordToken {
-			name := s.word(s.next())
+			token := s.next()
+			name := s.word(token)
 			local := name
 			if s.acceptWord("as") && s.peek().kind == wordToken {
 				local = s.word(s.next())
 			}
+			s.bare = append(s.bare, bareWord{name: local, start: token.start}) // from keys import key
 			s.bind(local, within(module, name))
 			if !s.accept(',') {
 				break

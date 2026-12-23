@@ -155,6 +155,15 @@ type boundSource struct {
 	uses     []furtherUse
 	braces   []int
 
+	fieldUses []furtherUse // self.key.sign(data) and this.key.sign(data)
+	withValue int          // In Python, where the value after with starts, or the next one after a comma.
+	withDepth int
+	cuts      []casePlace
+	straight  map[int]bool            // The { of the blocks that always run, as after try.
+	elseIfs   map[int]bool            // Where the branches of else if (...) start.
+	lists     map[int][]parameterList // By how many brackets are around it.
+	lines     []int                   // In Python, where a line starts that goes on with no bracket of the one before.
+
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
 }
@@ -257,6 +266,13 @@ type meanings interface {
 	see(s *boundSource, token sourceToken, at place)
 }
 
+// A casePlace is where a case of a switch starts.
+type casePlace struct {
+	start int
+	arrow int  // Where the arrow of case 1 -> ends, or 0. Such a case never goes on into the next one.
+	other bool // default
+}
+
 type place struct {
 	word, last string // This word and the word right before it.
 	previous   byte
@@ -282,6 +298,12 @@ func (s *boundSource) collect() {
 	}
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
+	s.fieldUses, s.withValue, s.lines, s.cuts, s.straight = nil, 0, nil, nil, nil
+	s.lists = map[int][]parameterList{}
+	s.elseIfs = map[int]bool{}
+	always := -1   // How many brackets are open around using (...) and the like.
+	label := false // In case 1: or case 1 ->
+	elseIf := -1   // How many brackets are open in the condition of else if (...), 0 right after it, and -2 before it.
 	var file meanings = &javaNames{}
 	switch s.language {
 	case "python":
@@ -298,9 +320,50 @@ func (s *boundSource) collect() {
 	for {
 		token := s.next()
 		at := place{previous: previous.kind, last: last, depth: s.depth}
+		if elseIf == 0 {
+			s.elseIfs[token.start], elseIf = true, -1
+		}
 		if token.kind != wordToken {
-			if token.kind == '{' || token.kind == '}' {
+			switch token.kind {
+			case '(':
+				if always < 0 && alwaysRuns[last] {
+					always = s.depth
+				}
+				if elseIf == -2 {
+					elseIf = s.depth
+				}
+			case ')':
+				if s.depth == elseIf-1 {
+					elseIf = 0
+				}
+			case '{':
+				if strings.IndexByte(";{}:", previous.kind) >= 0 || label || alwaysRuns[last] || previous.kind == ')' && always == s.depth {
+					if s.straight == nil {
+						s.straight = map[int]bool{}
+					}
+					s.straight[token.start] = true
+				}
+				always, label = -1, false
 				s.braces = append(s.braces, token.start)
+			case '}':
+				s.braces = append(s.braces, token.start)
+			case ':':
+				label = false
+			case '>':
+				if one := len(s.cuts) - 1; label && previous.kind == '-' && previous.end == token.start && s.cuts[one].arrow == 0 {
+					s.cuts[one].arrow = token.end // case 1 -> ...
+				}
+			case ';':
+				label = false
+				if s.depth < always {
+					always = -1 // It had no block.
+				}
+			}
+			if token.kind == lineToken {
+				s.lines = append(s.lines, token.end)
+			}
+			if s.withValue != 0 && (token.kind == '(' && last == "with" || token.kind == ',' && s.depth == s.withDepth) {
+				s.withValue, s.withDepth = token.end, s.depth // with make() as a, make() as b:
 			}
 			file.see(s, token, at)
 			if token.kind == 0 {
@@ -317,6 +380,17 @@ func (s *boundSource) collect() {
 			continue
 		}
 		s.started = true
+		if (at.word == "case" || at.word == "default") && strings.IndexByte(";:{}", previous.kind) >= 0 && s.language != "python" && s.language != "rust" {
+			if next := s.peek().kind; at.word == "case" || next == ':' || next == '-' {
+				s.cuts = append(s.cuts, casePlace{start: token.start, other: at.word == "default"})
+				label = true
+			}
+		}
+		if s.language == "python" && (previous.kind == lineToken || last == "async") {
+			if s.withValue = 0; at.word == "with" {
+				s.withValue, s.withDepth = token.end, s.depth
+			}
+		}
 		if at.word == "require" && !attribute && s.language == "typescript" {
 			if method, found := s.requiredCall(); found {
 				s.calls = append(s.calls, sourceCall{start: method.start, arguments: s.peek().end, name: "require." + s.word(method)})
@@ -341,13 +415,11 @@ func (s *boundSource) collect() {
 		switch first, verb, dotted := strings.Cut(name, "."); {
 		case !attribute && name == at.word && s.peek().kind != '.':
 			s.noteAssignment(name, token.start, previous)
-		case called && !attribute && dotted && !strings.Contains(verb, "."):
-			s.noteUse(first, verb, token.start)
-		case called && !attribute && first == "this" && (s.language == "csharp" || s.language == "java"):
-			// this.key.SignData(...) is key.SignData(...) on a field.
-			if field, method, two := strings.Cut(verb, "."); two && !strings.Contains(method, ".") {
-				s.noteUse(field, method, token.start)
+			if last == "as" && s.withValue != 0 {
+				s.assigned = append(s.assigned, assignment{name, token.start, s.withValue, true, false}) // with make() as key:
 			}
+		case !attribute && dotted:
+			s.noteMember(first, verb, token.start, called)
 		case called && attribute && !dotted:
 			if receiver, start := s.receiver(previous.start); receiver != "" {
 				s.noteUse(receiver, name, start)
@@ -363,6 +435,9 @@ func (s *boundSource) collect() {
 			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic, begin: token.start})
 		}
 		file.see(s, token, at)
+		if at.word == "if" && last == "else" && s.language != "python" && s.language != "rust" {
+			elseIf = -2
+		}
 		before, previous, last = previous, token, end
 		if at.word == "const" && at.last == "as" {
 			last = "" // A type: {} as const.
@@ -394,6 +469,9 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || whole) ||
 		cueOwners[s.language][plainOwner(name)]
 }
+
+// alwaysRuns are the words before a block that runs in every case.
+var alwaysRuns = wordSet("try finally do using lock synchronized fixed unsafe checked unchecked")
 
 // statement reads an import or a constant, and says if it did.
 func (s *boundSource) statement(word, last string, previous sourceToken) bool {
@@ -731,6 +809,7 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			return append(found, inventory...), overflow, gap
 		}
 		made := map[int]sourceRule{}
+		places := map[int]int{} // In found, by where the call starts.
 		for _, call := range source.calls {
 			if ctx.Err() != nil {
 				break
@@ -744,16 +823,25 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				return !rule.listed() && rule.reason != engine.NamedReason && (rule.algorithm != "" || rule.purpose != "unknown" && rule.purpose != "") && rule.result != ""
 			}); i >= 0 {
 				made[call.begin] = rules[i]
+			} else if i := slices.IndexFunc(rules, sourceRule.follows); i >= 0 && rules[i].reason != engine.NamedReason {
+				made[call.begin] = rules[i]
 			}
 			for _, rule := range rules {
 				if rule.open() || rule.wraps || rule.reason == engine.NamedReason {
 					loose.add(&source, call, rule, line, limit)
 					continue // What stands around it can say more.
 				}
-				loose.inside(call, rule)
+				for _, around := range loose.inside(call, rule) {
+					if _, known := made[around]; !known && rule.follows() {
+						made[around] = rule // Cipher(algorithms.AES(key), mode) works with AES.
+					}
+				}
 				item := rule.observation(language, line)
 				if language == "python" && !rule.listed() && rule.purpose == "unknown" && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
+				}
+				if item.Kind != engine.Inventory && item.Algorithm == made[call.begin].algorithm {
+					places[call.begin] = len(found)
 				}
 				if !add(item) {
 					return finish(true, "")
@@ -765,6 +853,11 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			if algorithm, text := source.cue(call); algorithm != "" {
 				item := sourceName(language, algorithm, text, line)
 				item.Mode, item.Padding = javaCipher(text)
+				if item.Kind == engine.Inventory {
+					rule := listed(item.Algorithm, item.Purpose)
+					rule.parameter, rule.bits, rule.variant, rule.mode, rule.padding = item.Parameter, item.Bits, item.Variant, item.Mode, item.Padding
+					made[call.begin] = rule
+				}
 				if language == "python" && item.Kind != engine.Inventory && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
 				}
@@ -781,13 +874,39 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 		if loose.full {
 			return finish(true, "")
 		}
-		for _, use := range source.further(made, breaks) {
+		refine := func(start int, rule sourceRule) bool {
+			at, known := places[start]
+			if !known || found[at].Algorithm != rule.algorithm || found[at].Bits != 0 || found[at].Parameter != "" {
+				return false
+			}
+			found[at].Bits, found[at].Parameter = rule.bits, rule.parameter
+			return true
+		}
+		entries := map[lineEntry]bool{}
+		for _, item := range inventory {
+			entries[sameEntry(item)] = true
+		}
+		later := source.further(made, breaks, refine)
+		counted := map[lineEntry]bool{}
+		for _, item := range found {
+			counted[countingEntry(item)] = true
+		}
+		for _, use := range later {
 			if ctx.Err() != nil {
 				break
 			}
 			item := use.rule.observation(language, 1+sort.SearchInts(breaks, use.start))
-			if !sameFinding(found, item) && !add(item) {
-				return finish(true, "")
+			if item.Kind == engine.Inventory {
+				if same := sameEntry(item); !entries[same] {
+					entries[same] = true
+					add(item)
+				}
+				continue
+			}
+			if entry := countingEntry(item); !counted[entry] {
+				if counted[entry] = true; !add(item) {
+					return finish(true, "")
+				}
 			}
 		}
 		if measured != nil {

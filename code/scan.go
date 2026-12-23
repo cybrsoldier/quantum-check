@@ -623,6 +623,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 
 	var observations, named, inventory []engine.Observation
 	var overflow bool
+	values := content // The file with its constants in the places that use them.
 	findingsLeft := s.options.MaxFindings - len(s.run.Observations)
 	if settings {
 		var recognized bool
@@ -636,10 +637,15 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			return
 		}
 	} else {
-		observations, overflow, reason = scan(content, findingsLeft)
+		values = withValues(s.ctx, content, sourceLanguage(name))
+		observations, overflow, reason = scan(values, findingsLeft)
+		if strings.HasSuffix(reason, "syntax could not be fully parsed") && len(values) != 0 && &values[0] != &content[0] && s.ctx.Err() == nil {
+			values = content // With the values in it, the syntax may not be clear. When the time was over, a second reading would only take more of it.
+			observations, overflow, reason = scan(values, findingsLeft)
+		}
 		if reason != jsEncodingGap && !overflow && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
 			var more []engine.Observation
-			more, overflow = moreScript(s.ctx, content, findingsLeft-len(observations))
+			more, overflow = moreScript(s.ctx, values, findingsLeft-len(observations))
 			more = slices.DeleteFunc(more, func(item engine.Observation) bool { // In a file with a mistake, both readers list createHash('sha256').
 				return item.Kind == engine.Inventory && item.Algorithm != "" && slices.ContainsFunc(observations, func(other engine.Observation) bool {
 					return other.Kind == item.Kind && other.Line == item.Line && other.Algorithm == item.Algorithm
@@ -657,7 +663,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			return
 		}
 		if language := sourceLanguage(name); language != "" && !infrastructure(language) && !overflow {
-			observations, inventory, named, overflow = s.withNames(content, language, observations, inventory, curves, findingsLeft)
+			observations, inventory, named, overflow = s.withNames(content, values, language, observations, inventory, curves, findingsLeft)
 		}
 	}
 	if s.ctx.Err() != nil && reason == "" {
@@ -673,7 +679,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	}
 	if !settings && reason != jsEncodingGap && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
 		// The supervised reader of JavaScript knows only the built-in rules.
-		more := s.options.Rules.scan(s.ctx, "javascript", content, findingsLeft-len(observations))
+		more := s.options.Rules.scan(s.ctx, "javascript", values, findingsLeft-len(observations))
 		observations = append(observations, more...)
 	}
 	where := s.facts(name)
@@ -691,8 +697,9 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 }
 
 // withNames adds what the settings for TLS and the names in a source file show.
-func (s *scanner) withNames(content []byte, language string, observations, inventory, curves []engine.Observation, findingsLeft int) (found, listed, named []engine.Observation, overflow bool) {
-	settings, listedSettings, namedSettings := splitInventory(tlsSettings(s.ctx, content, language, slices.Concat(observations, inventory), s.options.MaxFindings))
+// In values the constants of the file are in the places that use them.
+func (s *scanner) withNames(content, values []byte, language string, observations, inventory, curves []engine.Observation, findingsLeft int) (found, listed, named []engine.Observation, overflow bool) {
+	settings, listedSettings, namedSettings := splitInventory(tlsSettings(s.ctx, values, language, slices.Concat(observations, inventory), s.options.MaxFindings))
 	all, names := namedMethods(s.ctx, content, language, observations, s.options.MaxFindings)
 	uses, more, _ := splitInventory(all) // The list takes no room from the findings.
 	named = append(names, withoutSame(curves, slices.Concat(observations, uses, names))...)

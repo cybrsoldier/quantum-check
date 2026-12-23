@@ -43,7 +43,7 @@ type looseCall struct {
 	inside bool // A call inside says it all.
 }
 
-type wrapper struct{ item, end int }
+type wrapper struct{ item, begin, end int }
 
 // The end is found when a curve comes, and only once.
 type curveCall struct{ arguments, end int }
@@ -86,24 +86,27 @@ func (l *looseCalls) add(s *boundSource, call sourceCall, rule sourceRule, line,
 	}
 	l.items = append(l.items, looseCall{rule: rule, line: line})
 	if rule.wraps {
-		l.open = append(slices.Clip(lastOf(l.open)), wrapper{len(l.items) - 1, s.callEnd(call.arguments)})
+		l.open = append(slices.Clip(lastOf(l.open)), wrapper{len(l.items) - 1, call.begin, s.callEnd(call.arguments)})
 	}
 }
 
 // inside notes a call that names its method. Cipher(algorithms.AES(key), mode)
 // is one entry, and so is new RsaSecurityKey(RSA.Create(2048)). A hash that a
-// key is found with says nothing about the key.
-func (l *looseCalls) inside(call sourceCall, rule sourceRule) {
+// key is found with says nothing about the key. It gives where the calls
+// around it start.
+func (l *looseCalls) inside(call sourceCall, rule sourceRule) (begins []int) {
 	for _, around := range l.open {
 		of := &l.items[around.item]
 		if call.begin < around.end && (of.rule.algorithm == rule.algorithm ||
 			of.rule.open() && (rule.purpose == of.rule.purpose || rule.purpose == "unknown" && !classicalKeys[rule.algorithm])) {
 			of.inside = true
+			begins = append(begins, around.begin)
 		}
 	}
 	if rule.algorithm == "ECC" && call.arguments > 0 {
 		l.curves = append(slices.Clip(lastOf(l.curves)), curveCall{arguments: call.arguments})
 	}
+	return begins
 }
 
 var classicalKeys = wordSet("RSA ECC DSA DH Ed25519 X25519")

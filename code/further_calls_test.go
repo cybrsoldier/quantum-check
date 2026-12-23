@@ -28,7 +28,12 @@ func TestFurtherCallsInPython(t *testing.T) {
 			[]string{"2 X25519 key_generation at_risk"}},
 		{"a name that is no known value", "key = make_key()\nkey.sign(b'data')\n", nil},
 		{"a longer name", from + "self.key = ed25519.Ed25519PrivateKey.generate()\nself.key.sign(b'data')\n",
-			[]string{"2 Ed25519 key_generation at_risk"}}, {"a parameter of the same name", from + "key = ed25519.Ed25519PrivateKey.generate()\ndef f(key):\n    key.sign(b'data')\n",
+			[]string{"2 Ed25519 key_generation at_risk"}},
+		{"a field of the object", from + "class A:\n  def f(self):\n    self.key = ed25519.Ed25519PrivateKey.generate()\n    self.key.sign(b'data')\n",
+			[]string{"4 Ed25519 key_generation at_risk", "5 Ed25519 signature at_risk"}},
+		{"a field of another object", from + "class A:\n  def f(self):\n    self.key = ed25519.Ed25519PrivateKey.generate()\n    other.key.sign(b'data')\n    self.other.key.sign(b'data')\n",
+			[]string{"4 Ed25519 key_generation at_risk"}},
+		{"a parameter of the same name", from + "key = ed25519.Ed25519PrivateKey.generate()\ndef f(key):\n    key.sign(b'data')\n",
 			[]string{"2 Ed25519 key_generation at_risk"}},
 		{"a lambda", from + "key = ed25519.Ed25519PrivateKey.generate()\nf = lambda key: key.sign(b'data')\n",
 			[]string{"2 Ed25519 key_generation at_risk"}},
@@ -52,7 +57,7 @@ func TestFurtherCallsInOtherLanguages(t *testing.T) {
 		{"a signature object", "import java.security.Signature;\nclass A {\n  byte[] f() throws Exception {\n    Signature s = Signature.getInstance(\"SHA256withRSA\");\n    s.initSign(key);\n    s.update(data);\n    return s.sign();\n  }\n  void g() { s.update(x); }\n}\n",
 			[]string{"4 RSA signature at_risk", "5 RSA signature at_risk", "6 RSA signature at_risk", "7 RSA signature at_risk"}},
 		{"a key pair", "import java.security.KeyPairGenerator;\nclass A {\n  void f() throws Exception {\n    KeyPairGenerator g = KeyPairGenerator.getInstance(\"EC\");\n    g.initialize(256);\n    var pair = g.generateKeyPair();\n  }\n}\n",
-			[]string{"4 ECC key_generation at_risk", "6 ECC key_generation at_risk"}},
+			[]string{"4 ECC 256 key_generation at_risk", "6 ECC 256 key_generation at_risk"}},
 	})
 	checkBound(t, "F.cs", []boundCase{
 		{"a key signs", "using System.Security.Cryptography;\nclass F {\n  byte[] G(byte[] d) {\n    var rsa = RSA.Create(2048);\n    return rsa.SignData(d, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);\n  }\n  void H() { rsa.SignData(d); }\n}\n",

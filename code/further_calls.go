@@ -3,8 +3,10 @@
 package code
 
 import (
+	"bytes"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -12,9 +14,10 @@ import (
 // A key or an object that a known call makes is often kept in a name and used
 // a few lines later, as in key = rsa.generate_private_key(...) and then
 // key.sign(...). Such a later call is found too, while the name keeps that
-// value: in the same block, and until the name gets another value.
+// value: in the same block, and until the name gets another value. A field, as
+// in self.key, counts in its whole class when it gets one value there.
 
-const furtherCall = "a further call on a key or object that a known call above made, in the same block"
+const furtherCall = "a further call on a key or object that a known call in this file made"
 
 // declaredCall is the reason for a call on a name whose declared type gives
 // the method, as in a field private readonly RSA key; and later key.SignData.
@@ -68,6 +71,7 @@ var furtherVerbs = map[string]map[string]string{
 		"signAuthorization": "signature", "authorize": "signature", "authorizeSync": "signature", "signDigest": "signature",
 		"computeSharedSecret": "key_establishment",
 	},
+	"go": {"Sign": "signature", "SignASN1": "signature", "Verify": "signature", "VerifyASN1": "signature", "Decrypt": "encryption", "ECDH": "key_establishment", "Write": "", "Sum": ""},
 }
 
 // assignment is a name that gets a value: name = value.
@@ -75,6 +79,7 @@ type assignment struct {
 	name       string
 	start, end int  // From the name to the end of the = sign.
 	declared   bool // A type or var comes before the name.
+	own        bool // this.key = value in Java and C#.
 }
 
 // bareWord is a name alone, as a parameter, a loop variable or an argument.
@@ -115,17 +120,24 @@ func (s *boundSource) declaring(previous sourceToken) bool {
 type furtherUse struct {
 	name, verb string
 	start      int
+	arguments  int // Where they begin, or the value that a property gets.
 }
 
 // noteAssignment and noteUse keep what collect sees, for further.
 func (s *boundSource) noteAssignment(name string, start int, previous sourceToken) {
 	declared := s.declaring(previous)
+	if _, arrow := s.afterArrow(start); arrow {
+		declared = false // () -> key = other
+	}
 	s.bare = append(s.bare, bareWord{name, start, declared})
 	if previous.kind == '(' || previous.kind == ',' || previous.kind == '[' {
 		return // A parameter or a named argument, as in f(key=value): what it held is forgotten.
 	}
-	if next := s.peek(); s.assigns(next) {
-		s.assigned = append(s.assigned, assignment{name, start, next.end, declared})
+	next := s.peek()
+	if s.assigns(next) {
+		s.assigned = append(s.assigned, assignment{name, start, next.end, declared, false})
+	} else if end, found := s.typedValue(next, previous); found {
+		s.assigned = append(s.assigned, assignment{name, start, end, declared, false})
 	}
 }
 
@@ -148,31 +160,62 @@ func (s *boundSource) noteTyped(typeName string) {
 	case ';', '=', '{':
 		s.typed = append(s.typed, typedName{look.word(token), token.start, rule, false})
 	case ',', ')':
-		if withBody(look) {
+		if s.withBody(look) {
 			s.typed = append(s.typed, typedName{look.word(token), token.start, rule, true})
 		}
 	}
 }
 
+// A parameterList is one whose end was looked for.
+type parameterList struct {
+	start, end int
+	body       bool
+}
+
 // withBody says if the parameter list goes on to a body in { }. A method with
 // none, such as void M(RSA key) => Use(key); or an abstract one, has no block
-// that the parameter could last to.
-func withBody(c sourceCursor) bool {
-	for depth := 0; ; {
-		switch c.next().kind {
+// that the parameter could last to, and RSA one, two; is no such list. The end
+// of a list is looked for once, together with those of the brackets in it.
+func (s *boundSource) withBody(c sourceCursor) bool {
+	known := s.lists[s.depth]
+	if i := sort.Search(len(known), func(i int) bool { return known[i].end > c.pos }); i < len(known) && known[i].start <= c.pos {
+		return known[i].body
+	}
+	open := []int{c.pos}
+	body := false
+	over := func(end int) {
+		depth, last := s.depth+len(open)-1, len(open)-1
+		s.lists[depth] = append(s.lists[depth], parameterList{open[last], end, body})
+		open = open[:last]
+	}
+	for len(open) != 0 {
+		token := c.next()
+		body = false
+		switch token.kind {
 		case 0:
-			return false
-		case '(':
-			depth++
-		case ')':
-			if depth--; depth < 0 {
-				for c.peek().kind == wordToken || c.peek().kind == '.' || c.peek().kind == ',' {
-					c.next() // throws GeneralSecurityException, IOException
-				}
-				return c.peek().kind == '{'
+			for len(open) != 0 {
+				over(len(s.text))
 			}
+		case ';', '{':
+			if len(open) == 1 {
+				over(token.end)
+			} else if token.kind == '{' {
+				open = append(open, token.end)
+			}
+		case '(', '[':
+			open = append(open, token.end)
+		case ']', '}':
+			over(token.end)
+		case ')':
+			look := c
+			for look.peek().kind == wordToken || look.peek().kind == '.' || look.peek().kind == ',' {
+				look.next() // throws GeneralSecurityException, IOException
+			}
+			body = look.peek().kind == '{'
+			over(token.end)
 		}
 	}
+	return body
 }
 
 // declaredTypes are the types whose name gives the method, by language.
@@ -212,9 +255,163 @@ func (s *boundSource) declaredType(name string) (sourceRule, bool) {
 }
 
 func (s *boundSource) noteUse(name, verb string, start int) {
-	if _, known := furtherVerbs[s.language][verb]; known {
-		s.uses = append(s.uses, furtherUse{name, verb, start})
+	if s.usesObject(verb) {
+		s.uses = append(s.uses, furtherUse{name, verb, start, s.peek().end})
 	}
+}
+
+func (s *boundSource) usesObject(verb string) bool {
+	_, known := furtherVerbs[s.language][verb]
+	return known || objectVerbs[s.language][verb] != "" || setLater[s.language][verb]
+}
+
+// noteMember looks at a longer name, such as key.sign( or self.key = value.
+func (s *boundSource) noteMember(first, rest string, start int, called bool) {
+	field, method, longer := strings.Cut(rest, ".")
+	own := first == "this" && s.language != "python" || first == "self" && s.language == "python"
+	typed := s.language == "csharp" || s.language == "java"
+	switch next := s.peek(); {
+	case called && !longer:
+		s.noteUse(first, rest, start)
+	case called && own && !strings.Contains(method, "."):
+		if typed {
+			s.noteUse(field, method, start) // this.key.SignData(...) is key.SignData(...) on a field.
+		} else if s.usesObject(method) {
+			s.fieldUses = append(s.fieldUses, furtherUse{field, method, start, next.end})
+		}
+	case called || !s.assigns(next):
+	case setLater[s.language][rest] && !longer:
+		s.noteUse(first, rest, start) // rsa.KeySize = 1024;
+	case own && setLater[s.language][method]:
+		s.noteUse(field, method, start)
+	case own && typed && !longer:
+		s.assigned = append(s.assigned, assignment{rest, start, next.end, false, true})
+	}
+}
+
+// knownFields finds the fields that get one value in their class, when a known
+// call makes it, as in self.key = make() in one function and
+// self.key.sign(data) in another one.
+func (s *boundSource) knownFields(made map[int]sourceRule) *valueReader {
+	typed := s.language == "csharp" || s.language == "java"
+	if len(made) == 0 || len(s.fieldUses) == 0 && !(typed && len(s.uses) != 0) || s.language == "rust" {
+		return nil
+	}
+	cursor := s.sourceCursor
+	cursor.pos, cursor.depth, cursor.peeked = 0, 0, false
+	fields := newValueReader(cursor, s.text)
+	some := false
+	fields.makes = func(c *sourceCursor) (int, bool) {
+		start, whole := fields.wholeCall(c)
+		if whole {
+			_, whole = made[start]
+			some = some || whole
+		}
+		return start, whole
+	}
+	fields.collect()
+	s.read += uint(len(s.text))
+	if !some {
+		return fields // It still knows the classes.
+	}
+	fields.sourceCursor = cursor
+	fields.follow()
+	s.read += uint(len(s.text))
+	return fields
+}
+
+// isClass says if the body of a class starts here.
+func (v *valueReader) isClass(at int) bool {
+	if v == nil {
+		return false
+	}
+	i, found := slices.BinarySearchFunc(v.bodies, at, func(body classBody, at int) int { return body.from - at })
+	return found && i < len(v.bodies)
+}
+
+// ownField says if a use is one of this.name.
+func (s *boundSource) ownField(use furtherUse) bool {
+	return use.name != "this" && bytes.HasPrefix(s.text[use.start:], []byte("this")) && !wordByte(s.text[use.start+4])
+}
+
+// nothing says if the value that starts here is null or the like.
+func (s *boundSource) nothing(start int) bool {
+	end := start
+	for end < len(s.text) && end-start < 10 && wordByte(s.text[end]) {
+		end++
+	}
+	return holdsNothing[string(s.text[start:end])]
+}
+
+// sometimes says if a statement without a block of its own runs only when
+// something is true, as in if (old) key = other; and else key = other;.
+func (s *boundSource) sometimes(start int) bool {
+	if s.language == "python" {
+		for start > 0 && s.blank(start-1, false) {
+			start--
+		}
+		return start > 0 && s.text[start-1] == ':' // if old: key = other
+	}
+	if end, arrow := s.afterArrow(start); arrow {
+		return !s.caseArrow(end) // () -> key = other
+	}
+	sign, word := s.before(start)
+	return sign == ')' || word == "else" || sign == '|' && s.language == "rust" // || key = other
+}
+
+// field gives where the value of the field is made that is used here.
+func (v *valueReader) field(at int) (int, bool) {
+	if v == nil || v.reads[at] == nil || v.reads[at].shared {
+		return 0, false
+	}
+	return v.reads[at].made, true
+}
+
+// wholeCall reads new Name(...).more(), and says if the value is nothing else,
+// as in make() if old else other.
+func (v *valueReader) wholeCall(c *sourceCursor) (int, bool) {
+	look := *c
+	look.limited, look.left = true, argumentBytes
+	for look.acceptWord("new") || look.acceptWord("await") {
+	}
+	first := look.next()
+	if first.kind != wordToken {
+		return 0, false
+	}
+	skip := func(open, close byte) bool {
+		if !look.accept(open) {
+			return false
+		}
+		for depth := 1; depth > 0; {
+			switch look.next().kind {
+			case 0:
+				return false
+			case open:
+				depth++
+			case close:
+				depth--
+			}
+		}
+		return true
+	}
+	look.dotted(first)
+	if !skip('(', ')') {
+		return 0, false
+	}
+	for look.accept('.') {
+		if look.peek().kind != wordToken {
+			return 0, false
+		}
+		look.dotted(look.next())
+		skip('(', ')')
+	}
+	if v.language == "csharp" {
+		skip('{', '}') // new RSACng() { KeySize = 2048 }
+	}
+	if v.language == "typescript" && look.acceptWord("as") && look.peek().kind == wordToken {
+		look.dotted(look.next())
+	}
+	return first.start, v.ends(&look) && look.left > 0
 }
 
 // receiver is the name before the dot at this place, as in key of key.sign,
@@ -260,6 +457,24 @@ func (s *boundSource) valueStart(position int) int {
 			position = end
 		default:
 			return position
+		}
+	}
+}
+
+// firstWord gives the word that a statement of Python starts with, without the
+// async of async def.
+func (s *boundSource) firstWord(start int) string {
+	for {
+		end := start
+		for end < len(s.text) && end-start < longestName && wordByte(s.text[end]) {
+			end++
+		}
+		word := string(s.text[start:end])
+		if word != "async" {
+			return word
+		}
+		for start = end; start < len(s.text) && s.text[start] == ' '; {
+			start++
 		}
 	}
 }
@@ -325,13 +540,17 @@ func furtherRule(rule sourceRule, purpose string) (sourceRule, bool) {
 	return further, true
 }
 
-// further finds the calls on names that hold what a known call made. made
-// gives the rule of each such call by where its whole name starts.
-func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
+type furtherFinding struct {
 	rule  sourceRule
 	start int
-} {
-	if len(s.uses) == 0 || len(made) == 0 && len(s.typed) == 0 {
+}
+
+// further finds the calls on names that hold what a known call made. made
+// gives the rule of each such call by where its whole name starts. A size that
+// is set later, as in generator.initialize(1024), belongs to the call that made
+// the object, so refine adds it there, when that call has none yet.
+func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func(start int, rule sourceRule) bool) []furtherFinding {
+	if len(s.uses) == 0 && len(s.fieldUses) == 0 || len(made) == 0 && len(s.typed) == 0 {
 		return nil
 	}
 	const (
@@ -339,26 +558,33 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 		assigned
 		opens
 		closes
+		cut
 		used
 		line
 		alone
 	)
 	type event struct{ position, kind, index int }
 	var events []event
-	for i, item := range s.typed {
-		events = append(events, event{item.start, typed, i})
-	}
-	for i, item := range s.assigned {
-		events = append(events, event{item.start, assigned, i})
-	}
+	names := map[string]bool{} // Only the names with a call on them are followed.
 	for i, item := range s.uses {
 		events = append(events, event{item.start, used, i})
+		names[item.name] = true
+	}
+	for i, item := range s.typed {
+		if names[item.name] {
+			events = append(events, event{item.start, typed, i})
+		}
+	}
+	for i, item := range s.assigned {
+		if names[item.name] {
+			events = append(events, event{item.start, assigned, i})
+		}
 	}
 	python := s.language == "python"
 	if python {
 		events = append(events, event{0, line, 0})
-		for _, at := range breaks {
-			events = append(events, event{at + 1, line, 0})
+		for _, at := range s.lines {
+			events = append(events, event{at, line, 0})
 		}
 	} else {
 		for _, at := range s.braces {
@@ -367,6 +593,9 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 				kind = closes
 			}
 			events = append(events, event{at, kind, 0})
+		}
+		for i, one := range s.cuts {
+			events = append(events, event{one.start, cut, i})
 		}
 	}
 	starts := map[int]bool{}
@@ -378,7 +607,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 	}
 	later := map[string][]int{} // Where each name stands alone, to look ahead on a line.
 	for i, item := range s.bare {
-		if !starts[item.start] {
+		if names[item.name] && !starts[item.start] {
 			events = append(events, event{item.start, alone, i})
 			later[item.name] = append(later[item.name], item.start)
 		}
@@ -402,97 +631,295 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int) []struct {
 		return i < len(list) && list[i] <= end
 	}
 
-	type binding struct {
-		rule          sourceRule
-		depth, indent int
-		typed         int  // Where the declaration with a type is, plus one, or 0.
-		fromType      bool // The rule is the one of the type.
-	}
-	held := map[string]binding{}
+	fields := s.knownFields(made)
 	usedAt := map[int]furtherUse{}
 	for _, item := range s.uses {
 		usedAt[item.start] = item
 	}
-	depth, indent := 0, 0
-	var found []struct {
-		rule  sourceRule
-		start int
+	all := newHeldNames(python)
+	all.classes = fields != nil
+	tried := s.tried()
+	width := 0   // In Python, how far the line is moved in. Otherwise, how many { are open.
+	first := ""  // In Python, the word that the line before starts with.
+	firstAt := 0 // Where this line is.
+	body := -1   // Where the body of a def starts that is on the same line.
+	var parameters []string
+	caseEnd := -1                                 // Where the last block ended that comes after case 1:
+	sets, settled := map[int]int{}, map[int]int{} // How often a method changes the size of a field, and how often this is clear.
+	for _, use := range slices.Concat(s.uses, s.fieldUses) {
+		if start, one := fields.field(use.start); one && setLater[s.language][use.verb] {
+			sets[start]++
+		}
+	}
+	ofField := func(start int) heldValue {
+		value := heldValue{rule: made[start], known: true, made: start + 1}
+		if sets[start] != settled[start] {
+			value.rule = value.rule.common(sourceRule{})
+		}
+		return value
+	}
+	// value is what a name holds where it is used.
+	value := func(use furtherUse) (held *heldName, value heldValue) {
+		if held = all.find(use.name); s.ownField(use) {
+			held = all.field(use.name)
+		}
+		start := held != nil && held.field && held.typed != 0 && !held.local // No other value in this method yet.
+		if start {
+			value = held.ofMethods()
+		} else if held != nil {
+			value = held.now()
+		}
+		if made, one := fields.field(use.start); one && (start || !value.known || value.fromType && (held == nil || held.field || value.rule.algorithm == "")) {
+			return held, ofField(made)
+		}
+		return held, value
+	}
+	var found []furtherFinding
+	show := func(value heldValue, use furtherUse) {
+		purpose, known := furtherVerbs[s.language][use.verb]
+		shown := false
+		var rule sourceRule
+		if known && !value.rule.listed() {
+			rule, shown = furtherRule(value.rule, purpose)
+		}
+		if !shown {
+			if rule, shown = objectUse(s.language, value.rule, use.verb); !shown {
+				return
+			}
+		}
+		if value.fromType && rule.reason == furtherCall {
+			rule.reason = declaredCall
+		}
+		found = append(found, furtherFinding{rule, use.start})
+	}
+	// statement gives a statement that runs only sometimes a block of its own,
+	// as in if (old) key = other; else key = another;.
+	statement := func(start, end int, do func()) {
+		if !s.sometimes(start) {
+			do()
+			return
+		}
+		all.enter(heldBlock{width: width + 1, opener: first, choice: s.chained(start)}, start)
+		do()
+		after, ends := s.afterStatement(end)
+		branch, last, more := s.otherBranch(after)
+		if more = more && ends && !python; !more {
+			all.leave(width, false)
+			return
+		}
+		all.leave(width, true)
+		all.starts, all.last = branch, last
 	}
 	for _, at := range events {
+		if !s.work.more() {
+			return nil
+		}
+		if all.choice != nil && !python && at.position > all.starts { // The else gives none of the names a value.
+			all.settle(all.choice)
+			all.choice = nil
+		}
+		if body >= 0 && at.position >= body && at.kind != line {
+			width++
+			all.enter(heldBlock{width: width, opener: first, function: true}, body)
+			for _, name := range parameters {
+				all.declare(name, heldName{})
+			}
+			first, parameters, body = "", nil, -1
+		}
 		switch at.kind {
 		case line:
-			if width := s.indentation(at.position); width >= 0 {
-				indent = width
-				for name, value := range held {
-					if value.indent > width {
-						delete(held, name)
+			if indent := s.indentation(at.position); indent >= 0 {
+				width = indent
+				word := s.firstWord(at.position + width)
+				if all.choice != nil && width <= all.top().width { // An else without a block.
+					all.settle(all.choice)
+					all.choice = nil
+				}
+				more, last := word == "elif" || word == "else" && all.openedBy(width, "if", "elif", "except") != nil, false
+				switch word {
+				case "case":
+					more, last = all.openedBy(width, "case") != nil, s.anyCase(at.position+width)
+				case "except":
+					if try := all.openedBy(width, "try"); try != nil {
+						try.tries, more = true, true
 					}
+					more = more || all.openedBy(width, "except") != nil
+					last = more
+				}
+				if all.leave(width, more); more {
+					all.last = last
+				}
+				if width > all.top().width {
+					all.enter(heldBlock{width: width, opener: first, function: first == "def", class: first == "class", straight: first == "with" && !s.suppresses(firstAt) || first == "match" || alwaysRuns[first], leaves: tried.leaves[firstAt]}, at.position)
+				}
+				if first == "def" && all.top().function {
+					for _, name := range parameters {
+						all.declare(name, heldName{})
+					}
+				}
+				first, firstAt, parameters, body = word, at.position, nil, -1
+				if word == "def" {
+					body = s.bodyOnLine(at.position + width)
 				}
 			}
 		case typed:
 			item := s.typed[at.index]
-			bound := binding{item.rule, depth, indent, item.start + 1, true}
+			held := heldName{typed: item.start + 1, ofType: heldValue{rule: item.rule, known: true, fromType: true}}
 			if item.parameter {
-				bound.depth++ // Until the block of the method ends.
+				if !all.top().waits {
+					all.enter(heldBlock{width: width + 1, waits: true}, at.position)
+				}
+				held.value = held.ofType
+			} else {
+				held.value.empty = true
 			}
-			held[item.name] = bound
+			all.declare(item.name, held)
 		case alone:
 			item := s.bare[at.index]
-			if value := held[item.name]; value.typed == 0 || item.declared {
-				delete(held, item.name) // Unless its type stays.
+			switch held := all.find(item.name); {
+			case python && first == "def":
+				parameters = append(parameters, item.name)
+			case python:
+				if all.give(item.name, held, heldValue{}); first == "global" || first == "nonlocal" {
+					all.find(item.name).covers = true
+				}
+			case held == nil || held.ofType.known && !item.declared:
+			case item.declared && held.typed != 0 && held.field && all.top().class: // The parameter of a method, which comes before its {.
+				all.enter(heldBlock{width: width + 1, waits: true}, at.position)
+				all.declare(item.name, heldName{})
+			case item.declared && held.typed != 0:
+				all.declare(item.name, heldName{})
+			default:
+				all.give(item.name, held, heldValue{})
 			}
 		case opens:
-			depth++
+			width++
+			block := heldBlock{width: width, class: fields.isClass(at.position), straight: s.straight[at.position] && !tried.partly[at.position], leaves: tried.leaves[at.position], choice: s.chained(at.position)}
+			if sign, _ := s.before(at.position); block.straight && sign == ':' {
+				block.opener = ":"
+			}
+			all.enter(block, at.position)
 		case closes:
-			depth = max(0, depth-1)
-			for name, value := range held {
-				if value.depth > depth {
-					delete(held, name)
+			if all.top().width == width && all.top().opener == ":" {
+				caseEnd = at.position
+			}
+			width = max(0, width-1)
+			start, last, more := s.otherBranch(at.position + 1)
+			if handler, found := s.handlerAfter(at.position + 1); found && handler >= 0 {
+				if try := all.top(); try.width > width && try.choice == nil {
+					try.tries = true
 				}
+				start, last, more = handler, true, true
+			}
+			if all.leave(width, more); more {
+				all.starts, all.last = start, last
+			}
+		case cut:
+			if all.top().width == width && len(all.blocks) > 1 && !all.top().class {
+				one := s.cuts[at.index]
+				all.otherCase(at.position, s.goesOn(one, caseEnd), one.other)
 			}
 		case assigned:
 			item := s.assigned[at.index]
-			value := s.valueStart(item.end)
-			rule, known := made[value]
-			if from, use := usedAt[value]; !known && use && furtherVerbs[s.language][from.verb] == derived {
-				var source binding
-				source, known = held[from.name]
-				rule = source.rule
+			start := s.valueStart(item.end)
+			rule, known := made[start]
+			if from, use := usedAt[start]; !known && use && s.derives(from.verb) {
+				_, source := value(from)
+				rule, known = source.rule, source.known
 			}
-			before, holds := held[item.name]
-			if holds && before.typed != 0 && (!item.declared || before.typed == item.start+1) {
-				if known && (before.rule.algorithm == "" || rule.algorithm == before.rule.algorithm) {
-					before.rule, before.fromType = rule, false // The type stays, and the value can say more.
+			given := heldValue{rule: rule, known: known, made: start + 1, empty: !known && s.nothing(start)}
+			held := all.find(item.name)
+			if item.own {
+				if held = all.field(item.name); held == nil {
+					continue
 				}
-				held[item.name] = before
+			}
+			for from := start; known && given.known; {
+				other, two := s.oneOfTwo(from)
+				if !two {
+					break
+				}
+				rule, also := made[other]
+				given = (&heldName{}).common(given, heldValue{rule: rule, known: also, made: other + 1})
+				from = other
+			}
+			if item.declared && all.top().class && !all.top().waits && (held == nil || held.typed != item.start+1) {
+				all.declare(item.name, heldName{typed: item.start + 1}) // A field whose type says nothing.
+				held = all.find(item.name)
+			}
+			if item.declared && (held == nil || held.typed != item.start+1) {
+				all.declare(item.name, heldName{value: given})
 				continue
 			}
-			if holds && known && before.rule.algorithm != rule.algorithm {
-				known = false // Two values in a row, as in if and else: which one is used is not clear.
+			if held != nil && held.typed == item.start+1 && !known && !given.empty {
+				given = held.ofType
 			}
-			if known {
-				held[item.name] = binding{rule, depth, indent, 0, false}
-			} else {
-				delete(held, item.name)
-			}
+			statement(item.start, item.end, func() { all.give(item.name, held, given) })
 		case used:
 			item := s.uses[at.index]
-			value, known := held[item.name]
-			if !known || furtherVerbs[s.language][item.verb] == derived || aloneLater(item.name, item.start) {
+			held, holds := value(item)
+			if !holds.known || s.derives(item.verb) || aloneLater(item.name, item.start) {
 				continue
 			}
-			if rule, shown := furtherRule(value.rule, furtherVerbs[s.language][item.verb]); shown {
-				if value.fromType && rule.reason == furtherCall {
-					rule.reason = declaredCall
-				}
-				found = append(found, struct {
-					rule  sourceRule
-					start int
-				}{rule, item.start})
+			if setLater[s.language][item.verb] {
+				statement(item.start, item.arguments, func() {
+					rule, before := holds.rule, holds.rule
+					if !holds.mixed {
+						rule = s.setValue(rule, item)
+					}
+					// The size belongs to the call that made the object, when
+					// both are in the same block.
+					first := rule != before && holds.made > all.top().since && holds.made <= item.start && refine(holds.made-1, rule)
+					if first {
+						made[holds.made-1] = rule
+					}
+					if first || rule == before {
+						settled[holds.made-1]++
+					}
+					if holds.rule = rule; held != nil {
+						all.change(held, holds)
+					}
+					switch {
+					case rule == before || rule.follows() || rule.bits == 0 && rule.parameter == "":
+						show(holds, item)
+					case !first && rule.reason != twoMeanings && rule.algorithm != "":
+						if rule.reason = furtherCall; holds.fromType {
+							rule.reason = declaredCall
+						}
+						found = append(found, furtherFinding{rule, item.start})
+					}
+				})
+				continue
 			}
+			show(holds, item)
+		}
+	}
+	for _, use := range s.fieldUses {
+		if start, one := fields.field(use.start); one && !s.derives(use.verb) {
+			show(ofField(start), use)
 		}
 	}
 	return found
+}
+
+// derives says if a call gives another key or object of the same method.
+func (s *boundSource) derives(verb string) bool {
+	return furtherVerbs[s.language][verb] == derived || strings.Contains(objectVerbs[s.language][verb], derived)
+}
+
+// A lineEntry is what makes two entries for the inventory the same.
+type lineEntry struct {
+	line, bits                          int
+	algorithm, parameter, purpose, mode string
+}
+
+func sameEntry(item engine.Observation) lineEntry {
+	return lineEntry{item.Line, item.Bits, item.Algorithm, item.Parameter, item.Purpose, item.Mode}
+}
+
+// countingEntry is what makes two findings on a line the same.
+func countingEntry(item engine.Observation) lineEntry {
+	return lineEntry{item.Line, item.Bits, item.Algorithm, item.Parameter, item.Purpose, item.Result}
 }
 
 // sameFinding says if the same finding is on the line already.
