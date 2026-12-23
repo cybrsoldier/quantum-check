@@ -333,9 +333,10 @@ func (v *valueReader) collect() {
 				more, assigned = before, true
 			}
 		case '(', '[', '{':
-			if look := v.sourceCursor; token.kind == '[' && v.language == "c" && previous.kind == wordToken && look.accept(']') {
+			if look := v.sourceCursor; token.kind == '[' && v.language == "c" && previous.kind == wordToken && look.accept(']') &&
+				slices.ContainsFunc(words, func(word statementWord) bool { return fixedWords[word.text] }) {
 				v.next()
-				continue // char name[] = "RC4-SHA";
+				continue // const char name[] = "RC4-SHA";
 			}
 			block := collectBlock{kind: token.kind, from: token.start, class: here.class}
 			switch {
@@ -836,11 +837,33 @@ func (v *valueReader) follow() {
 	}
 }
 
-// directLine says if a line of Python that starts here is right in the body of
-// the class.
+// directLine says if a line of Python that starts here is in the body of the
+// class and in none of its functions. It can be in an if or the like.
 func (v *valueReader) directLine(class, at int) bool {
-	return v.width(at) == v.width(v.bodies[class-1].from)
+	width, body := v.width(at), v.width(v.bodies[class-1].from)
+	for from := max(0, at-classLine); width > body; {
+		end := bytes.LastIndexByte(v.text[from:at], '\n')
+		if end < 0 {
+			return false
+		}
+		start := from + bytes.LastIndexByte(v.text[from:from+end], '\n') + 1
+		word := start
+		for word < from+end && (v.text[word] == ' ' || v.text[word] == '\t') {
+			word++
+		}
+		if at = start; word == from+end || v.text[word] == '\r' || !v.code[word] || word-start >= width {
+			continue
+		}
+		width = word - start
+		if text := v.text[word:]; bytes.HasPrefix(text, []byte("def ")) || bytes.HasPrefix(text, []byte("async ")) || bytes.HasPrefix(text, []byte("class ")) {
+			return false
+		}
+	}
+	return width == body
 }
+
+// classLine is how far back the lines around such a line are looked for.
+const classLine = 4096
 
 // newNames says if the words in a bracket that closes are new names, as the
 // parameters of a function are, or [a, b] in [a, b] = list.

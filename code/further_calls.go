@@ -79,6 +79,7 @@ type assignment struct {
 	name       string
 	start, end int  // From the name to the end of the = sign.
 	declared   bool // A type or var comes before the name.
+	own        bool // this.key = value in Java and C#.
 }
 
 // bareWord is a name alone, as a parameter, a loop variable or an argument.
@@ -125,12 +126,18 @@ type furtherUse struct {
 // noteAssignment and noteUse keep what collect sees, for further.
 func (s *boundSource) noteAssignment(name string, start int, previous sourceToken) {
 	declared := s.declaring(previous)
+	if _, arrow := s.afterArrow(start); arrow {
+		declared = false // () -> key = other
+	}
 	s.bare = append(s.bare, bareWord{name, start, declared})
 	if previous.kind == '(' || previous.kind == ',' || previous.kind == '[' {
 		return // A parameter or a named argument, as in f(key=value): what it held is forgotten.
 	}
-	if next := s.peek(); s.assigns(next) {
-		s.assigned = append(s.assigned, assignment{name, start, next.end, declared})
+	next := s.peek()
+	if s.assigns(next) {
+		s.assigned = append(s.assigned, assignment{name, start, next.end, declared, false})
+	} else if end, found := s.typedValue(next, previous); found {
+		s.assigned = append(s.assigned, assignment{name, start, end, declared, false})
 	}
 }
 
@@ -153,28 +160,42 @@ func (s *boundSource) noteTyped(typeName string) {
 	case ';', '=', '{':
 		s.typed = append(s.typed, typedName{look.word(token), token.start, rule, false})
 	case ',', ')':
-		if withBody(look) {
+		if s.withBody(look) {
 			s.typed = append(s.typed, typedName{look.word(token), token.start, rule, true})
 		}
 	}
 }
 
+// A parameterList is one whose end was looked for.
+type parameterList struct {
+	end  int
+	body bool
+}
+
 // withBody says if the parameter list goes on to a body in { }. A method with
 // none, such as void M(RSA key) => Use(key); or an abstract one, has no block
-// that the parameter could last to.
-func withBody(c sourceCursor) bool {
-	for depth := 0; ; {
+// that the parameter could last to. The end of a list is looked for once.
+func (s *boundSource) withBody(c sourceCursor) bool {
+	if list, known := s.lists[s.depth]; known && c.pos < list.end {
+		return list.body
+	}
+	depth := 0
+	for {
 		switch c.next().kind {
 		case 0:
+			s.lists[s.depth] = parameterList{len(s.text), false}
 			return false
 		case '(':
 			depth++
 		case ')':
 			if depth--; depth < 0 {
+				end := c.pos
 				for c.peek().kind == wordToken || c.peek().kind == '.' || c.peek().kind == ',' {
 					c.next() // throws GeneralSecurityException, IOException
 				}
-				return c.peek().kind == '{'
+				body := c.peek().kind == '{'
+				s.lists[s.depth] = parameterList{end, body}
+				return body
 			}
 		}
 	}
@@ -246,6 +267,8 @@ func (s *boundSource) noteMember(first, rest string, start int, called bool) {
 		s.noteUse(first, rest, start) // rsa.KeySize = 1024;
 	case own && setLater[s.language][method]:
 		s.noteUse(field, method, start)
+	case own && typed && !longer:
+		s.assigned = append(s.assigned, assignment{rest, start, next.end, false, true})
 	}
 }
 
@@ -311,6 +334,9 @@ func (s *boundSource) sometimes(start int) bool {
 			start--
 		}
 		return start > 0 && s.text[start-1] == ':' // if old: key = other
+	}
+	if end, arrow := s.afterArrow(start); arrow {
+		return !s.caseArrow(end) // () -> key = other
 	}
 	sign, word := s.before(start)
 	return sign == ')' || word == "else"
@@ -594,8 +620,12 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 		usedAt[item.start] = item
 	}
 	all := newHeldNames(python)
-	width := 0  // In Python, how far the line is moved in. Otherwise, how many { are open.
-	first := "" // In Python, the word that the line before starts with.
+	all.classes = fields != nil
+	tried := s.tried()
+	width := 0   // In Python, how far the line is moved in. Otherwise, how many { are open.
+	first := ""  // In Python, the word that the line before starts with.
+	firstAt := 0 // Where this line is.
+	body := -1   // Where the body of a def starts that is on the same line.
 	var parameters []string
 	caseEnd := -1                                 // Where the last block ended that comes after case 1:
 	sets, settled := map[int]int{}, map[int]int{} // How often a method changes the size of a field, and how often this is clear.
@@ -671,6 +701,14 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			all.settle(all.choice)
 			all.choice = nil
 		}
+		if body >= 0 && at.position >= body && at.kind != line {
+			width++
+			all.enter(heldBlock{width: width, opener: first, function: true}, body)
+			for _, name := range parameters {
+				all.declare(name, heldName{})
+			}
+			first, parameters, body = "", nil, -1
+		}
 		switch at.kind {
 		case line:
 			if indent := s.indentation(at.position); indent >= 0 {
@@ -680,16 +718,32 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 					all.settle(all.choice)
 					all.choice = nil
 				}
-				all.leave(width, word == "elif" || word == "else" && all.openedBy(width, "if", "elif"))
+				more, last := word == "elif" || word == "else" && all.openedBy(width, "if", "elif") != nil, false
+				switch word {
+				case "case":
+					more, last = all.openedBy(width, "case") != nil, s.anyCase(at.position+width)
+				case "except":
+					if try := all.openedBy(width, "try"); try != nil {
+						try.tries, more = true, true
+					}
+					more = more || all.openedBy(width, "except") != nil
+					last = more
+				}
+				if all.leave(width, more); more {
+					all.last = last
+				}
 				if width > all.top().width {
-					all.enter(heldBlock{width: width, opener: first, function: first == "def", class: first == "class", straight: first == "with" || alwaysRuns[first]}, at.position)
+					all.enter(heldBlock{width: width, opener: first, function: first == "def", class: first == "class", straight: first == "with" || first == "match" || alwaysRuns[first] && !tried.partly[firstAt], leaves: tried.leaves[firstAt]}, at.position)
 				}
 				if first == "def" && all.top().function {
 					for _, name := range parameters {
 						all.declare(name, heldName{})
 					}
 				}
-				first, parameters = word, nil
+				first, firstAt, parameters, body = word, at.position, nil, -1
+				if word == "def" {
+					body = s.bodyOnLine(at.position + width)
+				}
 			}
 		case typed:
 			item := s.typed[at.index]
@@ -712,18 +766,18 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 				if all.give(item.name, held, heldValue{}); first == "global" || first == "nonlocal" {
 					all.find(item.name).covers = true
 				}
-			case held == nil || held.typed != 0 && !item.declared:
-			case held.typed != 0 && held.field && all.top().class: // The parameter of a method, which comes before its {.
+			case held == nil || held.ofType.known && !item.declared:
+			case item.declared && held.typed != 0 && held.field && all.top().class: // The parameter of a method, which comes before its {.
 				all.enter(heldBlock{width: width + 1, waits: true}, at.position)
 				all.declare(item.name, heldName{})
-			case held.typed != 0:
+			case item.declared && held.typed != 0:
 				all.declare(item.name, heldName{})
 			default:
 				all.give(item.name, held, heldValue{})
 			}
 		case opens:
 			width++
-			block := heldBlock{width: width, class: fields.isClass(at.position), straight: s.straight[at.position]}
+			block := heldBlock{width: width, class: fields.isClass(at.position), straight: s.straight[at.position] && !tried.partly[at.position], leaves: tried.leaves[at.position]}
 			if sign, _ := s.before(at.position); block.straight && sign == ':' {
 				block.opener = ":"
 			}
@@ -734,6 +788,12 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			}
 			width = max(0, width-1)
 			start, last, more := s.otherBranch(at.position + 1)
+			if handler, found := s.handlerAfter(at.position + 1); found && handler >= 0 {
+				if try := all.top(); try.width > width && try.choice == nil {
+					try.tries = true
+				}
+				start, last, more = handler, true, true
+			}
 			if all.leave(width, more); more {
 				all.starts, all.last = start, last
 			}
@@ -752,6 +812,19 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			}
 			given := heldValue{rule: rule, known: known, made: start + 1, empty: !known && s.nothing(start)}
 			held := all.find(item.name)
+			if item.own {
+				if held = all.field(item.name); held == nil {
+					continue
+				}
+			}
+			if other, two := s.oneOfTwo(start); known && two {
+				rule, known := made[other]
+				given = (&heldName{}).common(given, heldValue{rule: rule, known: known, made: other + 1})
+			}
+			if item.declared && all.top().class && !all.top().waits && (held == nil || held.typed != item.start+1) {
+				all.declare(item.name, heldName{typed: item.start + 1}) // A field whose type says nothing.
+				held = all.find(item.name)
+			}
 			if item.declared && (held == nil || held.typed != item.start+1) {
 				all.declare(item.name, heldName{value: given})
 				continue
@@ -768,7 +841,10 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			}
 			if setLater[s.language][item.verb] {
 				statement(item.start, item.arguments, func() {
-					rule, before := s.setValue(holds.rule, item), holds.rule
+					rule, before := holds.rule, holds.rule
+					if !holds.mixed {
+						rule = s.setValue(rule, item)
+					}
 					// The size belongs to the call that made the object, when
 					// both are in the same block.
 					first := rule != before && holds.made > all.top().since && holds.made <= item.start && refine(holds.made-1, rule)

@@ -159,8 +159,9 @@ type boundSource struct {
 	withValue int          // In Python, where the value after with starts, or the next one after a comma.
 	withDepth int
 	cuts      []casePlace
-	straight  map[int]bool // The { of the blocks that always run, as after try.
-	lines     []int        // In Python, where a line starts that goes on with no bracket of the one before.
+	straight  map[int]bool          // The { of the blocks that always run, as after try.
+	lists     map[int]parameterList // By how many brackets are around it.
+	lines     []int                 // In Python, where a line starts that goes on with no bracket of the one before.
 
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
@@ -267,7 +268,7 @@ type meanings interface {
 // A casePlace is where a case of a switch starts.
 type casePlace struct {
 	start int
-	arrow bool // case 1 -> ..., which never goes on into the next one.
+	arrow int  // Where the arrow of case 1 -> ends, or 0. Such a case never goes on into the next one.
 	other bool // default
 }
 
@@ -297,6 +298,7 @@ func (s *boundSource) collect() {
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
 	s.fieldUses, s.withValue, s.lines, s.cuts, s.straight = nil, 0, nil, nil, nil
+	s.lists = map[int]parameterList{}
 	always := -1   // How many brackets are open around using (...) and the like.
 	label := false // In case 1: or case 1 ->
 	var file meanings = &javaNames{}
@@ -335,8 +337,8 @@ func (s *boundSource) collect() {
 			case ':':
 				label = false
 			case '>':
-				if label && previous.kind == '-' && previous.end == token.start {
-					s.cuts[len(s.cuts)-1].arrow = true // case 1 -> ...
+				if one := len(s.cuts) - 1; label && previous.kind == '-' && previous.end == token.start && s.cuts[one].arrow == 0 {
+					s.cuts[one].arrow = token.end // case 1 -> ...
 				}
 			case ';':
 				label = false
@@ -401,7 +403,7 @@ func (s *boundSource) collect() {
 		case !attribute && name == at.word && s.peek().kind != '.':
 			s.noteAssignment(name, token.start, previous)
 			if last == "as" && s.withValue != 0 {
-				s.assigned = append(s.assigned, assignment{name, token.start, s.withValue, true}) // with make() as key:
+				s.assigned = append(s.assigned, assignment{name, token.start, s.withValue, true, false}) // with make() as key:
 			}
 		case !attribute && dotted:
 			s.noteMember(first, verb, token.start, called)

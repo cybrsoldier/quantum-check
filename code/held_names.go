@@ -24,6 +24,7 @@ type heldValue struct {
 	made     int    // Where the call that made it starts, plus one, or 0.
 	fromType bool   // The rule is the one of the type.
 	empty    bool   // It holds nothing yet, as after RSA key; or key = null;.
+	mixed    bool   // It can also be of another method, or of none that is known.
 	of       string // In Go, the struct of this file that it is.
 }
 
@@ -36,6 +37,7 @@ type heldName struct {
 	field  bool      // It belongs to a class, so each method can change it.
 	local  bool      // The value of a field is from the method that is read now.
 	given  heldValue // What the methods so far gave a field.
+	gave   bool      // One of them did.
 	covers bool      // It is the name of the block around, as after global key in Python, so that one is not clear afterwards.
 	kept   int       // How many blocks are open around the innermost one that keeps its value from before.
 }
@@ -54,6 +56,8 @@ type heldBlock struct {
 	opener   string       // In Python, the word before it, such as if. In other languages the : of a case.
 	choice   *heldChoice  // When it is one of several branches.
 	cases    bool         // It is one of the cases of a switch.
+	tries    bool         // It is a try, and its handlers come next.
+	leaves   bool         // It is a handler that ends with throw or the like.
 	more     bool         // Another branch of the choice comes next, when this is known at the start.
 }
 
@@ -79,13 +83,14 @@ type heldBefore struct {
 }
 
 type heldNames struct {
-	names  map[string][]*heldName // The last one counts.
-	blocks []heldBlock
-	flat   bool        // A name lasts to the end of its function, wherever it gets a value, as in Python.
-	deeper bool        // This place is in more blocks than are followed.
-	choice *heldChoice // The next block is another branch of it, and starts here.
-	starts int
-	last   bool // It is the one without a condition.
+	names   map[string][]*heldName // The last one counts.
+	blocks  []heldBlock
+	classes bool        // It is known where classes start.
+	flat    bool        // A name lasts to the end of its function, wherever it gets a value, as in Python.
+	deeper  bool        // This place is in more blocks than are followed.
+	choice  *heldChoice // The next block is another branch of it, and starts here.
+	starts  int
+	last    bool // It is the one without a condition.
 }
 
 // followedBlocks is how many blocks in each other are followed one by one. What
@@ -100,19 +105,32 @@ func (h *heldNames) top() *heldBlock { return &h.blocks[len(h.blocks)-1] }
 
 // find gives the name as it counts here, or nil.
 func (h *heldNames) find(name string) *heldName {
-	if list := h.names[name]; len(list) != 0 {
-		return list[len(list)-1]
+	list := h.names[name]
+	for at := len(list) - 1; at >= 0; at-- {
+		if !h.flat || !list[at].field || list[at].width == h.scope().width {
+			return list[at]
+		}
+		// In Python, a method does not see the names of its class.
 	}
 	return nil
+}
+
+// scope is the innermost function or class.
+func (h *heldNames) scope() *heldBlock {
+	in := len(h.blocks) - 1
+	for in > 0 && !h.blocks[in].function && !h.blocks[in].class {
+		in--
+	}
+	return &h.blocks[in]
 }
 
 // field gives the field with this name, for this.name. When the classes are
 // not known, it is the outermost one.
 func (h *heldNames) field(name string) *heldName {
 	list := h.names[name]
-	for i := len(list) - 1; i >= 0; i-- {
-		if list[i].field || i == 0 {
-			return list[i]
+	for at := len(list) - 1; at >= 0; at-- {
+		if list[at].field || at == 0 && !h.classes {
+			return list[at]
 		}
 	}
 	return nil
@@ -149,15 +167,18 @@ func (h *heldNames) leave(width int, more bool) {
 	h.deeper = h.deeper && width > h.top().width
 }
 
-// openedBy says if the block that ends at this width was opened by one of these
-// words.
-func (h *heldNames) openedBy(width int, words ...string) bool {
+// openedBy gives the block that ends at this width, when it was opened by one
+// of these words.
+func (h *heldNames) openedBy(width int, words ...string) *heldBlock {
 	for i := len(h.blocks) - 1; i > 0; i-- {
 		if h.blocks[i-1].width <= width {
-			return h.blocks[i].width > width && slices.Contains(words, h.blocks[i].opener)
+			if h.blocks[i].width > width && slices.Contains(words, h.blocks[i].opener) {
+				return &h.blocks[i]
+			}
+			break
 		}
 	}
-	return false
+	return nil
 }
 
 // settle ends a choice. The names get what all its branches have in common.
@@ -192,9 +213,15 @@ func (h *heldNames) end(more bool) {
 		if choice == nil {
 			choice = &heldChoice{}
 		}
-		choice.branches++
+		if !block.leaves {
+			choice.branches++
+		}
 		for _, before := range block.before {
 			held := before.held
+			if block.leaves {
+				held.value, held.local, held.kept = before.value, before.local, before.kept
+				continue
+			}
 			if end := choice.ends[held]; end != nil {
 				end.value = held.common(end.value, held.value)
 				end.branches++
@@ -204,7 +231,12 @@ func (h *heldNames) end(more bool) {
 				}
 				choice.ends[held] = &heldEnd{held.value, 1}
 			}
-			held.value, held.local, held.kept = before.value, before.local, before.kept
+			if held.kept = before.kept; block.tries { // A handler can start before or after the new value.
+				h.keep(before)
+				held.value, held.local = held.common(before.value, held.value), true
+				continue
+			}
+			held.value, held.local = before.value, before.local
 		}
 		if more {
 			h.choice, h.last = choice, false
@@ -261,12 +293,8 @@ func (h *heldNames) declare(name string, held heldName) {
 // give gives a name another value.
 func (h *heldNames) give(name string, held *heldName, value heldValue) {
 	if h.flat {
-		in := len(h.blocks) - 1
-		for in > 0 && !h.blocks[in].function && !h.blocks[in].class {
-			in--
-		}
-		if function := &h.blocks[in]; held == nil || held.width < function.width {
-			held = &heldName{width: function.width, value: heldValue{empty: true}}
+		if function := h.scope(); held == nil || held.width < function.width {
+			held = &heldName{width: function.width, field: function.class, value: heldValue{empty: true}}
 			h.names[name] = append(h.names[name], held)
 			function.names = append(function.names, name)
 		}
@@ -331,7 +359,7 @@ func (s *boundSource) goesOn(one casePlace, block int) bool {
 	if at == 0 || s.text[at-1] == ':' {
 		return true // case 1: case 2:
 	}
-	if one.arrow || s.language == "csharp" {
+	if one.arrow != 0 || s.language == "csharp" {
 		return false
 	}
 	if at-1 == block { // case 1: { key = other; break; }
@@ -410,8 +438,8 @@ const longestCondition = 256
 // gets notes what a method, or the class itself, gives a field. What a method
 // does to it is not clear for the next one.
 func (held *heldName) gets(value heldValue) {
-	if held.given == (heldValue{}) {
-		held.given = value
+	if !held.gave {
+		held.given, held.gave = value, true
 		return
 	}
 	held.given = held.common(held.given, value)
@@ -435,7 +463,10 @@ func (held *heldName) now() heldValue {
 	return held.value
 }
 
-// common is what a name holds that can have either value.
+// common is what a name holds that can have either value. When only one of
+// them has a method at risk, that one stays without its size. When each has
+// another one, a name with a type keeps the first, and any other has none. When
+// one of them is not known, only the type says something.
 func (held *heldName) common(one, other heldValue) heldValue {
 	switch {
 	case one.empty || one == other:
@@ -445,23 +476,20 @@ func (held *heldName) common(one, other heldValue) heldValue {
 	case !one.known || !other.known:
 		return held.ofType
 	}
-	both := heldValue{rule: one.rule, known: true, fromType: one.fromType && other.fromType}
-	a, b := one.rule, other.rule
-	if a.algorithm != b.algorithm {
-		aCounts, bCounts := a.result == engine.AtRisk, b.result == engine.AtRisk
-		switch {
-		case bCounts && !aCounts:
-			both.rule = b
-		case aCounts && !bCounts || aCounts && held.typed != 0:
-		default:
+	if one.rule.algorithm != other.rule.algorithm {
+		first, second := one.rule.result == engine.AtRisk, other.rule.result == engine.AtRisk
+		if first == second && (!first || held.typed == 0) {
 			return held.ofType
 		}
-		b = sourceRule{}
+		if !first {
+			one = other
+		}
+		return heldValue{rule: one.rule.common(sourceRule{}), known: true, fromType: one.fromType, mixed: true}
 	}
+	both := heldValue{rule: one.rule.common(other.rule), known: true, fromType: one.fromType && other.fromType, mixed: one.mixed || other.mixed}
 	if one.made == other.made {
 		both.made = one.made
 	}
-	both.rule = both.rule.common(b)
 	return both
 }
 
