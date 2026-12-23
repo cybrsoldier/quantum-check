@@ -22,7 +22,7 @@ func TestSensitiveName(t *testing.T) {
 		".env": true, "a/.env.local": true, ".env_prod": true, ".envs/a.py": true, ".envrc": true, ".envfile": true, "a/.envvars": true, "a.keystore": true, "a.keypair": true, "prod.env.js": true,
 		"server.key": true, "server.key.old": true, "keys/a.pem": true, "a.p12": true, "a.pfx": true, ".npmrc": true, "id_rsa": true, "id_ed25519.pub": true,
 		"secrets.json": true, "credentials": true, "secrets/a.go": true, "my-private-key.txt": true, "Secret.java/a.txt": true,
-		"src/SecretKey.java": false, "credentials.py": false, "id_rsa.go": false, "secrets.spec.ts": false, "src/secret_key.c": false, "SecretKey.hpp": false, "src/Credential.php": false, "src/SecretVault.sol": false, "secrets.mk": true,
+		"src/SecretKey.java": false, "src/CredentialManager.kt": false, "secrets.gradle.kts": false, "credentials.py": false, "id_rsa.go": false, "secrets.spec.ts": false, "src/secret_key.c": false, "SecretKey.hpp": false, "src/Credential.php": false, "src/SecretVault.sol": false, "secrets.mk": true,
 		"Media.Keyframes/a.cs": false, "App.Environment/a.cs": false, "a.keyboard": false, "envoy.yaml": false,
 	} {
 		if got := SensitiveName(name); got != want {

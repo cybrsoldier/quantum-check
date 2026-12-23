@@ -32,7 +32,7 @@ func algorithmName(raw string) string {
 		return key
 	case "AES", "AES/GCM/NOPADDING", "AES/CBC/PKCS5PADDING":
 		return "AES"
-	case "TLS", "TLSV1", "TLSV12", "TLSV13":
+	case "TLS", "TLSV1", "TLSV12", "TLSV13", "SSL": // SSLContext.getInstance("SSL") takes TLS today.
 		return "TLS"
 	case "HMACSHA1":
 		return "HMAC-SHA-1"

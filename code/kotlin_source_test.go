@@ -289,3 +289,37 @@ func TestKotlinInTheReport(t *testing.T) {
 		t.Errorf("the reason is %q", got)
 	}
 }
+
+// Programs in the way that apps are written, in Kotlin and in the other
+// languages: a name is declared, and a try or an if gives it its value.
+func TestValueAfterItsName(t *testing.T) {
+	const java = "import java.security.*; import javax.crypto.*; import javax.net.ssl.*;\n"
+	const script = "import crypto from 'crypto';\n"
+	const csharp = "using System.Security.Cryptography;\n"
+	for name, tc := range map[string]struct {
+		file, source string
+		want         []string
+	}{
+		"a try":           {"A.java", java + "class A { Object a() { KeyGenerator g;\n try { g = KeyGenerator.getInstance(\"AES\"); } catch (Exception e) { return null; }\n g.init(256);\n return g.generateKey(); } }", []string{"3 INVENTORY AES key_generation unknown", "4 INVENTORY AES 256 key_generation unknown", "5 INVENTORY AES 256 key_generation unknown"}},
+		"an if":           {"A.java", java + "class A { Object a() { Mac m;\n if (x) { m = Mac.getInstance(\"HmacSHA256\"); } else { return null; }\n return m.doFinal(d); } }", []string{"3 INVENTORY HMAC-SHA-256 mac unknown", "4 INVENTORY HMAC-SHA-256 mac unknown"}},
+		"two values":      {"A.java", java + "class A { Object a() { Mac m;\n if (x) { m = Mac.getInstance(\"HmacSHA512\"); } else { m = Mac.getInstance(\"HmacSHA256\"); }\n return m.doFinal(d); } }", []string{"3 INVENTORY HMAC-SHA-256 mac unknown", "3 INVENTORY HMAC-SHA-512 mac unknown"}},
+		"one not known":   {"A.java", java + "class A { Object a() { Mac m;\n if (x) { m = Mac.getInstance(\"HmacSHA512\"); } else { m = other(); }\n return m.doFinal(d); } }", []string{"3 INVENTORY HMAC-SHA-512 mac unknown"}},
+		"another method":  {"A.java", java + "class A { Object a() { Mac m;\n { m = Mac.getInstance(\"HmacSHA512\"); } return null; }\n Object b(Mac m) { return m.doFinal(d); } }", []string{"3 INVENTORY HMAC-SHA-512 mac unknown"}},
+		"the name SSL":    {"A.java", java + "class A { Object a = SSLContext.getInstance(\"SSL\"); }", []string{"2 INFERRED TLS unknown unknown"}},
+		"in TypeScript":   {"a.ts", script + "function a() { let h;\n try { h = crypto.createHash('sha256'); } catch (e) { return null; }\n return h.digest(); }", []string{"3 INVENTORY SHA-256 hash unknown", "4 INVENTORY SHA-256 hash unknown"}},
+		"in C#":           {"A.cs", csharp + "class A { byte[] F() { HashAlgorithm h;\n if (x) { h = SHA256.Create(); } else { return null; }\n return h.ComputeHash(d); } }", []string{"3 INVENTORY SHA-256 hash unknown", "4 INVENTORY SHA-256 hash unknown"}},
+		"in Kotlin":       {"A.kt", "import java.security.*\nimport javax.crypto.*\nfun a(): Key? {\n  val g = try { KeyGenerator.getInstance(\"AES\") } catch (e: Exception) {\n    log(e)\n    return null }\n  g.init(256)\n  return g.generateKey() }", []string{"4 INVENTORY AES key_generation unknown", "7 INVENTORY AES 256 key_generation unknown", "8 INVENTORY AES 256 key_generation unknown"}},
+		"with a function": {"A.kt", "import android.security.keystore.*\nimport javax.crypto.*\nprivate const val KEY_SIZE: Int = 256\nclass A {\n  fun a(alias: String) = try { val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, \"AndroidKeyStore\")\n    g.init(spec(alias = alias))\n    g.generateKey() } catch (e: Exception) { null }\n  private fun spec(alias: String): KeyGenParameterSpec =\n    KeyGenParameterSpec\n      .Builder(alias, 3)\n      .setKeySize(KEY_SIZE)\n      .build() }", []string{"5 INVENTORY AES key_generation unknown", "6 INVENTORY AES 256 key_generation unknown", "7 INVENTORY AES 256 key_generation unknown"}},
+		"a digest":        {"A.kt", "import android.security.keystore.KeyProperties\nimport java.security.MessageDigest\nval a = MessageDigest.getInstance(KeyProperties.DIGEST_SHA256)\nval b = MessageDigest.getInstance(KeyProperties.DIGEST_SHA1)", []string{"3 INVENTORY SHA-256 hash unknown", "4 INFERRED SHA-1 unknown unknown"}},
+	} {
+		if got := everything(t, tc.file, tc.source+"\n"); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+	// A name that sounds like a secret is no reason to leave out a program.
+	for _, file := range []string{"src/SecretKeys.kt", "sites-enabled/Keys.kt", "secrets.main.kts"} {
+		if got := everything(t, file, "import java.security.*\nval a = KeyPairGenerator.getInstance(\"RSA\")\n"); len(got) != 1 {
+			t.Errorf("%s: got %q", file, got)
+		}
+	}
+}

@@ -86,7 +86,8 @@ The same version reads Kotlin. A model that knew nothing about Quantum Check wro
 
 - We looked at these files before the second line, so 49% says more about other code than 59%.
 - Most of the 33 other places are hashes of passwords, tokens for a login, and later calls on a key of Tink.
-- These files are made up. We also ran it on about 1,300 real files in Kotlin, from React Native, Expo and other open code. Only a few of them use cryptography, and there was no false alarm. We have not tried a whole app for Android yet.
+- These files are made up. We also ran it on more than 11,000 real files in Kotlin: two large apps for Android, two libraries, and parts of React Native, Expo and other open code. We compared each of the 361 findings in the apps and the two libraries with its line, and none was wrong. Then we searched the same code for direct calls of Java's cryptography without a finding. Two are left, both in tests, in a folder named `credentials`. Folders with such a name are left out.
+- The apps also showed mistakes, which are corrected: files with a name such as `SecretKeys.kt` were left out, and later steps were lost when a `try` gives a name its value.
 - Kotlin is read as Java, so the same program has to give the same result in both. The tests compare such pairs of programs.
 - Two separate reviews found many mistakes that these files did not show, such as a size that counted although another one was possible. They are corrected, and the tests now have these cases.
 - More than a million broken files, made by a script from these samples, did not stop it, and every finding stayed on its line.
