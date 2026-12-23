@@ -167,7 +167,7 @@ The report ends with the names of the guides that fit. Each guide says what to c
 quantum-check fix nginx
 ```
 
-There are guides for nginx, Apache, OpenSSH, Go, Java, Node.js, Python, C and C++, C#, Rust, PHP, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
+There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, C and C++, C#, Rust, PHP, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
@@ -186,10 +186,10 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 | Python | `cryptography`, `hashlib`, PyCryptodome, login tokens and others | `python` |
 | Java | The cryptography of Java and Bouncy Castle, also through helper functions in other files | `java` |
 | Go | The standard library, `golang.org/x/crypto` and CIRCL | `go` |
-| C# | .NET, Bouncy Castle and the login tokens of Microsoft | |
-| Rust | RustCrypto, ring, aws-lc-rs, OpenSSL and others | |
-| C and C++ | OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, and the calls of Windows and Mac | |
-| PHP | OpenSSL, sodium, phpseclib and login tokens | |
+| C# | .NET, Bouncy Castle and the login tokens of Microsoft | `csharp` |
+| Rust | RustCrypto, ring, aws-lc-rs, OpenSSL and others | `rust` |
+| C and C++ | OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, and the calls of Windows and Mac | `c` |
+| PHP | OpenSSL, sodium, phpseclib and login tokens | `php` |
 | Solidity | Signature checks in contracts, OpenZeppelin and Solady | |
 
 The guides `old-hashes`, `small-keys` and `signatures` help in every language. When a folder has a language that is not read yet, such as Kotlin, Swift or Ruby, the report says so.

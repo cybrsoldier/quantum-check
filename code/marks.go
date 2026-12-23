@@ -446,6 +446,9 @@ func (p fileFacts) annotate(item *engine.Observation) {
 	item.MatchKey = engine.MatchKey(*item, p.name, content)
 	item.ReplaceWith = engine.Replacement(*item)
 	item.Fix = engine.FixFor(*item)
+	if item.Fix == "java" && path.Ext(p.name) == ".kt" {
+		item.Fix = "kotlin" // Kotlin is compiled to the classes of Java.
+	}
 }
 
 // kept is what stays of a file for findings on these lines that come later,
