@@ -246,7 +246,7 @@ Later calls with AES, HMAC, a current hash or a post quantum method are only in 
 
 ## Keys in AWS, Google Cloud and Azure
 
-A program can keep its keys in the key service of a cloud and ask that service to sign or to encrypt. Then no library for cryptography is in the code. The tool finds the calls of AWS KMS, Google Cloud KMS and Azure Key Vault in Go, JavaScript, TypeScript, Python, Java, C#, Rust, C, C++ and PHP:
+A program can keep its keys in the key service of a cloud and ask that service to sign or to encrypt. Then no library for cryptography is in the code. The tool finds the calls of AWS KMS, Google Cloud KMS and Azure Key Vault in Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++ and PHP:
 
 | In the code | In the report |
 | --- | --- |

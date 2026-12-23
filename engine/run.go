@@ -548,13 +548,16 @@ var (
 )
 
 // SensitiveName says if a name suggests a secret. Source code that works with
-// secrets, such as SecretKey.java, is code like any other.
+// secrets, such as SecretKey.java or credentials/store.go, is code like any
+// other. The name of a folder can end with a slash.
 func SensitiveName(path string) bool {
 	path = strings.ToLower(path)
 	if !slices.ContainsFunc(secretParts, func(part string) bool { return strings.Contains(path, part) }) {
 		return false // Most names, and quicker than the patterns.
 	}
-	folder := path[:strings.LastIndexByte(path, '/')+1]
-	return secretEnding.MatchString(path) || secretWord.MatchString(folder) ||
-		secretWord.MatchString(path) && !sourceEnding.MatchString(path)
+	return secretEnding.MatchString(path) || secretWord.MatchString(path) && !sourceEnding.MatchString(path)
 }
+
+// MayHoldCode says if a folder with a sensitive name can have source code to
+// read, as com/acme/credentials does. A folder such as .env never has.
+func MayHoldCode(folder string) bool { return !secretEnding.MatchString(strings.ToLower(folder)) }

@@ -104,6 +104,8 @@ type scanner struct {
 	probe         *bool          // Only says if a file would be read.
 	unread        map[string]int // Files in languages that no reader knows.
 	system        systemNotes
+	secret        string           // The folder with a sensitive name that is open. Only source code in it is read.
+	secretLeft    bool             // Something in it was left out.
 	java          *javaFollower    // What the Java files say about each other.
 	crates        *crateModules    // The names that Rust modules give to crates.
 	inside        []packedFiles    // The packed files that are open, the innermost last.
@@ -173,7 +175,7 @@ func Reads(name string, options Options) bool {
 		return true
 	}
 	for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
-		if base := path.Base(folder); base == ".git" || base == "node_modules" || engine.SensitiveName(folder) {
+		if base := path.Base(folder); base == ".git" || base == "node_modules" || engine.SensitiveName(folder) && !engine.MayHoldCode(folder) {
 			return false
 		}
 	}
@@ -404,22 +406,51 @@ func (s *scanner) directory(relative string, depth int) {
 		}
 		name := path.Join(relative, entry.Name())
 		switch {
-		case entry.Type()&fs.ModeSymlink != 0:
+		case entry.Type()&fs.ModeSymlink != 0 && s.secret == "":
 			s.run.Skip(s.locator(name), "symbolic link skipped")
-		case s.sensitive(name, entry):
-			s.run.Coverage.Excluded++
-			if s.options.System && inSystemFolder(name) {
-				s.system.secrets++
-				break
-			}
-			s.run.Skip(s.locator(name), "sensitive input name excluded")
+		case entry.Type()&fs.ModeSymlink != 0:
+			s.secretLeft = true
 		case entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "node_modules"):
 			s.run.Coverage.Excluded++
+		case s.sensitive(name, entry):
+			if entry.IsDir() && engine.MayHoldCode(name) {
+				s.secretFolder(name, depth+1)
+				break
+			}
+			s.run.Coverage.Excluded++
+			s.leaveOut(name)
 		case entry.IsDir():
 			s.directory(name, depth+1)
 		default:
 			s.file(name, entry)
 		}
+	}
+}
+
+// secretFolder goes through a folder with a sensitive name for its source code.
+// One gap stands for everything else in it, however many files that are.
+func (s *scanner) secretFolder(name string, depth int) {
+	if s.secret != "" {
+		s.directory(name, depth)
+		return
+	}
+	s.secret, s.secretLeft = name, false
+	s.directory(name, depth)
+	s.secret = ""
+	if s.secretLeft {
+		s.leaveOut(name)
+	}
+}
+
+// leaveOut says in the report that something was not opened because of its name.
+func (s *scanner) leaveOut(name string) {
+	switch {
+	case s.secret != "":
+		s.secretLeft = true
+	case s.options.System && inSystemFolder(name):
+		s.system.secrets++
+	default:
+		s.run.Skip(s.locator(name), "sensitive input name excluded")
 	}
 }
 
@@ -432,12 +463,15 @@ func (s *scanner) sensitive(name string, entry os.DirEntry) bool {
 	if len(s.inside) != 0 {
 		return !entry.IsDir() && engine.SensitiveName(path.Base(name)) && !isMetadataInput(entry.Name())
 	}
-	return engine.SensitiveName(name) && (entry.IsDir() || !isMetadataInput(name))
+	if entry.IsDir() {
+		return engine.SensitiveName(name) || engine.SensitiveName(name+"/") // Also a folder such as secrets.js.
+	}
+	return engine.SensitiveName(name) && !isMetadataInput(name)
 }
 
 func isMetadataInput(name string) bool {
 	base := strings.ToLower(path.Base(name))
-	return materialKind(name) != "" && !engine.SensitiveName(path.Dir(name)) &&
+	return materialKind(name) != "" && !engine.SensitiveName(path.Dir(name)) && !engine.SensitiveName(path.Dir(name)+"/") &&
 		!strings.Contains(base, ".env") && !strings.Contains(base, "credential") && !strings.Contains(base, "secret")
 }
 
