@@ -114,7 +114,7 @@ Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/c
 This is the result for [Pebble Books](examples/pebble-books), a small made up bookshop. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.13.0 · code
+Quantum Check 0.14.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 Found: 3 used in code · 3 in files and settings · 1 for the inventory
 
@@ -172,7 +172,7 @@ There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.13.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.14.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -301,7 +301,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.13.0
+      - uses: cybrsoldier/quantum-check@v0.14.0
 ```
 
 The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that. It can also show only what a pull request adds, or write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)

@@ -4,19 +4,19 @@ This is what we plan to build next. Plans can change, and there are no dates. To
 
 ## Next
 
-### More guides for changes
-
-Guides for C#, Rust, PHP and C, in the same form as [those for other languages](fixes): what to change, how to test it and how to undo it.
-
 ### Step by step guides on the website
 
 Guides that walk through common tasks from start to end, such as checking your first project, reading the report, adding the check to a pipeline, and making the changes it suggests.
 
 ## Done
 
+### More guides for changes
+
+Guides for C#, Rust, PHP, C and C++, and Kotlin with Android, in the same form as [those for other languages](fixes): what to change, how to test it and how to undo it. They are part of version 0.14.0 and later.
+
 ### Kotlin
 
-Quantum Check reads Kotlin source code, and in Java and Kotlin the Android Keystore and Tink. See [Check Kotlin and Android code](docs/using.md#check-kotlin-and-android-code). It will be part of the next version.
+Quantum Check reads Kotlin source code, and in Java and Kotlin the Android Keystore and Tink. See [Check Kotlin and Android code](docs/using.md#check-kotlin-and-android-code). It is part of version 0.14.0 and later.
 
 ### A skill for AI coding tools
 
