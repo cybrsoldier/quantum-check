@@ -46,10 +46,24 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/sarif.json" "$SOURCE"
           SARIF_SCHEMA=$RUNNER_TEMP/sarif.json go test ./report -run TestSARIFSchema -count=1 -v | tee schema.txt
           grep -q -e '--- PASS: TestSARIFSchema' schema.txt
-      - name: Races
-        run: go test -race ./...
+      - name: Races, without the package code
+        run: go test -race $(go list ./... | grep -v '/code$')
       - name: Known problems in dependencies
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  races:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - run: scripts/test-races.sh ${{ matrix.part }} 4
   fixes:
     runs-on: ubuntu-24.04
     container: debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
