@@ -93,6 +93,7 @@ type cloudBracket struct {
 	builder  string      // The b of createKey(b -> b.keySpec(x)).
 	fills    string      // The same in the block of createKey(b -> { b.keySpec(x); }).
 	hidden   *cloudGroup // What this name was outside of the block.
+	block    *cloudGroup // What a name alone sets in it, as in createKey { keySpec = x }.
 	argument int
 	service  cloud // The client that this statement began with.
 }
@@ -186,6 +187,9 @@ func cloudKeys(ctx context.Context, content []byte, language string, known []eng
 	}
 	return r.finish(language, known)
 }
+
+// kotlinBlocks are words before a bracket that are no functions.
+var kotlinBlocks = wordSet("if while for switch when catch return throw assert")
 
 // contains says if the file has a text. Each is looked for once.
 func (r *cloudReader) contains(text string) bool {
@@ -476,6 +480,12 @@ func (r *cloudReader) assign(here *cloudBracket, token, before, previous sourceT
 	if token.kind == '=' && place == noCloudKind && owner == "" && here.kind != '(' && previous.kind == wordToken {
 		delete(r.names, cloudWord(last)) // It is another object from here on.
 	}
+	var block *cloudGroup
+	if token.kind == '=' && here.body && (owner == "" && before.kind != wordToken || owner == "this") {
+		if block = r.block(); block != nil {
+			place = r.placeOf(last, false)
+		}
+	}
 	here.key, here.keyPlace, here.keyed, here.own = last, place, true, place != noCloudKind
 	here.hit, here.some, here.typing = false, false, token.kind == ':' && r.typed(here, before, last)
 	if previous.kind != ':' { // The sign := is read as two.
@@ -483,9 +493,28 @@ func (r *cloudReader) assign(here *cloudBracket, token, before, previous sourceT
 	}
 	here.declared = token.kind == '=' && r.declares != "" && last == r.declares
 	here.equals = token.kind == '=' && !(r.language == "php" && r.text[token.start+1] == '>')
-	if place != noCloudKind && owner != "" {
+	if place != noCloudKind && block != nil {
+		here.chain, here.later = block, true
+	} else if place != noCloudKind && owner != "" {
 		here.chain, here.later = r.groupOf(owner), true
 	}
+}
+
+// kotlinSDK says if the file uses the library that AWS has for Kotlin alone.
+func (r *cloudReader) kotlinSDK() bool {
+	return r.language == "java" && r.contains("aws.sdk.kotlin")
+}
+
+// block is the group of the call whose block this is. The library of AWS for
+// Kotlin has the settings there without a name before them:
+// createKey { keySpec = x }.
+func (r *cloudReader) block() *cloudGroup {
+	for at := len(r.open) - 1; at >= 0 && r.kotlinSDK(); at-- {
+		if of := &r.open[at]; of.block != nil {
+			return of.block
+		}
+	}
+	return nil
 }
 
 // typed says if a type comes after a name and its colon.
@@ -560,6 +589,9 @@ func (r *cloudReader) enter(token, before, previous sourceToken, last, owner str
 			here.call.inline = true
 			next.fills, next.hidden = here.builder, r.names[here.builder]
 			r.names[here.builder] = here.call.group
+			if here.builder == "it" && r.kotlinSDK() {
+				next.block = here.call.group
+			}
 		}
 		r.classes, r.declares, r.returns = false, "", false
 		r.open = append(r.open, next)
@@ -673,6 +705,9 @@ func (r *cloudReader) enter(token, before, previous sourceToken, last, owner str
 			here.chain, next.apart = next.group, here.apart || here.later
 			break
 		}
+		if group := r.block(); group != nil && here.body && owner == "" && !chained && !here.keyed && !kotlinBlocks[last] {
+			group.open = true // createKey { configure() }, where the function can set anything.
+		}
 		r.comes(last, owner)
 		r.comes(returned, "")
 		if next.place = r.placeNow(here); next.place != noCloudKind {
@@ -725,7 +760,7 @@ func (r *cloudReader) builder(here *cloudBracket, arrow sourceToken) string {
 func (r *cloudReader) handsOn(text string) {
 	for at := len(r.open) - 1; at >= 0; at-- {
 		if of := &r.open[at]; of.builder != "" {
-			of.call.group.open = of.call.group.open || of.builder == cloudWord(text)
+			of.call.group.open = of.call.group.open || of.builder == cloudWord(text) || text == "this" && of.call.group == r.block()
 			return
 		}
 	}
@@ -1028,6 +1063,9 @@ func (r *cloudReader) callOf(here *cloudBracket, name, owner string, open byte, 
 		made = made || (r.language == "go" && owner != "" || r.language == "c" || r.language == "rust") && r.makes(before)
 	} else if r.language == "python" || r.language == "c" {
 		made = made || owner != "" || before.kind == '='
+	}
+	if open == '(' && r.language == "java" && strings.HasSuffix(name, "Request") && bytes.HasPrefix(r.text[at+len(name):], []byte("(() -> {")) && r.kotlinSDK() {
+		made = true // CreateKeyRequest { keySpec = x } in Kotlin
 	}
 	if name == "builder" || name == "newBuilder" || r.language == "rust" && (name == "new" || name == "default") {
 		word, made = owner, true
