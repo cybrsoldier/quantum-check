@@ -114,6 +114,29 @@ func has(t *testing.T, run *engine.Run, want ...string) {
 	}
 }
 
+// Kotlin has a guide of its own, also when the report hides the file names.
+func TestKotlinClassNamesItsGuide(t *testing.T) {
+	jar := zipped(t, map[string][]byte{"com/acme/pay/Wallet.class": compiled(t, "Wallet.class"), "com/acme/pay/Keys.class": compiled(t, "Keys.class")})
+	for _, showPaths := range []bool{true, false} {
+		run := programRun(t, map[string][]byte{"app.jar": jar}, func(options *Options) { options.ShowPaths = showPaths })
+		got := map[string]string{}
+		for _, item := range run.Observations {
+			if item.Fix != "" {
+				got[fmt.Sprint(item.Algorithm, " ", item.Line)] = item.Fix
+			}
+			if showPaths && item.Bits == 3072 && item.Locator != "app.jar/com/acme/pay/Keys.kt" {
+				t.Errorf("place %q", item.Locator)
+			}
+		}
+		want := map[string]string{"RSA 11": "kotlin", "ECC 12": "kotlin", "ECC 13": "signatures", "MD5 14": "old-hashes", "RSA 13": "java", "X25519 50": "java"}
+		for name, fix := range want {
+			if got[name] != fix {
+				t.Errorf("paths %v, %s: %q, want %q", showPaths, name, got[name], fix)
+			}
+		}
+	}
+}
+
 func TestJavaClass(t *testing.T) {
 	class := compiled(t, "Keys.class")
 	want := []string{
