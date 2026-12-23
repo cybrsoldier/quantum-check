@@ -261,7 +261,7 @@ func TestLaterStepsOfHostileFiles(t *testing.T) {
 		runtime.ReadMemStats(&after)
 		used := (after.TotalAlloc - before.TotalAlloc) >> 20
 		t.Logf("%s: %d KB, %s, %d MB in all", name, len(source)>>10, took, used)
-		if took > 8*time.Second || used > 2000 {
+		if took > timeFactor*8*time.Second || used > 2000 {
 			t.Errorf("%s takes %s and %d MB", name, took, used)
 		}
 	}
