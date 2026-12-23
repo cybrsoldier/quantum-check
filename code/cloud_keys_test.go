@@ -329,3 +329,35 @@ fun make(kms: KmsClient) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// The library of AWS for Kotlin has the settings in the block without a name
+// before them.
+func TestCloudKeysInTheKotlinLibrary(t *testing.T) {
+	const head = `import aws.sdk.kotlin.services.kms.KmsClient
+import aws.sdk.kotlin.services.kms.createKey
+import aws.sdk.kotlin.services.kms.model.*
+suspend fun make(kms: KmsClient, spec: KeySpec, big: Boolean) {
+`
+	const rsa, unknown, aes = "INFERRED RSA 2048 key_generation at_risk", "INVENTORY key_generation unknown", "INVENTORY AES 256 gcm key_generation unknown"
+	for _, test := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"one setting", "kms.createKey {\nkeySpec = KeySpec.Rsa2048\n}", []string{"6 " + rsa}},
+		{"on one line", "kms.createKey { keySpec = KeySpec.Rsa2048 }", []string{"5 " + rsa}},
+		{"with this", "kms.createKey { this.keySpec = KeySpec.Rsa2048 }", []string{"5 " + rsa}},
+		{"several settings", "kms.createKey {\ndescription = \"orders\"\nkeyUsage = KeyUsageType.SignVerify\nkeySpec = KeySpec.EccNistP256\n}", []string{"8 INFERRED ECC P-256 256 signature at_risk"}},
+		{"one of two", "kms.createKey {\nif (big) { keySpec = KeySpec.Rsa4096 } else { keySpec = KeySpec.EccNistP384 }\n}", []string{"6 INFERRED ECC P-384 384 key_generation at_risk", "6 INFERRED RSA 4096 key_generation at_risk"}},
+		{"from elsewhere", "kms.createKey { keySpec = spec }", []string{"5 " + unknown}},
+		{"in another function", "kms.createKey { configure(this) }\nkms.createKey { configure() }", []string{"5 " + unknown, "6 " + unknown}},
+		{"no setting", "kms.createKey { }\nkms.createKey { description = \"orders\" }", []string{"5 " + aes, "6 " + aes}},
+		{"a variable after it", "kms.createKey { description = \"orders\" }\nvar keySpec = KeySpec.Rsa2048", []string{"5 " + aes, "6 NAMED RSA 2048 key_generation unknown"}},
+		{"a request", "kms.createKey(CreateKeyRequest { keySpec = KeySpec.Rsa2048 })", []string{"5 " + rsa}},
+		{"a request before it", "val request = CreateKeyRequest {\nkeySpec = KeySpec.Rsa2048\n}\nkms.createKey(request)", []string{"6 " + rsa}},
+		{"a signature", "kms.sign {\nkeyId = \"orders\"\nsigningAlgorithm = SigningAlgorithmSpec.EcdsaSha256\n}", []string{"7 INFERRED ECC signature at_risk"}},
+	} {
+		if got := everything(t, "Keys.kt", head+test.body+"\n}\n"); !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %q, want %q", test.name, got, test.want)
+		}
+	}
+}

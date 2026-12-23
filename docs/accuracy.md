@@ -45,7 +45,7 @@ What it still misses most in these files are later steps with an object, and set
 
 ### Settings for TLS in code
 
-Up to version 0.13.0 it missed most settings for TLS in code: 66 of the 77 settings of all kinds in the program files of the accuracy folder. The version after that reads them, and now shows 290 of the 653 places (44%). For version 0.13.0 this was 243 (37%). There is still no wrong name and no false alarm.
+Up to version 0.13.0 it missed most settings for TLS in code: 66 of the 77 settings of all kinds in the program files of the accuracy folder. Version 0.14.0 reads them. With this part alone it showed 290 of the 653 places (44%). For version 0.13.0 this was 243 (37%). There is still no wrong name and no false alarm.
 
 We looked at these files to see what was missing, so 44% is no fair measure for other code. We also compared the two versions on real source code: the Go and Python standard libraries, hundreds of Rust and Go packages, and our own projects.
 
@@ -118,7 +118,7 @@ The same version reads Kotlin. A model that knew nothing about Quantum Check wro
 
 ### Source code in folders such as `credentials`
 
-Up to version 0.13.0 a folder with a name that suggests a secret was left out as a whole. The next version reads the source code in it and leaves all other files closed.
+Up to version 0.13.0 a folder with a name that suggests a secret was left out as a whole. Version 0.14.0 reads the source code in it and leaves all other files closed.
 
 - gRPC for Go has its code for TLS in a folder `credentials`. The check of gRPC now shows 156 findings instead of 53. We compared each of the 103 new ones with its line, and they are right.
 - We also compared about 14,800 other files from real projects. 166 of them were read for the first time and gave 11 more findings. No finding was lost.
