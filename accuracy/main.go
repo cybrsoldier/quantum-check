@@ -28,8 +28,10 @@ import (
 
 const (
 	samples  = "testdata/samples"
+	cloud    = "testdata/cloud"
 	projects = "testdata/projects"
 	results  = "results.csv"
+	clouds   = "cloud.csv"
 	readme   = "README.md"
 )
 
@@ -47,20 +49,26 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	folder := flags.String("folder", "accuracy", "the folder with README.md and testdata")
 	boms := flags.String("cbom", "", "measure another tool: its inventories in the format CycloneDX, separated by commas")
 	list := flags.Bool("list", false, "list each place that was not right, and each false alarm")
-	update := flags.Bool("update", false, "write the results of Quantum Check to results.csv and README.md")
+	keys := flags.Bool("cloud", false, "measure with the samples for keys in cloud services in place of the others")
+	update := flags.Bool("update", false, "write the results of Quantum Check to results.csv, cloud.csv and README.md")
 	real := flags.String("projects", "", "measure with the open source projects in place of the samples; git gets those that are not in this folder yet")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	set := samples
-	if *real != "" {
+	switch {
+	case *real != "" && *keys:
+		return errors.New("choose -cloud or -projects, not both")
+	case *real != "":
 		set = projects
+	case *keys:
+		set = cloud
 	}
 	answers, err := readAnswers(os.DirFS(filepath.Join(*folder, filepath.FromSlash(set))))
 	if err != nil {
 		return err
 	}
-	files := filepath.Join(*folder, filepath.FromSlash(samples))
+	files := filepath.Join(*folder, filepath.FromSlash(set))
 	if *real != "" {
 		if err := getProjects(ctx, filepath.Join(*folder, filepath.FromSlash(projects)), *real, output); err != nil {
 			return err
@@ -97,7 +105,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		if *real != "" || *boms != "" {
 			return errors.New("-update is for Quantum Check and the samples only")
 		}
-		return save(ctx, *folder, answers)
+		return save(ctx, *folder)
 	}
 	if *list {
 		for _, one := range found {
@@ -247,15 +255,19 @@ const (
 	end   = "<!-- End of the tables. -->\n"
 )
 
-// save writes the results of Quantum Check, so that each change of them is
-// seen in a review.
-func save(ctx context.Context, folder string, answers []answer) error {
-	table, text, err := written(ctx, folder, answers)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(folder, results), table, 0o644); err != nil {
-		return err
+// save writes the results of Quantum Check with both sets of samples, so that
+// each change of them is seen in a review.
+func save(ctx context.Context, folder string) error {
+	text := ""
+	for _, one := range []struct{ set, table string }{{cloud, clouds}, {samples, results}} {
+		table, tables, err := written(ctx, folder, one.set)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(folder, one.table), table, 0o644); err != nil {
+			return err
+		}
+		text = tables // README.md has those of the first set.
 	}
 	name := filepath.Join(folder, readme)
 	old, err := os.ReadFile(name)
@@ -269,9 +281,14 @@ func save(ctx context.Context, folder string, answers []answer) error {
 	return os.WriteFile(name, []byte(fresh), 0o644)
 }
 
-// written gives the results of Quantum Check for results.csv and README.md.
-func written(ctx context.Context, folder string, answers []answer) ([]byte, string, error) {
-	files := filepath.Join(folder, filepath.FromSlash(samples))
+// written gives the results of Quantum Check with a set of samples, for its
+// table and README.md.
+func written(ctx context.Context, folder, set string) ([]byte, string, error) {
+	files := filepath.Join(folder, filepath.FromSlash(set))
+	answers, err := readAnswers(os.DirFS(files))
+	if err != nil {
+		return nil, "", err
+	}
 	reports, boms, err := scan(ctx, files, answers)
 	if err != nil {
 		return nil, "", err
@@ -327,7 +344,7 @@ func resultTable(found []result, mistakes []mistake) []byte {
 var kindNames = map[string]string{"call": "Calls of a library", "step": "Later steps with an object", "setting": "Settings", "name": "Methods that are only named",
 	"library": "Libraries in dependency files", "material": "Certificates and public keys"}
 
-var folderNames = map[string]string{"c": "C and C++", "csharp": "C#", "go": "Go", "java": "Java", "javascript": "JavaScript and TypeScript", "material": "Certificates and public keys",
+var folderNames = map[string]string{"c": "C and C++", "csharp": "C#", "go": "Go", "java": "Java", "javascript": "JavaScript and TypeScript", "mixed": "Several languages", "material": "Certificates and public keys",
 	"kotlin": "Kotlin", "php": "PHP", "python": "Python", "rust": "Rust", "settings": "Settings and dependency files"}
 
 type tally struct {

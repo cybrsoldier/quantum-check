@@ -1,0 +1,32 @@
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.security.crypto.password.MessageDigestPasswordEncoder;
+import org.springframework.security.crypto.password.Md4PasswordEncoder;
+import org.springframework.security.crypto.password.LdapShaPasswordEncoder;
+import org.springframework.security.crypto.password.StandardPasswordEncoder;
+import org.apache.commons.codec.digest.DigestUtils;
+import org.apache.commons.codec.digest.HmacUtils;
+import org.apache.commons.codec.digest.HmacAlgorithms;
+import org.bouncycastle.crypto.params.Ed448PrivateKeyParameters;
+import org.bouncycastle.crypto.params.DSAPrivateKeyParameters;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.security.Keys;
+class A { void f() {
+  new Pbkdf2PasswordEncoder("s", 16, 310000, 256);
+  new MessageDigestPasswordEncoder("MD5");
+  new MessageDigestPasswordEncoder("SHA-256");
+  new MessageDigestPasswordEncoder(name);
+  new Md4PasswordEncoder();
+  new LdapShaPasswordEncoder();
+  new StandardPasswordEncoder();
+  new DigestUtils("MD5").digest(b);
+  DigestUtils.getDigest("SHA-1");
+  DigestUtils.getDigest(name);
+  HmacUtils.getInitializedMac(HmacAlgorithms.HMAC_MD5, k);
+  HmacUtils.getInitializedMac(HmacAlgorithms.HMAC_SHA_256, k);
+  new Ed448PrivateKeyParameters(b, 0);
+  new DSAPrivateKeyParameters(x, p);
+  Jwts.SIG.EdDSA.keyPair().build();
+  Jwts.KEY.RSA_OAEP_256.keyPair().build();
+  Keys.secretKeyFor(SignatureAlgorithm.HS256);
+} }

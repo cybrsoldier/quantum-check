@@ -61,7 +61,7 @@ func TestLoginTokensInScripts(t *testing.T) {
 		{"sign and verify", jwt + "jwt.sign({ a: 1 }, key, { algorithm: 'ES256' });\njwt.verify(t, key, { algorithms: ['RS256', \"PS384\"] }, (e) => {});\n",
 			[]string{"2 ECC P-256 signature", "3 RSA signature", "3 RSA signature"}},
 		{"import", "import jwt from 'jsonwebtoken';\njwt.sign(p, key, { algorithm: \"EdDSA\" });\n", []string{"2 ECC signature"}},
-		{"options apart", jwt + "const options = { algorithm: 'RS512', expiresIn: '1h' };\njwt.sign(p, key, options);\n", []string{"2 RSA signature"}},
+		{"options apart", jwt + "const options = { algorithm: 'RS512', expiresIn: '1h' };\njwt.sign(p, key, options);\n", []string{"2 RSA signature", "3 signature"}},
 		{"a constant", jwt + "const ALGORITHM = 'ES384';\njwt.sign(p, key, { algorithm: ALGORITHM });\n", []string{"2 ECC P-384 signature"}},
 		{"jose", "import { SignJWT, generateKeyPair, importPKCS8, jwtVerify } from 'jose';\nawait generateKeyPair('ES512');\nconst key = await importPKCS8(pem, 'RS256');\nawait new SignJWT(p).setProtectedHeader({ alg: 'RS256' }).sign(key);\nawait jwtVerify(t, key, { algorithms: ['ML-DSA-65'] });\n",
 			[]string{"2 ECC P-521 key_generation", "3 RSA key_loading", "4 RSA signature", "5 ML-DSA 65 signature"}},
@@ -104,7 +104,7 @@ func TestLoginTokensInOtherLanguages(t *testing.T) {
 		{"jjwt", "import io.jsonwebtoken.SignatureAlgorithm;\nclass A { void f() { Jwts.builder().signWith(key, SignatureAlgorithm.RS256); Jwts.builder().signWith(key, Jwts.SIG.ES384); } }\n",
 			[]string{"2 RSA signature", "2 ECC P-384 signature"}},
 		{"java-jwt", "import com.auth0.jwt.algorithms.Algorithm;\nclass A { Object a = Algorithm.RSA256(pub, priv);\n Object b = Algorithm.ECDSA256(pub, priv);\n Object c = Algorithm.HMAC256(secret); }\n",
-			[]string{"2 RSA signature", "3 ECC P-256 signature"}},
+			[]string{"2 RSA signature", "3 ECC P-256 signature", "4 HMAC-SHA-256 mac"}},
 		{"Nimbus", "import com.nimbusds.jose.*;\nclass A { Object a = new JWSHeader(JWSAlgorithm.PS256); }\n", []string{"2 RSA signature"}},
 		{"another Algorithm", "import shop.Algorithm;\nclass A { Object a = Algorithm.RS256; }\n", []string{"2 named RSA signature"}},
 		{"one finding, not two", "import java.security.*;\nclass A { void f() throws Exception { Signature.getInstance(\"SHA256withRSA\"); } }\n", []string{"2 RSA signature"}},
@@ -123,7 +123,7 @@ func TestLoginTokensInOtherLanguages(t *testing.T) {
 	})
 	checkNames(t, "a.rs", []boundCase{
 		{"jsonwebtoken", "use jsonwebtoken::{Algorithm, Header, Validation};\nfn f() { let h = Header::new(Algorithm::RS256); let mut v = Validation::default();\n v.algorithms = vec![Algorithm::ES256]; }\n",
-			[]string{"2 RSA signature", "3 ECC P-256 signature"}},
+			[]string{"2 RSA signature", "3 ECC P-256 signature", "2 HMAC-SHA-256 mac"}},
 	})
 }
 
@@ -364,7 +364,7 @@ func TestUsesThatStayUses(t *testing.T) {
 		{"defaults", "from joserfc.jwk import OKPKey, ECKey, RSAKey\nOKPKey.generate_key(is_private=True)\nECKey.generate_key()\nRSAKey.generate_key()\nECKey.generate_key(curve)\n", []string{"2 Ed25519 key_generation", "3 ECC P-256 key_generation", "4 RSA 2048 key_generation", "5 ECC key_generation"}},
 	})
 	checkNames(t, "a.js", []boundCase{
-		{"compared texts", "import jwt from 'jsonwebtoken';\nconst algorithmOk = head.alg === 'RS256';\njwt.sign(p, kind === 'ES256' ? a : b, c);\n", []string{"2 named RSA signature", "3 named ECC P-256 signature"}},
+		{"compared texts", "import jwt from 'jsonwebtoken';\nconst algorithmOk = head.alg === 'RS256';\njwt.sign(p, kind === 'ES256' ? a : b, c);\n", []string{"2 named RSA signature", "3 named ECC P-256 signature", "3 signature"}},
 		{"a call in expect", "import { Strategy } from 'passport-jwt';\nexpect(() => new Strategy({ algorithms: ['RS256'] })).not.toThrow();\nexpect(issue(user, { algorithm: 'ES256' })).toBeDefined();\n", []string{"2 RSA signature", "3 ECC P-256 signature"}},
 	})
 	checkNames(t, "a.go", []boundCase{

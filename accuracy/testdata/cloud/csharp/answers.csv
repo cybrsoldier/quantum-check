@@ -1,0 +1,46 @@
+file,line,kind,code,method,detail,note
+ExportSigner.cs,30,outside,var request = new CreateKeyRequest();,,,empty request
+ExportSigner.cs,33,setting,request.KeySpec = KeySpec.ECC_NIST_P521,ECC,P-521,
+ExportSigner.cs,34,call,"_kms.CreateKeyAsync(request, ct)",ECC,P-521,
+ExportSigner.cs,37,trap,_kms.PutKeyPolicyAsync(,,,
+ExportSigner.cs,38,trap,_kms.CreateAliasAsync(,,,a name for a key
+ExportSigner.cs,44,call,_kms.CreateKeyAsync(new CreateKeyRequest,,,key type from the settings
+ExportSigner.cs,47,outside,KeySpec.FindValue(,,,key type from the settings
+ExportSigner.cs,55,trap,_kms.DescribeKeyAsync(,,,reads metadata only
+ExportSigner.cs,56,name,!= KeySpec.ECC_NIST_P521,ECC,P-521,comparison
+ExportSigner.cs,58,name,is not an ECC_NIST_P521 key,ECC,P-521,error text
+ExportSigner.cs,61,call,_kms.SignAsync(new SignRequest,ECC,SHA-512,
+ExportSigner.cs,66,outside,"SigningAlgorithm = SigningAlgorithmSpec.ECDSA_SHA_512,",,,argument of the call above
+ExportSigner.cs,73,outside,new VerifyRequest {,,,request without the method
+ExportSigner.cs,74,setting,request.SigningAlgorithm = SigningAlgorithmSpec.ECDSA_SHA_512,ECC,SHA-512,
+ExportSigner.cs,77,call,"_kms.VerifyAsync(request, ct)",ECC,SHA-512,
+ExportSigner.cs,82,call,_kms.GenerateDataKeyPairWithoutPlaintextAsync(,ECC,P-256,
+ExportSigner.cs,85,outside,DataKeyPairSpec.ECC_NIST_P256,,,argument of the call above
+PartnerInbox.cs,26,outside,var key = new CryptoKey,,,only holds settings
+PartnerInbox.cs,29,setting,CryptoKeyVersionAlgorithm.MlKem768,ML-KEM,768,
+PartnerInbox.cs,31,call,"_client.CreateCryptoKeyAsync(_ring, $""inbox-",ML-KEM,768,
+PartnerInbox.cs,35,call,_client.CreateCryptoKeyAsync(new CreateCryptoKeyRequest,ECC,P-384;SHA-384,
+PartnerInbox.cs,45,outside,CryptoKeyVersionAlgorithm.EcSignP384Sha384,,,argument of the call above
+PartnerInbox.cs,52,call,_client.GetPublicKeyAsync(,ML-KEM,,"raw format of post quantum keys, the inbox key is the only one"
+PartnerInbox.cs,62,call,_client.DecapsulateAsync(,ML-KEM,,inbox keys are ML-KEM in this file
+PartnerInbox.cs,68,call,HKDF.DeriveKey(HashAlgorithmName.SHA256,HKDF,SHA-256,
+PartnerInbox.cs,71,call,new AesGcm(key,AES,256;GCM,
+PartnerInbox.cs,72,step,aes.Decrypt(,AES,256;GCM,
+PartnerInbox.cs,78,call,SHA384.HashData(receipt),SHA-2,SHA-384,
+PartnerInbox.cs,79,call,_client.AsymmetricSignAsync(,ECC,SHA-384,receipt keys are ECC in this file
+TenantKeys.cs,14,name,"KeyType.Rsa, KeyType.RsaHsm",RSA,,list of allowed key types
+TenantKeys.cs,14,name,KeyType.Ec },ECC,,list of allowed key types
+TenantKeys.cs,29,call,new CreateRsaKeyOptions(,RSA,2048,
+TenantKeys.cs,34,step,_keys.CreateRsaKeyAsync(options),RSA,2048,
+TenantKeys.cs,41,call,"_keys.CreateKeyAsync(""license-files"", KeyType.Ec",ECC,P-256,"default curve, ES256 below shows it too"
+TenantKeys.cs,42,call,_keys.CreateEcKeyAsync(,ECC,secp256k1,
+TenantKeys.cs,43,call,_keys.CreateOctKeyAsync(,AES,256,
+TenantKeys.cs,51,call,_keys.GetKeyAsync(,RSA,,tenant keys are RSA in this file
+TenantKeys.cs,57,call,new CryptographyClient(key.Id,RSA,,
+TenantKeys.cs,58,step,client.WrapKeyAsync(,RSA,OAEP;SHA-256,
+TenantKeys.cs,64,call,_keys.GetCryptographyClient(,ECC,P-256,
+TenantKeys.cs,65,call,SHA256.HashData(license),SHA-2,SHA-256,
+TenantKeys.cs,66,step,client.SignAsync(SignatureAlgorithm.ES256,ECC,P-256;SHA-256,
+TenantKeys.cs,72,call,_keys.RotateKeyAsync(,RSA,,"new version, tenant keys are RSA in this file"
+TenantKeys.cs,73,trap,_keys.GetPropertiesOfKeyVersionsAsync(,,,
+TenantKeys.cs,78,trap,_keys.UpdateKeyPropertiesAsync(,,,

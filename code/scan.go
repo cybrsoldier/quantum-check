@@ -719,18 +719,27 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 // withNames adds what the settings for TLS and the names in a source file show.
 // In values the constants of the file are in the places that use them.
 func (s *scanner) withNames(content, values []byte, language string, observations, inventory, curves []engine.Observation, findingsLeft int) (found, listed, named []engine.Observation, overflow bool) {
-	settings, listedSettings, namedSettings := splitInventory(tlsSettings(s.ctx, values, language, slices.Concat(observations, inventory), s.options.MaxFindings))
+	before := slices.Concat(observations, inventory)
+	more := tlsSettings(s.ctx, values, language, before, s.options.MaxFindings)
 	all, names := namedMethods(s.ctx, content, language, observations, s.options.MaxFindings)
-	uses, more, _ := splitInventory(all) // The list takes no room from the findings.
+	keys, read := cloudKeys(s.ctx, values, language, slices.Concat(before, more, all), s.options.MaxFindings)
+	settings, listedSettings, namedSettings := splitInventory(append(more, keys...))
+	uses, listedNames, _ := splitInventory(all) // The list takes no room from the findings.
 	named = append(names, withoutSame(curves, slices.Concat(observations, uses, names))...)
 	settings = withoutPurpose(settings, uses)
 	named = withoutPurpose(named, settings) // A setting says more than its name.
+	read = append(read, keys...)
+	named = slices.DeleteFunc(named, func(item engine.Observation) bool {
+		return slices.ContainsFunc(read, func(key engine.Observation) bool {
+			return key.Line == item.Line && key.Algorithm == item.Algorithm && key.Parameter == item.Parameter
+		})
+	})
 	named = append(named, withoutSame(namedSettings, named)...)
 	uses = append(settings, uses...)
 	room := findingsLeft - len(observations)
 	overflow = len(uses) > room
 	observations = append(observations, uses[:min(len(uses), room)]...)
-	inventory = slices.Concat(withoutOpen(inventory, all), listedSettings, more)
+	inventory = slices.Concat(withoutOpen(inventory, all), listedSettings, listedNames)
 	sort.SliceStable(observations, func(i, j int) bool { return observations[i].Line < observations[j].Line })
 	return observations, inventory, named, overflow
 }

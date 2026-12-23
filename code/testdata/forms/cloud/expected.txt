@@ -1,0 +1,205 @@
++ Aws.cs:2 RSA (2048), key_generation
+~ Aws.cs:3 RSA (4096), key_generation
++ Azure.cs:3 RSA (4096), key_generation
++ Azure.cs:5 RSA oaep, encryption
+  Azure.cs:6 AES gcm (256), encryption
+  Builders.java:3, key_generation
++ Builders.java:7 RSA (2048), key_generation
+~ Builders.java:10 RSA (3072), key_generation
+~ Builders.java:11 RSA (4096), key_generation
+~ Initializers.cs:3 RSA (2048), key_generation
++ Initializers.cs:4 RSA (3072), key_generation
++ Initializers.cs:5 RSA (4096), signature
++ Initializers.cs:7 ECC P-521 (521), signature
++ Initializers.cs:7 ECC P-256 (256), signature
++ Lambdas.java:5 RSA (2048), signature
++ Lambdas.java:6 RSA (3072), key_generation
++ Lambdas.java:7 RSA (4096), key_generation
++ Lambdas.java:8 ECC P-256 (256), key_generation
++ Lambdas.java:9 ECC P-384 (384), key_generation
++ Lambdas.java:12 ECC P-521 (521), key_generation
++ Nested.cs:3 ECC P-256 (256), signature
++ Nested.cs:4 RSA other (2048), signature
+~ Rejected.java:3 RSA (2048), key_generation
+  Rejected.java:4, key_generation
++ Unnamed.java:3 RSA (2048), key_generation
+~ answers.go:8 RSA (2048), key_generation
++ answers.go:9 RSA (3072), key_generation
+  answers.go:11 AES gcm (256), key_generation
+  answers.go:13, key_generation
++ arrays.php:4 RSA (2048), key_generation
+  arrays.php:5, key_generation
++ azure-class.ts:3 RSA, key_generation
++ azure-class.ts:4 ECC P-256 (256), key_generation
++ azure.cpp:4 RSA (4096), key_generation
++ azure.cpp:7 RSA pkcs1v15, signature
++ azure.cpp:8 RSA oaep, encryption
++ azure.cpp:9 ECC, key_generation
++ azure.ts:6 RSA (4096), key_generation
++ azure.ts:8 ECC P-384 (384), key_generation
++ azure.ts:11 RSA, key_loading
++ branches.rs:3 RSA (2048), key_generation
++ branches.rs:3 ECC P-256 (256), key_generation
+  cdk.ts:2 AES gcm (256), key_generation
++ cdk.ts:3 RSA (2048), key_generation
++ crypto_client.py:2 RSA pkcs1v15, signature
++ crypto_client.py:3 ECC P-256 (256), signature
++ crypto_client.py:4 ECC P-384 (384), signature
++ declarations.cpp:8 RSA (2048), key_generation
++ default.js:2 RSA (2048), key_generation
+  default.js:2, key_generation
++ every_name.py:6 RSA (2048), key_generation
++ every_name.py:7 RSA (3072), key_generation
++ every_name.py:8 RSA (4096), key_generation
++ every_name.py:9 ECC P-256 (256), key_generation
++ every_name.py:10 ECC P-384 (384), key_generation
++ every_name.py:11 ECC P-521 (521), key_generation
++ every_name.py:12 ECC secp256k1 (256), key_generation
++ every_name.py:13 Ed25519, signature
++ every_name.py:14 ECC SM2 (256), key_generation
++ every_name.py:15 ML-DSA 44, signature
++ every_name.py:16 ML-DSA 65, signature
++ every_name.py:17 ML-DSA 87, signature
++ every_name.py:18 ML-KEM 512, key_establishment
++ every_name.py:19 ML-KEM 768, key_establishment
++ every_name.py:20 ML-KEM 1024, key_establishment
+  every_name.py:21 AES gcm (256), key_generation
+  every_name.py:22 HMAC-SHA-224, key_generation
+  every_name.py:23 HMAC-SHA-256, key_generation
+  every_name.py:24 HMAC-SHA-384, key_generation
+  every_name.py:25 HMAC-SHA-512, key_generation
+  every_name.py:26 AES gcm (256), key_generation
+  every_name.py:27 AES gcm (128), key_generation
+  every_name.py:28 AES gcm (256), key_generation
+  every_name.py:29 AES cbc (128), key_generation
+  every_name.py:30 AES cbc (256), key_generation
+  every_name.py:31 AES ctr (128), key_generation
+  every_name.py:32 AES ctr (256), key_generation
+  every_name.py:33 AES kwp (256), key_generation
++ every_name.py:34 RSA other (2048), signature
++ every_name.py:35 RSA other (3072), signature
++ every_name.py:36 RSA other (4096), signature
++ every_name.py:37 RSA other (4096), signature
++ every_name.py:38 RSA pkcs1v15 (2048), signature
++ every_name.py:39 RSA pkcs1v15 (3072), signature
++ every_name.py:40 RSA pkcs1v15 (4096), signature
++ every_name.py:41 RSA pkcs1v15 (4096), signature
++ every_name.py:42 RSA pkcs1v15 (2048), signature
++ every_name.py:43 RSA pkcs1v15 (3072), signature
++ every_name.py:44 RSA pkcs1v15 (4096), signature
++ every_name.py:45 RSA oaep (2048), key_generation
++ every_name.py:46 RSA oaep (3072), key_generation
++ every_name.py:47 RSA oaep (4096), key_generation
++ every_name.py:48 RSA oaep (4096), key_generation
++ every_name.py:49 RSA oaep (2048), key_generation
++ every_name.py:50 RSA oaep (3072), key_generation
++ every_name.py:51 RSA oaep (4096), key_generation
++ every_name.py:52 ECC P-256 (256), signature
++ every_name.py:53 ECC P-384 (384), signature
++ every_name.py:54 ECC secp256k1 (256), signature
++ every_name.py:55 Ed25519, signature
+  every_name.py:56 HMAC-SHA-224, key_generation
+  every_name.py:57 HMAC-SHA-256, key_generation
+  every_name.py:58 HMAC-SHA-384, key_generation
+  every_name.py:59 HMAC-SHA-512, key_generation
++ every_name.py:60 ML-KEM 768, key_establishment
++ every_name.py:61 ML-KEM 1024, key_establishment
++ every_name.py:62 ML-KEM 768, key_establishment
++ every_name.py:63 ML-DSA 44, signature
++ every_name.py:64 ML-DSA 65, signature
++ every_name.py:65 ML-DSA 87, signature
++ every_name.py:66 ML-DSA 44, signature
++ every_name.py:67 ML-DSA 65, signature
++ every_name.py:68 ML-DSA 87, signature
++ every_name.py:69 SLH-DSA SHA2-128s, signature
++ every_name.py:70 SLH-DSA SHA2-128s pre-hash, signature
++ fallback.js:2 RSA (2048), key_generation
+  fallback.js:3, key_generation
++ fallback.py:2 RSA (2048), key_generation
+  fallback.py:3, key_generation
+  functions.py:3, key_generation
+  functions.py:4, key_generation
+~ functions.py:5 RSA (2048), key_generation
++ functions.py:7 RSA (3072), key_generation
+~ functions.py:8 RSA (4096), key_generation
+~ functions.py:9 ECC P-256 (256), key_generation
++ google.cc:6 RSA oaep, encryption
+~ lookups.py:3 RSA (2048), key_generation
+~ lookups.py:4 RSA (3072), key_generation
+~ lookups.py:5 RSA (4096), key_generation
+~ lookups.py:6 ECC P-256 (256), key_generation
+~ lookups.py:7 ECC P-384 (384), key_generation
+~ lookups.py:8 ECC P-521 (521), key_generation
+~ names.ts:2 RSA (2048), key_generation
+~ names.ts:2 ECC P-256 (256), key_generation
+~ names.ts:3 RSA (3072), key_generation
++ names.ts:4 RSA (4096), key_generation
+~ names.ts:4 ECC P-384 (384), key_generation
+~ names.ts:5 ECC P-521 (521), key_generation
+  names.ts:6, key_generation
+  names.ts:7, key_generation
+  names.ts:8, key_generation
+~ patterns.rs:4 RSA (2048), key_generation
++ patterns.rs:5 RSA (4096), key_generation
++ patterns.rs:5 ECC P-256 (256), key_generation
+~ rejected.ts:2 RSA (2048), key_generation
+~ rejected.ts:3 RSA (3072), key_generation
+  rejected.ts:6, key_generation
++ return-choice.ts:4 RSA (2048), key_generation
++ return-choice.ts:4 ECC P-256 (256), key_generation
+  return-choice.ts:6, key_generation
++ return-type.ts:3 RSA (2048), signature
++ table.go:6 RSA (2048), key_generation
++ table.go:6 ECC P-256 (256), key_generation
+  table.go:13, key_generation
++ table.go:20 RSA other, signature
+  table.go:22, signature
++ table.py:3 RSA (2048), key_generation
++ table.py:3 ECC P-256 (256), key_generation
+  table.py:6, key_generation
++ table.ts:2 RSA (2048), key_generation
++ table.ts:2 ECC P-256 (256), key_generation
++ table.ts:3 RSA other, signature
+~ table.ts:4 RSA (3072), key_generation
+~ table.ts:6 RSA (4096), key_generation
+~ table.ts:7 ECC P-384 (384), key_generation
+  table.ts:10, key_generation
+  table.ts:12, signature
++ two-functions.js:2 RSA (2048), key_generation
++ two-functions.js:3 ECC P-256 (256), signature
++ two-functions.js:4 RSA (4096), key_generation
++ two-functions.js:7 RSA (3072), key_generation
++ two_services.py:4 ECC, signature
++ two_services.py:5 RSA oaep, encryption
+  two_services.py:6, signature
+  two_services.py:9 AES gcm (256), encryption
++ two_services.py:13 RSA (2048), key_generation
+~ type-parts.ts:2 ECC P-521 (521), key_generation
+~ type-parts.ts:3 RSA (2048), key_generation
+~ type-parts.ts:4 RSA (3072), key_generation
+~ type-parts.ts:5 RSA (4096), key_generation
+~ type-parts.ts:6 ECC P-256 (256), key_generation
+~ type-parts.ts:6 ECC P-384 (384), key_generation
+~ type-parts.ts:7 ECC SM2 (256), key_generation
+~ type-parts.ts:8 ECC secp256k1 (256), key_generation
++ typed-settings.ts:5 RSA (2048), signature
++ typed-settings.ts:11 RSA (3072), key_generation
++ typed-settings.ts:12 RSA (4096), key_generation
+~ typed.ts:2 RSA (2048), key_generation
++ typed.ts:3 RSA (2048), key_generation
++ typed.ts:4 ECC P-256 (256), key_generation
++ typed.ts:4 RSA (4096), key_generation
+  typed.ts:5, key_generation
++ typed.ts:7 ECC P-384 (384), signature
++ typed.ts:10 RSA (3072), signature
+~ types.ts:2 RSA (4096), key_generation
+~ types.ts:3 RSA (2048), key_generation
+~ types.ts:3 ECC P-256 (256), key_generation
+~ types.ts:4 RSA (3072), key_generation
+~ types.ts:4 ECC P-384 (384), key_generation
+~ types.ts:5 ECC P-521 (521), key_generation
+~ types.ts:6 ECC secp256k1 (256), key_generation
++ web-keys.ts:6 ECC P-256 (256), signature
++ web-keys.ts:8 ECC P-256 (256), key_loading
++ web-keys.ts:11 RSA pkcs1v15, signature
++ web-keys.ts:12 RSA (2048), key_generation

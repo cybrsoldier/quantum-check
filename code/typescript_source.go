@@ -30,7 +30,8 @@ func (s *boundSource) bindModule(module string, names []scriptImportName) {
 	}
 }
 
-// importNames reads { a, b as c } or { a, b: c } after its opening bracket.
+// importNames reads { a, b as c }, { a, b: c } or { a: { b } } after its
+// opening bracket. In the last one the name of b is a.b.
 func (c *sourceCursor) importNames(list []scriptImportName, types bool) ([]scriptImportName, bool) {
 	for !c.accept('}') {
 		token := c.next()
@@ -48,6 +49,20 @@ func (c *sourceCursor) importNames(list []scriptImportName, types bool) ([]scrip
 		}
 		local := name
 		if c.acceptWord("as") || c.accept(':') {
+			if c.accept('{') {
+				// Each of them needs its own bracket, so this ends with the text.
+				inner, whole := c.importNames(nil, onlyType)
+				if !whole || len(name) >= longestName {
+					return list, false
+				}
+				for _, one := range inner {
+					list = append(list, scriptImportName{one.local, shortened(name + "." + one.name)})
+				}
+				if !c.accept(',') && c.peek().kind != '}' {
+					return list, false
+				}
+				continue
+			}
 			if c.peek().kind != wordToken {
 				return list, false
 			}
@@ -142,7 +157,8 @@ func (s *boundSource) requiredCall() (sourceToken, bool) {
 }
 
 // scriptConstant reads const a = require('b'), const { a, b: c } = require('d')
-// and const { a } = crypto, when crypto is the imported module.
+// and const { a } = crypto or const { md, pki } = forge, when that name is an
+// imported module or a part of one.
 func (s *boundSource) scriptConstant() bool {
 	look := s.sourceCursor
 	var names []scriptImportName
@@ -165,6 +181,9 @@ func (s *boundSource) scriptConstant() bool {
 		look.next()
 		bound := s.names[look.word(token)]
 		next := look.peek().kind
+		if part, found := strings.CutPrefix(strings.Join(bound, " "), "module:"); found && len(bound) == 1 && !s.hidden[look.word(token)] {
+			return s.scriptPart(look, names, part)
+		}
 		module, plain = "crypto", len(bound) == 1 && bound[0] == "crypto" && !s.hidden[look.word(token)] &&
 			(next == wordToken || strings.IndexByte("\x00;,)}", next) >= 0)
 	} else {
@@ -183,6 +202,38 @@ func (s *boundSource) scriptConstant() bool {
 		return false
 	}
 	s.bindModule(module, names)
+	s.sourceCursor = look
+	return true
+}
+
+// scriptPart reads the rest of const { md, pki } = forge or const pki =
+// forge.pki, after the first name behind the sign. It keeps only parts of the
+// packages that we know, and leaves anything else to the reader.
+func (s *boundSource) scriptPart(look sourceCursor, names []scriptImportName, module string) bool {
+	path := "module:" + module
+	for look.accept('.') {
+		part := look.next()
+		if part.kind != wordToken || len(path) >= longestName {
+			return false
+		}
+		path += "." + look.word(part)
+	}
+	if next := look.peek().kind; next != wordToken && strings.IndexByte("\x00;,)}", next) < 0 || !scriptLibrary(path) {
+		return false
+	}
+	for _, one := range names {
+		if len(s.names[one.local]) == 0 {
+			if s.parts == nil {
+				s.parts = map[string]bool{}
+			}
+			s.parts[one.local] = true
+		}
+		if one.name == "" {
+			s.bind(one.local, path)
+		} else {
+			s.bind(one.local, within(path, one.name))
+		}
+	}
 	s.sourceCursor = look
 	return true
 }
@@ -395,15 +446,25 @@ func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sour
 // option reads a plain value from the object that is the second argument. Two
 // values, or an object that takes in another one, give none.
 func (s *boundSource) option(call sourceCall, name string, quoted bool) string {
+	return s.optionAt(call, 1, name, quoted)
+}
+
+// optionAt reads it from the first argument, or from the second one.
+func (s *boundSource) optionAt(call sourceCall, place int, name string, quoted bool) string {
 	c := s.lookahead(call.arguments)
 	defer func() { s.read += uint(c.pos - call.arguments) }()
-	c.next()
-	if c.acceptWord("as") {
-		for c.peek().kind != ',' && c.peek().kind != 0 {
-			c.next()
+	if place == 1 {
+		c.next()
+		if c.acceptWord("as") {
+			for c.peek().kind != ',' && c.peek().kind != 0 {
+				c.next()
+			}
+		}
+		if !c.accept(',') {
+			return ""
 		}
 	}
-	if !c.accept(',') || !c.accept('{') {
+	if !c.accept('{') {
 		return ""
 	}
 	value, nested := "", 0

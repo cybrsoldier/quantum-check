@@ -16,11 +16,11 @@ func TestPHPFunctions(t *testing.T) {
 		{"signatures", "<?php\nopenssl_sign($d, $s, $k, OPENSSL_ALGO_SHA256);\nopenssl_sign($d, $s, $k);\nopenssl_verify($d, $s, $k, 'sha256WithRSAEncryption');\nopenssl_sign($d, $s, $k, algorithm: OPENSSL_ALGO_MD5);\nopenssl_sign($d, $s, $k, $method);\n",
 			[]string{"2 signature unknown", "3 signature unknown", "3 SHA-1 signature at_risk", "4 RSA signature at_risk", "5 signature unknown", "5 MD5 signature at_risk", "6 signature unknown"}},
 		{"encryption", "<?php\nopenssl_public_encrypt($d, $o, $k, OPENSSL_PKCS1_OAEP_PADDING);\nopenssl_private_encrypt($d, $o, $k);\nopenssl_seal($d, $o, $e, $k, 'aes-256-gcm');\nopenssl_encrypt($d, 'des-ede3-cbc', $k);\nopenssl_encrypt($d, 'aes-256-gcm', $k);\n",
-			[]string{"2 RSA unknown at_risk", "3 RSA unknown at_risk", "4 RSA unknown at_risk", "5 3DES unknown unknown"}},
+			[]string{"2 RSA unknown at_risk", "3 RSA unknown at_risk", "4 RSA unknown at_risk", "5 3DES unknown unknown", "6 AES 256 encryption unknown"}},
 		{"hashes", "<?php\n$a = md5($x); $b = \\SHA1($x);\n$c = hash('sha1', $x); $d = hash('sha256', $x); $e = hash($name, $x);\n$f = hash_hmac('md5', $x, $k); $g = hash_hmac('sha256', $x, $k);\n$h = hash_init('sha1', HASH_HMAC, $k); $i = hash_init('sha1');\n$j = openssl_digest($x, 'SHA1'); $k = openssl_pbkdf2($p, $s, 32, 1000);\n",
-			[]string{"2 MD5 unknown unknown", "2 SHA-1 unknown unknown", "3 SHA-1 unknown unknown", "4 MD5 mac at_risk", "5 SHA-1 mac at_risk", "5 SHA-1 unknown unknown", "6 SHA-1 unknown unknown", "6 SHA-1 unknown unknown"}},
+			[]string{"2 MD5 unknown unknown", "2 SHA-1 unknown unknown", "3 SHA-1 unknown unknown", "4 MD5 mac at_risk", "5 SHA-1 mac at_risk", "5 SHA-1 unknown unknown", "6 SHA-1 unknown unknown", "6 SHA-1 unknown unknown", "3 SHA-256 hash unknown", "4 HMAC-SHA-256 mac unknown", "3 hash unknown"}},
 		{"sodium and agreement", "<?php\nsodium_crypto_sign_keypair(); sodium_crypto_box_seal($m, $k); sodium_crypto_secretbox($m, $n, $k);\nopenssl_dh_compute_key($p, $k); openssl_pkey_derive($p, $k);\n",
-			[]string{"2 Ed25519 key_generation at_risk", "2 X25519 key_establishment at_risk", "3 DH key_establishment at_risk", "3 key_establishment unknown"}},
+			[]string{"2 Ed25519 key_generation at_risk", "2 X25519 key_establishment at_risk", "3 DH key_establishment at_risk", "3 key_establishment unknown", "2 XSalsa20-Poly1305 encryption unknown"}},
 	})
 }
 
@@ -41,12 +41,12 @@ func TestWhatIsNoCallInPHP(t *testing.T) {
 		{"a page", "<p>md5($x) it's</p>\n<?= md5($x) ?>\n<p>\"md5($x)</p>\n<?php if ($a): ?> md5(1) <?php endif; // md5(1) ?> md5(1)\n<?php sha1($x);", []string{"2 MD5 unknown unknown", "5 SHA-1 unknown unknown"}},
 		{"no code", "md5($x);\n<?xml md5($x); ?>\n", nil},
 		{"comments and text", "<?php\n// md5(1)\n# md5(1)\n/* md5(1) */\n$a = 'md5(1) \\' md5(1)\n md5(1)'; $b = \"md5(1) \\\" {$c}\";\n#[Attribute] function f() { return sha1($x); }\n", []string{"7 SHA-1 unknown unknown"}},
-		{"long texts", "<?php\n$a = <<<SQL\n  md5(1) \" SQLITE '\n  SQL . md5($x);\n$b = <<<'END'\nsha1(1) $x\nEND;\n$c = sha1($x);\n$d = hash(<<<\"E\"\n  sha1\n  E, $x);\n", []string{"4 MD5 unknown unknown", "8 SHA-1 unknown unknown"}},
+		{"long texts", "<?php\n$a = <<<SQL\n  md5(1) \" SQLITE '\n  SQL . md5($x);\n$b = <<<'END'\nsha1(1) $x\nEND;\n$c = sha1($x);\n$d = hash(<<<\"E\"\n  sha1\n  E, $x);\n", []string{"4 MD5 unknown unknown", "8 SHA-1 unknown unknown", "9 hash unknown"}},
 		{"methods and classes", "<?php\n$a->md5($x); $a?->md5($x); A::md5($x); new Md5($x); $md5($x); App\\md5($x);\nclass A { use B; function md5($x) { return \\md5($x); } public function &sha1() {} }\nsha1($x);\n", []string{"3 MD5 unknown unknown", "4 SHA-1 unknown unknown"}},
 		{"its own function", "<?php\nnamespace App;\nfunction openssl_seal($a) {}\nopenssl_seal($a);\n", []string{"4 RSA unknown unknown"}},
 		{"two classes with one name", "<?php\nnamespace A { use phpseclib3\\Crypt\\RSA; }\nnamespace B { use App\\RSA; RSA::createKey(2048); }\n", nil},
 		{"the class of the project", "<?php\nnamespace App;\n$a = RSA::createKey(2048); $b = new RSA();\n", nil},
-		{"joined names", "<?php $a = hash('sha' . '1', $x); $b = hash(\"$name\", $x);\n", nil},
+		{"joined names", "<?php $a = hash('sha' . '1', $x); $b = hash(\"$name\", $x);\n", []string{"1 hash unknown"}},
 		{"capitals", "<?PHP\nMD5($x); Hash_HMAC('SHA1', $d, $k);\n", []string{"2 MD5 unknown unknown", "2 SHA-1 mac at_risk"}},
 	})
 }

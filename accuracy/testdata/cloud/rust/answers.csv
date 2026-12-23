@@ -1,0 +1,52 @@
+file,line,kind,code,method,detail,note
+carrier_exchange.rs,18,outside,Client::new(&config),,,only makes the client
+carrier_exchange.rs,26,call,.create_key(),ECC,P-256,key for ECDH
+carrier_exchange.rs,29,outside,KeySpec::EccNistP256,,,argument of the call above
+carrier_exchange.rs,36,trap,"Tag::builder().tag_key(""team"")",,,a label
+carrier_exchange.rs,37,trap,self.kms.tag_resource(),,,a label
+carrier_exchange.rs,42,setting,KeySpec::MlDsa87,ML-DSA,44;87,one of the two
+carrier_exchange.rs,43,call,self.kms.create_key().key_spec(spec),ML-DSA,,44 or 87
+carrier_exchange.rs,44,step,request.send().await?,ML-DSA,,44 or 87
+carrier_exchange.rs,51,call,.derive_shared_secret(),ECC,,ECDH
+carrier_exchange.rs,53,outside,KeyAgreementAlgorithmSpec::Ecdh,,,argument of the call above
+carrier_exchange.rs,60,call,"Hkdf::<Sha256>::new(None, secret)",HKDF,SHA-256,
+carrier_exchange.rs,61,step,".expand(carrier.as_bytes(), &mut key)",HKDF,SHA-256,
+carrier_exchange.rs,69,call,.sign(),ML-DSA,SHAKE-256,
+carrier_exchange.rs,72,outside,SigningAlgorithmSpec::MlDsaShake256,,,argument of the call above
+carrier_exchange.rs,81,call,.generate_data_key(),AES,128,
+carrier_exchange.rs,83,outside,DataKeySpec::Aes128,,,argument of the call above
+fleet_vault.rs,21,outside,KeyClient::new(vault_url,,,only makes the client
+fleet_vault.rs,26,call,let telemetry = CreateKeyParameters {,RSA,3072,
+fleet_vault.rs,27,outside,Some(KeyType::Rsa),,,argument of the call above
+fleet_vault.rs,31,step,"self.keys.create_key(""telemetry""",RSA,3072,
+fleet_vault.rs,33,outside,CreateKeyParameters::default(),,,empty request
+fleet_vault.rs,34,setting,commands.kty = Some(KeyType::EcHsm),ECC,,
+fleet_vault.rs,35,setting,commands.curve = Some(CurveName::P384),ECC,P-384,
+fleet_vault.rs,37,call,".create_key(""remote-commands""",ECC,P-384,
+fleet_vault.rs,43,call,let parameters = KeyOperationParameters {,RSA,OAEP;SHA-256,
+fleet_vault.rs,44,outside,EncryptionAlgorithm::RsaOaep256,,,argument of the call above
+fleet_vault.rs,50,step,".wrap_key(""telemetry""",RSA,OAEP;SHA-256,
+fleet_vault.rs,57,call,let body = SignParameters {,ECC,P-384;SHA-384,
+fleet_vault.rs,58,outside,SignatureAlgorithm::Es384,,,argument of the call above
+fleet_vault.rs,59,call,Sha384::digest(command),SHA-2,SHA-384,
+fleet_vault.rs,63,step,".sign(""remote-commands""",ECC,P-384;SHA-384,
+fleet_vault.rs,70,call,let body = VerifyParameters {,ECC,P-384;SHA-384,
+fleet_vault.rs,71,outside,SignatureAlgorithm::Es384,,,argument of the call above
+fleet_vault.rs,77,step,".verify(""remote-commands""",ECC,P-384;SHA-384,
+fleet_vault.rs,84,trap,self.keys.list_key_properties(,,,
+manifest_keys.rs,9,outside,CryptoKeyVersionAlgorithm::EcSignSecp256K1Sha256,,,"constant, the line that passes it has the answer"
+manifest_keys.rs,14,name,CryptoKeyVersionAlgorithm::PqSignMlDsa65,ML-DSA,65,comparison
+manifest_keys.rs,14,name,CryptoKeyVersionAlgorithm::PqSignSlhDsaSha2128S,SLH-DSA,SHA2-128s,comparison
+manifest_keys.rs,28,outside,CryptoKeyVersionTemplate::new().set_algorithm(algorithm),,,key type from the caller
+manifest_keys.rs,29,outside,CryptoKey::new().set_purpose(purpose),,,only holds settings
+manifest_keys.rs,30,call,client.create_crypto_key(),,,"key type from the caller, one of two in this file"
+manifest_keys.rs,31,step,request.set_crypto_key(key).send(),,,"key type from the caller, one of two in this file"
+manifest_keys.rs,35,outside,KeyManagementService::builder(),,,only makes the client
+manifest_keys.rs,41,setting,"MANIFEST_ALGORITHM,",ECC,secp256k1;SHA-256,key type for our own function
+manifest_keys.rs,49,setting,CryptoKeyVersionAlgorithm::RsaDecryptOaep4096Sha256,RSA,4096;OAEP;SHA-256,key type for our own function
+manifest_keys.rs,56,call,Sha256::digest(manifest),SHA-2,SHA-256,
+manifest_keys.rs,57,outside,Digest::new().set_sha256(,,,only holds the hash
+manifest_keys.rs,59,call,.asymmetric_sign(),ECC,SHA-256,the manifest key is ECC in this file
+manifest_keys.rs,69,call,.asymmetric_decrypt(),RSA,OAEP,the service only does this with RSA
+manifest_keys.rs,78,trap,client.get_crypto_key_version(),,,reads metadata only
+manifest_keys.rs,80,trap,client.destroy_crypto_key_version(),,,

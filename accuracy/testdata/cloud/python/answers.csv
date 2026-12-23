@@ -1,0 +1,60 @@
+file,line,kind,code,method,detail,note
+aws_document_signing.py,10,outside,"""RSASSA_PSS_SHA_256""",,,"constant, the calls have the answer"
+aws_document_signing.py,11,name,"(""RSA_3072"", ""RSA_4096"")",RSA,3072;4096,list of allowed key types
+aws_document_signing.py,16,outside,"boto3.client(""kms""",,,only makes the client
+aws_document_signing.py,20,call,self._kms.create_key(,RSA,3072,
+aws_document_signing.py,27,outside,"KeySpec=""RSA_3072""",,,argument of the call above
+aws_document_signing.py,30,trap,self._kms.create_alias(,,,a name for a key
+aws_document_signing.py,31,name,made an RSA_3072 key,RSA,3072,log text
+aws_document_signing.py,35,trap,self._kms.describe_key(,,,reads metadata only
+aws_document_signing.py,36,outside,"metadata[""KeySpec""] not in ACCEPTED_SPECS",,,"comparison with a constant, line names no method"
+aws_document_signing.py,40,call,digest = hashlib.sha256(document).digest(),SHA-2,SHA-256,
+aws_document_signing.py,41,call,self._kms.sign(,RSA,PSS;SHA-256,
+aws_document_signing.py,45,outside,SigningAlgorithm=SIGNING_ALGORITHM,,,argument of the call above
+aws_document_signing.py,51,call,self._kms.verify(,RSA,PSS;SHA-256,
+aws_document_signing.py,53,call,Message=hashlib.sha256(document).digest(),SHA-2,SHA-256,
+aws_document_signing.py,56,outside,SigningAlgorithm=SIGNING_ALGORITHM,,,argument of the call above
+aws_document_signing.py,63,call,self._kms.get_public_key(,RSA,,the class only has an RSA key
+aws_document_signing.py,66,trap,self._kms.disable_key(,,,
+aws_document_signing.py,67,trap,self._kms.schedule_key_deletion(,,,
+azure_backup_vault.py,19,outside,self.keys = KeyClient(,,,only makes the client
+azure_backup_vault.py,20,trap,SecretClient(vault_url,,,"stored settings, not keys"
+azure_backup_vault.py,23,call,"create_rsa_key(""backup-wrap""",RSA,,default size
+azure_backup_vault.py,24,call,"create_rsa_key(""partner-exchange""",RSA,4096,
+azure_backup_vault.py,25,call,self.keys.create_ec_key(,ECC,P-384,
+azure_backup_vault.py,26,call,"create_key(""terminal-login""",ECC,P-256,
+azure_backup_vault.py,29,call,AESGCM.generate_key(,AES,256;GCM,
+azure_backup_vault.py,30,outside,os.urandom(12),,,random numbers
+azure_backup_vault.py,31,call,AESGCM(data_key).encrypt(,AES,256;GCM,
+azure_backup_vault.py,33,call,"self.keys.get_key(""backup-wrap"")",RSA,,loads the key of create_keys
+azure_backup_vault.py,34,call,CryptographyClient(wrapping_key,RSA,,
+azure_backup_vault.py,35,step,crypto.wrap_key(,RSA,OAEP;SHA-256,
+azure_backup_vault.py,44,call,"CryptographyClient(sealed[""key_id""]",RSA,,seen from its use in the next line
+azure_backup_vault.py,45,step,crypto.unwrap_key(,RSA,OAEP;SHA-256,
+azure_backup_vault.py,46,call,AESGCM(data_key).decrypt(,AES,GCM,
+azure_backup_vault.py,49,call,"self.keys.get_key(""backup-index"")",ECC,P-384,loads the key of create_keys
+azure_backup_vault.py,50,call,CryptographyClient(index_key,ECC,P-384,
+azure_backup_vault.py,51,step,signer.sign(SignatureAlgorithm.es384,ECC,P-384;SHA-384,
+azure_backup_vault.py,54,trap,self.secrets.get_secret(,,,reads a stored setting
+azure_backup_vault.py,57,trap,self.keys.list_properties_of_keys(),,,
+azure_backup_vault.py,59,call,self.keys.rotate_key(,,,new version of a key of any type
+azure_backup_vault.py,62,trap,self.keys.begin_delete_key(,,,
+gcp_keyring_admin.py,13,setting,Algorithm.EC_SIGN_P256_SHA256,ECC,P-256;SHA-256,table that chooses the key type
+gcp_keyring_admin.py,14,setting,Algorithm.RSA_SIGN_PSS_3072_SHA256,RSA,3072;PSS;SHA-256,table that chooses the key type
+gcp_keyring_admin.py,15,setting,Algorithm.PQ_SIGN_ML_DSA_65,ML-DSA,65,table that chooses the key type
+gcp_keyring_admin.py,21,outside,"template = {""algorithm"": algorithm}",,,only holds the setting
+gcp_keyring_admin.py,22,call,client.create_crypto_key(,,,"key type comes from the table above, one of three"
+gcp_keyring_admin.py,32,outside,key = kms.CryptoKey(,,,only holds settings
+gcp_keyring_admin.py,36,setting,Algorithm.GOOGLE_SYMMETRIC_ENCRYPTION,AES,256;GCM,
+gcp_keyring_admin.py,39,call,"client.create_crypto_key(parent=key_ring, crypto_key_id=""addresses""",AES,256;GCM,
+gcp_keyring_admin.py,43,call,client.encrypt(,AES,256;GCM,the service only does this with symmetric keys
+gcp_keyring_admin.py,48,call,client.decrypt(,AES,256;GCM,the service only does this with symmetric keys
+gcp_keyring_admin.py,52,call,hashlib.sha256(payload),SHA-2,SHA-256,
+gcp_keyring_admin.py,53,call,client.asymmetric_sign(,,SHA-256,key comes from the caller
+gcp_keyring_admin.py,54,outside,"""digest"": {""sha256"": digest}",,,argument of the call above
+gcp_keyring_admin.py,60,trap,client.get_crypto_key(,,,reads metadata only
+gcp_keyring_admin.py,61,setting,Algorithm.RSA_SIGN_PSS_4096_SHA256,RSA,4096;PSS;SHA-256,key type of later versions
+gcp_keyring_admin.py,63,outside,client.update_crypto_key(,,,saves the setting two lines above
+gcp_keyring_admin.py,64,call,client.create_crypto_key_version(,RSA,4096;PSS;SHA-256,new version with the new setting
+gcp_keyring_admin.py,73,outside,client = kms.KeyManagementServiceClient(),,,only makes the client
+gcp_keyring_admin.py,77,trap,client.list_crypto_keys(,,,

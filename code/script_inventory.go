@@ -85,7 +85,7 @@ var scriptMade, scriptPlaces = func() (calls map[string]sourceRule, places map[s
 	}
 
 	const forge = "module:node-forge."
-	add(forge, "pki.rsa.generateKeyPair rsa.generateKeyPair", making("RSA"))
+	add(forge, "pki.rsa.generateKeyPair rsa.generateKeyPair", sourceRule{})
 	add(forge, "pki.privateKeyFromPem pki.publicKeyFromPem pki.privateKeyFromAsn1 pki.publicKeyFromAsn1 pki.decryptRsaPrivateKey pki.setRsaPublicKey", atRisk("RSA", "", "", "").loaded())
 	for _, place := range []string{"ed25519.", "pki.ed25519."} {
 		add(forge+place, "generateKeyPair", making("Ed25519"))
@@ -99,6 +99,7 @@ var scriptMade, scriptPlaces = func() (calls map[string]sourceRule, places map[s
 	add(forge, "hmac.create", listed("HMAC", "mac"))
 	add(forge, "pkcs5.pbkdf2", derives("PBKDF2"))
 	add(forge, "cipher.createCipher cipher.createDecipher", sourceRule{})
+	addScriptLibraries(add)
 
 	// The packages of @noble, without the file that a name comes from.
 	for names, rule := range map[string]sourceRule{
@@ -111,6 +112,11 @@ var scriptMade, scriptPlaces = func() (calls map[string]sourceRule, places map[s
 		"argon2id argon2idAsync": derives("Argon2id"), "argon2i": derives("Argon2i"), "argon2d": derives("Argon2d"),
 	} {
 		add(nobleHashes, names, rule)
+		for _, name := range strings.Fields(names) {
+			if rule.purpose != "key_derivation" {
+				add(nobleHashes, name+".create", rule)
+			}
+		}
 	}
 	for names, rule := range map[string]sourceRule{
 		"gcm": listed("AES", "encryption").in("gcm"), "cbc": listed("AES", "encryption").in("cbc"), "ctr": listed("AES", "encryption").in("ctr"),
@@ -165,9 +171,12 @@ var nobleUses = map[string]sourceRule{
 // scriptPath is how the table above writes a name of a package:
 // @noble/hashes/sha2.js and @noble/hashes/sha256 are both @noble/hashes.
 func scriptPath(path string) string {
+	if rest, found := strings.CutPrefix(path, "module:jsrsasign.KJUR"); found {
+		return "module:jsrsasign" + rest // It has crypto and jws under both names.
+	}
 	rest, noble := strings.CutPrefix(path, "module:@noble/")
 	if !noble {
-		return path
+		return cryptoFile(path)
 	}
 	rest = strings.Replace(rest+".", ".js.", ".", 1)
 	module, names, _ := strings.Cut(rest, ".")
@@ -296,7 +305,7 @@ func (s *boundSource) scriptMore(path string, call sourceCall, arguments []sourc
 			return []sourceRule{byKey(engine.KeyLoading)}
 		}
 	}
-	return nil // The name is found where it stands.
+	return s.libraryArguments(path, call, arguments)
 }
 
 // tokenMethod is the name in new SignJWT(body).setProtectedHeader({ alg: 'ES256' })
@@ -329,12 +338,15 @@ func (s *boundSource) tokenMethod(call sourceCall) string {
 // cipherNamed reads the name of a cipher in OpenSSL, such as aes-256-gcm.
 func cipherNamed(name string, plain bool) []sourceRule {
 	name = strings.ToLower(name)
-	mode := ""
-	if end := strings.LastIndexByte(name, '-'); end > 0 {
-		switch last := name[end+1:]; last {
-		case "gcm", "cbc", "ctr", "ecb", "cfb", "ofb", "ccm":
-			mode = last
+	withMode := func(rule sourceRule) []sourceRule {
+		_, rest, _ := strings.Cut(name, "-")
+		if strings.Contains(rest, "gcm-siv") || strings.Contains(rest, "siv-gcm") {
+			return []sourceRule{rule.as("GCM-SIV")}
 		}
+		for part := range strings.SplitSeq(rest, "-") {
+			rule = rule.modeOf(part) // AES-256-CBC, id-aes128-CCM or AES-128-CCM-8
+		}
+		return []sourceRule{rule}
 	}
 	for _, known := range []struct {
 		start string
@@ -347,13 +359,13 @@ func cipherNamed(name string, plain bool) []sourceRule {
 		{"sm4", listed("SM4", "encryption")}, {"idea", weakCipher("IDEA")},
 	} {
 		if strings.HasPrefix(name, known.start) {
-			return []sourceRule{known.rule.in(mode)}
+			return withMode(known.rule)
 		}
 	}
 	if plain {
-		return []sourceRule{otherName("encryption").in(mode)}
+		return withMode(otherName("encryption"))
 	}
-	return []sourceRule{chosen("encryption").in(mode)}
+	return withMode(chosen("encryption"))
 }
 
 // webPurpose is what a call of Web Crypto is for, in the list.
@@ -373,7 +385,8 @@ type onlyMoreKey struct{}
 // moreScript reads a file of JavaScript once more, for the calls that its own
 // reader leaves out.
 func moreScript(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool) {
-	for _, hint := range [...]string{"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/", "ethers", "viem", "web3", "secp256k1"} {
+	for _, hint := range [...]string{"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/", "ethers", "viem", "web3", "secp256k1",
+		"argon2", "sodium", "ssh", "jsonwebtoken", "jsencrypt", "openpgp", "web-push"} {
 		if bytes.Contains(content, []byte(hint)) {
 			items, overflow, _ := boundedSource(context.WithValue(ctx, onlyMoreKey{}, true), "javascript")(content, limit)
 			return items, overflow

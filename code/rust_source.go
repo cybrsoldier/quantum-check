@@ -26,6 +26,9 @@ const typeMention = "<type>"
 //	generic   a type between < and >, as in Hmac::<Sha1>
 //	named     a method from the first argument, as in Kem::new(Algorithm::MlKem768)
 //	jwt       the method of a JSON Web Token, as in Header::new(Algorithm::RS256)
+//	hash      a hash by its name, as in MessageDigest::from_name("SHA256")
+//	nid       a curve of OpenSSL, as in Nid::SECP384R1
+//	rcgen     the kind of a key, as in &PKCS_ECDSA_P384_SHA384
 type rustType struct {
 	path, members string
 	rule          sourceRule
@@ -219,7 +222,7 @@ var rustTypes = func() []rustType {
 			}
 		}
 	}
-	return types
+	return append(types, rustInventory...)
 }()
 
 type rustCurve struct {
@@ -246,6 +249,22 @@ var rustCalls, rustCrates = func() (map[string]rustType, map[string]bool) {
 	}
 	wantedCalls["rust"] = wanted
 	return calls, crates
+}()
+
+// rustOnlyListed are the crates that only the list of rust_inventory.go is
+// about. Some of them have a plain name, such as des or bcrypt, that a project
+// also gives a module of its own.
+var rustOnlyListed = func() map[string]bool {
+	crates := map[string]bool{}
+	for i, item := range rustTypes {
+		crate, _, _ := strings.Cut(item.path, ".")
+		if i < len(rustTypes)-len(rustInventory) {
+			crates[crate] = false
+		} else if _, before := crates[crate]; !before {
+			crates[crate] = true
+		}
+	}
+	return crates
 }()
 
 // rustModules is every crate, module and type that holds one of the calls.
@@ -440,6 +459,17 @@ func (s *boundSource) rustExtern() bool {
 	return true
 }
 
+// rustWrappers are the types that a hash or a cipher makes a method of.
+var rustWrappers = func() map[string]bool {
+	wrappers := map[string]bool{}
+	for _, item := range rustTypes {
+		if strings.HasPrefix(item.members, typeMention) {
+			wrappers[item.path[strings.LastIndexByte(item.path, '.')+1:]] = true
+		}
+	}
+	return wrappers
+}()
+
 // rustAlias keeps the hash of type HmacSha1 = Hmac<Sha1>;. The calls made
 // with the alias do not name it again.
 func (s *boundSource) rustAlias() {
@@ -463,7 +493,7 @@ func (s *boundSource) rustAlias() {
 	}
 	token := look.next()
 	name, last, _ := look.dotted(token)
-	if last != "Hmac" && last != "SimpleHmac" || look.peek().kind != '<' {
+	if !rustWrappers[last] || look.peek().kind != '<' {
 		return
 	}
 	if generic, ok := look.rustGeneric(); ok && generic != "" {
@@ -595,6 +625,9 @@ func rustPurpose(path string, rules []sourceRule) []sourceRule {
 		case "", "MD5", "SHA-1", "DH":
 			continue
 		}
+		if rule.listed() || rule.reason == engine.NamedReason {
+			continue
+		}
 		if exchange {
 			continue
 		}
@@ -661,6 +694,28 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 		return nil
 	case "jwt":
 		return s.rustToken(first)
+	case "hash":
+		if first.quoted && first.plain {
+			return orOtherName(hashNamed(strings.ToUpper(first.text)), "hash")
+		}
+	case "nid":
+		if name, named := s.rustConstant(first); named {
+			return []sourceRule{rustNid(name)}
+		}
+		return []sourceRule{chosen("unknown")}
+	case "rcgen":
+		if name, named := s.rustConstant(first); named {
+			if rules := rcgenKey(name); len(rules) != 0 {
+				return rules
+			}
+		}
+		if len(arguments) != 0 {
+			return []sourceRule{chosen("key_generation")}
+		}
+	case "nidhash":
+		if name, named := s.rustConstant(first); named {
+			return orOtherName(hashNamed(name), "hash")
+		}
 	case "generic":
 		return s.rustGenericRules(path, rule, call.generic)
 	}
@@ -681,8 +736,14 @@ func (s *boundSource) ringRules(path string, rule sourceRule, first sourceArgume
 			rule.parameter, rule.bits = found[0].parameter, found[0].bits
 		}
 		return []sourceRule{rule}
-	case len(found) != 0, strings.Contains(path, ".digest."), strings.Contains(path, ".hmac."):
-		return found // A hash or a MAC that we cannot read is often SHA-256.
+	case len(found) != 0:
+		return found
+	case strings.Contains(path, ".digest."):
+		return []sourceRule{chosen("hash")}
+	case strings.Contains(path, ".hmac."):
+		return []sourceRule{listed("HMAC", "mac")} // The hash is not named here.
+	case rule.open():
+		return []sourceRule{rule}
 	}
 	return []sourceRule{rustComputed} // A variable, or a constant of the project.
 }
@@ -721,6 +782,12 @@ func ringMethod(name string) []sourceRule {
 		return []sourceRule{hashRule("SHA-1")}
 	case name == "HMAC_SHA1_FOR_LEGACY_USE_ONLY":
 		return []sourceRule{atRisk("SHA-1", "", "mac", jsLegacyHash)}
+	case strings.HasPrefix(name, "HMAC_"):
+		return otherNamed(name)
+	case strings.HasPrefix(name, "SHA"):
+		return hashNamed(strings.ReplaceAll(name, "_", "-"))
+	case strings.HasPrefix(name, "AES_"), strings.HasPrefix(name, "CHACHA20_"):
+		return cipherShown(name)
 	}
 	if method, known := postQuantumMethod(strings.TrimSuffix(name, "_SIGNING")); known {
 		return []sourceRule{method}
@@ -743,8 +810,10 @@ func (s *boundSource) rustToken(first sourceArgument) []sourceRule {
 		return ringMethod("ECDSA_P" + name[2:])
 	case "EdDSA":
 		return []sourceRule{rustSignature("Ed25519")}
+	case "HS256", "HS384", "HS512":
+		return []sourceRule{listed("HMAC-SHA-"+name[2:], "mac")}
 	}
-	return nil // HMAC
+	return nil
 }
 
 // rustGenericRules reads the type in Hmac::<Sha1>, SigningKey::<Sha1>,
@@ -756,7 +825,17 @@ func (s *boundSource) rustGenericRules(path string, rule sourceRule, generic str
 		if hash := s.rustHash(generic); hash != "" {
 			return []sourceRule{atRisk(hash, "", "mac", jsLegacyHash)}
 		}
-		return nil // Other hashes are not weak.
+		if rules := s.rustListed(generic); len(rules) == 1 && rules[0].purpose == "hash" {
+			return []sourceRule{listed("HMAC-"+rules[0].algorithm, "mac")}
+		}
+		return []sourceRule{listed("HMAC", "mac")}
+	case rule.open():
+		// cbc::Encryptor::<aes::Aes256>::new(key, iv)
+		if rules := s.rustListed(generic); len(rules) == 1 && (rules[0].purpose == "encryption" || !rules[0].listed()) {
+			rules[0].mode = rule.mode
+			return rules
+		}
+		return []sourceRule{rule}
 	case strings.HasPrefix(path, "slh_dsa."):
 		if method, known := postQuantumMethod(slhName(name)); known {
 			return []sourceRule{method}
@@ -778,6 +857,20 @@ func (s *boundSource) rustGenericRules(path string, rule sourceRule, generic str
 		return []sourceRule{rule, atRisk(hash, "", "signature", jsLegacyHash)} // SigningKey::<Sha1>
 	}
 	return []sourceRule{rule}
+}
+
+// rustListed gives what a type argument such as Sha256 or aes::Aes256 shows.
+func (s *boundSource) rustListed(generic string) []sourceRule {
+	first, _, _ := strings.Cut(generic, ".")
+	if generic == "" || s.hidden[first] {
+		return nil
+	}
+	for _, path := range s.resolve(generic) {
+		if item, known := rustCalls[path+".new"]; known && item.read == "" && (item.rule.listed() || item.rule.result == engine.Unknown) {
+			return []sourceRule{item.rule}
+		}
+	}
+	return nil
 }
 
 // rustHash says if a type argument is MD5 or SHA-1 of RustCrypto.

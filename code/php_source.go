@@ -21,6 +21,7 @@ const (
 	phpseclib3 = "phpseclib3.crypt."
 	phpseclib2 = "phpseclib.crypt."
 	phpTokens  = "firebase.jwt."
+	phpSigners = "lcobucci.jwt.signer."
 )
 
 // The functions of PHP, the static methods and, after "new ", the classes that
@@ -31,6 +32,8 @@ const (
 //	digest    a hash that is SHA-1 when it is left out
 //	algorithm the method of openssl_sign, which is SHA-1 when it is left out
 //	token     the method of a JSON Web Token, as in 'RS256'
+//	password  a password hash, as in PASSWORD_ARGON2ID
+//	mode      the mode of a cipher, as in 'gcm'
 var phpCalls = func() map[string]cCall {
 	calls := map[string]cCall{}
 	add := func(library, names string, rule sourceRule, read string, place int) {
@@ -82,8 +85,44 @@ var phpCalls = func() map[string]cCall {
 		sourceRule{purpose: engine.KeyLoading, result: engine.Unknown, reason: methodOfKey}, "", 0)
 	add(phpTokens+"jwt.", "encode sign", cFromArguments, "token", 2)
 	add("new "+phpTokens, "Key", cFromArguments, "token", 1)
+	addPHPInventory(add)
 	return calls
 }()
+
+// addPHPInventory adds what is listed for a full inventory, and the signers of
+// lcobucci/jwt.
+func addPHPInventory(add func(library, names string, rule sourceRule, read string, place int)) {
+	derives := func(name string) sourceRule { return listed(name, "key_derivation") }
+	add("", "hash_hkdf", derives("HKDF"), "", 0)
+	add("", "password_hash password_needs_rehash", derives("bcrypt"), "password", 1)
+	add("", "openssl_x509_read openssl_x509_parse openssl_pkcs12_read", byKey(engine.KeyLoading), "", 0)
+	add("", "openssl_csr_new openssl_csr_sign", byKey("signature"), "", 0)
+	for names, rule := range sodiumListed {
+		for _, name := range strings.Fields(names) {
+			add("sodium_crypto_", name, rule, "", 0)
+		}
+	}
+
+	add("new "+phpseclib3, "ChaCha20", listed("ChaCha20", "encryption"), "", 0)
+	for _, library := range []string{phpseclib2, phpseclib3} {
+		add("new "+library, "AES Rijndael", listed("AES", "encryption"), "mode", 0)
+		add("new "+library, "Blowfish", weakCipher("Blowfish"), "", 0)
+		add("new "+library, "RC2", weakCipher("RC2"), "", 0)
+		add("new "+library, "Twofish", listed("Twofish", "encryption"), "", 0)
+	}
+	for _, library := range []string{"phpseclib3.net.", "phpseclib.net."} {
+		add("new "+library, "SSH2 SFTP SCP", listed("SSH", "key_establishment"), "", 0)
+	}
+
+	for size, curve := range map[string]string{"256": "p-256", "384": "p-384", "512": "p-521"} {
+		add("new "+phpSigners, "Rsa.Sha"+size, cRSASigns.padded(paddingPKCS1), "", 0)
+		add("new "+phpSigners, "Ecdsa.Sha"+size, cCurveSigns.curved(curve), "", 0)
+		add(phpSigners, "Ecdsa.Sha"+size+".create", cCurveSigns.curved(curve), "", 0)
+		add("new "+phpSigners, "Hmac.Sha"+size, listed("HMAC-SHA-"+size, "mac"), "", 0)
+	}
+	add("new "+phpSigners, "Eddsa", cEdSigns, "", 0)
+	add("new "+phpSigners, "Blake2b", listed("BLAKE2b", "mac"), "", 0)
+}
 
 // phpArguments are the names that the arguments above have, for a call that
 // gives them by name.
@@ -92,7 +131,8 @@ var phpArguments = map[string]string{
 	"openssl_digest": "digest_algo", "openssl_pbkdf2": "digest_algo", "openssl_sign": "algorithm", "openssl_verify": "algorithm",
 	"openssl_public_encrypt": "padding", "openssl_private_decrypt": "padding", "openssl_private_encrypt": "padding",
 	"openssl_public_decrypt": "padding", "openssl_encrypt": "cipher_algo", "openssl_decrypt": "cipher_algo",
-	"openssl_pkey_new":       "options",
+	"openssl_pkey_new": "options",
+	"password_hash":    "algo", "password_needs_rehash": "algo",
 	phpTokens + "jwt.encode": "alg", phpTokens + "jwt.sign": "alg", "new " + phpTokens + "key": "algorithm",
 }
 
@@ -267,7 +307,7 @@ func (s *boundSource) phpBind(kind, alias, path string) {
 		}
 		return
 	}
-	known := strings.HasPrefix(path, "phpseclib") || strings.HasPrefix(path, "firebase")
+	known := strings.HasPrefix(path, "phpseclib") || strings.HasPrefix(path, "firebase") || strings.HasPrefix(path, "lcobucci")
 	if old, found := s.php.classes[alias]; found && old != path {
 		s.php.twice[alias] = true
 	}
@@ -288,11 +328,11 @@ func (s *boundSource) phpRules(call sourceCall) []sourceRule {
 		if call.arguments >= 0 {
 			arguments = s.values(call.arguments, last)
 		}
-		rules = s.phpArgumentRules(call, known, arguments)
+		rules = phpDerived(call.name, s.phpArgumentRules(call, known, arguments))
 	}
 	if s.hidden[call.name] {
 		for i := range rules {
-			rules[i].result, rules[i].reason = engine.Unknown, twoMeanings
+			rules[i] = rules[i].doubted()
 		}
 	}
 	return rules
@@ -362,10 +402,32 @@ func (s *boundSource) phpArgumentRules(call sourceCall, known cCall, arguments [
 		return phpToken(text)
 	case "size":
 		rule.bits = cNumber(text)
+	case "mode":
+		rule = rule.modeOf(text)
+	case "password":
+		switch strings.ToLower(text) { // PASSWORD_DEFAULT is bcrypt.
+		case "password_argon2id", "argon2id":
+			rule.algorithm = "Argon2id"
+		case "password_argon2i", "argon2i":
+			rule.algorithm = "Argon2i"
+		case "password_default", "password_bcrypt", "2y", "1", "null":
+		default:
+			return []sourceRule{chosen(rule.purpose)}
+		}
 	default: // hash and cipher
+		value.plain = value.plain && value.quoted // $name, and a constant of the project
 		return known.rules("", append(make([]sourceArgument, known.place), value))
 	}
 	return []sourceRule{rule}
+}
+
+// phpDerived says that hash_pbkdf2 and openssl_pbkdf2 derive a key, and do not
+// only make a hash. An old hash stays what the finding is about.
+func phpDerived(name string, rules []sourceRule) []sourceRule {
+	if !strings.HasSuffix(name, "_pbkdf2") || len(rules) != 1 || !rules[0].listed() {
+		return rules
+	}
+	return []sourceRule{listed("PBKDF2", "key_derivation")}
 }
 
 // phpCurve adds the curve from a name such as 'nistp256' or 'Ed25519'.

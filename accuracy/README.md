@@ -14,42 +14,42 @@ Add `-list` to see each place that was missed and each wrong report.
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 172 (56%) | 15 | 119 | 38 of 63 |
-| Later steps with an object | 164 | 64 (39%) | 5 | 95 | 19 of 40 |
+| Calls of a library | 306 | 250 (82%) | 21 | 35 | 51 of 76 |
+| Later steps with an object | 164 | 73 (45%) | 5 | 86 | 22 of 44 |
 | Settings | 166 | 88 (53%) | 0 | 78 | 67 of 70 |
-| Methods that are only named | 27 | 4 (15%) | 0 | 23 | 1 of 1 |
+| Methods that are only named | 27 | 5 (19%) | 0 | 22 | 1 of 1 |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
-| All | 733 | 376 (51%) | 20 | 337 | 137 of 186 |
+| All | 733 | 464 (63%) | 26 | 243 | 153 of 203 |
 
 Wrong names: 1. False alarms: 0.
 
 | Folder | Places | Right | Place only | Missed | Size right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| C and C++ | 54 | 20 (37%) | 1 | 33 | 9 of 10 | 0 | 0 |
-| C# | 65 | 31 (48%) | 0 | 34 | 11 of 13 | 0 | 0 |
-| Go | 69 | 39 (57%) | 3 | 27 | 10 of 12 | 0 | 0 |
-| Java | 84 | 49 (58%) | 6 | 29 | 19 of 30 | 0 | 0 |
-| JavaScript and TypeScript | 84 | 54 (64%) | 3 | 27 | 16 of 27 | 0 | 0 |
-| Kotlin | 80 | 47 (59%) | 3 | 30 | 17 of 25 | 0 | 0 |
+| C and C++ | 54 | 35 (65%) | 1 | 18 | 13 of 14 | 0 | 0 |
+| C# | 65 | 36 (55%) | 1 | 28 | 11 of 13 | 0 | 0 |
+| Go | 69 | 45 (65%) | 5 | 19 | 10 of 12 | 0 | 0 |
+| Java | 84 | 60 (71%) | 7 | 17 | 20 of 32 | 0 | 0 |
+| JavaScript and TypeScript | 84 | 64 (76%) | 4 | 16 | 20 of 31 | 0 | 0 |
+| Kotlin | 80 | 51 (64%) | 3 | 26 | 17 of 25 | 0 | 0 |
 | Certificates and public keys | 19 | 14 (74%) | 0 | 5 | 12 of 12 | 0 | 0 |
-| PHP | 42 | 17 (40%) | 2 | 23 | 6 of 6 | 0 | 0 |
-| Python | 74 | 44 (59%) | 2 | 28 | 11 of 19 | 1 | 0 |
-| Rust | 54 | 22 (41%) | 0 | 32 | 12 of 15 | 0 | 0 |
+| PHP | 42 | 31 (74%) | 2 | 9 | 9 of 9 | 0 | 0 |
+| Python | 74 | 51 (69%) | 3 | 20 | 11 of 19 | 1 | 0 |
+| Rust | 54 | 38 (70%) | 0 | 16 | 16 of 19 | 0 | 0 |
 | Settings and dependency files | 108 | 39 (36%) | 0 | 69 | 14 of 17 | 0 | 0 |
-| All | 733 | 376 (51%) | 20 | 337 | 137 of 186 | 1 | 0 |
+| All | 733 | 464 (63%) | 26 | 243 | 153 of 203 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 165 (54%) | 2 | 139 | 38 of 63 |
-| Later steps with an object | 164 | 60 (37%) | 3 | 101 | 18 of 39 |
+| Calls of a library | 306 | 228 (75%) | 2 | 76 | 50 of 75 |
+| Later steps with an object | 164 | 69 (42%) | 3 | 92 | 21 of 43 |
 | Settings | 166 | 78 (47%) | 0 | 88 | 59 of 62 |
-| Methods that are only named | 27 | 0 (0%) | 0 | 27 | none |
+| Methods that are only named | 27 | 1 (4%) | 0 | 26 | none |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 733 | 343 (47%) | 5 | 385 | 115 of 168 |
+| All | 733 | 416 (57%) | 5 | 312 | 130 of 184 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -87,6 +87,22 @@ For Kotlin the first run showed 39 of the 80 places (49%), with no wrong name an
 - **AI models wrote the samples and the answers.** The writers knew nothing about Quantum Check: not its code, its rules or its results. Another model of the same maker then answered all files except the certificates, without seeing the first answers. It had almost the same rules as those in RULES.md. 634 of the first 697 answers had the same line and method (91%). Most of the others came from gaps in our rules, which we then closed. OpenSSL and `ssh-keygen` confirmed the certificates and keys. We did not build the samples in Java, Kotlin, C#, C and Rust. Only one model has answered the files in Kotlin. No independent cryptographer has checked the answers yet. If you are one and would like to, please open an issue.
 - **A higher number later is no proof.** We can see these files, so each correction that we make for them raises the number. Compare two versions or two tools with it. For other code, trust the first figures in [How accurate is Quantum Check?](../docs/accuracy.md) more.
 
+## Keys in a cloud
+
+```sh
+go run ./accuracy -cloud
+```
+
+This second set has 25 files in nine languages with keys in AWS KMS, Google Cloud KMS and Azure Key Vault. It has 256 places, and [cloud.csv](cloud.csv) has the result for each one. An AI model wrote the files and the answers. It had not seen the rules of Quantum Check for these services, or any result.
+
+| Version | All places, right | Place only | Missed | Wrong names | False alarms |
+| --- | --- | --- | --- | --- | --- |
+| Without the rules for these services | 31 of 256 (12%) | 3 | 222 | 0 | 0 |
+| With the new rules, before the corrections | 121 of 256 (47%) | 25 | 110 | 0 | 0 |
+| With the corrections | 182 of 256 (71%) | 23 | 51 | 0 | 0 |
+
+**47% is the figure to trust for other code.** For the last line we had seen what was missed. Nobody has read the answers a second time yet. The numbers are apart from those above, so that you can still compare them with older versions.
+
 ## Measure with real projects
 
 ```sh
@@ -119,7 +135,7 @@ This is a good first change. You do not have to write Go, but Go has to be insta
 
 1. Write a small file as you would at work, with made up names, in the folder of its language in `testdata/samples`. Never add private keys, passwords or code that is not yours.
 2. Add a line to `answers.csv` in that folder for each place. [RULES.md](RULES.md) says what counts.
-3. Run `go run ./accuracy -update`. It writes the new results.
+3. Run `go run ./accuracy -update`. It writes the new results of both sets.
 4. Run `go test ./accuracy`. It checks that each answer is about a line that is there. For a sample in Go, also run `gofmt -w` on it.
 
 Do not run Quantum Check on the file before the answers are written, and do not change the file because of what it finds. **A sample that Quantum Check gets wrong is the most useful one.**
