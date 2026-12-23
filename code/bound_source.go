@@ -66,6 +66,17 @@ func (r sourceRule) open() bool {
 	return r.reason == engine.KeyReason || r.reason == engine.ChosenReason || r.reason == engine.OtherNameReason
 }
 
+// doubted is what a rule still shows when its name can also stand for
+// something else, such as a function that the file has itself.
+func (r sourceRule) doubted() sourceRule {
+	if r.listed() {
+		r.unsure = true
+	} else {
+		r.result, r.reason = engine.Unknown, twoMeanings
+	}
+	return r
+}
+
 // otherName is the same for a name that this version does not know.
 func otherName(purpose string) sourceRule {
 	return sourceRule{purpose: purpose, result: engine.Unknown, reason: engine.OtherNameReason}
@@ -122,6 +133,7 @@ type sourceCall struct {
 	name             string
 	after            byte   // A { or a : after the brackets of a script, as in a declaration.
 	generic          string // The first type argument in Rust, as in Hmac::<Sha1>::new.
+	bare             bool   // new RSACng { ... } in C#, without brackets for arguments.
 }
 
 // notBound starts the name of a call on a value, such as keys().rsa.generate().
@@ -132,6 +144,7 @@ type boundSource struct {
 	names     map[string][]string // What an imported name stands for, in a library we know.
 	wildcards []string            // Libraries we know that are imported as a whole.
 	hidden    map[string]bool     // Names above that the file also uses for something else.
+	parts     map[string]bool     // Names above from a line such as const { md } = forge.
 	constants map[string]javaConstant
 	callAt    int             // Where the call that is judged starts.
 	blockEnds []int           // By brace: where the block that holds the text after it ends.
@@ -406,6 +419,8 @@ func (s *boundSource) collect() {
 			name, end, owner = s.dotted(token)
 		}
 		called := s.peek().kind == '('
+		bare := s.language == "csharp" && last == "new" && !attribute && s.peek().kind == '{'
+		called = called || bare // new RSACng { KeySize = 2048 }
 		at.alone = !attribute && !called && name == at.word
 		at.bare = at.alone && s.imported(name)
 		at.arrow = previous.kind == '>' && previous.start > 0 && strings.IndexByte("-=", s.text[previous.start-1]) >= 0
@@ -432,7 +447,7 @@ func (s *boundSource) collect() {
 			if attribute {
 				name = notBound + name
 			}
-			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic, begin: token.start})
+			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic, begin: token.start, bare: bare})
 		}
 		file.see(s, token, at)
 		if at.word == "if" && last == "else" && s.language != "python" && s.language != "rust" {
@@ -464,7 +479,7 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	if !s.wanted[end] {
 		return !attribute && s.more.wanted[end] && slices.ContainsFunc(s.resolve(name), func(path string) bool { return s.more.calls[path].source != "" })
 	}
-	whole := first == "java" || first == "javax" || s.language == "csharp" && (first == "System" || first == "Org") ||
+	whole := first == "java" || first == "javax" || s.language == "csharp" && csharpRoots[first] || s.language == "java" && javaRoots[first] ||
 		s.language == "rust" && rustCrates[first] || s.more.roots[first]
 	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || whole) ||
 		cueOwners[s.language][plainOwner(name)]
@@ -503,7 +518,7 @@ func (s *boundSource) statement(word, last string, previous sourceToken) bool {
 		}
 		return false
 	default:
-		return word == "import" && s.scriptImport() || word == "const" && last != "as" && s.scriptConstant()
+		return word == "import" && s.scriptImport() || (word == "const" && last != "as" || word == "var" || word == "let") && s.scriptConstant()
 	}
 }
 
@@ -574,6 +589,11 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 	}
 	first, _, _ := strings.Cut(call.name, ".")
 	doubt := s.hidden[first]
+	if doubt && s.parts[first] {
+		// A name such as box, from const { box } = nacl in one function, is
+		// often a parameter or a variable of its own in another one.
+		return nil
+	}
 	var arguments []sourceArgument
 	var result []sourceRule
 	for _, path := range s.resolve(call.name) {
@@ -583,6 +603,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		}
 		if arguments == nil && strings.HasSuffix(call.name, "."+typeMention) {
 			arguments = []sourceArgument{} // A type alias has no arguments.
+		}
+		if arguments == nil && call.bare {
+			arguments = []sourceArgument{}
 		}
 		if arguments == nil {
 			arguments = s.callArguments(call.arguments, s.language == "python" || s.language == "rust")
@@ -601,7 +624,10 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 			if plainOwner(call.name) == "hashlib" && (foundByName[path] || path == "hashlib.new" && len(arguments) != 0 && algorithmName(arguments[0].text) != "") {
 				continue
 			}
-			rules = pythonRules(path, arguments)
+			named := false
+			if rules, named = s.pythonNamed(path, call, arguments); !named {
+				rules = pythonRules(path, arguments)
+			}
 			if len(rules) == 1 && rules[0].algorithm == "AES" && strings.HasPrefix(path, pythonPrimitives+"ciphers.algorithms.") {
 				rules[0].mode = s.modeAfter(call)
 			}
@@ -613,6 +639,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 				rules[0] = rules[0].loaded()
 			}
 		case s.language == "rust":
+			if crate, _, _ := strings.Cut(path, "."); s.hidden[first] && crate == first && rustOnlyListed[crate] {
+				continue // The module des of the project, and not the crate.
+			}
 			rules = s.rustRules(path, call, arguments)
 		default:
 			if !strings.HasPrefix(path, "module:") && !(strings.HasPrefix(path, "crypto.") && !nodeCalls[path[len("crypto."):]]) {
@@ -636,11 +665,7 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		// A curve that is only named says nothing when the name can be another.
 		result = slices.DeleteFunc(slices.Clone(result), func(rule sourceRule) bool { return rule.reason == engine.NamedReason })
 		for i := range result {
-			if result[i].listed() {
-				result[i].unsure = true
-			} else {
-				result[i].result, result[i].reason = engine.Unknown, twoMeanings
-			}
+			result[i] = result[i].doubted()
 		}
 	}
 	return result

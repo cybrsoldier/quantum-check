@@ -1,0 +1,56 @@
+file,line,kind,code,method,detail,note
+checkoutKeys.ts,17,setting,return KeySpec.ECC_NIST_P256,ECC,P-256,switch that chooses the key type
+checkoutKeys.ts,19,setting,"return ""RSA_2048""",RSA,2048,switch that chooses the key type
+checkoutKeys.ts,21,setting,"return ""ML_DSA_65""",ML-DSA,65,switch that chooses the key type
+checkoutKeys.ts,26,setting,"""ECDSA_SHA_256""",ECC,SHA-256,table that chooses the signature method
+checkoutKeys.ts,27,setting,"""RSASSA_PKCS1_V1_5_SHA_256""",RSA,PKCS1;SHA-256,table that chooses the signature method
+checkoutKeys.ts,28,setting,"contracts: ""ML_DSA_SHAKE_256""",ML-DSA,SHAKE-256,table that chooses the signature method
+checkoutKeys.ts,35,outside,new KMSClient({,,,only makes the client
+checkoutKeys.ts,40,call,new CreateKeyCommand({,,,"key type comes from the switch, one of three"
+checkoutKeys.ts,42,outside,KeySpec: keySpecFor(purpose),,,argument of the call above
+checkoutKeys.ts,47,trap,new CreateAliasCommand({,,,a name for a key
+checkoutKeys.ts,52,call,const command = new SignCommand({,ECC,SHA-256,
+checkoutKeys.ts,56,outside,SigningAlgorithm: algorithms.receipts,,,argument of the call above
+checkoutKeys.ts,58,step,this.kms.send(command),ECC,SHA-256,
+checkoutKeys.ts,63,call,"SigningAlgorithm: ""ML_DSA_SHAKE_256""",ML-DSA,SHAKE-256,
+checkoutKeys.ts,68,call,new VerifyCommand({,,,"method comes from the table, one of three"
+checkoutKeys.ts,72,outside,SigningAlgorithm: algorithms[purpose],,,argument of the call above
+checkoutKeys.ts,79,call,new GetPublicKeyCommand({,,,key of any purpose
+patientRecords.mjs,9,call,keyClient.createRsaKey(,RSA,3072,
+patientRecords.mjs,14,call,keyClient.createEcKey(,ECC,P-256,
+patientRecords.mjs,15,call,keyClient.createKey(,RSA,,default size
+patientRecords.mjs,20,outside,new KeyClient(,,,only makes the client
+patientRecords.mjs,22,trap,keyClient.listPropertiesOfKeys(),,,
+patientRecords.mjs,29,call,keyClient.getKey(,RSA,,loads the key of createClinicKeys
+patientRecords.mjs,30,call,"new CryptographyClient(key, credential)",RSA,,
+patientRecords.mjs,32,outside,randomBytes(32),,,"random numbers, used as a key"
+patientRecords.mjs,33,outside,randomBytes(12),,,random numbers
+patientRecords.mjs,34,call,"createCipheriv(""aes-256-gcm""",AES,256;GCM,
+patientRecords.mjs,35,step,cipher.update(JSON.stringify(record),AES,256;GCM,
+patientRecords.mjs,37,step,"crypto.wrapKey(""RSA-OAEP-256""",RSA,OAEP;SHA-256,
+patientRecords.mjs,38,outside,cipher.getAuthTag(),,,only reads the tag
+patientRecords.mjs,42,call,new CryptographyClient(sealed.keyId,RSA,,seen from its use in the next line
+patientRecords.mjs,43,step,"crypto.unwrapKey(""RSA-OAEP-256""",RSA,OAEP;SHA-256,
+patientRecords.mjs,44,call,"createDecipheriv(""aes-256-gcm""",AES,256;GCM,
+patientRecords.mjs,45,outside,decipher.setAuthTag(,,,only hands over the tag
+patientRecords.mjs,46,step,decipher.update(sealed.body),AES,256;GCM,
+patientRecords.mjs,50,call,new CryptographyClient(inboxKey,RSA,,
+patientRecords.mjs,51,step,crypto.encrypt({,RSA,OAEP;SHA-1,RSA-OAEP uses SHA-1 by its standard
+patientRecords.mjs,52,outside,"algorithm: ""RSA-OAEP""",,,argument of the call above
+patientRecords.mjs,59,call,new CryptographyClient(signingKey,ECC,P-256,seen from its use in the next line
+patientRecords.mjs,60,step,"crypto.signData(""ES256""",ECC,P-256;SHA-256,
+ticketSigning.js,6,outside,'RSA_SIGN_PKCS1_2048_SHA256',,,"constant, the call has the answer"
+ticketSigning.js,11,outside,new KeyManagementServiceClient(),,,only makes the client
+ticketSigning.js,12,trap,client.keyRingPath(,,,puts a path together
+ticketSigning.js,15,call,const [key] = await client.createCryptoKey({,RSA,2048;PKCS1;SHA-256,
+ticketSigning.js,21,outside,algorithm: TICKET_ALGORITHM,,,argument of the call above
+ticketSigning.js,31,setting,algorithm: 'HMAC_SHA256',HMAC,SHA-256,settings object that the next line passes to the call
+ticketSigning.js,32,call,client.createCryptoKey({ parent: ring,HMAC,SHA-256,
+ticketSigning.js,37,call,crypto.createHash('sha256'),SHA-2,SHA-256,
+ticketSigning.js,38,call,client.asymmetricSign(,RSA,PKCS1;SHA-256,ticket keys are RSA in this file
+ticketSigning.js,43,call,client.getPublicKey(,RSA,,ticket keys are RSA in this file
+ticketSigning.js,44,outside,publicKey.algorithm !== TICKET_ALGORITHM,,,"comparison with a constant, line names no method"
+ticketSigning.js,47,call,crypto.verify('sha256',RSA,PKCS1;SHA-256,checked in this process with the public key
+ticketSigning.js,52,call,client.macSign(,HMAC,SHA-256,
+ticketSigning.js,58,call,client.macVerify(,HMAC,SHA-256,
+ticketSigning.js,63,trap,client.listCryptoKeys(,,,

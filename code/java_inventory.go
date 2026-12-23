@@ -19,7 +19,10 @@ var javaNamed = map[string]sourceRule{
 	"javax.crypto.Mac":                          chosen("mac"),
 	"javax.crypto.KeyGenerator":                 chosen("key_generation"),
 	"javax.crypto.SecretKeyFactory":             chosen("key_derivation"),
+	javaCertificates:                            byKey(engine.KeyLoading),
 }
+
+const javaCertificates = "java.security.cert.CertificateFactory"
 
 // javaMade are the classes that are made with new, by their whole name. An
 // empty rule is read from the arguments.
@@ -115,6 +118,7 @@ var javaMade = func() map[string]sourceRule {
 	add("pqc.crypto.ntruprime", "SNTRUPrimeKeyPairGenerator SNTRUPrimeKEMGenerator SNTRUPrimeKEMExtractor", prime)
 
 	add("operator.jcajce", "JcaContentSignerBuilder", sourceRule{})
+	addJavaLibraries(made)
 	return made
 }()
 
@@ -135,13 +139,24 @@ var javaPlaces, javaShort = func() (places, short map[string]bool) {
 		keep(class)
 		wantedCalls["java"][class[1+strings.LastIndexByte(class, '.'):]] = true
 	}
+	for call := range javaStatic { // Jwts.SIG.ES256.keyPair is a call on the class Jwts.
+		class, name := call[:strings.LastIndexByte(call, '.')], call[1+strings.LastIndexByte(call, '.'):]
+		wantedCalls["java"][name] = true
+		class, _, _ = strings.Cut(class, ".SIG.")
+		class, _, _ = strings.Cut(class, ".KEY.")
+		keep(class)
+		javaStaticClasses[class] = true
+	}
 	return places, short
 }()
+
+// javaStaticClasses are the classes of javaStatic.
+var javaStaticClasses = map[string]bool{}
 
 func javaLibrary(path string) bool {
 	_, named := javaNamed[path]
 	_, made := javaMade[path]
-	return named || made || javaClasses[path] || javaPlaces[path]
+	return named || made || javaClasses[path] || javaPlaces[path] || javaStaticClasses[path]
 }
 
 // javaKnown says if a call has a rule here: X.getInstance, new X or, in later
@@ -152,15 +167,25 @@ func javaKnown(path string) bool {
 		return named || javaClasses[owner]
 	}
 	_, made := javaMade[strings.TrimSuffix(path, ".newInstance")]
-	return made
+	_, static := javaStatic[path]
+	return made || static
 }
 
 // javaCall is what a call shows. What counts comes first, and then what is
 // there for the list.
 func (s *boundSource) javaCall(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
+	if rule, known := javaStatic[path]; known {
+		if rule.reason == "" {
+			return s.javaLibraryObject(path, call) // Its method is in an argument.
+		}
+		return []sourceRule{rule}
+	}
 	owner, named := strings.CutSuffix(path, ".getInstance")
 	if !named {
 		return s.javaObject(strings.TrimSuffix(path, ".newInstance"), call)
+	}
+	if owner == javaCertificates {
+		return []sourceRule{javaNamed[owner]} // Its name is the format, "X.509".
 	}
 	if rules := s.javaRules(path, arguments); len(rules) != 0 || len(arguments) == 0 {
 		return rules
@@ -198,6 +223,9 @@ func (s *boundSource) javaObject(class string, call sourceCall) []sourceRule {
 	rule := javaMade[class]
 	if rule.reason != "" {
 		return []sourceRule{rule}
+	}
+	if !strings.HasPrefix(class, "java") && !strings.HasPrefix(class, "org.bouncycastle.") {
+		return s.javaLibraryObject(class, call)
 	}
 	arguments := s.callArguments(call.arguments, true)
 	if len(arguments) == 0 {

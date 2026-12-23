@@ -1,0 +1,257 @@
+file,line,kind,method,result,reported
+csharp/ExportSigner.cs,33,setting,ECC P-521,right,ECC 521 P-521
+csharp/ExportSigner.cs,34,call,ECC P-521,missed,
+csharp/ExportSigner.cs,44,call,,right,?
+csharp/ExportSigner.cs,56,name,ECC P-521,right,ECC 521 P-521
+csharp/ExportSigner.cs,58,name,ECC P-521,missed,
+csharp/ExportSigner.cs,61,call,ECC SHA-512,right,ECC
+csharp/ExportSigner.cs,74,setting,ECC SHA-512,right,ECC
+csharp/ExportSigner.cs,77,call,ECC SHA-512,missed,
+csharp/ExportSigner.cs,82,call,ECC P-256,right,ECC 256 P-256
+csharp/PartnerInbox.cs,29,setting,ML-KEM 768,right,ML-KEM 768
+csharp/PartnerInbox.cs,31,call,ML-KEM 768,missed,
+csharp/PartnerInbox.cs,35,call,ECC P-384;SHA-384,right,ECC 384 P-384
+csharp/PartnerInbox.cs,52,call,ML-KEM,place,?
+csharp/PartnerInbox.cs,62,call,ML-KEM,right,ML-KEM
+csharp/PartnerInbox.cs,68,call,HKDF SHA-256,right,HKDF
+csharp/PartnerInbox.cs,71,call,AES 256;GCM,right,AES gcm
+csharp/PartnerInbox.cs,72,step,AES 256;GCM,right,AES gcm
+csharp/PartnerInbox.cs,78,call,SHA-2 SHA-384,right,SHA-384
+csharp/PartnerInbox.cs,79,call,ECC SHA-384,place,?
+csharp/TenantKeys.cs,14,name,RSA,right,RSA
+csharp/TenantKeys.cs,14,name,ECC,right,ECC
+csharp/TenantKeys.cs,29,call,RSA 2048,right,RSA 2048
+csharp/TenantKeys.cs,34,step,RSA 2048,missed,
+csharp/TenantKeys.cs,41,call,ECC P-256,right,ECC
+csharp/TenantKeys.cs,42,call,ECC secp256k1,right,ECC 256 secp256k1
+csharp/TenantKeys.cs,43,call,AES 256,right,AES 256
+csharp/TenantKeys.cs,51,call,RSA,place,?
+csharp/TenantKeys.cs,57,call,RSA,missed,
+csharp/TenantKeys.cs,58,step,RSA OAEP;SHA-256,right,RSA
+csharp/TenantKeys.cs,64,call,ECC P-256,missed,
+csharp/TenantKeys.cs,65,call,SHA-2 SHA-256,right,SHA-256
+csharp/TenantKeys.cs,66,step,ECC P-256;SHA-256,right,ECC 256 P-256
+csharp/TenantKeys.cs,72,call,RSA,place,?
+go/label_keys_test.go,28,name,RSA 4096;PKCS1;SHA-256,right,RSA 4096
+go/label_keys_test.go,29,name,ECC P-256;SHA-256,right,ECC 256 P-256
+go/label_keys_test.go,55,call,ECC P-256;SHA-256,right,ECC 256 P-256
+go/label_keys_test.go,70,call,SHA-2 SHA-256,right,SHA-256
+go/label_keys_test.go,71,call,ECC P-256;SHA-256,place,?
+go/label_keys_test.go,78,call,ECC P-256,place,?
+go/label_keys_test.go,83,call,ECC P-256,place,?
+go/label_keys_test.go,87,call,ECC P-256;SHA-256,right,ECC
+go/pricing_keys.go,25,setting,ECC P-384,right,ECC 384 P-384
+go/pricing_keys.go,27,setting,HMAC 256,right,HMAC-SHA-256
+go/pricing_keys.go,29,setting,AES 256;GCM,right,AES 256 gcm
+go/pricing_keys.go,40,call,,right,?
+go/pricing_keys.go,51,call,ECC SHA-384,right,ECC
+go/pricing_keys.go,55,step,ECC SHA-384,missed,
+go/pricing_keys.go,61,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
+go/pricing_keys.go,72,call,AES 256,right,AES 256
+go/pricing_keys.go,79,call,AES 256,right,AES
+go/pricing_keys.go,83,step,AES 256;GCM,right,AES gcm
+go/pricing_keys.go,89,step,AES 256;GCM,right,AES gcm
+go/vault_keys.go,45,call,,right,?
+go/vault_keys.go,49,step,,missed,
+go/vault_keys.go,54,call,ECC secp256k1,right,ECC 256 secp256k1
+go/vault_keys.go,65,call,ECC secp256k1;SHA-256,right,ECC 256 secp256k1
+go/vault_keys.go,73,call,RSA OAEP;SHA-256,right,RSA
+go/vault_keys.go,74,step,RSA OAEP;SHA-256,missed,
+java/ClaimArchive.java,33,call,AES 256;GCM,right,AES 256 gcm
+java/ClaimArchive.java,37,call,ML-DSA 87,right,ML-DSA 87
+java/ClaimArchive.java,42,step,ML-DSA 87,missed,
+java/ClaimArchive.java,48,call,AES 256,right,AES 256
+java/ClaimArchive.java,53,step,AES 256,missed,
+java/ClaimArchive.java,57,call,AES GCM,right,AES gcm
+java/ClaimArchive.java,58,step,AES 256;GCM,right,AES gcm
+java/ClaimArchive.java,59,step,AES 256;GCM,right,AES gcm
+java/ClaimArchive.java,66,call,AES 256;GCM,right,AES 256 gcm
+java/ClaimArchive.java,70,step,AES 256;GCM,missed,
+java/ClaimArchive.java,74,call,ML-DSA SHAKE-256,right,ML-DSA
+java/ClaimArchive.java,80,call,AES,right,AES
+java/InvoiceKeyRing.java,24,name,ECC P-384;SHA-384,right,ECC 384 P-384
+java/InvoiceKeyRing.java,25,name,RSA 4096;PSS;SHA-512,right,RSA 4096
+java/InvoiceKeyRing.java,26,name,ML-DSA 65,right,ML-DSA 65
+java/InvoiceKeyRing.java,48,call,,right,?
+java/InvoiceKeyRing.java,53,setting,RSA 3072;OAEP;SHA-256,right,RSA 3072
+java/InvoiceKeyRing.java,60,call,RSA 3072;OAEP;SHA-256,missed,
+java/InvoiceKeyRing.java,64,call,SHA-2 SHA-384,right,SHA-384
+java/InvoiceKeyRing.java,66,call,SHA-384,right,?
+java/InvoiceKeyRing.java,71,call,RSA OAEP,right,RSA
+java/InvoiceKeyRing.java,75,call,AES 256;GCM,right,AES 256 gcm
+java/PayrollVault.java,34,call,RSA 4096,right,RSA 4096
+java/PayrollVault.java,37,step,RSA 4096,missed,
+java/PayrollVault.java,41,call,ECC P-521,right,ECC 521 P-521
+java/PayrollVault.java,45,call,RSA,right,RSA
+java/PayrollVault.java,49,step,RSA PSS;SHA-256,right,RSA
+java/PayrollVault.java,54,step,ECC P-521;SHA-512,right,ECC 521 P-521
+java/PayrollVault.java,59,step,RSA OAEP;SHA-256,right,RSA
+java/PayrollVault.java,65,call,,right,?
+java/PayrollVault.java,66,name,RSA,right,RSA
+java/PayrollVault.java,67,name,RSA 3072,missed,
+java/PayrollVault.java,73,call,,right,?
+java/PayrollVault.java,74,call,,missed,
+javascript/checkoutKeys.ts,17,setting,ECC P-256,right,ECC 256 P-256
+javascript/checkoutKeys.ts,19,setting,RSA 2048,right,RSA 2048
+javascript/checkoutKeys.ts,21,setting,ML-DSA 65,right,ML-DSA 65
+javascript/checkoutKeys.ts,26,setting,ECC SHA-256,right,ECC
+javascript/checkoutKeys.ts,27,setting,RSA PKCS1;SHA-256,right,RSA
+javascript/checkoutKeys.ts,28,setting,ML-DSA SHAKE-256,right,ML-DSA
+javascript/checkoutKeys.ts,40,call,,right,?
+javascript/checkoutKeys.ts,52,call,ECC SHA-256,place,?
+javascript/checkoutKeys.ts,58,step,ECC SHA-256,missed,
+javascript/checkoutKeys.ts,63,call,ML-DSA SHAKE-256,right,ML-DSA
+javascript/checkoutKeys.ts,68,call,,right,?
+javascript/checkoutKeys.ts,79,call,,right,?
+javascript/patientRecords.mjs,9,call,RSA 3072,right,RSA 3072
+javascript/patientRecords.mjs,14,call,ECC P-256,right,ECC 256 P-256
+javascript/patientRecords.mjs,15,call,RSA,right,RSA
+javascript/patientRecords.mjs,29,call,RSA,place,?
+javascript/patientRecords.mjs,30,call,RSA,missed,
+javascript/patientRecords.mjs,34,call,AES 256;GCM,right,AES gcm
+javascript/patientRecords.mjs,35,step,AES 256;GCM,right,AES gcm
+javascript/patientRecords.mjs,37,step,RSA OAEP;SHA-256,right,RSA
+javascript/patientRecords.mjs,42,call,RSA,missed,
+javascript/patientRecords.mjs,43,step,RSA OAEP;SHA-256,right,RSA
+javascript/patientRecords.mjs,44,call,AES 256;GCM,right,AES gcm
+javascript/patientRecords.mjs,46,step,AES 256;GCM,right,AES gcm
+javascript/patientRecords.mjs,50,call,RSA,missed,
+javascript/patientRecords.mjs,51,step,RSA OAEP;SHA-1,right,RSA
+javascript/patientRecords.mjs,59,call,ECC P-256,missed,
+javascript/patientRecords.mjs,60,step,ECC P-256;SHA-256,right,ECC 256 P-256
+javascript/ticketSigning.js,15,call,RSA 2048;PKCS1;SHA-256,right,RSA 2048
+javascript/ticketSigning.js,31,setting,HMAC SHA-256,right,HMAC-SHA-256
+javascript/ticketSigning.js,32,call,HMAC SHA-256,missed,
+javascript/ticketSigning.js,37,call,SHA-2 SHA-256,right,SHA-256
+javascript/ticketSigning.js,38,call,RSA PKCS1;SHA-256,place,?
+javascript/ticketSigning.js,43,call,RSA,place,?
+javascript/ticketSigning.js,47,call,RSA PKCS1;SHA-256,place,?
+javascript/ticketSigning.js,52,call,HMAC SHA-256,right,HMAC HMAC
+javascript/ticketSigning.js,58,call,HMAC SHA-256,right,HMAC HMAC
+mixed/PartnerKeyManager.java,34,call,,right,?
+mixed/PartnerKeyManager.java,38,step,,missed,
+mixed/PartnerKeyManager.java,45,setting,RSA 4096,right,RSA 4096
+mixed/PartnerKeyManager.java,46,setting,ECC P-384,right,ECC 384 P-384
+mixed/PartnerKeyManager.java,54,setting,RSA PKCS1;SHA-512,right,RSA
+mixed/PartnerKeyManager.java,55,call,RSA PKCS1;SHA-512,missed,
+mixed/PartnerKeyManager.java,59,call,RSA PKCS1;SHA-512,right,RSA
+mixed/PartnerKeyManager.java,65,call,,right,?
+mixed/PartnerKeyManager.java,69,call,AES 256;GCM,right,AES 256 gcm
+mixed/PartnerKeyManager.java,70,step,AES 256;GCM,missed,
+mixed/keys-stack.ts,18,call,AES 256;GCM,right,AES 256 gcm
+mixed/keys-stack.ts,24,call,RSA 2048,right,RSA 2048
+mixed/keys-stack.ts,32,call,HMAC 512,right,HMAC-SHA-512
+mixed/keys-stack.ts,39,setting,ML-DSA 87,right,ML-DSA 87
+mixed/keys-stack.ts,39,setting,ECC P-384,right,ECC 384 P-384
+mixed/keys-stack.ts,40,call,,right,?
+mixed/keys-stack.ts,45,call,ECC secp256k1,right,ECC 256 secp256k1
+mixed/label_printer.cpp,25,setting,ECC P-256,right,ECC 256 P-256
+mixed/label_printer.cpp,26,call,ECC P-256,missed,
+mixed/label_printer.cpp,34,call,ECC SHA-256,right,ECC
+mixed/label_printer.cpp,39,step,ECC SHA-256,missed,
+mixed/label_printer.cpp,48,setting,HMAC SHA-256,right,HMAC HMAC-SHA-256
+mixed/label_printer.cpp,49,call,HMAC SHA-256,missed,
+mixed/label_printer.cpp,57,call,AES 256,missed,
+mixed/legacy-lockers.js,13,call,AES 256;GCM,right,AES 256 gcm
+mixed/legacy-lockers.js,18,setting,RSA 4096,right,RSA 4096
+mixed/legacy-lockers.js,21,call,RSA 4096,missed,
+mixed/legacy-lockers.js,28,call,AES 256;GCM,right,AES 256 gcm
+mixed/legacy-lockers.js,38,call,AES 256;GCM,place,?
+mixed/legacy-lockers.js,45,call,RSA OAEP;SHA-1,right,RSA
+mixed/legacy-lockers.js,54,call,RSA,place,?
+mixed/legacy-lockers.js,55,name,RSA 4096,right,RSA 4096
+mixed/legacy-lockers.js,56,name,RSA 4096,missed,
+php/SessionMac.php,24,call,HMAC 384,right,HMAC-SHA-384
+php/SessionMac.php,29,call,AES 256;GCM,right,AES 256 gcm
+php/SessionMac.php,37,call,HMAC SHA-384,right,HMAC HMAC-SHA-384
+php/SessionMac.php,49,call,HMAC SHA-384,right,HMAC HMAC-SHA-384
+php/SessionMac.php,64,call,AES 256,right,AES 256
+php/SessionMac.php,66,call,AES 256;GCM,right,AES 256 gcm
+php/SessionMac.php,73,call,AES 256;GCM,right,AES 256 gcm
+php/SessionMac.php,75,call,AES 256;GCM,right,AES 256 gcm
+php/SupplierKeysTest.php,16,name,RSA 3072,right,RSA 3072
+php/SupplierKeysTest.php,17,name,ECC P-256,right,ECC 256 P-256
+php/SupplierKeysTest.php,36,name,RSA 3072,missed,
+php/SupplierKeysTest.php,43,name,RSA 3072,missed,
+php/SupplierKeysTest.php,55,name,RSA PSS;SHA-256,right,RSA
+php/SupplierKeysTest.php,62,call,RSA 2048,right,RSA 2048
+php/SupplierKeysTest.php,64,call,RSA 2048;OAEP;SHA-256,right,RSA
+php/SupplierKeysTest.php,69,call,RSA 2048;OAEP;SHA-256,right,RSA
+php/WarrantySeals.php,28,setting,ML-DSA 65,right,ML-DSA 65
+php/WarrantySeals.php,36,setting,ECC P-256;SHA-256,right,ECC 256 P-256
+php/WarrantySeals.php,46,call,,right,?
+php/WarrantySeals.php,51,step,,missed,
+php/WarrantySeals.php,56,call,SHA-2 SHA-256,right,SHA-256
+php/WarrantySeals.php,57,call,ECC SHA-256,place,?
+php/WarrantySeals.php,59,step,ECC SHA-256,missed,
+php/WarrantySeals.php,64,call,ECC,place,?
+php/WarrantySeals.php,65,name,ECC P-256;SHA-256,right,ECC 256 P-256
+php/WarrantySeals.php,69,call,ECC P-256;SHA-256,place,?
+php/WarrantySeals.php,74,call,AES 256;GCM,right,AES 256 gcm
+php/WarrantySeals.php,76,step,AES 256;GCM,missed,
+python/aws_document_signing.py,11,name,RSA 3072;4096,right,RSA 3072
+python/aws_document_signing.py,20,call,RSA 3072,right,RSA 3072
+python/aws_document_signing.py,31,name,RSA 3072,missed,
+python/aws_document_signing.py,40,call,SHA-2 SHA-256,right,SHA-256
+python/aws_document_signing.py,41,call,RSA PSS;SHA-256,right,RSA
+python/aws_document_signing.py,51,call,RSA PSS;SHA-256,right,RSA
+python/aws_document_signing.py,53,call,SHA-2 SHA-256,right,SHA-256
+python/aws_document_signing.py,63,call,RSA,place,?
+python/azure_backup_vault.py,23,call,RSA,right,RSA
+python/azure_backup_vault.py,24,call,RSA 4096,right,RSA 4096
+python/azure_backup_vault.py,25,call,ECC P-384,right,ECC 384 P-384
+python/azure_backup_vault.py,26,call,ECC P-256,right,ECC 256 P-256
+python/azure_backup_vault.py,29,call,AES 256;GCM,right,AES gcm
+python/azure_backup_vault.py,31,call,AES 256;GCM,right,AES gcm
+python/azure_backup_vault.py,33,call,RSA,place,?
+python/azure_backup_vault.py,34,call,RSA,missed,
+python/azure_backup_vault.py,35,step,RSA OAEP;SHA-256,right,RSA
+python/azure_backup_vault.py,44,call,RSA,missed,
+python/azure_backup_vault.py,45,step,RSA OAEP;SHA-256,right,RSA
+python/azure_backup_vault.py,46,call,AES GCM,right,AES gcm
+python/azure_backup_vault.py,49,call,ECC P-384,place,?
+python/azure_backup_vault.py,50,call,ECC P-384,missed,
+python/azure_backup_vault.py,51,step,ECC P-384;SHA-384,right,ECC 384 P-384
+python/azure_backup_vault.py,59,call,,right,?
+python/gcp_keyring_admin.py,13,setting,ECC P-256;SHA-256,right,ECC 256 P-256
+python/gcp_keyring_admin.py,14,setting,RSA 3072;PSS;SHA-256,right,RSA 3072
+python/gcp_keyring_admin.py,15,setting,ML-DSA 65,right,ML-DSA 65
+python/gcp_keyring_admin.py,22,call,,right,?
+python/gcp_keyring_admin.py,36,setting,AES 256;GCM,right,AES 256 gcm
+python/gcp_keyring_admin.py,39,call,AES 256;GCM,missed,
+python/gcp_keyring_admin.py,43,call,AES 256;GCM,right,AES 256 gcm
+python/gcp_keyring_admin.py,48,call,AES 256;GCM,right,AES 256 gcm
+python/gcp_keyring_admin.py,52,call,SHA-2 SHA-256,right,SHA-256
+python/gcp_keyring_admin.py,53,call,SHA-256,right,?
+python/gcp_keyring_admin.py,61,setting,RSA 4096;PSS;SHA-256,right,RSA 4096
+python/gcp_keyring_admin.py,64,call,RSA 4096;PSS;SHA-256,place,?
+rust/carrier_exchange.rs,26,call,ECC P-256,right,ECC 256 P-256
+rust/carrier_exchange.rs,42,setting,ML-DSA 44;87,right,ML-DSA 44; ML-DSA 87
+rust/carrier_exchange.rs,43,call,ML-DSA,place,?
+rust/carrier_exchange.rs,44,step,ML-DSA,missed,
+rust/carrier_exchange.rs,51,call,ECC,right,ECC
+rust/carrier_exchange.rs,60,call,HKDF SHA-256,right,HKDF
+rust/carrier_exchange.rs,61,step,HKDF SHA-256,missed,
+rust/carrier_exchange.rs,69,call,ML-DSA SHAKE-256,right,ML-DSA
+rust/carrier_exchange.rs,81,call,AES 128,right,AES 128
+rust/fleet_vault.rs,26,call,RSA 3072,right,RSA 3072
+rust/fleet_vault.rs,31,step,RSA 3072,missed,
+rust/fleet_vault.rs,34,setting,ECC,right,ECC 384 P-384
+rust/fleet_vault.rs,35,setting,ECC P-384,missed,
+rust/fleet_vault.rs,37,call,ECC P-384,missed,
+rust/fleet_vault.rs,43,call,RSA OAEP;SHA-256,right,RSA
+rust/fleet_vault.rs,50,step,RSA OAEP;SHA-256,missed,
+rust/fleet_vault.rs,57,call,ECC P-384;SHA-384,right,ECC 384 P-384
+rust/fleet_vault.rs,59,call,SHA-2 SHA-384,right,SHA-384
+rust/fleet_vault.rs,63,step,ECC P-384;SHA-384,missed,
+rust/fleet_vault.rs,70,call,ECC P-384;SHA-384,right,ECC 384 P-384
+rust/fleet_vault.rs,77,step,ECC P-384;SHA-384,missed,
+rust/manifest_keys.rs,14,name,ML-DSA 65,right,ML-DSA 65
+rust/manifest_keys.rs,14,name,SLH-DSA SHA2-128s,right,SLH-DSA SHA2-128s
+rust/manifest_keys.rs,30,call,,right,?
+rust/manifest_keys.rs,31,step,,missed,
+rust/manifest_keys.rs,41,setting,ECC secp256k1;SHA-256,right,ECC 256 secp256k1
+rust/manifest_keys.rs,49,setting,RSA 4096;OAEP;SHA-256,right,RSA 4096
+rust/manifest_keys.rs,56,call,SHA-2 SHA-256,right,SHA-256
+rust/manifest_keys.rs,59,call,ECC SHA-256,place,?
+rust/manifest_keys.rs,69,call,RSA OAEP,right,RSA

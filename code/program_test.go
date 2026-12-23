@@ -183,7 +183,7 @@ func TestDotnetProgram(t *testing.T) {
 func TestProgramInC(t *testing.T) {
 	for _, name := range []string{"c-program.elf", "c-program.macho"} {
 		has(t, programRun(t, map[string][]byte{"tool": compiled(t, name)}, nil),
-			"tool:0 INFERRED RSA key_generation", "tool:0 INFERRED MD5 unknown", "tool:0 INFERRED ECC unknown", "tool:0 INVENTORY AES encryption", "tool:0 CONFIGURED openssl3 dependency_inventory")
+			"tool:0 INFERRED RSA key_generation", "tool:0 INFERRED MD5 unknown", "tool:0 INFERRED ECC unknown", "tool:0 INVENTORY AES 256 encryption", "tool:0 CONFIGURED openssl3 dependency_inventory")
 	}
 }
 

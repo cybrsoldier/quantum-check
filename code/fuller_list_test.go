@@ -41,7 +41,7 @@ func TestScriptsFullerList(t *testing.T) {
 		{"bcrypt and crypto-js", "const bcrypt = require('bcryptjs');\nconst CryptoJS = require('crypto-js');\nbcrypt.hash(p, 12);\nCryptoJS.AES.encrypt(m, k);\nCryptoJS.HmacSHA1(m, k);\n",
 			[]string{"5 SHA-1 mac at_risk", "3 bcrypt key_derivation unknown", "4 AES encryption unknown"}},
 		{"node-forge and node-rsa", "const forge = require('node-forge');\nconst NodeRSA = require('node-rsa');\nforge.pki.rsa.generateKeyPair(2048);\nnew NodeRSA(pem);\nforge.md.sha256.create();\n",
-			[]string{"3 RSA key_generation at_risk", "4 RSA unknown at_risk", "5 SHA-256 hash unknown"}},
+			[]string{"3 RSA 2048 key_generation at_risk", "4 RSA unknown at_risk", "5 SHA-256 hash unknown"}},
 		{"a part of a module", "const slow = require('bcrypt-pbkdf').pbkdf;\nslow(p, 1, s, 1, k, 1, 9);\n", []string{"2 bcrypt key_derivation unknown"}},
 		{"other packages", "import { p256 } from './curves.js';\nimport { hash } from 'object-hash';\nimport { sha256 } from '@company/hashes';\np256.sign(m, k); hash(x); sha256(y);\n", nil},
 		{"imported and not used", "import { sha256 } from '@noble/hashes/sha2.js';\nconst nacl = require('tweetnacl');\n", nil},

@@ -1,0 +1,145 @@
+  Macs.cs:5 CMAC, mac
+  Macs.cs:6 CMAC, mac
+  Macs.cs:7 Poly1305, mac
+  Macs.cs:8, mac
+  Macs.cs:9 HMAC-SHA-256, mac
++ Macs.cs:10 SHA-1, mac
+  Macs.cs:11, mac
+  Macs.cs:12 SHA-256, hash
++ Macs.cs:13 MD5, unknown
++ Macs.cs:14 DES, unknown
+  Macs.cs:15 AES, encryption
+  Macs.cs:16, encryption
+  Macs.cs:17 HMAC, mac
++ Macs.cs:18 ECC ed448, signature
+  Passwords.java:15 PBKDF2, key_derivation
++ Passwords.java:16 MD5, unknown
+  Passwords.java:17 SHA-256, hash
+  Passwords.java:18, hash
++ Passwords.java:19 MD4, unknown
++ Passwords.java:20 SHA-1, unknown
+  Passwords.java:21 SHA-256, hash
++ Passwords.java:22 MD5, unknown
++ Passwords.java:23 SHA-1, unknown
+  Passwords.java:24, hash
++ Passwords.java:25 MD5, mac
+  Passwords.java:26 HMAC-SHA-256, mac
++ Passwords.java:27 ECC ed448, signature
++ Passwords.java:28 DSA, signature
++ Passwords.java:29 ECC, key_generation
++ Passwords.java:30 RSA, key_generation
+  Passwords.java:31 HMAC-SHA-256, key_generation
+  commoncrypto.c:3 AES (256), encryption
+  commoncrypto.c:4 AES (256), encryption
+  commoncrypto.c:5 AES, encryption
++ commoncrypto.c:6 3DES, unknown
++ files.ts:3 MD5, unknown
+  files.ts:3 SHA-256, hash
++ gcrypt.c:5 SHA-1, mac
+  gcrypt.c:6 HMAC-SHA-256, mac
+  gcrypt.c:7 HMAC-SHA-256, mac
+  gcrypt.c:8 ChaCha20-Poly1305, encryption
+  gcrypt.c:9 AES (256), key_wrap
+  gcrypt.c:10 AES GCM-SIV (256), encryption
+  gcrypt.c:11 AES cbc (256), encryption
++ gcrypt.c:12 MD4, unknown
+  gcrypt.c:13, key_generation
++ gcrypt.c:14 RSA oaep (3072), key_generation
++ gcrypt.c:15 RSA (2048), key_generation
+  gcrypt.c:16 CMAC, mac
+  gcrypt.c:17 GMAC, mac
+  gcrypt.c:18 UMAC, mac
+  gcrypt.c:19 HMAC-SHA-256, mac
+  gcrypt.c:20 AES GCM-SIV (128), encryption
+  gcrypt.c:21 AES XTS (256), encryption
+  gcrypt.c:22 BLAKE3, hash
+  gcrypt.c:23 BLAKE3, mac
+  gcrypt.c:24 BLAKE3, key_derivation
+  hashes.php:2 PBKDF2, key_derivation
++ hashes.php:3 SHA-1, unknown
+  hashes.php:4 PBKDF2, key_derivation
++ hashes.php:5 MD4, unknown
++ jsencrypt.js:2 RSA, unknown
++ jsencrypt.js:3 RSA (1024), unknown
++ keys.go:10 RSA, key_generation
++ keys.go:11 ML-KEM 768, key_generation
++ keys.go:12 ECC secp256k1 (256), signature
+  openssl.c:4 AES XTS (256), encryption
+  openssl.c:5 AES GCM-SIV (256), encryption
+  openssl.c:6 AES OCB (256), encryption
+  openssl.c:7 AES (256), key_wrap
+  openssl.c:8 AES gcm (256), encryption
+  openssl.c:9 AES cfb (128), encryption
+  openssl.c:10 AES cbc (256), encryption
++ openssl.c:11 SEED cfb, unknown
+  openssl.c:12 AES cbc (256), encryption
+  openssl.c:13 gcm, encryption
+  openssl.c:14 cbc, encryption
+  openssl.c:15 ChaCha20-Poly1305, encryption
++ openssl.c:16 DES, unknown
++ parts.js:3 RSA (2048), key_generation
+  rcgen.rs:6, key_generation
++ rcgen.rs:7 Ed25519, key_generation
++ rcgen.rs:8 ECC P-384 (384), key_generation
++ rcgen.rs:9 ECC, key_generation
+  rcgen.rs:10, key_generation
++ rcgen.rs:11 Ed25519, key_generation
+  rcgen.rs:12 SHA-256, hash
+  rcgen.rs:13, hash
++ rcgen.rs:14 RSA, key_loading
+  rcgen.rs:15 BLAKE3, mac
+  rcgen.rs:16 BLAKE3, key_derivation
+  rcgen.rs:17 BLAKE3, hash
++ rcgen.rs:18 ECC secp256k1 (256), key_generation
++ scripts.ts:6 RSA, key_generation
++ scripts.ts:7 RSA (3072), key_generation
+  scripts.ts:8, key_loading
++ scripts.ts:9 RSA pkcs1v15, signature
++ scripts.ts:10 RSA pkcs1v15, signature
+  scripts.ts:11 HMAC-SHA-256, mac
+~ scripts.ts:12 HMAC-SHA-512, mac
++ scripts.ts:13 Ed25519, key_generation
++ scripts.ts:14 ECC ed448, key_generation
++ scripts.ts:15 ML-DSA 65, key_generation
++ scripts.ts:16 ECC P-256 (256), key_generation
++ scripts.ts:17 ECC P-384 (384), key_generation
++ scripts.ts:18 Ed25519, key_generation
+  scripts.ts:19, key_generation
++ scripts.ts:20 Ed25519, key_generation
+  scripts.ts:21 SSH, key_establishment
++ scripts.ts:22 RSA, key_generation
++ scripts.ts:23 ECC P-256 (256), key_generation
++ scripts.ts:24 SHA-1, unknown
++ scripts.ts:25 RSA pkcs1v15, signature
+  scripts.ts:26, signature
+~ scripts.ts:27 HMAC-SHA-256, mac
++ scripts.ts:28 RSA, signature
++ scripts.ts:29 ECC, signature
++ tokens.py:6 X25519, key_generation
++ tokens.py:7 ECC ed448, key_generation
++ tokens.py:8 RSA (1024), key_generation
++ tokens.py:8 RSA pkcs1v15, signature
++ tokens.py:9 RSA (2048), key_generation
++ tokens.py:10 RSA (3072), key_generation
+  tokens.py:11, key_loading
++ tokens.py:12 MD5, unknown
+  tokens.py:12 bcrypt, key_derivation
+  tokens.py:13 SHA-512, key_derivation
+  tokens.py:13 bcrypt, key_derivation
+  tokens.py:14, key_derivation
+  tokens.py:15, key_derivation
+  tokens.py:16 SHA-512, key_derivation
+  tokens.py:17 HMAC-SHA-256, mac
+~ tokens.py:18 HMAC-SHA-512, mac
++ tokens.py:19 RSA (2048), key_generation
++ tokens.py:20 ECC P-384 (384), key_generation
+  tokens.py:21, key_generation
+  windows.c:5, key_generation
+  windows.c:6, key_generation
++ windows.c:7 3DES, unknown
+  windows.c:8, hash
+  windows.c:9 ChaCha20-Poly1305, encryption
+  windows.c:10 CMAC, mac
++ windows.c:11 RC2, unknown
++ windows.c:12 MD4, unknown
+  windows.c:13 AES XTS, encryption

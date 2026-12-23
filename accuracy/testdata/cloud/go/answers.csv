@@ -1,0 +1,46 @@
+file,line,kind,code,method,detail,note
+label_keys_test.go,21,trap,func (f *fakeKMS) CreateCryptoKey(,,,"fake for the tests, makes no key"
+label_keys_test.go,23,trap,"return req.GetCryptoKey(), nil",,,reads a field of the request
+label_keys_test.go,28,name,kmspb.CryptoKeyVersion_RSA_SIGN_PKCS1_4096_SHA256,RSA,4096;PKCS1;SHA-256,expected value
+label_keys_test.go,29,name,"""delivery"": kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256",ECC,P-256;SHA-256,expected value
+label_keys_test.go,36,trap,fake.last.GetCryptoKey(),,,reads a field of the request
+label_keys_test.go,49,outside,kms.NewKeyManagementClient(,,,only makes the client
+label_keys_test.go,55,call,client.CreateCryptoKey(,ECC,P-256;SHA-256,
+label_keys_test.go,61,outside,Algorithm: kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256,,,argument of the call above
+label_keys_test.go,70,call,sha256.Sum256(,SHA-2,SHA-256,
+label_keys_test.go,71,call,client.AsymmetricSign(,ECC,P-256;SHA-256,with the key made above
+label_keys_test.go,73,outside,&kmspb.Digest_Sha256{,,,argument of the call above
+label_keys_test.go,78,call,client.GetPublicKey(,ECC,P-256,of the key made above
+label_keys_test.go,82,outside,pem.Decode(,,,encoding
+label_keys_test.go,83,call,x509.ParsePKIXPublicKey(,ECC,P-256,of the key made above
+label_keys_test.go,87,call,ecdsa.VerifyASN1(,ECC,P-256;SHA-256,
+pricing_keys.go,25,setting,types.KeySpecEccNistP384,ECC,P-384,switch that chooses the key type
+pricing_keys.go,27,setting,types.KeySpecHmac256,HMAC,256,switch that chooses the key type
+pricing_keys.go,29,setting,types.KeySpecSymmetricDefault,AES,256;GCM,switch that chooses the key type
+pricing_keys.go,40,call,k.client.CreateKey(,,,"key type comes from the switch, one of three"
+pricing_keys.go,44,trap,&kms.CreateAliasInput{,,,a name for a key
+pricing_keys.go,45,trap,k.client.CreateAlias(,,,a name for a key
+pricing_keys.go,51,call,&kms.SignInput{,ECC,SHA-384,
+pricing_keys.go,53,outside,types.SigningAlgorithmSpecEcdsaSha384,,,argument of the call above
+pricing_keys.go,55,step,"k.client.Sign(ctx, input)",ECC,SHA-384,
+pricing_keys.go,61,call,k.client.GenerateMac(,HMAC,SHA-256,
+pricing_keys.go,62,outside,types.MacAlgorithmSpecHmacSha256,,,argument of the call above
+pricing_keys.go,72,call,k.client.GenerateDataKey(,AES,256,
+pricing_keys.go,74,outside,types.DataKeySpecAes256,,,argument of the call above
+pricing_keys.go,79,call,aes.NewCipher(dataKey.Plaintext),AES,256,
+pricing_keys.go,83,step,cipher.NewGCM(block),AES,256;GCM,
+pricing_keys.go,88,outside,rand.Read(nonce),,,random numbers
+pricing_keys.go,89,step,aead.Seal(,AES,256;GCM,
+vault_keys.go,22,trap,KeySpec string,,,columns of a table index
+vault_keys.go,25,trap,"KeySpec: ""country, city DESC""",,,columns of a table index
+vault_keys.go,37,outside,azkeys.NewClient(,,,only makes the client
+vault_keys.go,45,call,azkeys.KeyType(v.cfg.DefaultKind),,,key type and size from the settings
+vault_keys.go,49,step,"v.client.CreateKey(ctx, ""depot-""+depot",,,key type and size from the settings
+vault_keys.go,54,call,"v.client.CreateKey(ctx, ""container-seals""",ECC,secp256k1,
+vault_keys.go,55,outside,to.Ptr(azkeys.KeyTypeEC),,,argument of the call above
+vault_keys.go,56,outside,to.Ptr(azkeys.CurveNameP256K),,,argument of the call above
+vault_keys.go,65,call,v.client.Sign(,ECC,secp256k1;SHA-256,
+vault_keys.go,66,outside,azkeys.SignatureAlgorithmES256K,,,argument of the call above
+vault_keys.go,73,call,azkeys.EncryptionAlgorithmRSAOAEP256,RSA,OAEP;SHA-256,
+vault_keys.go,74,step,v.client.WrapKey(,RSA,OAEP;SHA-256,
+vault_keys.go,79,trap,v.client.NewListKeyPropertiesPager(,,,

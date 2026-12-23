@@ -268,6 +268,8 @@ func componentFor(observation engine.Observation) (component, bool) {
 		part.Crypto = &cryptoProperties{AssetType: "related-crypto-material", Material: keyMaterial(observation)}
 	case observation.Algorithm == "TLS", observation.Algorithm == "legacy TLS":
 		part.Crypto = &cryptoProperties{AssetType: "protocol", Protocol: &protocolProperties{Type: "tls", Version: observation.ProtocolVersion}}
+	case observation.Algorithm == "SSH":
+		part.Crypto = &cryptoProperties{AssetType: "protocol", Protocol: &protocolProperties{Type: "ssh"}}
 	default:
 		primitive, strength := primitiveOf(observation), strengthOf(observation)
 		part.Crypto = &cryptoProperties{AssetType: "algorithm", OID: oidOf(observation), Algorithm: &algorithmProperties{
