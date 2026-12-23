@@ -6,7 +6,7 @@
 
 **TLS.** Python's `ssl` module uses OpenSSL. With OpenSSL 3.5 or newer it offers `X25519MLKEM768` by itself, also in `requests`, `httpx` and other packages that use `ssl`. These can turn it off, so look for them:
 
-1. `context.set_ecdh_curve(...)`. It allows one curve only. Remove the line. From Python 3.15 on, `context.set_groups("X25519MLKEM768:X25519:P-384:P-256")` takes a list, if you need one.
+1. `context.set_ecdh_curve(...)`. It allows one curve only. Remove the line. From Python 3.15 on, `context.set_groups("X25519MLKEM768/X25519:P-384:P-256")` takes a list, if you need one. The `/` says that the new method is better. With a `:` there, a server can take the old one although both sides know the new one.
 2. `context.maximum_version = ssl.TLSVersion.TLSv1_2` or `ssl.PROTOCOL_TLSv1_2`. The new key exchange needs TLS 1.3.
 
 On Red Hat 9, AlmaLinux 9 and Rocky Linux 9, the crypto policy of the system leaves the new key exchange out, also with OpenSSL 3.5. `update-crypto-policies --show` tells the policy. As root, set the same one with `:PQ` after it, such as `update-crypto-policies --set DEFAULT:PQ`, and restart the computer. This changes every program that follows the policy.

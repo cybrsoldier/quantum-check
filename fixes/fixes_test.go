@@ -14,6 +14,7 @@ import (
 func TestGuides(t *testing.T) {
 	parts := []string{"# ", "**Needs:** ", "## Change", "## Test", "## Undo", "## Sources"}
 	source := regexp.MustCompile(`(?m)^- \[[^\]]+\]\(https://[^)\s]+\)`)
+	address := regexp.MustCompile(`\(https://[^)\s]+\)`) // A name in an address is no promise.
 	for _, name := range Names() {
 		text := Guide(name)
 		if !strings.HasPrefix(text, "# ") || !strings.HasSuffix(text, "\n") || strings.Contains(text, "\r") {
@@ -38,7 +39,7 @@ func TestGuides(t *testing.T) {
 			t.Errorf("%s: give at least two sources and the day they were read", name)
 		}
 		for _, claim := range []string{"quantum safe", "quantum-safe", "quantum proof", "unbreakable", "compliant"} {
-			if strings.Contains(strings.ToLower(text), claim) {
+			if strings.Contains(strings.ToLower(address.ReplaceAllString(text, "")), claim) {
 				t.Errorf("%s promises %q", name, claim)
 			}
 		}
@@ -49,7 +50,7 @@ func TestGuides(t *testing.T) {
 }
 
 func TestNames(t *testing.T) {
-	want := []string{"apache", "csharp", "go", "java", "nginx", "node", "old-ciphers", "old-hashes", "openssh", "p256", "php", "python", "rust", "signatures", "small-keys"}
+	want := []string{"apache", "c", "csharp", "go", "java", "nginx", "node", "old-ciphers", "old-hashes", "openssh", "p256", "php", "python", "rust", "signatures", "small-keys"}
 	if got := Names(); !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
