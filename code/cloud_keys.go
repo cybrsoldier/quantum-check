@@ -71,25 +71,28 @@ type cloudBracket struct {
 	key      string      // The name before = or a colon.
 	keyPlace cloudKind
 	keyed    bool
-	pair     string // The name before a comma, as in spec, ok := specs[kind].
-	also     string // The same one, once there is a value for both.
-	own      bool   // The setting is one of an object, as in request.KeySpec = x.
-	given    bool   // Its values are given to something, as in getenv("SPEC", "RSA_2048").
-	types    bool   // It declares a type or compares, so its names are no values.
-	class    bool   // It is the body of a class in TypeScript.
-	body     bool   // It is a block of code.
-	loose    bool   // It is an object in the settings, such as tags, with names of its own.
-	arrow    bool   // The argument is a function, as in b -> b.keySpec(x).
-	answer   bool   // This statement builds an answer of the service, as in a test.
-	typing   bool   // What comes after the colon is a type.
-	declared bool   // What comes after = is a type, as in type Options = Base & {.
-	gives    bool   // It is a part of the type that a function gives.
-	made     bool   // It has the arguments of a new object.
-	equals   bool   // The sign after the name was =, and no colon.
-	first    int    // How many names there were before it.
-	hit      bool   // The value has a name that is known.
-	some     bool   // The value has something.
-	choices  int    // The question marks that wait for their colon.
+	pair     string      // The name before a comma, as in spec, ok := specs[kind].
+	also     string      // The same one, once there is a value for both.
+	own      bool        // The setting is one of an object, as in request.KeySpec = x.
+	given    bool        // Its values are given to something, as in getenv("SPEC", "RSA_2048").
+	types    bool        // It declares a type or compares, so its names are no values.
+	class    bool        // It is the body of a class in TypeScript.
+	body     bool        // It is a block of code.
+	loose    bool        // It is an object in the settings, such as tags, with names of its own.
+	arrow    bool        // The argument is a function, as in b -> b.keySpec(x).
+	answer   bool        // This statement builds an answer of the service, as in a test.
+	typing   bool        // What comes after the colon is a type.
+	declared bool        // What comes after = is a type, as in type Options = Base & {.
+	gives    bool        // It is a part of the type that a function gives.
+	made     bool        // It has the arguments of a new object.
+	equals   bool        // The sign after the name was =, and no colon.
+	first    int         // How many names there were before it.
+	hit      bool        // The value has a name that is known.
+	some     bool        // The value has something.
+	choices  int         // The question marks that wait for their colon.
+	builder  string      // The b of createKey(b -> b.keySpec(x)).
+	fills    string      // The same in the block of createKey(b -> { b.keySpec(x); }).
+	hidden   *cloudGroup // What this name was outside of the block.
 	argument int
 	service  cloud // The client that this statement began with.
 }
@@ -294,6 +297,11 @@ func (r *cloudReader) read() {
 					r.items[i].used, r.items[i].given = false, false // An arm of a match.
 				}
 			}
+			if inner.fills != "" {
+				if r.names[inner.fills] = inner.hidden; inner.hidden == nil {
+					delete(r.names, inner.fills)
+				}
+			}
 			r.open = r.open[:len(r.open)-1]
 			outer := &r.open[len(r.open)-1]
 			if token.kind == ')' && inner.place != noCloudKind && inner.place == r.placeNow(outer) {
@@ -314,7 +322,7 @@ func (r *cloudReader) read() {
 			if here.pair = ""; several {
 				here.pair = last
 			}
-			if here.arrow = false; token.kind == ',' {
+			if here.arrow, here.builder = false, ""; token.kind == ',' {
 				here.argument++
 			} else {
 				r.declares, r.returns = "", false
@@ -329,6 +337,7 @@ func (r *cloudReader) read() {
 			}
 			if r.language == "java" && previous.kind == '-' {
 				delete(r.names, cloudWord(last)) // createKey(r -> r.keySpec(x)) has an r of its own.
+				here.builder = r.builder(here, token)
 			}
 			here.arrow = here.arrow || token.start > 0 && (r.text[token.start-1] == '-' || r.text[token.start-1] == '=')
 		case ':', '=':
@@ -547,6 +556,11 @@ func (r *cloudReader) enter(token, before, previous sourceToken, last, owner str
 	if token.kind == '{' && !made && r.starts(here, before, previous) {
 		// A block of code has nothing to do with the call that it stands in.
 		next = cloudBracket{kind: token.kind, body: true, class: r.classes, first: len(r.items)}
+		if here.builder != "" { // Only what it does with the b of createKey(b -> { b.keySpec(x); }).
+			here.call.inline = true
+			next.fills, next.hidden = here.builder, r.names[here.builder]
+			r.names[here.builder] = here.call.group
+		}
 		r.classes, r.declares, r.returns = false, "", false
 		r.open = append(r.open, next)
 		return
@@ -684,12 +698,45 @@ func (r *cloudReader) enter(token, before, previous sourceToken, last, owner str
 	r.open = append(r.open, next)
 }
 
+// builder gives the b of createKey(b -> b.keySpec(x)). Only the Java library of
+// AWS has this form, which Kotlin uses as well.
+func (r *cloudReader) builder(here *cloudBracket, arrow sourceToken) string {
+	if here.call == nil || here.kind != '(' || here.group != here.call.group || here.call.service != aws {
+		return ""
+	}
+	text := bytes.TrimRight(r.text[:arrow.start-1], " \t\r\n")
+	typed := len(text) != 0 && text[len(text)-1] == ')' // (CreateKeyRequest.Builder b) ->
+	if typed {
+		text = text[:len(text)-1]
+	}
+	start, name := nameBefore(text, len(text))
+	text = bytes.TrimRight(text[:start], " \t\r\n")
+	if typed && len(name) == 0 {
+		return "it" // Kotlin has no name in createKey { it.keySpec(x) }.
+	}
+	if len(name) == 0 || len(name) > longestCloudName || typed && bytes.HasSuffix(text, []byte(",")) {
+		return ""
+	}
+	return cloudWord(string(name))
+}
+
+// handsOn notes that the builder is given to a function, which can set
+// anything: createKey(b -> configure(b)).
+func (r *cloudReader) handsOn(text string) {
+	for at := len(r.open) - 1; at >= 0; at-- {
+		if of := &r.open[at]; of.builder != "" {
+			of.call.group.open = of.call.group.open || of.builder == cloudWord(text)
+			return
+		}
+	}
+}
+
 // starts says if a brace opens a block of code, as in (error, data) => { and
 // function (error, data) {.
 func (r *cloudReader) starts(here *cloudBracket, before, previous sourceToken) bool {
 	switch {
 	case previous.kind == ')',
-		previous.kind == '>' && previous.start > 0 && r.text[previous.start-1] == '=',
+		previous.kind == '>' && previous.start > 0 && (r.text[previous.start-1] == '=' || r.text[previous.start-1] == '-'), // Java has b -> {.
 		previous.kind == '|' && r.language == "rust",
 		previous.kind == wordToken && r.language == "go" && before.kind == ')': // func() error {
 		return true
@@ -1288,6 +1335,9 @@ func (r *cloudReader) variable(here *cloudBracket, token sourceToken, text, owne
 	}
 	if of == nil && here.keyed && here.keyPlace == noCloudKind && here.kind != 0 && r.names[cloudWord(text)] != nil {
 		of = r.settings(here) // {purpose: x, version_template: template}
+	}
+	if here.call == nil && here.kind == '(' && next.kind != '.' {
+		r.handsOn(text)
 	}
 	if of == nil {
 		return
