@@ -107,7 +107,7 @@ var csharpClasses = []csharpClass{
 var csharpCalls, csharpJudged, csharpTypes, csharpSpaces = func() (calls map[string]sourceRule, judged, types, spaces map[string]bool) {
 	calls, judged, types, spaces = map[string]sourceRule{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	wanted := map[string]bool{}
-	classes := slices.Concat(csharpClasses, bouncyInventory)
+	classes := slices.Concat(csharpClasses, bouncyInventory, csharpLibraries)
 	for _, group := range csharpInventory {
 		for _, name := range strings.Fields(group.names) {
 			classes = append(classes, csharpClass{dotnet, name, group.members, group.rule})
@@ -265,6 +265,14 @@ func (r sourceRule) loaded() sourceRule {
 func (s *boundSource) csharpNamed(path string, first sourceArgument, arguments []sourceArgument) []sourceRule {
 	parts := strings.Split(path, ".")
 	class, method := parts[len(parts)-2], parts[len(parts)-1]
+	switch class {
+	case "HashAlgorithm", "DigestUtilities", "CryptographicOperations", "IncrementalHash":
+		return csharpHash(first, strings.HasPrefix(method, "Hmac") || method == "CreateHMAC")
+	case "MacUtilities":
+		return csharpMAC(first)
+	case "SymmetricAlgorithm":
+		return csharpCipher(first)
+	}
 	if strings.HasPrefix(path, bouncyCastle+".") {
 		java := map[string]string{
 			"GetKeyPairGenerator": "java.security.KeyPairGenerator", "GetSigner": "java.security.Signature",
@@ -273,16 +281,6 @@ func (s *boundSource) csharpNamed(path string, first sourceArgument, arguments [
 		return s.javaRules(java+".getInstance", arguments)
 	}
 	named := first.plain && first.dotted
-	if class == "IncrementalHash" {
-		algorithm := map[string]string{"MD5": "MD5", "SHA1": "SHA-1"}[first.text]
-		switch {
-		case !named || algorithm == "":
-			return nil
-		case method == "CreateHMAC":
-			return []sourceRule{atRisk(algorithm, "", "mac", jsLegacyHash)}
-		}
-		return []sourceRule{hashRule(algorithm)}
-	}
 	general := map[string]string{"MLKem": "ML-KEM", "MLDsa": "ML-DSA", "SlhDsa": "SLH-DSA", "CompositeMLDsa": "ML-DSA"}[class]
 	if named && !strings.Contains(csharpFormats, " "+method) {
 		if rule, known := postQuantumMethod(csharpMethodName(class, first.text)); known {

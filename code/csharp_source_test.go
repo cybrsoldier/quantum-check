@@ -39,7 +39,7 @@ func TestCSharpImportedLibraries(t *testing.T) {
 		{"hashes stay unknown", using + "class A { object a = MD5.Create(); object b = SHA1.HashData(data); object c = new SHA1Managed(); }\n",
 			[]string{"2 MD5 unknown unknown", "2 SHA-1 unknown unknown", "2 SHA-1 unknown unknown"}},
 		{"old hashes in a MAC", using + "class A {\n object a = new HMACSHA1(key);\n object b = HMACMD5.HashData(key, data);\n object c = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA1, key);\n object d = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);\n object e = IncrementalHash.CreateHash(HashAlgorithmName.MD5); }\n",
-			[]string{"3 SHA-1 mac at_risk", "4 MD5 mac at_risk", "5 SHA-1 mac at_risk", "7 MD5 unknown unknown"}},
+			[]string{"3 SHA-1 mac at_risk", "4 MD5 mac at_risk", "5 SHA-1 mac at_risk", "7 MD5 unknown unknown", "6 SHA-256 hash unknown"}},
 		{"new methods", using + "class A {\n object a = MLKem.GenerateKey(MLKemAlgorithm.MLKem1024);\n object b = MLDsa.ImportMLDsaPublicKey(MLDsaAlgorithm.MLDsa87, bytes);\n object c = SlhDsa.GenerateKey(SlhDsaAlgorithm.SlhDsaSha2_256f);\n object d = CompositeMLDsa.GenerateKey(CompositeMLDsaAlgorithm.MLDsa44WithRSA2048Pss);\n object e = MLKem.ImportFromPem(pem);\n object f = MLDsa.GenerateKey(algorithm); }\n",
 			[]string{"3 ML-KEM 1024 key_generation unknown", "4 ML-DSA 87 key_loading unknown", "5 SLH-DSA SHA2-256f key_generation unknown",
 				"6 ML-DSA 44 key_generation unknown", "7 ML-KEM key_loading unknown", "8 ML-DSA key_generation unknown"}},

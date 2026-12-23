@@ -288,6 +288,7 @@ func addPythonInventory(calls map[string]sourceRule) {
 	add(pythonAsymmetric, "ed448.Ed448PublicKey.from_public_bytes ed448.Ed448PrivateKey.from_private_bytes", atRisk("ECC", "ed448", "", "").loaded())
 	add(pythonAsymmetric, "x25519.X25519PublicKey.from_public_bytes x25519.X25519PrivateKey.from_private_bytes", atRisk("X25519", "", engine.KeyLoading, classicalKeyLoaded))
 	add(pythonAsymmetric, "x448.X448PublicKey.from_public_bytes x448.X448PrivateKey.from_private_bytes", atRisk("ECC", "x448", engine.KeyLoading, classicalKeyLoaded))
+	addPythonLibraries(calls, add)
 }
 
 // hmacHashes are the names that Python takes for the hash of an HMAC.

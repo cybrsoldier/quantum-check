@@ -1,0 +1,51 @@
+file,line,kind,code,method,detail,note
+ClaimArchive.java,26,outside,new SecureRandom(),,,random numbers
+ClaimArchive.java,33,call,kms.createKey(r ->,AES,256;GCM,default of the service
+ClaimArchive.java,37,call,CreateKeyRequest.builder(),ML-DSA,87,
+ClaimArchive.java,40,outside,KeySpec.ML_DSA_87,,,argument of the call above
+ClaimArchive.java,42,step,kms.createKey(request),ML-DSA,87,
+ClaimArchive.java,43,trap,kms.createAlias(,,,a name for a key
+ClaimArchive.java,48,call,GenerateDataKeyRequest.builder(),AES,256,
+ClaimArchive.java,50,outside,DataKeySpec.AES_256,,,argument of the call above
+ClaimArchive.java,53,step,kms.generateDataKey(request),AES,256,
+ClaimArchive.java,56,outside,random.nextBytes(iv),,,random numbers
+ClaimArchive.java,57,call,"Cipher.getInstance(""AES/GCM/NoPadding"")",AES,GCM,
+ClaimArchive.java,58,step,cipher.init(,AES,256;GCM,
+ClaimArchive.java,59,step,cipher.doFinal(claim),AES,256;GCM,
+ClaimArchive.java,66,call,DecryptRequest.builder(),AES,256;GCM,"default of the service, other keys need an algorithm"
+ClaimArchive.java,70,step,kms.decrypt(request),AES,256;GCM,
+ClaimArchive.java,74,call,kms.sign(s ->,ML-DSA,SHAKE-256,
+ClaimArchive.java,76,outside,SigningAlgorithmSpec.ML_DSA_SHAKE_256,,,argument of the call above
+ClaimArchive.java,80,call,new SecretKeySpec(,AES,,
+InvoiceKeyRing.java,24,name,CryptoKeyVersionAlgorithm.EC_SIGN_P384_SHA384,ECC,P-384;SHA-384,list of allowed key types
+InvoiceKeyRing.java,25,name,CryptoKeyVersionAlgorithm.RSA_SIGN_PSS_4096_SHA512,RSA,4096;PSS;SHA-512,list of allowed key types
+InvoiceKeyRing.java,26,name,CryptoKeyVersionAlgorithm.PQ_SIGN_ML_DSA_65,ML-DSA,65,list of allowed key types
+InvoiceKeyRing.java,33,outside,KeyManagementServiceClient.create(),,,only makes the client
+InvoiceKeyRing.java,40,outside,CryptoKeyVersionAlgorithm.valueOf(,,,key type from the settings
+InvoiceKeyRing.java,44,outside,CryptoKey key = CryptoKey.newBuilder(),,,only holds settings
+InvoiceKeyRing.java,46,outside,.setAlgorithm(algorithm),,,key type from the settings
+InvoiceKeyRing.java,48,call,"client.createCryptoKey(ring, id, key)",,,key type from the settings
+InvoiceKeyRing.java,52,outside,CryptoKeyVersionTemplate template =,,,only holds settings
+InvoiceKeyRing.java,53,setting,CryptoKeyVersionAlgorithm.RSA_DECRYPT_OAEP_3072_SHA256,RSA,3072;OAEP;SHA-256,
+InvoiceKeyRing.java,55,outside,CryptoKey key = CryptoKey.newBuilder(),,,only holds settings
+InvoiceKeyRing.java,60,call,"client.createCryptoKey(ring, ""uploads"", key)",RSA,3072;OAEP;SHA-256,
+InvoiceKeyRing.java,64,call,"MessageDigest.getInstance(""SHA-384"")",SHA-2,SHA-384,
+InvoiceKeyRing.java,65,outside,Digest.newBuilder().setSha384(,,,only holds the hash
+InvoiceKeyRing.java,66,call,client.asymmetricSign(,,SHA-384,key type from the settings
+InvoiceKeyRing.java,71,call,client.asymmetricDecrypt(,RSA,OAEP,the service only does this with RSA
+InvoiceKeyRing.java,75,call,client.encrypt(,AES,256;GCM,the service only does this with symmetric keys
+PayrollVault.java,24,outside,PAYSLIP_SIGNATURE = SignatureAlgorithm.PS256,,,"constant, the call has the answer"
+PayrollVault.java,30,outside,new KeyClientBuilder(),,,only makes the client
+PayrollVault.java,34,call,new CreateRsaKeyOptions(,RSA,4096,
+PayrollVault.java,37,step,keys.createRsaKey(options),RSA,4096,
+PayrollVault.java,41,call,keys.createEcKey(,ECC,P-521,
+PayrollVault.java,45,call,"keys.createKey(""bank-files""",RSA,,default size
+PayrollVault.java,49,step,.signData(PAYSLIP_SIGNATURE,RSA,PSS;SHA-256,
+PayrollVault.java,54,step,approvals.verify(SignatureAlgorithm.ES512,ECC,P-521;SHA-512,
+PayrollVault.java,59,step,.encrypt(EncryptionAlgorithm.RSA_OAEP_256,RSA,OAEP;SHA-256,
+PayrollVault.java,64,trap,keys.listPropertiesOfKeys(),,,
+PayrollVault.java,65,call,keys.getKey(properties.getName()),,,any key of the vault
+PayrollVault.java,66,name,KeyType.RSA.equals(,RSA,,
+PayrollVault.java,67,name,smaller than RSA_3072,RSA,3072,log text
+PayrollVault.java,73,call,keys.getKey(name),,,any key of the vault
+PayrollVault.java,74,call,new CryptographyClientBuilder(),,,any key of the vault

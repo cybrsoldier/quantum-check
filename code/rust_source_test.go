@@ -34,7 +34,7 @@ func TestRustImportedLibraries(t *testing.T) {
 			[]string{"4 ECC P-384 key_generation at_risk", "5 RSA signature at_risk", "5 SHA-1 signature at_risk", "6 Ed25519 signature at_risk", "7 unknown unknown", "8 unknown unknown"}},
 		{"ring hashes", "use ring::{digest, hmac};\n" + rng + "let a = digest::digest(&digest::SHA1_FOR_LEGACY_USE_ONLY, data);\n" +
 			"let b = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, key);\nlet c = digest::digest(&digest::SHA256, data);\nlet d = hmac::Key::new(algorithm, key); }\n",
-			[]string{"3 SHA-1 unknown unknown", "4 SHA-1 mac at_risk"}},
+			[]string{"3 SHA-1 unknown unknown", "4 SHA-1 mac at_risk", "5 SHA-256 hash unknown", "6 HMAC mac unknown"}},
 		{"aws-lc-rs", "use aws_lc_rs::{kem, rsa::{KeyPair, KeySize}, unstable::signature::{PqdsaKeyPair, ML_DSA_65_SIGNING}};\n" + rng +
 			"let a = kem::DecapsulationKey::generate(&kem::ML_KEM_1024)?;\nlet b = KeyPair::generate(KeySize::Rsa3072)?;\nlet c = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)?; }\n",
 			[]string{"3 ML-KEM 1024 key_generation unknown", "4 RSA 3072 key_generation at_risk", "5 ML-DSA 65 key_generation unknown"}},
@@ -54,7 +54,7 @@ func TestRustImportedLibraries(t *testing.T) {
 			[]string{"4 SHA-1 unknown unknown", "5 MD5 unknown unknown", "6 MD5 unknown unknown"}},
 		{"old hashes in a MAC", "use hmac::{Hmac, Mac};\nuse sha1::Sha1;\nuse sha2::Sha256;\ntype HmacSha1 = Hmac<Sha1>;\npub type HmacSha256 = Hmac<Sha256>;\n" + rng +
 			"let a = HmacSha1::new_from_slice(key)?;\nlet b = Hmac::<md5::Md5>::new_from_slice(key)?;\nlet c = Hmac::<Sha256>::new_from_slice(key)?; }\n",
-			[]string{"4 SHA-1 mac at_risk", "8 MD5 mac at_risk"}},
+			[]string{"4 SHA-1 mac at_risk", "8 MD5 mac at_risk", "5 HMAC-SHA-256 mac unknown", "9 HMAC-SHA-256 mac unknown"}},
 		{"old hash in a signature", "use rsa::pkcs1v15::SigningKey;\nuse rsa::{Oaep, Pss};\nuse sha1::Sha1;\nuse sha2::Sha256;\n" + rng +
 			"let a = SigningKey::<Sha1>::new(key);\nlet b = SigningKey::<Sha256>::new(key);\nlet c = Oaep::new::<Sha256>();\nlet d = Pss::new::<Sha1>(); }\n",
 			[]string{"6 RSA signature at_risk", "6 SHA-1 signature at_risk", "7 RSA signature at_risk", "8 RSA unknown at_risk", "9 RSA signature at_risk", "9 SHA-1 signature at_risk"}},
@@ -69,7 +69,7 @@ func TestRustImportedLibraries(t *testing.T) {
 			[]string{"3 X25519 key_establishment unknown", "4 ML-KEM 768 key_generation unknown", "5 ECC secp256k1 key_establishment at_risk"}},
 		{"JSON Web Tokens", "use jsonwebtoken::{encode, Algorithm, EncodingKey, Header, Validation};\n" + rng +
 			"let a = Header::new(Algorithm::PS256);\nlet b = EncodingKey::from_ec_pem(pem)?;\nlet c = Validation::new(Algorithm::HS256);\nlet d = Validation::new(Algorithm::EdDSA); }\n",
-			[]string{"3 RSA signature at_risk", "4 ECC key_loading at_risk", "6 Ed25519 signature at_risk"}},
+			[]string{"3 RSA signature at_risk", "4 ECC key_loading at_risk", "6 Ed25519 signature at_risk", "5 HMAC-SHA-256 mac unknown"}},
 		{"DSA crate", "use dsa::{Components, KeySize, SigningKey};\n" + rng + "let c = Components::generate(&mut rng, KeySize::DSA_1024_160);\nlet k = SigningKey::generate(&mut rng, c); }\n",
 			[]string{"3 DSA 1024 key_generation at_risk", "4 DSA key_generation at_risk"}},
 		{"use after the code", rng + "let a = Rsa::generate(2048)?; }\nuse openssl::rsa::Rsa;\n", []string{"2 RSA 2048 key_generation at_risk"}},

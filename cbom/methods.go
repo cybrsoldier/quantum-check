@@ -218,25 +218,30 @@ func primitiveOf(item engine.Observation) string {
 	case engine.NoEncryption, engine.SecretShown:
 		return "other"
 	case "MD5", "SHA-1", "SHA-224", "SHA-256", "SHA-384", "SHA-512", "SHA-512/224", "SHA-512/256",
-		"SHA3-224", "SHA3-256", "SHA3-384", "SHA3-512", "SHA-3", "BLAKE2b", "BLAKE2s":
+		"SHA3-224", "SHA3-256", "SHA3-384", "SHA3-512", "SHA-3", "BLAKE2b", "BLAKE2s",
+		"MD2", "MD4", "RIPEMD-160", "Keccak", "Keccak-256", "Keccak-512", "BLAKE3", "Whirlpool", "SM3":
+		if item.Purpose == "key_derivation" {
+			return "kdf"
+		}
 		return "hash"
 	case "SHAKE128", "SHAKE256", "SHAKE":
 		return "xof"
-	case "HMAC-SHA-1", "HMAC-SHA-256":
+	case "HMAC-SHA-1", "HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512":
 		return "mac"
-	case "AES", "DES", "DESEDE", "3DES", "RC2", "Blowfish", "CAST5", "IDEA", "SEED":
-		if item.Mode == "gcm" || item.Mode == "ccm" || item.Variant == "GCM-SIV" || item.Variant == "SIV" || item.Variant == "OCB3" {
+	case "AES", "DES", "DESEDE", "3DES", "RC2", "Blowfish", "CAST5", "IDEA", "SEED",
+		"Twofish", "Camellia", "ARIA", "SM4", "Serpent":
+		if item.Mode == "gcm" || item.Mode == "ccm" || item.Variant == "GCM-SIV" || item.Variant == "SIV" || item.Variant == "OCB3" || item.Variant == "OCB" {
 			return "ae"
 		}
 		if item.Purpose == "key_wrap" {
 			return "key-wrap"
 		}
 		return "block-cipher"
-	case "RC4", "ChaCha20":
+	case "RC4", "ChaCha20", "Salsa20", "XSalsa20", "XChaCha20", "Rabbit":
 		return "stream-cipher"
-	case "ChaCha20-Poly1305":
+	case "ChaCha20-Poly1305", "XChaCha20-Poly1305", "XSalsa20-Poly1305":
 		return "ae"
-	case "PBKDF2", "HKDF", "Concat KDF", "X9.63 KDF", "KBKDF", "scrypt", "bcrypt", "Argon2id":
+	case "PBKDF2", "HKDF", "Concat KDF", "X9.63 KDF", "KBKDF", "scrypt", "bcrypt", "Argon2id", "Argon2", "Argon2i", "Argon2d":
 		return "kdf"
 	case "ML-KEM", "Kyber", "NTRU Prime":
 		return "kem"

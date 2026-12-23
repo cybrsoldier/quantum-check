@@ -28,19 +28,19 @@ import (
 // second value, no parameter and no variable of the same name. When this is
 // not sure, the name stays as it is.
 
-// valueHints are parts of the names of libraries for cryptography and TLS, by
-// language. A file with none of them has no call that a constant matters to.
+// valueHints are parts of the names of libraries for cryptography, for TLS and
+// for keys in the cloud, by language. A file with none of them has no call that a constant matters to.
 var valueHints = func() map[string][][]byte {
 	hints := map[string][][]byte{}
 	for language, parts := range map[string]string{
-		"go":         "crypto hpke circl xmss lms-go",
-		"javascript": "crypto jose jwt webtoken nacl elliptic -rsa bcrypt forge @noble/ ethers viem web3 secp256k1 tls TLS https' https\" ssh",
-		"python":     "rypt ssl SSL tls TLS hashlib hmac jwt jose rsa. ecdsa oqs nacl ssh",
-		"java":       "ecurity rypt ssl SSL Tls jwt jose",
-		"csharp":     "rypt Ssl Tls Jwt IdentityModel",
-		"rust":       "rypt ring ssl tls rsa:: sha1 md5 md-5 webtoken dalek",
-		"c":          "rypt ssl SSL tls TLS EVP_ RSA_ keyhi sshkey",
-		"php":        "rypt ssl SSL hash md5 sha1 sodium JWT jwt",
+		"go":         "crypto hpke circl xmss lms-go /kms azkeys",
+		"javascript": "crypto jose jwt webtoken nacl elliptic -rsa jsrsasign jsencrypt openpgp argon2 bcrypt forge @noble/ ethers viem web3 secp256k1 tls TLS https' https\" ssh kms KMS keyvault",
+		"python":     "rypt ssl SSL tls TLS hashlib hmac jwt jose rsa. ecdsa oqs nacl ssh passlib argon2 kms keyvault",
+		"java":       "ecurity rypt ssl SSL Tls jwt jose .kms. keyvault",
+		"csharp":     "rypt Ssl Tls Jwt IdentityModel KeyManagement .Kms. KeyVault",
+		"rust":       "rypt ring ssl tls rsa:: sha1 md5 md-5 webtoken dalek _kms keyvault",
+		"c":          "rypt ssl SSL tls TLS EVP_ RSA_ keyhi sshkey /kms/",
+		"php":        "rypt ssl SSL hash md5 sha1 sodium JWT jwt Kms",
 	} {
 		for _, part := range strings.Fields(parts) {
 			hints[language] = append(hints[language], []byte(part))

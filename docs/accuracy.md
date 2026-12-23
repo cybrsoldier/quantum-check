@@ -41,7 +41,7 @@ AI models that knew nothing about Quantum Check wrote the files and the answers.
 
 We changed some rules of the count after the first results. [The folder says which](../accuracy#what-these-numbers-can-tell-you).
 
-It misses most places with Argon2 and HMAC, and many calls in Rust, C and PHP. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
+What it still misses most in these files are later steps with an object, and settings of servers and clouds. The same command can also repeat the count with real projects below: `go run ./accuracy -projects ../accuracy-projects`.
 
 ### Settings for TLS in code
 
@@ -74,6 +74,29 @@ Again we looked at these files first, so 50% is no fair measure for other code. 
 - Four separate reviews found more than 40 mistakes that these folders did not show, such as a constant of one class that was used for another class. They are corrected, and the tests now have these cases.
 - We also let a script write thousands of small programs with branches, handlers and fields, and compared each later call with the values that are possible there. In the last runs, with more than a million later calls, none had a size or a method that is not possible.
 - The check needs between a tenth and a third more processor time. For the packages of a website that is 15 seconds instead of 12.
+
+### Keys in a cloud and more libraries
+
+The same version finds keys in AWS KMS, Google Cloud KMS and Azure Key Vault. It also knows many more calls of the libraries it reads, and some libraries that it did not know. We counted before and after this change:
+
+| Kind of place | Places | Before | After |
+| --- | --- | --- | --- |
+| Calls of a library | 276 | 153 (55%) | 227 (82%) |
+| Later steps with an object | 137 | 51 (37%) | 60 (44%) |
+| Settings | 152 | 75 (49%) | 75 (49%) |
+| All places | 653 | 329 (50%) | 413 (63%) |
+
+- For 136 of the 178 places with a size it now shows the right size. Before, this was 120 of 161.
+- The one name that counts as wrong is still the same one, and there is no false alarm.
+- We looked at the missed places in these files to choose what to add, so 63% is no fair measure for other code.
+
+For the keys in a cloud there is a fairer figure. An AI model that had not seen the new rules wrote 25 more files with 256 places. **The new rules showed 121 of them (47%) at the first try**, with no wrong name and no false alarm. Without these rules it was 31 (12%). After corrections it is 182 (71%), but by then we had seen these files. [The second set](../accuracy#keys-in-a-cloud)
+
+We compared the two versions on seven folders of real source code again:
+
+- Every finding is still reported, with the same method. Eleven of them now also name their curve, P-224.
+- Nearly all new lines are only in the list for a full inventory, such as AES and SHA-256 in C. 65 new lines count: 37 are keys that golang-jwt reads, 27 are old methods such as Blowfish, RC2 and MD4 in aws-lc, and one is an RSA key made in a test. We read them all, and they are right.
+- In the four folders that we timed, the check needed up to 5% more processor time.
 
 ## Direct calls of libraries, version 0.11.0
 

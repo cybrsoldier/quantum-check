@@ -20,46 +20,52 @@ import (
 // The results are written down, so that a change of them, for the better or
 // the worse, is seen by the person who reviews it.
 func TestResultsAreWrittenDown(t *testing.T) {
-	answers, err := readAnswers(os.DirFS(samples))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fresh, tables, err := written(context.Background(), ".", answers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, err := os.ReadFile(results)
-	if err != nil {
-		t.Fatal(err)
-	}
 	const how = "If you meant to change what Quantum Check finds, run this and look at the difference:\n\n\tgo run ./accuracy -update\n"
-	if !bytes.Equal(old, fresh) {
-		before, after := strings.Split(string(old), "\n"), strings.Split(string(fresh), "\n")
-		var changes []string
-		for _, line := range before {
-			if !slices.Contains(after, line) {
-				changes = append(changes, "- "+line)
-			}
+	for set, name := range map[string]string{samples: results, cloud: clouds} {
+		fresh, tables, err := written(context.Background(), ".", set)
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, line := range after {
-			if !slices.Contains(before, line) {
-				changes = append(changes, "+ "+line)
-			}
+		old, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Errorf("the results are not those of results.csv. %s\n%s", how, strings.Join(changes[:min(len(changes), 40)], "\n"))
-	}
-	text, err := os.ReadFile(readme)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fresh, err := withTables(string(text), tables); err != nil || fresh != string(text) {
-		t.Errorf("the tables in README.md are old. %s%v", how, err)
+		if !bytes.Equal(old, fresh) {
+			before, after := strings.Split(string(old), "\n"), strings.Split(string(fresh), "\n")
+			var changes []string
+			for _, line := range before {
+				if !slices.Contains(after, line) {
+					changes = append(changes, "- "+line)
+				}
+			}
+			for _, line := range after {
+				if !slices.Contains(before, line) {
+					changes = append(changes, "+ "+line)
+				}
+			}
+			t.Errorf("the results are not those of %s. %s\n%s", name, how, strings.Join(changes[:min(len(changes), 40)], "\n"))
+		}
+		if set != samples {
+			continue
+		}
+		text, err := os.ReadFile(readme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fresh, err := withTables(string(text), tables); err != nil || fresh != string(text) {
+			t.Errorf("the tables in README.md are old. %s%v", how, err)
+		}
 	}
 }
 
 // Every answer is about a line that is there, and says it in our words.
 func TestAnswersFitTheSamples(t *testing.T) {
-	files := os.DirFS(samples)
+	for _, set := range []string{samples, cloud} {
+		t.Run(set, func(t *testing.T) { checkAnswers(t, os.DirFS(set)) })
+	}
+}
+
+func checkAnswers(t *testing.T, files fs.FS) {
 	answers, err := readAnswers(files)
 	if err != nil {
 		t.Fatal(err)

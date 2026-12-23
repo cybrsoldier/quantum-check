@@ -1,0 +1,64 @@
+file,line,kind,code,method,detail,note
+PartnerKeyManager.java,25,trap,"\""kms:Sign\"",\""kms:Verify\""",,,text of a key policy
+PartnerKeyManager.java,30,outside,AWSKMSClientBuilder.standard(),,,only makes the client
+PartnerKeyManager.java,34,call,CreateKeyRequest request = new CreateKeyRequest(),,,key type from the caller
+PartnerKeyManager.java,36,outside,.withKeySpec(keySpec),,,argument of the call above
+PartnerKeyManager.java,38,step,kms.createKey(request),,,key type from the caller
+PartnerKeyManager.java,39,trap,kms.putKeyPolicy(,,,
+PartnerKeyManager.java,45,setting,"createPartnerKey(""harbour"", ""RSA_4096"")",RSA,4096,key type for our own function
+PartnerKeyManager.java,46,setting,"createPartnerKey(""rail"", ""ECC_NIST_P384"")",ECC,P-384,key type for our own function
+PartnerKeyManager.java,50,outside,SignRequest request = new SignRequest();,,,empty request
+PartnerKeyManager.java,54,setting,request.setSigningAlgorithm(SigningAlgorithmSpec.RSASSA_PKCS1_V1_5_SHA_512,RSA,PKCS1;SHA-512,
+PartnerKeyManager.java,55,call,kms.sign(request),RSA,PKCS1;SHA-512,
+PartnerKeyManager.java,59,call,kms.verify(new VerifyRequest(),RSA,PKCS1;SHA-512,
+PartnerKeyManager.java,61,outside,.withSigningAlgorithm(SigningAlgorithmSpec.RSASSA_PKCS1_V1_5_SHA_512),,,argument of the call above
+PartnerKeyManager.java,65,call,kms.getPublicKey(,,,key of any partner
+PartnerKeyManager.java,69,call,new ReEncryptRequest(),AES,256;GCM,"default of the service, other keys need an algorithm"
+PartnerKeyManager.java,70,step,kms.reEncrypt(request),AES,256;GCM,
+PartnerKeyManager.java,74,trap,kms.createGrant(,,,permission for a role
+PartnerKeyManager.java,75,trap,GrantOperation.Sign),,,permission for a role
+PartnerKeyManager.java,79,trap,kms.listKeys(,,,
+keys-stack.ts,18,call,"new kms.Key(this, ""DataKey""",AES,256;GCM,default of the service
+keys-stack.ts,24,call,"new kms.Key(this, ""TokenKey""",RSA,2048,
+keys-stack.ts,26,outside,keySpec: kms.KeySpec.RSA_2048,,,argument of the call above
+keys-stack.ts,32,call,"new kms.Key(this, ""WebhookKey""",HMAC,512,
+keys-stack.ts,36,outside,keySpec: kms.KeySpec.HMAC_512,,,argument of the call above
+keys-stack.ts,39,setting,kms.KeySpec.ML_DSA_87,ML-DSA,87,for the stage live
+keys-stack.ts,39,setting,kms.KeySpec.ECC_NIST_P384,ECC,P-384,for the other stage
+keys-stack.ts,40,call,"new kms.Key(this, ""FirmwareKey""",,,one of the two types in the line above
+keys-stack.ts,41,outside,keySpec: firmwareSpec,,,argument of the call above
+keys-stack.ts,45,call,new kms.CfnKey(,ECC,secp256k1,
+keys-stack.ts,47,trap,new kms.Alias(,,,a name for a key
+keys-stack.ts,48,trap,"""kms:Sign"", ""kms:GetPublicKey""",,,permission for a role
+keys-stack.ts,51,trap,"actions: [""kms:Sign""]",,,text of a key policy
+keys-stack.ts,57,trap,kms.Key.fromLookup(,,,only looks up the ARN
+label_printer.cpp,19,outside,: kms_(config),,,only makes the client
+label_printer.cpp,22,outside,CreateKeyRequest request;,,,empty request
+label_printer.cpp,25,setting,request.SetKeySpec(KeySpec::ECC_NIST_P256),ECC,P-256,
+label_printer.cpp,26,call,kms_.CreateKey(request),ECC,P-256,
+label_printer.cpp,34,call,const auto request = SignRequest(),ECC,SHA-256,
+label_printer.cpp,38,outside,SigningAlgorithmSpec::ECDSA_SHA_256,,,argument of the call above
+label_printer.cpp,39,step,kms_.Sign(request),ECC,SHA-256,
+label_printer.cpp,44,outside,VerifyMacRequest request;,,,empty request
+label_printer.cpp,48,setting,request.SetMacAlgorithm(MacAlgorithmSpec::HMAC_SHA_256),HMAC,SHA-256,
+label_printer.cpp,49,call,kms_.VerifyMac(request),HMAC,SHA-256,
+label_printer.cpp,54,outside,GenerateDataKeyRequest request;,,,empty request
+label_printer.cpp,57,call,kms_.GenerateDataKey(request),AES,256,"32 bytes, no key type named"
+label_printer.cpp,65,trap,kms_.DeleteAlias(,,,a name for a key
+legacy-lockers.js,6,outside,new AWS.KMS({,,,only makes the client
+legacy-lockers.js,13,call,kms.createKey({ Description: 'Locker pins' }),AES,256;GCM,default of the service
+legacy-lockers.js,14,trap,kms.createAlias({ AliasName: PIN_ALIAS,,,a name for a key
+legacy-lockers.js,18,setting,CustomerMasterKeySpec: 'RSA_4096',RSA,4096,settings object that a later line passes to the call
+legacy-lockers.js,21,call,kms.createKey(params),RSA,4096,
+legacy-lockers.js,22,trap,kms.createAlias({ AliasName: UPLOAD_ALIAS,,,a name for a key
+legacy-lockers.js,26,trap,lockers.createKey({,,,door code of a locker
+legacy-lockers.js,28,call,.encrypt({ KeyId: PIN_ALIAS,AES,256;GCM,"default of the service, other keys need an algorithm"
+legacy-lockers.js,30,outside,toString('base64'),,,encoding
+legacy-lockers.js,35,outside,"Buffer.from(blob, 'base64')",,,encoding
+legacy-lockers.js,38,call,"kms.decrypt(request, (err, data)",AES,256;GCM,"default of the service, other keys need an algorithm"
+legacy-lockers.js,45,call,await kms.decrypt({,RSA,OAEP;SHA-1,
+legacy-lockers.js,48,outside,'RSAES_OAEP_SHA_1',,,argument of the call above
+legacy-lockers.js,54,call,kms.getPublicKey({,RSA,,the upload key is RSA in this file
+legacy-lockers.js,55,name,CustomerMasterKeySpec !== 'RSA_4096',RSA,4096,comparison
+legacy-lockers.js,56,name,expected an RSA_4096 key,RSA,4096,log text
+legacy-lockers.js,62,trap,kms.listAliases({,,,

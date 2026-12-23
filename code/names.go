@@ -272,7 +272,9 @@ var plainNames = func() map[string]sourceRule {
 	add("RSA", "", "signature", 0, "rsassa-pss rsassa-pkcs1-v1_5 rsa-pss")
 	add("RSA", "", "unknown", 0, "rsa-oaep rsa-oaep-mgf1p rsa1_5 rsa/ecb/pkcs1padding")
 	// The MACs of JSON Web Tokens. No quantum computer is known to break them.
-	add("HMAC-SHA-256", "", "mac", 0, "hs256")
+	for _, size := range []string{"256", "384", "512"} {
+		add("HMAC-SHA-"+size, "", "mac", 0, "hs"+size)
+	}
 	return names
 }()
 

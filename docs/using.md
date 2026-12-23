@@ -11,6 +11,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
 - [Constants and later steps](#constants-and-later-steps)
+- [Keys in AWS, Google Cloud and Azure](#keys-in-aws-google-cloud-and-azure)
 - [Settings for TLS in code](#settings-for-tls-in-code)
 - [Check smart contracts and wallets](#check-smart-contracts-and-wallets)
 - [Languages that are not read](#languages-that-are-not-read)
@@ -216,6 +217,25 @@ Some forms are not read. The call then stands in the report without its size or 
 - later calls on a key that the code tests or passes on first, as in `if key:` or `log(key)`. This works in Go and JavaScript, and for some declared types, such as `RSA key` in C# and `Signature s` in Java
 
 Later calls with AES, HMAC, a current hash or a post quantum method are only in the list for a full inventory. They do not change the exit code.
+
+## Keys in AWS, Google Cloud and Azure
+
+A program can keep its keys in the key service of a cloud and ask that service to sign or to encrypt. Then no library for cryptography is in the code. The tool finds the calls of AWS KMS, Google Cloud KMS and Azure Key Vault in Go, JavaScript, TypeScript, Python, Java, C#, Rust, C, C++ and PHP:
+
+| In the code | In the report |
+| --- | --- |
+| `kms.create_key(KeySpec="RSA_2048", KeyUsage="SIGN_VERIFY")` | `RSA` for signatures, at risk from quantum |
+| `Algorithm: kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256` | `ECC` for signatures, at risk from quantum |
+| `crypto.encrypt("RSA1_5", data)` with the client for keys in Azure | `RSA` for encryption, at risk from quantum |
+| `kms.create_key(KeySpec="ML_DSA_65", KeyUsage="SIGN_VERIFY")` | `ML-DSA`, a new method |
+| `kms.generate_data_key(KeyId=id, KeySpec="AES_256")` | `AES`, only in the list for a full inventory |
+| `kms.sign(KeyId=id, Message=data, SigningAlgorithm=settings.method)` | A signature whose method is not clear from the code. It does not change the exit code |
+
+A name such as `RSA_2048` counts only in a file that uses one of these services, and only where a call or a setting for a call gets it. That also works through a variable, a table or a function in the same file, as in `spec = SPECS[kind]`. In a comparison, or as an argument for a function of your own, it is only named, and that does not change the exit code.
+
+The code often does not say which kind of key it uses. `kms.sign(...)` with a name from the settings looks the same for RSA and for ML-DSA. The key itself is in your cloud account, and the tool does not connect to it. Terraform files often say more. It reads those too.
+
+Not read are the command line tools `aws`, `gcloud` and `az` in scripts, and services that encrypt files or databases with such a key by themselves.
 
 ## Settings for TLS in code
 

@@ -29,15 +29,15 @@ func TestOpenSSLInC(t *testing.T) {
 		{"keys by name", evp + "void f(void) {\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"RSA\", (size_t)2048);\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"EC\", \"P-384\");\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"X25519\");\n}\n",
 			[]string{"3 RSA 2048 key_generation at_risk", "4 ECC P-384 key_generation at_risk", "5 X25519 key_generation at_risk"}},
 		{"contexts", evp + "void f(int id) {\n  EVP_PKEY_CTX_new_id(EVP_PKEY_ED25519, NULL);\n  EVP_PKEY_CTX_new_from_name(NULL, \"DH\", NULL);\n  EVP_PKEY_CTX_new_id(id, NULL);\n  EVP_PKEY_CTX_new_id(EVP_PKEY_HMAC, NULL);\n  EVP_PKEY_CTX_set_rsa_keygen_bits(c, 3072);\n}\n",
-			[]string{"3 Ed25519 signature at_risk", "4 DH key_establishment at_risk", "5 unknown unknown", "7 RSA 3072 key_generation at_risk"}},
+			[]string{"3 Ed25519 signature at_risk", "4 DH key_establishment at_risk", "5 unknown unknown", "7 RSA 3072 key_generation at_risk", "6 HMAC mac unknown"}},
 		{"new methods", evp + "void f(void) {\n  EVP_PKEY_Q_keygen(NULL, NULL, \"ML-KEM-768\");\n  EVP_PKEY_CTX_new_from_name(NULL, \"ML-DSA-65\", NULL);\n  EVP_PKEY_CTX_new_id(EVP_PKEY_SLH_DSA_SHA2_128S, NULL);\n  EVP_KEM_fetch(NULL, \"X25519MLKEM768\", NULL);\n  EVP_PKEY_Q_keygen(NULL, NULL, \"X25519\");\n}\n",
 			[]string{"3 ML-KEM 768 key_establishment unknown", "4 ML-DSA 65 signature unknown", "5 SLH-DSA SHA2-128s signature unknown", "7 X25519 key_generation unknown"}},
 		{"hashes", evp + "void f(void) {\n  EVP_DigestInit_ex(c, EVP_md5(), NULL);\n  EVP_get_digestbyname(\"SHA1\");\n  EVP_get_digestbyname(name);\n  MD5(a, n, o);\n  EVP_DigestInit_ex(c, EVP_sha256(), NULL);\n}\n",
-			[]string{"3 MD5 unknown unknown", "4 SHA-1 unknown unknown", "6 MD5 unknown unknown"}},
+			[]string{"3 MD5 unknown unknown", "4 SHA-1 unknown unknown", "6 MD5 unknown unknown", "7 SHA-256 hash unknown", "5 hash unknown"}},
 		{"a hash in a MAC or a signature", evp + "#include <openssl/hmac.h>\nvoid f(void) {\n  HMAC(EVP_sha1(), k, n, d, l, o, NULL);\n  HMAC(EVP_sha256(), k, n, d, l, o, NULL);\n  HMAC_Init_ex(c, k, n, EVP_md5(), NULL);\n  EVP_DigestSignInit(c, NULL, EVP_sha1(), NULL, p);\n}\n",
-			[]string{"4 SHA-1 mac at_risk", "6 MD5 mac at_risk", "7 signature unknown", "7 SHA-1 signature at_risk"}},
+			[]string{"4 SHA-1 mac at_risk", "6 MD5 mac at_risk", "7 signature unknown", "7 SHA-1 signature at_risk", "5 HMAC-SHA-256 mac unknown"}},
 		{"ciphers", evp + "void f(void) { EVP_des_ede3_cbc(); EVP_rc4(); EVP_get_cipherbyname(\"DES-CBC\"); EVP_aes_256_gcm(); }\n",
-			[]string{"2 3DES unknown unknown", "2 RC4 unknown unknown", "2 DES unknown unknown"}},
+			[]string{"2 3DES unknown unknown", "2 RC4 unknown unknown", "2 DES unknown unknown", "2 AES 256 encryption unknown"}},
 		{"keys that are read", "#include <openssl/pem.h>\nvoid f(BIO *b) {\n  PEM_read_bio_RSAPrivateKey(b, NULL, NULL, NULL);\n  d2i_ECPrivateKey(NULL, &p, n);\n  EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, p, 32);\n}\n",
 			[]string{"3 RSA key_loading at_risk", "4 ECC key_loading at_risk", "5 Ed25519 key_loading at_risk"}},
 		{"Diffie-Hellman", "#include <openssl/dh.h>\nvoid f(void) { DH_generate_parameters_ex(d, 2048, 2, NULL); DH_new_by_nid(NID_ffdhe3072); DH_compute_key(o, p, d); }\n",
@@ -49,19 +49,19 @@ func TestOpenSSLInC(t *testing.T) {
 func TestOtherLibrariesInC(t *testing.T) {
 	checkBound(t, "input.cpp", []boundCase{
 		{"mbedTLS", "#include \"mbedtls/rsa.h\"\n#include <mbedtls/md.h>\nvoid f() {\n  mbedtls_rsa_gen_key(&r, rng, &c, 2048, 65537);\n  mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP384R1, &k, rng, &c);\n  mbedtls_ecdh_setup(&e, MBEDTLS_ECP_DP_CURVE25519);\n  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA1), k, n, i, l, o);\n  mbedtls_md_setup(&m, mbedtls_md_info_from_type(MBEDTLS_MD_MD5), 1);\n  mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);\n}\n",
-			[]string{"4 RSA 2048 key_generation at_risk", "5 ECC P-384 key_generation at_risk", "6 X25519 key_establishment at_risk", "7 SHA-1 mac at_risk", "8 MD5 mac at_risk"}},
+			[]string{"4 RSA 2048 key_generation at_risk", "5 ECC P-384 key_generation at_risk", "6 X25519 key_establishment at_risk", "7 SHA-1 mac at_risk", "8 MD5 mac at_risk", "9 SHA-256 hash unknown"}},
 		{"PSA", "#include <psa/crypto.h>\nvoid f() {\n  psa_set_key_type(&a, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));\n  psa_sign_hash(k, PSA_ALG_RSA_PSS(PSA_ALG_SHA_1), h, n, s, m, &l);\n  psa_raw_key_agreement(PSA_ALG_ECDH, k, p, n, o, m, &l);\n  psa_mac_compute(k, PSA_ALG_HMAC(PSA_ALG_SHA_256), i, n, o, m, &l);\n}\n",
-			[]string{"3 ECC unknown at_risk", "4 RSA signature at_risk", "4 SHA-1 signature at_risk", "5 ECC key_establishment at_risk"}},
+			[]string{"3 ECC unknown at_risk", "4 RSA signature at_risk", "4 SHA-1 signature at_risk", "5 ECC key_establishment at_risk", "6 HMAC-SHA-256 mac unknown"}},
 		{"wolfCrypt", "#include <wolfssl/wolfcrypt/rsa.h>\nvoid f() {\n  wc_MakeRsaKey(&k, 2048, 65537, &r);\n  wc_ecc_make_key(&r, 32, &e);\n  wc_HmacSetKey(&h, WC_SHA, k, n);\n  wc_MlKemKey_Init(&m, WC_ML_KEM_768, NULL, 0);\n}\n",
 			[]string{"3 RSA 2048 key_generation at_risk", "4 ECC 256 key_generation at_risk", "5 SHA-1 mac at_risk", "6 ML-KEM 768 key_establishment unknown"}},
 		{"liboqs", "#include <oqs/oqs.h>\nvoid f() {\n  OQS_KEM_new(OQS_KEM_alg_ml_kem_768);\n  OQS_SIG_new(\"ML-DSA-65\");\n  OQS_SIG_new(OQS_SIG_alg_sphincs_sha2_128f_simple);\n  OQS_KEM_new(name);\n  OQS_SIG_new(OQS_SIG_alg_falcon_512);\n  OQS_KEM_ml_kem_1024_keypair(p, s);\n}\n",
 			[]string{"3 ML-KEM 768 key_establishment unknown", "4 ML-DSA 65 signature unknown", "5 SPHINCS+ SHA2-128f signature unknown", "6 unknown unknown", "8 ML-KEM 1024 key_establishment unknown"}},
 		{"libsodium", "#include <sodium.h>\nvoid f() { crypto_sign_keypair(p, s); crypto_box_seal(c, m, n, p); crypto_secretbox_easy(c, m, n, o, k); }\n",
-			[]string{"2 Ed25519 key_generation at_risk", "2 X25519 key_establishment at_risk"}},
+			[]string{"2 Ed25519 key_generation at_risk", "2 X25519 key_establishment at_risk", "2 XSalsa20-Poly1305 encryption unknown"}},
 		{"Windows", "#include <windows.h>\n#include <bcrypt.h>\nvoid f() {\n  BCryptOpenAlgorithmProvider(&h, BCRYPT_RSA_ALGORITHM, NULL, 0);\n  BCryptOpenAlgorithmProvider(&h, L\"ECDSA_P256\", NULL, 0);\n  BCryptOpenAlgorithmProvider(&h, BCRYPT_SHA1_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG);\n  BCryptGenerateKeyPair(BCRYPT_ECDH_P384_ALG_HANDLE, &k, 384, 0);\n  NCryptCreatePersistedKey(p, &k, NCRYPT_RSA_ALGORITHM, NULL, 0, 0);\n  BCryptOpenAlgorithmProvider(&h, BCRYPT_MLKEM_ALGORITHM, NULL, 0);\n  BCryptOpenAlgorithmProvider(&h, BCRYPT_AES_ALGORITHM, NULL, 0);\n}\n",
-			[]string{"4 RSA unknown at_risk", "5 ECC P-256 signature at_risk", "6 SHA-1 mac at_risk", "7 ECC P-384 key_generation at_risk", "8 RSA key_generation at_risk", "9 ML-KEM key_establishment unknown"}},
+			[]string{"4 RSA unknown at_risk", "5 ECC P-256 signature at_risk", "6 SHA-1 mac at_risk", "7 ECC P-384 key_generation at_risk", "8 RSA key_generation at_risk", "9 ML-KEM key_establishment unknown", "10 AES encryption unknown"}},
 		{"the older calls of Windows", "#include <wincrypt.h>\nvoid f() { CryptGenKey(p, AT_SIGNATURE, 0, &k); CryptGenKey(p, CALG_RSA_KEYX, 0, &k); CryptCreateHash(p, CALG_SHA1, 0, 0, &h); CryptDeriveKey(p, CALG_RC4, h, 0, &k); CryptCreateHash(p, CALG_SHA_256, 0, 0, &h); }\n",
-			[]string{"2 key_generation unknown", "2 RSA key_generation at_risk", "2 SHA-1 unknown unknown", "2 RC4 unknown unknown"}},
+			[]string{"2 key_generation unknown", "2 RSA key_generation at_risk", "2 SHA-1 unknown unknown", "2 RC4 unknown unknown", "2 SHA-256 hash unknown"}},
 	})
 	checkBound(t, "input.m", []boundCase{
 		{"Objective-C", "#import <CommonCrypto/CommonDigest.h>\n- (void)sum { CC_MD5(d.bytes, n, o); CCHmac(kCCHmacAlgSHA1, k, n, d, l, o); }\n", []string{"2 MD5 unknown unknown", "2 SHA-1 mac at_risk"}},
@@ -128,7 +128,7 @@ func TestCCommentsAndNames(t *testing.T) {
 func TestCArgumentsInOtherForms(t *testing.T) {
 	const c = "#include <openssl/evp.h>\n#include <mbedtls/pk.h>\n#include <psa/crypto.h>\n#include <wolfssl/wolfcrypt/ecc.h>\n#include <bcrypt.h>\nvoid f(void) {\n"
 	for text, want := range map[string][]string{
-		"HMAC(old ? EVP_sha1() : EVP_sha256(), k, n, d, l, o, NULL);":                                                            {"SHA-1 unknown unknown"},
+		"HMAC(old ? EVP_sha1() : EVP_sha256(), k, n, d, l, o, NULL);":                                                            {"SHA-1 unknown unknown", "HMAC mac unknown", "SHA-256 hash unknown"},
 		"HMAC(EVP_sha1(), k, n, d, l, o, NULL);":                                                                                 {"SHA-1 mac at_risk"},
 		"HMAC((const EVP_MD *)EVP_sha1(), k, n, d, l, o, NULL);":                                                                 {"SHA-1 mac at_risk"},
 		"mbedtls_rsa_pkcs1_sign(&rsa, rng, &c, MBEDTLS_RSA_PRIVATE, MBEDTLS_MD_SHA1, 20, h, s);":                                 {"RSA signature at_risk", "SHA-1 signature at_risk"},
