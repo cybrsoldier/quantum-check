@@ -14,7 +14,7 @@ There are two parts, and each one works without the other:
 **Claude Code:**
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.14.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.14.1 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 

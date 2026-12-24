@@ -239,6 +239,7 @@ func (r *writeReader) write(word writeWord, one projectWrite) {
 }
 
 func (r *writeReader) writeAll(first int, one projectWrite) {
+	first = min(first, len(r.words)) // In a broken file, a list can end before its bracket.
 	for _, word := range r.words[first:] {
 		r.write(word, one)
 	}

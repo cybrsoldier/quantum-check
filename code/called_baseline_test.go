@@ -136,6 +136,18 @@ func TestCalledFindingsWithABaseline(t *testing.T) {
 		t.Errorf("with an older baseline only the hash is new, and not %s", fresh(run))
 	}
 	run = check()
+	run.CompareWith(saved(before, func(report map[string]any) {
+		report["rules"], report["limitations"] = "version-three.21", []string{engine.CallsFailed}
+	}))
+	if fresh(run) != "keys.py:8 MD5 <- app.py:5" {
+		t.Errorf("when that check could not follow calls only the hash is new, and not %s", fresh(run))
+	}
+	run = check()
+	run.CompareWith(saved(before, func(report map[string]any) { report["rules"] = "version-three.21" }))
+	if !strings.HasPrefix(fresh(run), "keys.py:4 RSA 4096 <- app.py:3; ") {
+		t.Errorf("version 0.14.0 followed calls, so new callers are new findings, and not %s", fresh(run))
+	}
+	run = check()
 	if run.CompareWith(saved(before, same)); !strings.HasPrefix(fresh(run), "keys.py:4 RSA 4096 <- app.py:3; keys.py:6 ECC P-256 <- app.py:4; keys.py:8 MD5 <- app.py:5") {
 		t.Errorf("new callers are new findings, and not %s", fresh(run))
 	}

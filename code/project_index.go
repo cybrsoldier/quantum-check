@@ -276,10 +276,17 @@ type givenName struct {
 	at   int32
 }
 
+// longestWord is the longest name of a function that is followed under each of
+// its names, see projectNames.resolve.
+const longestWord = 4 * longestCallee
+
+// longestLine has room for two of them, as in const build = make.
+const longestLine = 3 * longestWord
+
 // rename keeps that a function or a class has another name, too. It is for the
 // file that is added now.
 func (p *projectIndex) rename(name, other []byte) {
-	if len(name)+len(other) > longestName || bytes.Equal(name, other) || !canBeName(name) || !canBeName(other) {
+	if len(name)+len(other) > 2*longestWord || bytes.Equal(name, other) || !canBeName(name) || !canBeName(other) {
 		return
 	}
 	at, known := int32(len(p.files)), p.renamed[string(name)]
@@ -350,7 +357,7 @@ func allWords(ctx context.Context, content []byte, language string) (words []uin
 		if content[start] == '$' && at-start == 1 && at < len(content) && content[at] == '{' { // `${make(1024)}`
 			continue
 		}
-		if content[start] >= '0' && content[start] <= '9' || at-start > longestName || near[hash%uint32(len(near))] == hash {
+		if content[start] >= '0' && content[start] <= '9' || near[hash%uint32(len(near))] == hash {
 			continue
 		}
 		near[hash%uint32(len(near))] = hash
@@ -455,10 +462,10 @@ func otherNamesIn(content []byte, rename func(name, other []byte)) {
 		}
 		at += next
 		start, end := at, at+4
-		for start > 0 && at-start < longestName && sourceWord(content[start-1]) {
+		for start > 0 && at-start < longestWord && sourceWord(content[start-1]) {
 			start--
 		}
-		for end < len(content) && end-at < longestName && sourceWord(content[end]) {
+		for end < len(content) && end-at < longestWord && sourceWord(content[end]) {
 			end++
 		}
 		// In a comment such as "used as text" there are other words around it.
@@ -595,20 +602,20 @@ func assignedWords(ctx context.Context, content []byte, language string, rename 
 			end--
 		}
 		start := end
-		for start > 0 && end-start < longestName && sourceWord(content[start-1]) {
+		for start > 0 && end-start < longestWord && sourceWord(content[start-1]) {
 			start--
 		}
 		if start > 0 && language != "csharp" && (start == end && (content[end-1] == ')' || content[end-1] == ']') || strings.IndexByte(", \t", content[start-1]) >= 0) { // keys.BITS, other = 1024, 1
-			words = append(words, setTogether(content[max(0, start-longestName):end], language == "go" && content[at-1] != ':')...)
+			words = append(words, setTogether(content[max(0, start-longestWord):end], language == "go" && content[at-1] != ':')...)
 		}
 		dotted := start > 0 && content[start-1] == '.'
 		if start == end && end > 2 && content[end-1] == ']' && (content[end-2] == '\'' || content[end-2] == '"') { // key['bits'] = 1024
-			for end, start = end-2, end-2; start > 0 && end-start < longestName && sourceWord(content[start-1]); {
+			for end, start = end-2, end-2; start > 0 && end-start < longestWord && sourceWord(content[start-1]); {
 				start--
 			}
 			dotted = true
 		}
-		if (dotted || language == "csharp" || language == "go" && content[at-1] != ':') && start != end {
+		if start != end && (dotted || language == "csharp" || language == "go" && content[at-1] != ':') {
 			words = append(words, wordHash(content[start:end]))
 			if start > 0 && content[start-1] == '*' && language == "go" { // *keys = other
 				words = append(words, wordHash([]byte("*")))
@@ -619,7 +626,7 @@ func assignedWords(ctx context.Context, content []byte, language string, rename 
 			from++
 		}
 		to := from
-		for to < len(content) && to-from < longestName && (sourceWord(content[to]) || content[to] == '.') {
+		for to < len(content) && to-from < longestWord && (sourceWord(content[to]) || content[to] == '.') {
 			to++
 		}
 		if to == from || content[from] >= '0' && content[from] <= '9' {
@@ -637,7 +644,7 @@ func assignedWords(ctx context.Context, content []byte, language string, rename 
 			continue
 		}
 		// exports.build = make, export const build = make, and build = make at the top of a file.
-		near := max(0, at-longestName)
+		near := max(0, start-longestWord)
 		if line := near + bytes.LastIndexByte(content[near:start], '\n') + 1; start != end && (line > near || near == 0) {
 			before := string(bytes.TrimSpace(content[line:start]))
 			if before == "" && (language == "python" || language == "go") && start == line || language == "typescript" && (strings.HasSuffix(before, "exports.") ||
@@ -662,7 +669,7 @@ func exportedNames(content, own []byte, rename func(name, other []byte)) {
 			continue
 		}
 		rest := bytes.TrimLeft(content[at+len(start):], " \t=")
-		if word := plainWords.Find(rest[:min(len(rest), longestName)]); len(word) != 0 && sourceWord(rest[0]) && !notCalled["typescript"][string(word)] {
+		if word := plainWords.Find(rest[:min(len(rest), longestWord)]); len(word) != 0 && sourceWord(rest[0]) && !notCalled["typescript"][string(word)] {
 			rename(word, own) // export default make
 		}
 		if len(rest) == 0 || rest[0] != '{' {
@@ -692,7 +699,7 @@ func laterExports(content []byte, rename func(name, other []byte)) {
 		if start > 0 && sourceWord(content[start-1]) {
 			continue
 		}
-		rest := content[at:min(len(content), at+4*longestName)]
+		rest := content[at:min(len(content), at+longestLine)]
 		if one := bytes.TrimPrefix(rest, []byte("s")); len(one) != len(rest) { // exports.build = make, and module.exports = { build }
 			end := 0
 			for end < len(one) && (one[end] == '.' || sourceWord(one[end])) {
@@ -726,7 +733,7 @@ func laterExports(content []byte, rename func(name, other []byte)) {
 		if len(away) == 0 {
 			return
 		}
-		if line = bytes.TrimLeft(line, " \t"); len(line) > 4*longestName || !bytes.HasPrefix(line, []byte("const ")) && !bytes.HasPrefix(line, []byte("let ")) && !bytes.HasPrefix(line, []byte("var ")) {
+		if line = bytes.TrimLeft(line, " \t"); len(line) > longestLine || !bytes.HasPrefix(line, []byte("const ")) && !bytes.HasPrefix(line, []byte("let ")) && !bytes.HasPrefix(line, []byte("var ")) {
 			continue
 		}
 		if match := secondNames.FindSubmatch(line); match != nil && away[string(match[1])] {
@@ -817,7 +824,7 @@ func goAddresses(content []byte, sets []uint32) []uint32 {
 		}
 		at += next
 		end := at + 1
-		for end < len(content) && end-at < longestName && (sourceWord(content[end]) || content[end] == '.') {
+		for end < len(content) && end-at < longestWord && (sourceWord(content[end]) || content[end] == '.') {
 			end++
 		}
 		if name := content[at+1 : end]; len(name) != 0 && (end == len(content) || content[end] != '{') {
@@ -831,7 +838,7 @@ func goWords(content []byte, words []uint32) (all, brings []uint32) {
 	each := func(kind string) func(rest []byte) {
 		return func(rest []byte) {
 			for line := range bytes.SplitSeq(rest, []byte("\n")) {
-				if name := plainWords.Find(line[:min(len(line), longestName)]); name != nil {
+				if name := plainWords.Find(line[:min(len(line), longestWord)]); name != nil {
 					words = append(words, wordHash(append([]byte(kind), name...)))
 				}
 			}
@@ -851,7 +858,7 @@ func goWords(content []byte, words []uint32) (all, brings []uint32) {
 		}
 		at += next
 		start := at
-		for start > 0 && at-start < longestName && sourceWord(content[start-1]) {
+		for start > 0 && at-start < longestWord && sourceWord(content[start-1]) {
 			start--
 		}
 		if start != at {
@@ -860,7 +867,8 @@ func goWords(content []byte, words []uint32) (all, brings []uint32) {
 			words = append(words, wordHash([]byte(typeMade)))
 		}
 	}
-	for at := 0; ; { // type Maker interface { Make(bits int) error }
+	left := 16 * len(content) // One can stand in another, and that in one more.
+	for at := 0; left > 0; {  // type Maker interface { Make(bits int) error }
 		next := bytes.Index(content[at:], []byte("interface"))
 		if next < 0 {
 			break
@@ -871,9 +879,9 @@ func goWords(content []byte, words []uint32) (all, brings []uint32) {
 			continue
 		}
 		depth, name := 0, 0
-		for i := 0; i < len(inside) && depth >= 0; i++ {
+		for i := 0; i < len(inside) && depth >= 0 && left > 0; i, left = i+1, left-1 {
 			switch c := inside[i]; {
-			case c == '(' && depth == 0 && name != i && i-name <= longestName:
+			case c == '(' && depth == 0 && name != i && i-name <= longestWord:
 				words = append(words, wordHash(append([]byte(shapeHas), inside[name:i]...)))
 				depth++
 			case c == '(' || c == '{' || c == '[':
@@ -1386,6 +1394,14 @@ func sameText(a, b []byte) bool { return len(a) == len(b) && (len(a) == 0 || &a[
 
 // indexed keeps what a file calls, and which findings are its own.
 func (s *scanner) indexed(name string, content, values []byte, context string, before [3]int) {
+	if s.unindexed {
+		return
+	}
+	if !panicsEndScan {
+		defer func() { // Without this file the calls would lead to the wrong places.
+			s.unindexed = recover() != nil
+		}()
+	}
 	if base := path.Base(name); base == "go.mod" || (base == "package.json" || nugetProject(base)) && context != "vendored" && len(s.inside) == 0 {
 		s.project.module(name, content)
 	}

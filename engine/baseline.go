@@ -9,6 +9,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -25,7 +26,7 @@ type Baseline struct {
 	found   []Observation
 	unread  unreadPlaces
 	Partial bool // That check stopped before the end.
-	older   bool // Another version made it, and it lists no calls of functions.
+	older   bool // That check did not follow calls of functions, and it lists none.
 }
 
 // Why a file is no baseline.
@@ -37,6 +38,7 @@ var (
 func ReadBaseline(data []byte) (*Baseline, error) {
 	var earlier struct {
 		Rules        string         `json:"rules"`
+		Limitations  []string       `json:"limitations"`
 		Coverage     Coverage       `json:"coverage"`
 		Observations *[]Observation `json:"observations"`
 	}
@@ -47,8 +49,20 @@ func ReadBaseline(data []byte) (*Baseline, error) {
 	if out.Empty() && len(*earlier.Observations) != 0 {
 		return nil, ErrNoKeys
 	}
-	out.older = earlier.Rules != RuleVersion && !slices.ContainsFunc(out.found, func(item Observation) bool { return len(item.Callers) != 0 })
+	out.older = (!followsCalls(earlier.Rules) || slices.Contains(earlier.Limitations, CallsFailed)) && !slices.ContainsFunc(out.found, func(item Observation) bool { return len(item.Callers) != 0 })
 	return out, nil
+}
+
+// CallsFailed is a limitation of a check. Version 0.14.0 had it for a project
+// with a very long name.
+const CallsFailed = "The calls of functions of the project were not followed, because of an error in this program."
+
+// followsCalls says if a check with these rules followed the calls of functions
+// of the project.
+func followsCalls(rules string) bool {
+	number, found := strings.CutPrefix(rules, "version-three.")
+	step, err := strconv.Atoi(number)
+	return rules == RuleVersion || found && err == nil && step >= 20
 }
 
 func BaselineOf(found []Observation, coverage Coverage) *Baseline {
