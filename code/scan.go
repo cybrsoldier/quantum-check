@@ -115,6 +115,7 @@ type scanner struct {
 	secretLeft    bool             // Something in it was left out.
 	java          *javaFollower    // What the Java files say about each other.
 	project       *projectIndex    // What the files in other languages call.
+	unindexed     bool             // There was an error in that.
 	crates        *crateModules    // The names that Rust modules give to crates.
 	inside        []packedFiles    // The packed files that are open, the innermost last.
 	held          int64            // Bytes of packed files that are open in memory.

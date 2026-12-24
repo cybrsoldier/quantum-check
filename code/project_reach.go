@@ -585,7 +585,7 @@ func pythonBrings(name string, content []byte, given func(name, module string)) 
 			line, _, _ = bytes.Cut(line, []byte("#"))
 			found := plainWords.FindAll(line, longestList)
 			for i, word := range found {
-				if len(word) <= longestName {
+				if len(word) <= longestWord {
 					add(path.Join(whole, string(word))) // from shop import keys
 					if given(string(word), string(word)); i > 1 && string(found[i-1]) == "as" {
 						given(string(word), string(found[i-2]))
@@ -612,7 +612,8 @@ func scriptBrings(name string, content []byte, rename func(name, other []byte)) 
 			if start > 0 && sourceWord(content[start-1]) {
 				continue
 			}
-			rest := afterBlanks(content[at:min(len(content), at+2*longestName)])
+			near := min(len(content), at+2*longestName)
+			rest := afterBlanks(content[at:near])
 			if len(rest) == 0 || rest[0] != '\'' && rest[0] != '"' && rest[0] != '`' {
 				if before != "from" { // require(path.join(__dirname, 'keys'))
 					line, _, _ := bytes.Cut(rest, []byte("\n"))
@@ -637,13 +638,14 @@ func scriptBrings(name string, content []byte, rename func(name, other []byte)) 
 			}
 			part := []byte(word)
 			if before == "require(" { // require('./keys').make, and require('./keys')(1024)
-				after := bytes.TrimLeft(rest[2+end:], " \t)")
+				after := content[near-len(rest)+2+end:]
+				after = bytes.TrimLeft(after[:min(len(after), longestWord+len(")."))], " \t)")
 				stop := bytes.IndexFunc(after, func(c rune) bool { return c >= 0x80 || c != '.' && !sourceWord(byte(c)) })
 				if stop > 1 && after[0] == '.' {
 					part = after[bytes.LastIndexByte(after[:stop], '.')+1 : stop]
 				}
 			}
-			givenNames(content[max(0, start-8*longestName):start], []byte(moduleWord(name)), part, rename)
+			givenNames(content[max(0, start-2*longestWord):start], []byte(moduleWord(name)), part, rename)
 		}
 	}
 	return brings

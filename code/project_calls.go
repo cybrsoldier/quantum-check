@@ -659,6 +659,10 @@ func productive(caller, helper string) bool { return caller == "" || caller == h
 
 // followCalls adds what the calls of functions of the project show.
 func (s *scanner) followCalls() {
+	if s.unindexed {
+		s.callsFailed()
+		return
+	}
 	if len(s.project.files) == 0 || s.ctx.Err() != nil {
 		return
 	}
@@ -680,8 +684,7 @@ func (s *scanner) followCalls() {
 					list[i].MoreCallers = max(0, list[i].MoreCallers)
 				}
 			}
-			s.run.CallsLeft = true
-			s.run.Limitations = append(s.run.Limitations, "The calls of functions of the project were not followed, because of an error in this program.")
+			s.callsFailed()
 		}()
 	}
 	defer f.stopAhead()
@@ -698,6 +701,12 @@ func (s *scanner) followCalls() {
 		s.run.CallsLeft = true
 		s.run.Limitations = append(s.run.Limitations, "Some calls of functions of the project were not followed, because there was no room or no time for them. --max-total-bytes, --timeout and --max-findings set how much there is.")
 	}
+}
+
+// callsFailed says that no calls were followed.
+func (s *scanner) callsFailed() {
+	s.run.CallsLeft = true
+	s.run.Limitations = append(s.run.Limitations, engine.CallsFailed)
 }
 
 // panicsEndScan is for the tests, where an error must be seen.

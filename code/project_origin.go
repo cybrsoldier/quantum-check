@@ -46,7 +46,7 @@ func (n *projectNames) mayBeOurs(file *projectFile, scope *projectFunction, clas
 // origin reads a name from its start. With called, the last part of it is a
 // function that is called.
 func (n *projectNames) origin(file *projectFile, scope *projectFunction, class *projectClass, name string, called bool, depth int) projectOrigin {
-	if n.steps++; depth > namesDeep || n.steps > namesSteps || len(name) > 4*longestCallee {
+	if n.steps++; depth > namesDeep || n.steps > namesSteps || len(name) > 2*longestWord {
 		return projectOrigin{}
 	}
 	parts := strings.Split(name, ".")

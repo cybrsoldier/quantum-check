@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -493,10 +494,124 @@ func TestFunctionsThatArePassedOn(t *testing.T) {
 	}
 }
 
+// No name is too long for a check, whatever stands around it.
+func TestLongNamesWithASign(t *testing.T) {
+	t.Parallel()
+	for _, size := range []int{136, 137, 199, 200, 201, 300, 736, 737, 799, 800, 801, 900, 1700} {
+		long := strings.Repeat("n", size)
+		tree := fstest.MapFS{"go.mod": &fstest.MapFile{Data: []byte("module example.com/app\n")}}
+		for i, form := range []string{"LONG = b\n", "LONG=b\n", "LONG" + strings.Repeat(" ", 63) + "= b\n", "LONG **= b\n", "a.LONG = b;\n", "exports.LONG = LONG;\n",
+			"export const LONG = make;\n", "const LONG = make;\nexport { LONG };\n", "var LONG = make\n", "type LONG = LONG\n", "// LONG = b\n", "x['LONG'] = b\n", "LONG as LONG\n",
+			"require('./keys').LONG(1)\n", "&LONG = b\n", "LONG{a: b}\n", "interface {LONG(a)}\n", "class LONG(LONG): pass\n", "class LONG extends LONG {}\n", "class LONG : LONG {}\n"} {
+			for _, end := range []string{"py", "js", "ts", "go", "cs"} {
+				tree[fmt.Sprintf("a%d/a.%s", i, end)] = &fstest.MapFile{Data: []byte(strings.ReplaceAll(form, "LONG", long))}
+			}
+		}
+		run := engine.NewRun("code", "synthetic", "test")
+		if err := ScanFS(t.Context(), tree, Defaults(), run); err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(run.Limitations, engine.CallsFailed) {
+			t.Errorf("a name of %d letters gives an error", size)
+		}
+	}
+}
+
+// One line of JavaScript can hold a whole program. What stands far from a path
+// is no part of it.
+func TestPathsInOneLongLine(t *testing.T) {
+	t.Parallel()
+	script := "const path=require('path');const k=require(path.join(__dirname,'../lib/keys'));" + strings.Repeat("a=a+1;", 100) + "log('done');k.make(1024);\n"
+	run := engine.NewRun("code", "synthetic", "test")
+	options := Defaults()
+	options.ShowPaths = true
+	if err := ScanFS(t.Context(), fstest.MapFS{
+		"lib/package.json": &fstest.MapFile{Data: []byte(`{"name": "lib"}`)}, "app/package.json": &fstest.MapFile{Data: []byte(`{"name": "app"}`)},
+		"lib/keys.js": &fstest.MapFile{Data: []byte("import crypto from 'crypto';\nexport function make(bits) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }); }\n")},
+		"lib/ok.js":   &fstest.MapFile{Data: []byte("import {make} from './keys';\nmake(4096);\n")},
+		"app/use.js":  &fstest.MapFile{Data: []byte(script)},
+	}, options, run); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(calledList(run), "; "); !strings.Contains(got, "lib/keys.js:2 RSA 4096 <- lib/ok.js:2") || len(run.Observations) != 2 {
+		t.Errorf("the call that nobody can follow is lost: %s", got)
+	}
+}
+
 // The length of a name must not stop the other calls from being followed.
 func TestCallsOfLongNames(t *testing.T) {
 	t.Parallel()
 	for _, one := range []struct{ language, files, want string }{
+		{"python alone", `
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def LONG(bits):
+    return rsa.generate_private_key(65537, bits)
+LONG(1024)
+`, `keys.py:3 RSA 1024 <- keys.py:4`},
+		{"python other file", `
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def LONG(bits):
+    return rsa.generate_private_key(65537, bits)
+== use.py
+from keys import LONG
+LONG(1024)
+== other.py
+from keys import LONG as build
+build(4096)
+`, `
+keys.py:3 RSA 1024 <- use.py:2
+keys.py:3 RSA 4096 <- other.py:2`},
+		{"javascript alone", `
+== keys.js
+const crypto = require('crypto');
+function LONG(bits) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }); }
+LONG(1024);
+`, `keys.js:2 RSA 1024 <- keys.js:3`},
+		{"javascript other file", `
+== keys.ts
+import crypto from 'crypto';
+export function LONG(bits) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }); }
+== use.ts
+import { LONG } from './keys';
+LONG(1024);
+== other.ts
+import { LONG as build } from './keys';
+build(4096);
+== whole.ts
+import * as keys from './keys';
+keys.LONG(2048);
+`, `
+keys.ts:2 RSA 1024 <- use.ts:2
+keys.ts:2 RSA 2048 <- whole.ts:2
+keys.ts:2 RSA 4096 <- other.ts:2`},
+		{"csharp alone", `
+== Keys.cs
+using System.Security.Cryptography;
+static class Keys {
+  public static RSA LONG(int bits) { return RSA.Create(bits); }
+}
+== Use.cs
+class Use { void Run() { Keys.LONG(1024); } }
+`, `Keys.cs:3 RSA 1024 <- Use.cs:1`},
+		{"go alone", `
+== go.mod
+module example.com/app
+== keys/keys.go
+package keys
+import ("crypto/rand"; "crypto/rsa")
+func LONG(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+== keys/same.go
+package keys
+func run() { LONG(3072) }
+== use.go
+package main
+import "example.com/app/keys"
+func main() { keys.LONG(1024) }
+`, `
+keys/keys.go:3 RSA 1024 <- use.go:3
+keys/keys.go:3 RSA 3072 <- keys/same.go:2`},
 		{"python", `
 == keys.py
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -564,7 +679,7 @@ func main() {
 keys/keys.go:3 RSA 1024 <- use.go:4
 keys/keys.go:4 RSA 3072 <- use.go:5`},
 	} {
-		for _, size := range []int{199, 200, 201, 301} {
+		for _, size := range []int{20, 199, 200, 201, 301, 790, 800} {
 			t.Run(fmt.Sprint(one.language, size), func(t *testing.T) {
 				t.Parallel()
 				options := Defaults()
