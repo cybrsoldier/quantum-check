@@ -3,6 +3,7 @@
 package code
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -72,6 +73,8 @@ type Options struct {
 	MaxCallers int
 
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
+
+	openBytes int // For the tests: the memory for files whose calls are followed.
 }
 
 func Defaults() Options {
@@ -917,7 +920,7 @@ func (s *scanner) readFile(name string, limit int64, settings, siteDirectory boo
 	case settings:
 		content, protected, err = readSettingsPrefix(s.ctx, reader)
 	default:
-		content, err = io.ReadAll(reader)
+		content, err = readWhole(reader, min(before.Size(), limit))
 	}
 	s.readBytes += limit - reader.N
 	after, statErr := file.Stat()
@@ -932,6 +935,14 @@ func (s *scanner) readFile(name string, limit int64, settings, siteDirectory boo
 		return content, protectedSettingsGap
 	}
 	return content, ""
+}
+
+// readWhole reads a file of a known size in one step. io.ReadAll begins with
+// 512 bytes and copies them each time it needs more room.
+func readWhole(input io.Reader, size int64) ([]byte, error) {
+	content := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
+	_, err := content.ReadFrom(input)
+	return content.Bytes(), err
 }
 
 // moduleFile reads a Rust module file that another file names, as in

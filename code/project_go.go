@@ -386,8 +386,11 @@ func (r *goProjectReader) calls(ctx context.Context, body ast.Node, function *pr
 			if field, dotted := one.Fun.(*ast.SelectorExpr); callee == "" && dotted {
 				callee = unnamed + "." + field.Sel.Name // one.(Maker).Make(1024)
 			}
-			if callee == "" || len(callee) > longestCallee {
+			if callee == "" {
 				break
+			}
+			if last := strings.LastIndexByte(callee, '.'); last > longestCallee {
+				callee = unnamed + callee[last:]
 			}
 			start := one.Fun.Pos()
 			if name, dotted := one.Fun.(*ast.SelectorExpr); dotted {

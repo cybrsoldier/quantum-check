@@ -73,9 +73,11 @@ func checkCalled(t *testing.T, cases []calledCase) {
 			t.Parallel()
 			options := Defaults()
 			options.ShowPaths = true
-			got := strings.Join(calledList(scanFiles(t, calledFiles(one.files), options)), "\n")
-			if want := strings.TrimSpace(one.want); got != want {
-				t.Errorf("got\n%s\n\nwant\n%s", got, want)
+			for _, options.openBytes = range []int{0, 1, 2000} { // With little room, files are closed and opened again.
+				got := strings.Join(calledList(scanFiles(t, calledFiles(one.files), options)), "\n")
+				if want := strings.TrimSpace(one.want); got != want {
+					t.Errorf("room %d: got\n%s\n\nwant\n%s", options.openBytes, got, want)
+				}
 			}
 		})
 	}
@@ -488,5 +490,91 @@ func TestFunctionsThatArePassedOn(t *testing.T) {
 				t.Errorf("got %+v", run.Observations)
 			}
 		})
+	}
+}
+
+// The length of a name must not stop the other calls from being followed.
+func TestCallsOfLongNames(t *testing.T) {
+	t.Parallel()
+	for _, one := range []struct{ language, files, want string }{
+		{"python", `
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(bits):
+    return rsa.generate_private_key(65537, bits)
+def LONG(bits):
+    return rsa.generate_private_key(65537, bits)
+== use.py
+import keys
+from keys import make, LONG
+make(1024)
+LONG(3072)
+keys.LONG(4096)
+`, `
+keys.py:3 RSA 1024 <- use.py:3
+keys.py:5 RSA 3072 <- use.py:4
+keys.py:5 RSA 4096 <- use.py:5`},
+		{"javascript", `
+== keys.js
+const crypto = require('crypto');
+function make(bits) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }); }
+function LONG(bits) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }); }
+module.exports = { make, LONG };
+== use.js
+const { make, LONG } = require('./keys');
+make(1024);
+LONG(3072);
+`, `
+keys.js:2 RSA 1024 <- use.js:2
+keys.js:3 RSA 3072 <- use.js:3`},
+		{"csharp", `
+== Keys.cs
+using System.Security.Cryptography;
+static class Keys {
+  public static RSA Make(int bits) { return RSA.Create(bits); }
+  public static RSA LONG(int bits) { return RSA.Create(bits); }
+}
+== Use.cs
+class Use {
+  void Run() {
+    Keys.Make(1024);
+    Keys.LONG(3072);
+    LONG(1);
+  }
+}
+`, `
+Keys.cs:3 RSA 1024 <- Use.cs:3
+Keys.cs:4 RSA 3072 <- Use.cs:4`},
+		{"go", `
+== go.mod
+module example.com/app
+== keys/keys.go
+package keys
+import ("crypto/rand"; "crypto/rsa")
+func Make(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func LONG(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+== use.go
+package main
+import "example.com/app/keys"
+func main() {
+	keys.Make(1024)
+	keys.LONG(3072)
+}
+`, `
+keys/keys.go:3 RSA 1024 <- use.go:4
+keys/keys.go:4 RSA 3072 <- use.go:5`},
+	} {
+		for _, size := range []int{199, 200, 201, 301} {
+			t.Run(fmt.Sprint(one.language, size), func(t *testing.T) {
+				t.Parallel()
+				options := Defaults()
+				options.ShowPaths = true
+				files := calledFiles(strings.ReplaceAll(one.files, "LONG", "L"+strings.Repeat("n", size-1)))
+				got := strings.Join(calledList(scanFiles(t, files, options)), "\n")
+				if want := strings.TrimSpace(one.want); got != want {
+					t.Errorf("got\n%s\n\nwant\n%s", got, want)
+				}
+			})
+		}
 	}
 }
