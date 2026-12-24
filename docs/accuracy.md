@@ -219,7 +219,7 @@ A second judge looked at 50 of them without seeing the first answers. 46 answers
 - 20 well known programs do not stand for all code.
 - A place that all readers missed is not counted. So the true share is probably a little lower.
 - The 120 added files were picked with a list of known libraries. That can make the result look a little better than it is.
-- These numbers are for version 0.14.0. Version 0.14.1 has the same rules for finding things.
+- These numbers are for version 0.14.0. Version 0.14.1 has the same rules for finding things. Version 0.15.0 knows more libraries, and we have not repeated this check with it.
 
 ## Direct calls of libraries, version 0.11.0
 
