@@ -15,6 +15,8 @@
 
 **Quantum Check finds the cryptography in your code, container images and servers that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. You get the file, the line and a next step. A check of code runs on your computer and sends nothing anywhere.
 
+It is a free **cryptography scanner** for the command line, GitHub and AI coding tools. It makes a **cryptographic inventory** (CBOM) of the encryption, signatures and hashes you use, and helps you plan the move to **quantum safe** methods.
+
 <p align="center">
   <img src="docs/images/demo.svg" width="100%" alt="Quantum Check in four steps, with the made up bookshop Pebble Books. 1 Check: it finds legacy TLS in server/nginx.conf on line 4, and RSA in api/receipts.py and web/login.js. 2 Read the guide: quantum-check fix nginx says which line to change. 3 Change it: TLSv1.1 is taken out of the settings. 4 Check again: one place is gone and nothing is new.">
 </p>
@@ -360,7 +362,28 @@ The shop and the people are made up, but the result is real. The shop's code is 
 <details>
 <summary><b>What is post quantum cryptography?</b></summary>
 
-Methods that are made to resist quantum computers and run on normal computers. NIST published the first three standards in 2024: ML-KEM for exchanging keys, and ML-DSA and SLH-DSA for signatures. PQC, quantum resistant and quantum safe are other names for the same idea. We do not promise that anything is safe forever, so we say post quantum.
+Methods that are made to resist quantum computers and run on normal computers. NIST published the first three standards in 2024: ML-KEM for exchanging keys, and ML-DSA and SLH-DSA for signatures. PQC, quantum resistant, quantum proof and quantum safe encryption are other names for the same idea. We do not promise that anything is safe forever, so we say post quantum.
+
+</details>
+
+<details>
+<summary><b>Are ML-KEM and ML-DSA still safe?</b></summary>
+
+Yes, as far as anyone knows today. In November 2026 a new attack on their kind of mathematics was published. A group of 21 cryptographers says it is far from breaking them, and advises to go on with the change. Use a hybrid for key exchange, take the higher level where you can, and keep the method easy to change. [What happened and what to do](docs/new-methods.md)
+
+</details>
+
+<details>
+<summary><b>How do I find all the cryptography in my code?</b></summary>
+
+Run `quantum-check code --show-paths ./my-project`. It lists the RSA, elliptic curves, encryption, hashes and TLS settings that it finds, with the file and the line. No scanner finds everything, so read [how accurate it is](#how-accurate-is-it). This list is often called a crypto inventory. It is the first step to crypto agility, which means that you can change a method without much work.
+
+</details>
+
+<details>
+<summary><b>Does crypto mean Bitcoin here?</b></summary>
+
+No. Crypto is short for cryptography here: encryption, signatures and hashes in any kind of software. If you do write wallets or smart contracts, it reads those too, in Solidity and in common JavaScript packages.
 
 </details>
 
@@ -445,6 +468,7 @@ Yes. It is open source under the Apache 2.0 license, and you may use it at work.
 | [AI coding tools](docs/mcp.md) | The skill and the MCP server |
 | [Your own rules](docs/rules.md) | Find your own methods and libraries |
 | [Guides for changes](fixes) | What to change, how to test it, how to undo it |
+| [Are the new methods safe?](docs/new-methods.md) | ML-KEM and ML-DSA after the news of November 2026 |
 | [How it works](docs/how-it-works.md) and [how it is built](docs/how-it-is-built.md) | Each step in pictures, and the parts inside |
 | [Accuracy](docs/accuracy.md) | What it finds, misses and gets wrong |
 
