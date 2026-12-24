@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.14.0
+      - uses: cybrsoldier/quantum-check@v0.14.1
 ```
 
 The report is on the page of the run. In a pull request, up to 10 findings are also shown as warnings beside the code, the most urgent first. All this only tells you and does not stop anyone. You can change that under `with:`.
@@ -37,7 +37,7 @@ The report is on the page of the run. In a pull request, up to 10 findings are a
 This warns only about what each pull request adds, and stops it when that is something at risk:
 
 ```yaml
-      - uses: cybrsoldier/quantum-check@v0.14.0
+      - uses: cybrsoldier/quantum-check@v0.14.1
         with:
           compare-with-base: true
           fail-on-risk: true
@@ -65,7 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: check
-        uses: cybrsoldier/quantum-check@v0.14.0
+        uses: cybrsoldier/quantum-check@v0.14.1
         with:
           badge: true
       - name: Save the badge

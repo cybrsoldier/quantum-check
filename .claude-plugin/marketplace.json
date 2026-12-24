@@ -10,7 +10,7 @@
       "name": "quantum-check",
       "source": "./skills/quantum-check",
       "description": "Find RSA, elliptic curves and weak settings in a project, and change them one at a time. Text only: it runs nothing by itself.",
-      "version": "0.14.0",
+      "version": "0.14.1",
       "homepage": "https://github.com/cybrsoldier/quantum-check",
       "license": "Apache-2.0"
     }
