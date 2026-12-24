@@ -639,9 +639,12 @@ func scriptBrings(name string, content []byte, rename func(name, other []byte)) 
 			part := []byte(word)
 			if before == "require(" { // require('./keys').make, and require('./keys')(1024)
 				after := content[near-len(rest)+2+end:]
-				after = bytes.TrimLeft(after[:min(len(after), longestWord+len(")."))], " \t)")
+				after = bytes.TrimLeft(after[:min(len(after), longestWord+len(" ). "))], " \t)")
 				stop := bytes.IndexFunc(after, func(c rune) bool { return c >= 0x80 || c != '.' && !sourceWord(byte(c)) })
-				if stop > 1 && after[0] == '.' {
+				if stop < 0 { // The file ends here, or the name is too long.
+					stop = len(after)
+				}
+				if stop > 1 && stop <= longestWord+1 && after[0] == '.' {
 					part = after[bytes.LastIndexByte(after[:stop], '.')+1 : stop]
 				}
 			}

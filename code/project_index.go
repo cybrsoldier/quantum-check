@@ -615,7 +615,7 @@ func assignedWords(ctx context.Context, content []byte, language string, rename 
 			}
 			dotted = true
 		}
-		if (dotted || language == "csharp" || language == "go" && content[at-1] != ':') && start != end {
+		if start != end && (dotted || language == "csharp" || language == "go" && content[at-1] != ':') {
 			words = append(words, wordHash(content[start:end]))
 			if start > 0 && content[start-1] == '*' && language == "go" { // *keys = other
 				words = append(words, wordHash([]byte("*")))

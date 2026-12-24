@@ -517,6 +517,29 @@ func TestLongNamesWithASign(t *testing.T) {
 	}
 }
 
+// A broken file, or a part of one, leaves the calls in the others as they are.
+func TestCallsBesideBrokenFiles(t *testing.T) {
+	t.Parallel()
+	for name, tree := range map[string]fstest.MapFS{
+		"starts with a sign":     {"a.go": {Data: []byte("=")}, "a.py": {Data: []byte("=")}, "a.js": {Data: []byte("=")}, "b.cs": {Data: []byte("= b")}, "b.go": {Data: []byte("= b\n")}},
+		"no class around it":     {"S.cs": {Data: []byte("using System.Security.Cryptography;\npublic static RSA Make(this object o, int bits) { return RSA.Create(bits); }\n")}, "U.cs": {Data: []byte("class U { void R(object x) { x.Make(1024); } }\n")}},
+		"a function in its head": {"S.cs": {Data: []byte("this(A this(this){RSA.Create(")}},
+		"no text":                {"K.py": {Data: []byte("def \xc3(rsa.generate_private_key(\xa9.\xc3\nlambda ;:")}},
+	} {
+		tree["keys.py"] = &fstest.MapFile{Data: []byte("import hashlib\ndef digest(name):\n    return hashlib.new(name)\n")}
+		tree["use.py"] = &fstest.MapFile{Data: []byte("from keys import digest\ndigest(\"md5\")\n")}
+		run := engine.NewRun("code", "synthetic", "test")
+		options := Defaults()
+		options.ShowPaths = true
+		if err := ScanFS(t.Context(), tree, options, run); err != nil {
+			t.Fatal(err)
+		}
+		if got := calledList(run); !slices.Contains(got, "keys.py:3 MD5 <- use.py:2") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 // One line of JavaScript can hold a whole program. What stands far from a path
 // is no part of it.
 func TestPathsInOneLongLine(t *testing.T) {
@@ -569,6 +592,16 @@ const crypto = require('crypto');
 function LONG(bits) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }); }
 LONG(1024);
 `, `keys.js:2 RSA 1024 <- keys.js:3`},
+		{"javascript handed on", `
+== keys.js
+const crypto = require('crypto');
+exports.LONG = function LONG(bits) { return crypto.generateKeyPairSync('rsa', { modulusLength: bits }); };
+== use.js
+exports.build = require('./keys').LONG;
+== app.js
+const { build } = require('./use');
+build(1024);
+`, `keys.js:2 RSA 1024 <- app.js:2`},
 		{"javascript other file", `
 == keys.ts
 import crypto from 'crypto';

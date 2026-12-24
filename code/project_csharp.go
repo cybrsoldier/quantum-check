@@ -183,7 +183,7 @@ func (r *projectReader) csharpHead(block projectBracket) bool {
 	function.gives = block.gives
 	look := r.sourceCursor
 	look.pos, look.peeked, look.depth = block.start+1, false, 1
-	if first := look; first.acceptWord("this") {
+	if first := look; class != nil && first.acceptWord("this") {
 		function.extends = true
 	}
 	list, _ := r.parameterList(&look)

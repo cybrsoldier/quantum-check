@@ -62,7 +62,7 @@ const CallsFailed = "The calls of functions of the project were not followed, be
 func followsCalls(rules string) bool {
 	number, found := strings.CutPrefix(rules, "version-three.")
 	step, err := strconv.Atoi(number)
-	return found && err == nil && step >= 20
+	return rules == RuleVersion || found && err == nil && step >= 20
 }
 
 func BaselineOf(found []Observation, coverage Coverage) *Baseline {
