@@ -158,11 +158,46 @@ type reachSet struct {
 	in    []uint32 // The round in which a file was found, and one more for the second kind of ways.
 	nodes []int32
 	all   bool
+	near  fileSet // In place of the rounds, for a set that is made from the links of all files.
+	wide  fileSet
+	many  int
 	most  int // The steps for this set and others like it, see walked.
 	steps *int
 }
 
-func (r *reachSet) has(node int) bool { return r.all || r.in[node]-r.round <= 1 }
+func (r *reachSet) has(node int) bool {
+	if r.wide != nil {
+		return r.wide.has(node)
+	}
+	return r.all || r.in[node]-r.round <= 1
+}
+
+// first says if a file was found with the first kind of ways.
+func (r *reachSet) first(node int) bool {
+	if r.wide != nil {
+		return r.near.has(node)
+	}
+	return r.in[node] == r.round
+}
+
+func (r *reachSet) len() int {
+	if r.wide != nil {
+		return r.many
+	}
+	return len(r.nodes)
+}
+
+func (r *reachSet) each(do func(node int) bool) {
+	if r.wide != nil {
+		r.wide.each(do)
+		return
+	}
+	for _, node := range r.nodes {
+		if !do(int(node)) {
+			return
+		}
+	}
+}
 
 // A projectReach has the ways from file to file, see node.
 type projectReach struct {
@@ -178,6 +213,8 @@ type projectReach struct {
 	above  reachSet
 	groups []int // See group.
 	walked int
+	linked bool        // The links were looked for.
+	links  *reachLinks // Nil when there was no room or no time for them.
 }
 
 // broughtIn gives the files that one brings in itself.
@@ -240,6 +277,9 @@ func (r *projectReach) packs() map[uint32]uint32 {
 // that can use this file. A call of maker.make() here can be one of theirs, for
 // class Keys(Maker).
 func (r *projectReach) madeFrom(node int) []int32 {
+	if r.below == nil {
+		r.link() // It asks for these, too.
+	}
 	if r.below != nil {
 		return r.below[node]
 	}
@@ -265,7 +305,13 @@ func (r *projectReach) madeFrom(node int) []int32 {
 				r.below[at], r.over[made] = append(list, int32(made)), append(r.over[made], int32(at))
 			}
 		}
-		above := r.spread(&r.above, made, r.broughtIn, nil)
+		var above *reachSet
+		if r.links != nil {
+			near := r.links.nearOf(made)
+			above = &reachSet{near: near, wide: near, many: near.len()}
+		} else {
+			above = r.spread(&r.above, made, r.broughtIn, nil)
+		}
 		names := map[string][]string{}
 		for _, base := range from[made] {
 			declaring := r.index.declared[base.name]
@@ -289,7 +335,7 @@ func (r *projectReach) madeFrom(node int) []int32 {
 			if base.name != base.other && !slices.Contains(names[base.name], base.other) {
 				continue
 			}
-			if len(declaring) <= len(above.nodes) {
+			if len(declaring) <= above.len() {
 				for _, at := range declaring {
 					if above.has(at) {
 						add(at)
@@ -297,11 +343,12 @@ func (r *projectReach) madeFrom(node int) []int32 {
 				}
 				continue
 			}
-			for _, at := range above.nodes {
-				if has(declaring, int(at)) {
-					add(int(at))
+			above.each(func(at int) bool {
+				if has(declaring, at) {
+					add(at)
 				}
-			}
+				return true
+			})
 		}
 	}
 	return r.below[node]
@@ -344,14 +391,23 @@ func (r *projectReach) broughtBy(node int) []int32 {
 // brought in there, and then the classes that are made from one of these. What
 // their files bring in is not for it.
 func (r *projectReach) usable(at int) *reachSet {
-	return r.spread(&r.ahead, at, r.broughtIn, r.madeFrom)
+	links := r.link()
+	if links == nil {
+		return r.spread(&r.ahead, at, r.broughtIn, r.madeFrom)
+	}
+	if node, set := r.index.node(at), &r.ahead; set.wide == nil || set.from != node {
+		set.from, set.wide = node, links.wideOf(node, r.madeFrom)
+		set.near = links.nearOf(node) // After madeFrom, which asks for others.
+		set.many = set.wide.len()
+	}
+	return &r.ahead
 }
 
 // calls says if a file of this set can call something with one of these words
 // that is in another one. For a class that is only made from one it can use,
 // that one must have the word, too.
 func (r *projectReach) calls(set *reachSet, node int, words []uint32) bool {
-	if !set.has(node) || set.all || set.in[node] == set.round {
+	if !set.has(node) || set.all || set.first(node) {
 		return set.has(node)
 	}
 	list := []int32{int32(node)}

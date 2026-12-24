@@ -473,6 +473,9 @@ func (r *writeReader) closes(token sourceToken) {
 
 func (r *writeReader) wordOf(token sourceToken) sourceToken {
 	word, last := r.word(token), r.last
+	if word == "" { // There is no more time.
+		return token
+	}
 	here := &r.open[len(r.open)-1]
 	python := r.language == "python"
 	starts := r.starts

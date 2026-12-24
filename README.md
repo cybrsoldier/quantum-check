@@ -32,7 +32,7 @@
 
 ## What it does for you
 
-- **Finds** old cryptography in 11 programming languages, settings, certificates, containers and finished programs
+- **Finds** old cryptography in 12 programming languages, settings, certificates, containers and finished programs
 - **Checks** websites, SSH servers, mail servers and login systems that you own
 - **Explains** each finding in plain words, and says so when it is not sure
 - **Helps you change it**, with guides that say how to test and undo each change

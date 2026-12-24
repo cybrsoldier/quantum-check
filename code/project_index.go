@@ -39,6 +39,7 @@ type projectIndex struct {
 	aliasAt  map[string][]scriptAlias // Names for files of JavaScript, by the file.
 	aliasBy  map[string][]scriptAlias // The same by the name.
 	packs    map[string]string        // The names of the packages of Go, by their folder.
+	imports  map[pythonImport]int     // The files that pythonFile found, or -1.
 	known    map[uint32][]int32       // The files that a hash brings in, see named.
 	setIn    map[uint32][]int32       // The files that give a field a value, see giving.
 	renamed  map[string][]givenName   // Other names of a function or a class: export { make as build }, and class Strong(Signer).
@@ -64,7 +65,7 @@ type indexedFile struct {
 }
 
 func newProjectIndex() *projectIndex {
-	return &projectIndex{byName: map[string]int{}, folders: map[string][]int{}, classes: map[string][]int{}, bases: map[string][]int{}, renamed: map[string][]givenName{},
+	return &projectIndex{byName: map[string]int{}, imports: map[pythonImport]int{}, folders: map[string][]int{}, classes: map[string][]int{}, bases: map[string][]int{}, renamed: map[string][]givenName{},
 		declared: map[string][]int{}, packages: map[string]scriptPackage{}, packed: map[string]scriptPackage{}, packs: map[string]string{}, aliasAt: map[string][]scriptAlias{}, aliasBy: map[string][]scriptAlias{}, others: map[string][]usedName{}, projects: map[string]bool{}, depends: map[string]bool{}, near: map[string]bool{}}
 }
 
@@ -1325,6 +1326,23 @@ func sourcePlace(name string) (place string, inSource, own bool) {
 
 // pythonFile finds the file of import a.b or from ..a import b.
 func (p *projectIndex) pythonFile(from, name string) (int, bool) {
+	place := pythonImport{path.Dir(from), name}
+	found, known := p.imports[place]
+	if !known {
+		var one bool
+		if found, one = p.findPython(from, name); !one {
+			found = -1
+		}
+		p.imports[place] = found
+	}
+	return max(found, 0), found >= 0
+}
+
+// A pythonImport is a name that is brought in, and the folder of the file that
+// does it. Its files bring in the same ones over and over.
+type pythonImport struct{ folder, name string }
+
+func (p *projectIndex) findPython(from, name string) (int, bool) {
 	try := func(folder, module string) (int, bool) {
 		place := path.Join(folder, strings.ReplaceAll(module, ".", "/"))
 		if strings.HasPrefix(place, "..") {

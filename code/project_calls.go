@@ -34,6 +34,7 @@ const (
 	followedPart = 8        // Of the largest file that is read, this part is still followed. Larger ones are generated or packed code.
 	followedUses = 1 << 18  // Calls that are kept. With a larger --max-findings there are more.
 	openFiles    = 80 << 20 // The memory for files that stay open at the same time.
+	mostAgain    = 512      // Files that are opened again to see what they do with the result of one function.
 )
 
 type functionPlace struct{ file, from int }
@@ -103,9 +104,12 @@ type callFollower struct {
 	s       *scanner
 	names   projectNames
 	open    map[int]*projectFile
-	order   []int
-	used    map[int]bool // Open files that were asked for more than once.
-	picks   map[int]bool // Files that were read, and if they pick a function of the project by its name.
+	order   openOrder
+	ahead   map[int]*openingFile // Files that are read before their turn.
+	turn    int                  // The file that is looked at now. It is not closed.
+	seen    map[int]bool         // Files that were opened, and can be closed again.
+	memory  int                  // For open files.
+	picks   map[int]bool         // Files that were read, and if they pick a function of the project by its name.
 	held    int
 	helpers map[functionPlace]*projectHelper
 	list    []*projectHelper // In the order they were found.
@@ -142,61 +146,11 @@ type fieldPlace struct {
 	field string
 }
 
-// load opens a file again. It is nil when there is no room or no time for it.
+// load opens a file that another one uses. It is nil when there is no room or
+// no time for it.
 func (f *callFollower) load(at int) *projectFile {
-	if file, known := f.open[at]; known {
-		f.used[at] = true
-		return file
-	}
-	info := &f.s.project.files[at]
-	if f.s.ctx.Err() != nil {
-		return nil
-	}
-	if int64(info.size) > f.s.options.MaxFileBytes/followedPart {
-		f.large++
-		f.open[at] = nil
-		return nil
-	}
-	left := f.s.options.MaxTotalBytes - f.s.readBytes
-	if left <= 0 {
-		f.left = true
-		return nil
-	}
-	content, gap := f.s.readFile(info.name, min(f.s.options.MaxFileBytes, left), false, false)
-	if gap != "" {
-		f.left = true
-		f.open[at] = nil
-		return nil
-	}
-	content = withoutMark(content, info.language)
-	values := content
-	if !info.plain {
-		values = valuesIn(f.s.ctx, content, sourceLanguage(info.name))
-		info.plain = sameText(content, values) // It may be opened again.
-	}
-	file := readProjectFile(f.s.ctx, info.name, info.language, values, func(place string) string { return f.s.project.goPack(info.name, place) })
-	if file != nil && file.broken { // Half written, so that its calls are not known.
-		f.open[at] = nil
-		return nil
-	}
-	if file != nil {
-		file.at, file.content, file.elsewhere = at, content, f.elsewhere
-	}
-	f.open[at] = file
-	f.order = append(f.order, at)
-	f.held += info.weight()
-	for f.held > openFiles && len(f.order) > 1 {
-		first := f.order[0]
-		f.order = f.order[1:]
-		if f.used[first] || first == at { // One that is used all the time stays open.
-			delete(f.used, first)
-			f.order = append(f.order, first)
-			continue
-		}
-		f.held -= f.s.project.files[first].weight()
-		delete(f.open, first)
-	}
-	return file
+	f.order.asked(at)
+	return f.visit(at)
 }
 
 // weight is about how much memory an open file takes.
@@ -419,7 +373,7 @@ func (f *callFollower) objects(files []int, names map[string]map[string][]*proje
 		var file *projectFile
 		if f.room > 0 {
 			f.room -= int64(info.size)
-			file = f.load(at)
+			file = f.turnOf(at)
 		}
 		if file == nil {
 			for _, word := range words {
@@ -515,7 +469,7 @@ func (f *callFollower) within(at int, list []*projectHelper, loose bool, is, eac
 	}
 	files := f.reach.usable(at)
 	shaped := info.language == "go" && slices.ContainsFunc(list, func(helper *projectHelper) bool { return helper.method && len(f.shaped(helper.names[0])) != 0 })
-	if files.all || shaped || len(list) <= len(files.nodes) {
+	if files.all || shaped || len(list) <= files.len() {
 		name, through := "", false // If the file can use an interface with this method.
 		for _, helper := range list {
 			if shaped && helper.method && helper.names[0] != name {
@@ -528,13 +482,14 @@ func (f *callFollower) within(at int, list []*projectHelper, loose bool, is, eac
 		}
 		return
 	}
-	for _, node := range files.nodes {
-		for _, helper := range f.byFile[int(node)] {
-			if !helper.old && can(helper) && is(helper) && f.reach.calls(files, int(node), helper.words) && !each(helper) {
-				return
+	files.each(func(node int) bool {
+		for _, helper := range f.byFile[node] {
+			if !helper.old && can(helper) && is(helper) && f.reach.calls(files, node, helper.words) && !each(helper) {
+				return false
 			}
 		}
-	}
+		return true
+	})
 }
 
 // scriptPlace is how a file of JavaScript is named by others: a/keys for
@@ -713,7 +668,7 @@ func (s *scanner) followCalls() {
 		s.ctx = context.WithValue(scan, sourceScanWorkKey{}, &own)
 		defer func() { s.ctx, s.work.followed = scan, own.total() }()
 	}
-	f := &callFollower{s: s, open: map[int]*projectFile{}, used: map[int]bool{}, picks: map[int]bool{}, helpers: map[functionPlace]*projectHelper{}, byFile: map[int][]*projectHelper{}, others: map[fieldPlace]bool{}, more: map[functionPlace]bool{}, shapes: map[string][]int{}, steady: map[int]bool{}, unsure: map[int]map[string]bool{}, filling: map[string][]int{}, changedAt: map[constantKey]bool{}, writtenAt: map[callerPlace][]*callerGroup{},
+	f := &callFollower{s: s, open: map[int]*projectFile{}, order: openOrder{times: map[int]int{}}, ahead: map[int]*openingFile{}, turn: -1, seen: map[int]bool{}, memory: cmp.Or(s.options.openBytes, openFiles), picks: map[int]bool{}, helpers: map[functionPlace]*projectHelper{}, byFile: map[int][]*projectHelper{}, others: map[fieldPlace]bool{}, more: map[functionPlace]bool{}, shapes: map[string][]int{}, steady: map[int]bool{}, unsure: map[int]map[string]bool{}, filling: map[string][]int{}, changedAt: map[constantKey]bool{}, writtenAt: map[callerPlace][]*callerGroup{},
 		most: max(followedUses, followedCalls*s.options.MaxFindings)}
 	if !panicsEndScan {
 		defer func() { // What was found without the calls is still there.
@@ -729,6 +684,7 @@ func (s *scanner) followCalls() {
 			s.run.Limitations = append(s.run.Limitations, "The calls of functions of the project were not followed, because of an error in this program.")
 		}()
 	}
+	defer f.stopAhead()
 	f.names = projectNames{index: s.project, load: f.load}
 	f.reach = projectReach{index: s.project, more: func() bool { return s.ctx.Err() == nil }}
 	f.start()
@@ -774,7 +730,7 @@ func (f *callFollower) start() {
 		if len(lines)+len(named) == 0 {
 			continue
 		}
-		file := f.load(at)
+		file := f.turnOf(at)
 		if file == nil {
 			continue
 		}
@@ -866,7 +822,7 @@ func (f *callFollower) findCalls() bool {
 	var others []int
 	read := func(at int) {
 		info := &f.s.project.files[at]
-		file := f.load(at)
+		file := f.turnOf(at)
 		if file == nil { // Its calls are not known.
 			for _, word := range info.words {
 				if list := wanted[word]; len(list) != 0 {
@@ -892,6 +848,7 @@ func (f *callFollower) findCalls() bool {
 				func(use projectUse) { f.handedOver(file, use, missed) })
 		}
 	}
+	var turns []int
 	for at := range f.s.project.files {
 		info := &f.s.project.files[at]
 		if info.context == "vendored" || names[info.language] == nil || onlyDeclares(info.name) {
@@ -901,13 +858,17 @@ func (f *callFollower) findCalls() bool {
 			others = append(others, at)
 			continue
 		}
+		if picks, known := f.picks[at]; known && !picks && !below[at] && f.onlyPicks(info) {
+			continue
+		}
+		turns = append(turns, at)
+	}
+	for i, at := range turns {
 		if f.s.ctx.Err() != nil || f.uses >= f.most {
 			f.left = true
 			return false
 		}
-		if picks, known := f.picks[at]; known && !picks && !below[at] && f.onlyPicks(info) {
-			continue
-		}
+		f.readAhead(turns[i:])
 		read(at)
 	}
 	f.objects(others, names)
@@ -1468,10 +1429,23 @@ func (f *callFollower) keptResult(function *projectFunction) bool {
 	if kept, known := f.kept[place]; known {
 		return kept
 	}
-	kept := false
-	for _, at := range slices.Sorted(maps.Keys(f.open)) {
-		file := f.open[at]
-		if file == nil || file.language != function.file.language || !f.s.project.files[at].has(wordHash([]byte(name))) {
+	kept, again := false, 0
+	for _, at := range slices.Sorted(maps.Keys(f.seen)) {
+		if kept {
+			break
+		}
+		if info := &f.s.project.files[at]; info.language != function.file.language || !info.has(wordHash([]byte(name))) {
+			continue
+		}
+		file, open := f.open[at]
+		if !open { // It was closed, and is not less important for that.
+			if again++; again > mostAgain {
+				kept = true
+				break
+			}
+			file = f.visit(at)
+		}
+		if file == nil {
 			continue
 		}
 		for _, call := range file.calls {

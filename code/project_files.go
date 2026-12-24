@@ -145,8 +145,8 @@ type projectCall struct {
 
 const (
 	projectBrackets = 1 << 10 // Brackets in brackets. In deeper ones no name is followed.
-	longestCallee   = 200
-	projectBases    = 32 // Classes that one is made from, and those above them.
+	longestCallee   = 200     // Of what comes before the last name. The name itself can be longer.
+	projectBases    = 32      // Classes that one is made from, and those above them.
 	parameterBytes  = 1 << 13
 	longestKey      = 40
 )
@@ -453,10 +453,10 @@ func (r *projectReader) around() *projectFunction {
 func (r *projectReader) call(callee string, token sourceToken, target projectTarget, made bool) projectBracket {
 	open := r.peek()
 	block := projectBracket{kind: '(', start: open.start, callee: callee, call: -1, target: target}
-	if len(callee) > longestCallee { // services.AddKeys().With(...) and so on.
-		callee = unnamed + callee[strings.LastIndexByte(callee, '.'):]
+	if last := strings.LastIndexByte(callee, '.'); last > longestCallee { // services.AddKeys().With(...) and so on.
+		callee = unnamed + callee[last:]
 	}
-	if len(callee) <= longestCallee && callee != "" {
+	if callee != "" {
 		block.call = len(r.file.calls)
 		r.file.calls = append(r.file.calls, projectCall{callee: callee, made: made, function: r.around(), class: r.classHere(), start: token.start, open: open.end})
 	}
