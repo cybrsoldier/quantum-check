@@ -134,6 +134,7 @@ type sourceCall struct {
 	after            byte   // A { or a : after the brackets of a script, as in a declaration.
 	generic          string // The first type argument in Rust, as in Hmac::<Sha1>::new.
 	bare             bool   // new RSACng { ... } in C#, without brackets for arguments.
+	inText           bool   // It is in f"{...}" or `${...}`, where the names of methods are not read apart.
 }
 
 // notBound starts the name of a call on a value, such as keys().rsa.generate().
@@ -157,10 +158,16 @@ type boundSource struct {
 	headers   map[string]bool // In C, the libraries that the file includes.
 	php       phpState
 	sol       solidityState
-	web3      bool // The file imports the package web3.
+	web3      bool            // The file imports the package web3.
+	opened    bool            // The mask has places in a text open, see callsInText.
+	mails     bool            // In Python, a library is imported that has starttls.
+	signal    bool            // In Java, something of libsignal is imported.
+	declared  map[string]bool // Names of csharpNamedAlone or javaOwnNames that the file has a method for.
+	modules   map[string]bool // In Rust, the modules that the file declares.
 
 	onlyMore     bool // In JavaScript, only the calls that its own reader leaves out.
 	certificates bool // In C#, the file uses the certificates of .NET.
+	protects     bool // In C#, the file sets the method of data protection.
 
 	assigned []assignment // Names that get a value, and calls on names, for further.
 	typed    []typedName
@@ -230,6 +237,8 @@ func (s *boundSource) bind(name, path string) {
 	}
 	s.names[name] = append(s.names[name], path)
 	s.again = s.again || s.started
+	s.mails = s.mails || s.language == "python" && (strings.HasPrefix(path, "smtplib") || strings.HasPrefix(path, "imaplib"))
+	s.signal = s.signal || signalLibrary(path)
 }
 
 // bindAll keeps a module that is imported as a whole. In Rust only one that
@@ -245,6 +254,7 @@ func (s *boundSource) bindAll(module string) {
 	}
 	s.wildcards = append(s.wildcards, module)
 	s.again = s.again || s.started
+	s.signal = s.signal || signalLibrary(module+".")
 }
 
 func (s *boundSource) library(path string) bool {
@@ -378,6 +388,9 @@ func (s *boundSource) collect() {
 			if token.kind == lineToken {
 				s.lines = append(s.lines, token.end)
 			}
+			if token.kind == stringToken {
+				s.callsInText(token, previous)
+			}
 			if s.withValue != 0 && (token.kind == '(' && last == "with" || token.kind == ',' && s.depth == s.withDepth) {
 				s.withValue, s.withDepth = token.end, s.depth // with make() as a, make() as b:
 			}
@@ -417,11 +430,16 @@ func (s *boundSource) collect() {
 		var name, end, generic string
 		var owner int
 		if s.language == "rust" {
-			name, end, owner, generic = s.rustPath(token)
+			name, end, owner, generic = s.rustNamed(token, previous)
 		} else {
 			name, end, owner = s.dotted(token)
 		}
-		called := s.peek().kind == '('
+		arguments, called := s.peek().end, s.peek().kind == '('
+		if s.language == "csharp" && !called && (s.wanted[end] || name == end && csharpNamedAlone[end].reason != "") && s.peek().kind == '<' {
+			if start, found := s.afterTypes(); found {
+				arguments, called = start, true // JWT.Decode<Claims>(token)
+			}
+		}
 		bare := s.language == "csharp" && last == "new" && !attribute && s.peek().kind == '{'
 		called = called || bare // new RSACng { KeySize = 2048 }
 		at.alone = !attribute && !called && name == at.word
@@ -450,7 +468,7 @@ func (s *boundSource) collect() {
 			if attribute {
 				name = notBound + name
 			}
-			s.calls = append(s.calls, sourceCall{start: owner, arguments: s.peek().end, name: name, generic: generic, begin: token.start, bare: bare})
+			s.calls = append(s.calls, sourceCall{start: owner, arguments: arguments, name: name, generic: generic, begin: token.start, bare: bare})
 		}
 		file.see(s, token, at)
 		if at.word == "if" && last == "else" && s.language != "python" && s.language != "rust" {
@@ -468,7 +486,7 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	if _, known := csharpCertificateKeys[end]; known && s.certificates && (attribute || name != end) {
 		return true
 	}
-	if _, known := s.accountCall(name, end); known {
+	if _, known := s.accountCall(name, end); known || s.namedAlone(name, end, attribute, last) {
 		return true
 	}
 	if name == end {
@@ -483,7 +501,7 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 		return !attribute && s.more.wanted[end] && slices.ContainsFunc(s.resolve(name), func(path string) bool { return s.more.calls[path].source != "" })
 	}
 	whole := first == "java" || first == "javax" || s.language == "csharp" && csharpRoots[first] || s.language == "java" && javaRoots[first] ||
-		s.language == "rust" && rustCrates[first] || s.more.roots[first]
+		s.language == "rust" && rustLibrary(name) || s.more.roots[first]
 	return !attribute && (len(s.names[first]) != 0 || len(s.wildcards) != 0 || whole) ||
 		cueOwners[s.language][plainOwner(name)]
 }
@@ -590,6 +608,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 	if rule, known := s.accountCall(call.name, call.name[1+strings.LastIndexByte(call.name, '.'):]); known {
 		return []sourceRule{rule}
 	}
+	if rules, known := s.aloneRules(call); known {
+		return rules
+	}
 	first, _, _ := strings.Cut(call.name, ".")
 	doubt := s.hidden[first]
 	if doubt && s.parts[first] {
@@ -637,7 +658,7 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		case s.language == "java":
 			rules = s.javaCall(path, call, arguments)
 		case s.language == "csharp":
-			rules = s.csharpRules(path, arguments)
+			rules = s.csharpRules(path, call, arguments)
 			if len(arguments) == 0 && len(rules) == 1 && rules[0].purpose == "key_generation" && s.filled(call) {
 				rules[0] = rules[0].loaded()
 			}

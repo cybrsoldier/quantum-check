@@ -32,6 +32,9 @@ var rustInventory = func() []rustType {
 		add(path, hashes, hash(algorithm), "", 0)
 	}
 	add("md4.Md4", hashes, hashRule("MD4"), "", 0)
+	for _, name := range strings.Fields("digest try_digest digest_bytes digest_file try_async_digest") {
+		add("sha256."+name, "", hash("SHA-256"), "", 0) // The crate sha256.
+	}
 	add("blake3.Hasher", "new", hash("BLAKE3"), "", 0)
 	add("blake3.Hasher", "new_keyed", listed("BLAKE3", "mac"), "", 0)
 	add("blake3.Hasher", "new_derive_key", derives("BLAKE3"), "", 0)

@@ -25,6 +25,7 @@ var goTypes = func() map[string]sourceRule {
 		types["crypto/mlkem.DecapsulationKey"+size] = newMethod("ML-KEM", size, engine.KeyLoading)
 		types["crypto/mlkem.EncapsulationKey"+size] = newMethod("ML-KEM", size, engine.KeyLoading)
 	}
+	goCurveTypes(types)
 	return types
 }()
 
@@ -47,6 +48,7 @@ type goSteps struct {
 	names   *heldNames
 	opens   map[ast.Node]heldBlock // The blocks that the nodes read so far have in them.
 
+	aliases map[string]ast.Expr // type Signature = blst.P2Affine
 	structs map[string][]string // The fields of each struct in the file, in their order.
 	fields  map[string]*goField // By the name of the struct, a dot and the name of the field.
 	others  map[string]bool     // The fields with this name that get a value on an object whose type is not known.
@@ -68,6 +70,7 @@ type goFieldUse struct {
 
 func (g *goSteps) read(file *ast.File) {
 	g.names, g.opens, g.structs, g.fields, g.others = newHeldNames(false), map[ast.Node]heldBlock{}, map[string][]string{}, map[string]*goField{}, map[string]bool{}
+	g.aliases = map[string]ast.Expr{}
 	g.declared(file)
 	ast.Inspect(file, g.see)
 	for _, use := range g.uses {
@@ -86,6 +89,8 @@ func (g *goSteps) declared(file *ast.File) {
 					if named, is := spec.(*ast.TypeSpec); is {
 						if of, is := named.Type.(*ast.StructType); is {
 							see(named.Name.Name, of)
+						} else if of, is := named.Type.(*ast.SelectorExpr); is && named.Assign.IsValid() {
+							g.aliases[named.Name.Name] = of
 						}
 					}
 				}
@@ -221,6 +226,9 @@ func (g *goSteps) typed(of ast.Expr) heldValue {
 	case *ast.Ident:
 		if _, own := g.structs[of.Name]; own {
 			return heldValue{of: of.Name}
+		}
+		if alias := g.aliases[of.Name]; alias != nil {
+			return g.typed(alias)
 		}
 	case *ast.SelectorExpr:
 		if pkg, plain := of.X.(*ast.Ident); plain && !g.hidden[pkg.Name] {

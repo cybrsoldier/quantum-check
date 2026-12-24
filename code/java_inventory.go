@@ -147,6 +147,12 @@ var javaPlaces, javaShort = func() (places, short map[string]bool) {
 		keep(class)
 		javaStaticClasses[class] = true
 	}
+	for _, names := range []map[string]sourceRule{providerMethods, kotlinExtensions} {
+		for name := range names {
+			keep(name)
+			javaStaticClasses[name] = true
+		}
+	}
 	return places, short
 }()
 

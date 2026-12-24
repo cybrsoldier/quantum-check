@@ -10,6 +10,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
+- [BLS, FROST and other newer methods](#bls-frost-and-other-newer-methods)
 - [Constants and later steps](#constants-and-later-steps)
 - [Functions of your own](#functions-of-your-own)
 - [Keys in AWS, Google Cloud and Azure](#keys-in-aws-google-cloud-and-azure)
@@ -196,10 +197,29 @@ In Java and in Kotlin it also reads what apps for Android use:
 
 Some things are not read in Kotlin:
 
-- libraries that were written for Kotlin, such as cryptography-kotlin, KotlinCrypto and the hashes of Ktor
+- the hashes of Ktor. Of the other libraries that were written for Kotlin, it knows cryptography-kotlin, KotlinCrypto, Krypto and the libsodium of ionspin
 - libraries in a version catalog, such as `libs.versions.toml`
 - code of a Kotlin app for iPhone that calls the libraries of Apple
 - helper functions of a script, in a file that ends in `.kts`. Its own calls are read
+
+## BLS, FROST and other newer methods
+
+Some methods are newer than RSA and ECDSA and still stand on an elliptic curve or on RSA. A large quantum computer breaks them too, so they are at risk. The report names what they stand on:
+
+| Method | In the report | Libraries, for example |
+| --- | --- | --- |
+| BLS signatures | `ECC` with the curve BLS12-381 | `blst`, CIRCL and gnark-crypto in Go, `py_ecc`, `blspy`, `chia_rs`, `@noble/curves`, `@chainsafe/blst` |
+| FROST, where several people sign together | The method whose signature comes out, such as `Ed25519` | The `frost-` crates in Rust, `github.com/bytemare/frost`, `@noble/curves` |
+| ristretto255 | `ECC` with the curve ristretto255 | `curve25519-dalek`, `schnorrkel`, `github.com/gtank/ristretto255`, libsodium |
+| OPRF, which works on a value without seeing it | `ECC` with the curve of its group, when the code names it | `voprf`, CIRCL, `@cloudflare/voprf-ts` |
+| SPAKE2 and OPAQUE, a key agreement from a password | `ECC` with the curve of its group, when the code names it | `spake2` in Python and Rust, `opaque-ke` |
+| Blind signatures with RSA | `RSA` with PSS | `blind-rsa-signatures`, CIRCL, `@cloudflare/blindrsa-ts` |
+
+The report suggests a new standard for signatures or key agreements here too. Such a method cannot do everything that these can, for example join many signatures into one. So write down where you use them, and ask the makers of the library or the protocol for their plan.
+
+The curve is in the [JSON report](#use-the-result-in-your-own-scripts-json) and in the [inventory file](#save-an-inventory-file-cbom).
+
+The keys of libsignal are shown as `ECC` with the curve curve25519, because one key signs and also agrees on other keys.
 
 ## Constants and later steps
 

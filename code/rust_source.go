@@ -3,6 +3,7 @@
 package code
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -28,6 +29,7 @@ const typeMention = "<type>"
 //	jwt       the method of a JSON Web Token, as in Header::new(Algorithm::RS256)
 //	hash      a hash by its name, as in MessageDigest::from_name("SHA256")
 //	nid       a curve of OpenSSL, as in Nid::SECP384R1
+//	group     a group on a curve, as in OprfClient::<Ristretto255>
 //	rcgen     the kind of a key, as in &PKCS_ECDSA_P384_SHA384
 type rustType struct {
 	path, members string
@@ -222,7 +224,7 @@ var rustTypes = func() []rustType {
 			}
 		}
 	}
-	return append(types, rustInventory...)
+	return append(append(types, rustLibraries()...), rustInventory...)
 }()
 
 type rustCurve struct {
@@ -412,7 +414,7 @@ func (s *boundSource) rustTree(c *sourceCursor, path, last string, depth int) bo
 			if word == "self" && path != "" {
 				name = last // use ring::signature::{self};
 			} else {
-				if path != "" {
+				if path != "" && !s.rustOffers(path, word) {
 					path = within(path, word)
 				} else {
 					path = word
@@ -510,7 +512,13 @@ func (rustNames) see(s *boundSource, token sourceToken, at place) {
 		return
 	}
 	switch at.last {
-	case "mod", "struct", "enum", "union", "trait", "type", "fn", "const", "static":
+	case "fn", "const", "static":
+		// A function sign is not the module sign, and both can be used.
+		called := slices.ContainsFunc(s.names[at.word], func(path string) bool { _, known := rustCalls[path]; return known })
+		if called || len(s.names[at.word]) == 0 && s.imported(at.word) || cueOwners["rust"][at.word] {
+			s.hidden[at.word] = true
+		}
+	case "mod", "struct", "enum", "union", "trait", "type":
 		if s.imported(at.word) || s.crate(at.word) || cueOwners["rust"][at.word] {
 			s.hidden[at.word] = true
 		}
@@ -618,6 +626,9 @@ func rustPurpose(path string, rules []sourceRule) []sourceRule {
 	case "xmss.SigningKey", "xmss.VerifyingKey", "lms_signature.lms.VerifyingKey", "slh_dsa.VerifyingKey", "aws_lc_rs.kem.DecapsulationKey", "aws_lc_rs.kem.EncapsulationKey":
 		reads = reads || member == "new" || member == "try_from"
 	}
+	if crate, _, _ := strings.Cut(path, "."); rustArithmetic[crate] || strings.HasSuffix(owner, "Signature") || strings.HasSuffix(owner, "SignatureShare") {
+		return rules
+	}
 	reads = reads || path == "slh_dsa.SigningKey.new_from_slice"
 	for i, rule := range rules {
 		exchange := rule.purpose == "key_establishment" && !engine.NewMethod(rule.algorithm) && rule.algorithm != "Kyber"
@@ -718,6 +729,10 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 		}
 	case "generic":
 		return s.rustGenericRules(path, rule, call.generic)
+	case "group":
+		if curve := rustGroups[call.generic[strings.LastIndexByte(call.generic, '.')+1:]]; curve != "" {
+			return []sourceRule{onCurve(curve, rule.purpose, rule.reason)}
+		}
 	}
 	return []sourceRule{rule}
 }

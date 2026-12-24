@@ -213,6 +213,12 @@ func (s *boundSource) scriptMore(path string, call sourceCall, arguments []sourc
 	method, node := strings.CutPrefix(path, "crypto.")
 	if known && rule.reason != "" {
 		if rule.reason == engine.KeyReason && strings.HasPrefix(path, "module:jose.") {
+			if call.inText {
+				if rules, given := s.tokenInText(call, 2); given {
+					return rules
+				}
+				return []sourceRule{rule}
+			}
 			if name := s.tokenMethod(call); name != "" {
 				if size, mac := strings.CutPrefix(name, "HS"); mac {
 					return []sourceRule{listed("HMAC-SHA-"+size, "mac")}
@@ -286,6 +292,10 @@ func (s *boundSource) scriptMore(path string, call sourceCall, arguments []sourc
 		if !plain {
 			return []sourceRule{chosen("key_generation")}
 		}
+		if rule, known := jwtMethod(name); known && call.inText {
+			rule.purpose = "key_generation"
+			return []sourceRule{rule}
+		}
 	case "module:jose.generateSecret":
 		if !plain {
 			return []sourceRule{chosen("key_generation")}
@@ -303,8 +313,13 @@ func (s *boundSource) scriptMore(path string, call sourceCall, arguments []sourc
 		}
 		return []sourceRule{listed("SHA-256", "hash")}
 	case "module:jose.importPKCS8", "module:jose.importSPKI", "module:jose.importX509", "module:jose.importJWK":
-		if _, plain := text(1); !plain {
+		name, plain := text(1)
+		if !plain {
 			return []sourceRule{byKey(engine.KeyLoading)}
+		}
+		if rule, known := jwtMethod(name); known && call.inText {
+			rule.purpose = engine.KeyLoading
+			return []sourceRule{rule}
 		}
 	}
 	return s.libraryArguments(path, call, arguments)
@@ -393,7 +408,8 @@ type onlyMoreKey struct{}
 // reader leaves out.
 func moreScript(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool) {
 	for _, hint := range [...]string{"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/", "ethers", "viem", "web3", "secp256k1",
-		"argon2", "sodium", "ssh", "jsonwebtoken", "jsencrypt", "openpgp", "web-push"} {
+		"argon2", "sodium", "ssh", "jsonwebtoken", "jsencrypt", "openpgp", "web-push",
+		"md5", "sha1", "js-sha", "sha.js", "hash.js", "hash-wasm", "object-hash", "create-h", "bls", "voprf", "blindrsa", "aws4", "signature-v4", "openid-client", "oauth4webapi", "pkce"} {
 		if bytes.Contains(content, []byte(hint)) {
 			items, overflow, _ := boundedSource(context.WithValue(ctx, onlyMoreKey{}, true), "javascript")(content, limit)
 			return items, overflow

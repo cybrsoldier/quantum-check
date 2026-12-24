@@ -101,6 +101,12 @@ var goCalls = func() map[string]sourceRule {
 		named("crypto/mldsa", "MLDSA"+size, "ML-DSA-"+size)
 		named("github.com/cloudflare/circl/sign/mldsa/mldsa"+size, "GenerateKey NewKeyFromSeed Scheme SignTo Verify", "ML-DSA-"+size)
 	}
+	for _, size := range []string{"512", "768", "1024"} {
+		named(goCircl+"pke/kyber/kyber"+size, "GenerateKey NewKeyFromSeed", "Kyber-"+size)
+	}
+	for _, size := range []string{"2", "3"} { // Together with Ed25519 or Ed448.
+		named(goCircl+"sign/eddilithium"+size, "GenerateKey NewKeyFromSeed SignTo Verify", "Dilithium-"+size)
+	}
 	for _, size := range []string{"2", "3", "5"} {
 		named("github.com/cloudflare/circl/sign/dilithium/mode"+size, "GenerateKey NewKeyFromSeed Scheme SignTo Verify", "Dilithium-"+size)
 	}
@@ -128,7 +134,7 @@ var goCallPackages = func() map[string]bool {
 		packages[path] = true
 	}
 	packages["crypto/hmac"] = true
-	for _, calls := range []map[string]sourceRule{goCalls, goInventory} {
+	for _, calls := range []map[string]sourceRule{goCalls, goInventory, goTypes, goChoices} {
 		for call := range calls {
 			packages[call[:strings.LastIndexByte(call, '.')]] = true
 		}
@@ -188,9 +194,13 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		if name, ok := node.(*ast.SelectorExpr); ok {
 			rule, known := goGroups[name.Sel.Name]
 			pkg, plain := name.X.(*ast.Ident)
-			if known && plain && imports[pkg.Name] == "crypto/tls" {
+			known = known && plain && imports[pkg.Name] == "crypto/tls"
+			if !known && !compared[name] && !curved[name] {
+				rule, known = goChoice(name, imports)
+			}
+			if known {
 				if hidden[pkg.Name] {
-					rule.reason = twoMeanings
+					rule.result, rule.reason = engine.Unknown, twoMeanings
 				}
 				if len(found) == limit {
 					overflow = true
@@ -223,7 +233,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		if !ok {
 			return true
 		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
+		sel, ok := goCalled(call).(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
@@ -232,7 +242,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return true
 		}
 		for _, value := range call.Args {
-			if path := imports[pkg.Name]; path+"."+sel.Sel.Name == "crypto/elliptic.GenerateKey" || path == "crypto/ecdsa" || curved[call] {
+			if path := imports[pkg.Name]; path+"."+sel.Sel.Name == "crypto/elliptic.GenerateKey" || path == "crypto/ecdsa" || curved[call] || goGiven[path] {
 				curved[value] = true
 			}
 		}
@@ -442,6 +452,13 @@ func goPackage(value ast.Expr, imports map[string]string) string {
 func goKeySize(rule sourceRule, call *ast.CallExpr, imports map[string]string) sourceRule {
 	if rule.purpose != "key_generation" && rule.algorithm != "ECC" || len(call.Args) == 0 {
 		return rule
+	}
+	if given, known := goChoice(call.Args[0], imports); known {
+		if given.algorithm != "ECC" { // frost.Ed25519
+			rule.algorithm, rule.parameter = given.algorithm, given.parameter
+			return rule
+		}
+		return onCurve(given.parameter, rule.purpose, rule.reason)
 	}
 	switch rule.algorithm {
 	case "RSA":

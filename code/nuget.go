@@ -18,7 +18,9 @@ import (
 // case of a name and keeps it in small letters in its package folders, and so
 // does this list: BouncyCastle.Cryptography is bouncycastle.cryptography.
 var nugetPackages = wordSet("bouncycastle.cryptography portable.bouncycastle bouncycastle bouncycastle.netcore " +
-	"microsoft.bcl.cryptography nsec.cryptography sodium.core system.identitymodel.tokens.jwt jose-jwt bcrypt.net-next")
+	"microsoft.bcl.cryptography nsec.cryptography sodium.core system.identitymodel.tokens.jwt jose-jwt bcrypt.net-next " +
+	"microsoft.aspnetcore.dataprotection system.security.cryptography.protecteddata microsoft.aspnetcore.authentication.jwtbearer " +
+	"microsoft.identitymodel.tokens microsoft.identitymodel.jsonwebtokens duende.identityserver identityserver4")
 
 // nugetProject says if a file names the packages of a .NET project.
 func nugetProject(name string) bool {

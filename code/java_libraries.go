@@ -63,8 +63,9 @@ func addJavaLibraries(made map[string]sourceRule) {
 	add(bouncyKeys, "DHPrivateKeyParameters DHPublicKeyParameters", diffieHellman(0))
 	add("org.bouncycastle.openssl.", "PEMParser", byKey(engine.KeyLoading))
 
-	add("com.jcraft.jsch.", "JSch", ssh)
+	add(jsch, "JSch", ssh)
 	add("net.schmizz.sshj.", "SSHClient", ssh)
+	addJavaPackages(add)
 }
 
 // javaStatic are the calls on a class, by the whole name of the call.
@@ -145,6 +146,7 @@ var javaStatic = func() map[string]sourceRule {
 	ssh := listed("SSH", "key_establishment")
 	add("org.apache.sshd.client.SshClient", "setUpDefaultClient", ssh)
 	add("org.apache.sshd.server.SshServer", "setUpDefaultServer", ssh)
+	addJavaPackageCalls(add)
 	return calls
 }()
 
@@ -195,9 +197,9 @@ func (s *boundSource) javaLibraryObject(class string, call sourceCall) []sourceR
 		}
 		return []sourceRule{atRisk("ECC", "", "key_generation", jsKeyGeneration)}
 	}
-	return nil
+	return s.javaPackageObject(class, arguments)
 }
 
 // javaRoots are the first words of the packages of these libraries, for a class
 // by its whole name.
-var javaRoots = wordSet("org com io at de net")
+var javaRoots = wordSet("org com io at de net dev tech supranational korlibs")

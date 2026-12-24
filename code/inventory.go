@@ -39,11 +39,11 @@ const (
 
 var csharpInventory = []listedClass{
 	{"SHA256", hashCalls, listed("SHA-256", "hash")},
-	{"SHA256Managed SHA256Cng SHA256CryptoServiceProvider", "", listed("SHA-256", "hash")},
+	{"SHA256Managed SHA256Cng SHA256CryptoServiceProvider", " Create", listed("SHA-256", "hash")},
 	{"SHA384", hashCalls, listed("SHA-384", "hash")},
-	{"SHA384Managed SHA384Cng SHA384CryptoServiceProvider", "", listed("SHA-384", "hash")},
+	{"SHA384Managed SHA384Cng SHA384CryptoServiceProvider", " Create", listed("SHA-384", "hash")},
 	{"SHA512", hashCalls, listed("SHA-512", "hash")},
-	{"SHA512Managed SHA512Cng SHA512CryptoServiceProvider", "", listed("SHA-512", "hash")},
+	{"SHA512Managed SHA512Cng SHA512CryptoServiceProvider", " Create", listed("SHA-512", "hash")},
 	{"SHA3_256", hashCalls, listed("SHA3-256", "hash")},
 	{"SHA3_384", hashCalls, listed("SHA3-384", "hash")},
 	{"SHA3_512", hashCalls, listed("SHA3-512", "hash")},
@@ -56,7 +56,7 @@ var csharpInventory = []listedClass{
 	{"HMACSHA3_384", macCalls, listed("HMAC-SHA3-384", "mac")},
 	{"HMACSHA3_512", macCalls, listed("HMAC-SHA3-512", "mac")},
 	{"Aes Rijndael", "Create", listed("AES", "encryption")},
-	{"AesCng AesManaged AesCryptoServiceProvider RijndaelManaged", "", listed("AES", "encryption")},
+	{"AesCng AesManaged AesCryptoServiceProvider RijndaelManaged", " Create", listed("AES", "encryption")},
 	{"AesGcm", "", listed("AES", "encryption").in("gcm")},
 	{"AesCcm", "", listed("AES", "encryption").in("ccm")},
 	{"ChaCha20Poly1305", "", listed("ChaCha20-Poly1305", "encryption")},
@@ -67,7 +67,7 @@ var csharpInventory = []listedClass{
 	{"HMACMD5", "TryHashData", atRisk("MD5", "", "mac", jsLegacyHash)},
 	{"HMACSHA1", "TryHashData", atRisk("SHA-1", "", "mac", jsLegacyHash)},
 	{"RC2", "Create", weakCipher("RC2")},
-	{"RC2CryptoServiceProvider", "", weakCipher("RC2")},
+	{"RC2CryptoServiceProvider", " Create", weakCipher("RC2")},
 }
 
 // bouncyInventory has the same for the classes of Bouncy Castle and of the
@@ -124,20 +124,7 @@ func (s *boundSource) certificateKey(call sourceCall) (sourceRule, bool) {
 		slices.ContainsFunc(s.resolve(call.name), func(path string) bool { return s.more.calls[path].source != "" }) {
 		return sourceRule{}, false
 	}
-	// RSA IKeys.GetRSAPrivateKey() { ... } makes the method and calls none.
-	c := s.lookahead(call.arguments)
-	for depth := 1; depth > 0; {
-		switch c.next().kind {
-		case 0:
-			return rule, true
-		case '(':
-			depth++
-		case ')':
-			depth--
-		}
-	}
-	next := c.next()
-	return rule, next.kind != '{' && !(next.kind == '=' && c.follows(next, '>'))
+	return rule, !s.isDeclaration(call)
 }
 
 const pythonPrimitives = "cryptography.hazmat.primitives."

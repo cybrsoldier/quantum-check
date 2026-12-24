@@ -62,6 +62,9 @@ var phpCalls = func() map[string]cCall {
 		"kx_client_session_keys kx_server_session_keys scalarmult scalarmult_base") {
 		add("sodium_crypto_", name, sodiumCalls[name], "", 0)
 	}
+	for name := range strings.FieldsSeq(ristrettoCalls) {
+		add("sodium_crypto_", name, usedOn(curveRistretto), "", 0)
+	}
 
 	const loads = " load loadPrivateKey loadPublicKey loadFormat loadPrivateKeyFormat loadPublicKeyFormat"
 	for class, kind := range map[string]string{"rsa.": "RSA", "ec.": "EC", "dsa.": "DSA"} {

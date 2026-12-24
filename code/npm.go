@@ -31,9 +31,11 @@ type npmLock struct {
 }
 
 var cryptoPackages = []string{
-	"@noble/ciphers", "@noble/curves", "@noble/hashes", "@noble/post-quantum", "@noble/secp256k1",
-	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "crystals-kyber-js", "elliptic", "ethers", "hash.js",
-	"jose", "jsrsasign", "jsonwebtoken", "md5", "mlkem", "node-forge", "secp256k1", "sha1", "tweetnacl", "viem", "web3",
+	"@chainsafe/bls", "@chainsafe/blst", "@cloudflare/blindrsa-ts", "@cloudflare/voprf-ts",
+	"@noble/bls12-381", "@noble/ciphers", "@noble/curves", "@noble/ed25519", "@noble/hashes", "@noble/post-quantum", "@noble/secp256k1",
+	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "crystals-kyber-js", "elliptic", "ethers", "hash-wasm", "hash.js",
+	"jose", "js-md5", "js-sha1", "js-sha256", "js-sha3", "js-sha512", "jsrsasign", "jsonwebtoken", "md5", "md5-file", "mlkem", "node-forge",
+	"secp256k1", "sha.js", "sha1", "spark-md5", "tweetnacl", "viem", "web3",
 }
 
 // newMethodPackages offer ML-KEM, ML-DSA, SLH-DSA, LMS or XMSS. Having one in a project
@@ -45,7 +47,7 @@ var newMethodPackages = map[string]bool{
 	"aws-lc-rs": true, "rustls": true, "ml-kem": true, "ml-dsa": true, "slh-dsa": true, "oqs": true,
 	"pqcrypto-mlkem": true, "pqcrypto-kyber": true, "pqcrypto-mldsa": true, "pqcrypto-dilithium": true, "pqcrypto-sphincsplus": true,
 	"github.com/cloudflare/circl": true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
-	"liboqs": true, "wolfssl": true,
+	"liboqs": true, "wolfssl": true, "org.signal:libsignal-client": true,
 	"hsslms": true, "pyhsslms": true, "lms-signature": true, "hbs-lms": true, "xmss": true,
 	"github.com/trailofbits/lms-go": true, "github.com/bwesterb/go-xmssmt": true,
 }

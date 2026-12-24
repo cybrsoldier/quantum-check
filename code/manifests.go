@@ -18,6 +18,8 @@ var pythonCrypto = map[string]bool{
 	"pynacl": true, "bcrypt": true, "pyjwt": true, "passlib": true,
 	"liboqs-python": true, "pqcrypto": true, "hsslms": true, "pyhsslms": true,
 	"coincurve": true, "ecdsa": true, "eth-account": true, "eth-keys": true, "web3": true,
+	"py-ecc": true, "blspy": true, "chia-rs": true, "milagro-bls-binding": true, "spake2": true,
+	"pysodium": true, "oprf": true, "pyoprf": true, "oblivious": true, "voprf": true, "opaque": true,
 }
 
 var pythonDependency = regexp.MustCompile(`^([A-Za-z0-9_.-]+)(?:\[[a-zA-Z0-9_.,-]+\])?\s*((?:[=<>!~][0-9A-Za-z.*,=<>!~ -]+)?)$`)
@@ -328,6 +330,14 @@ var javaPackages = map[string]bool{
 	"com.nimbusds:nimbus-jose-jwt": true, "org.conscrypt:conscrypt-openjdk-uber": true,
 	"com.google.crypto.tink:tink-android": true, "org.conscrypt:conscrypt-android": true,
 	"androidx.security:security-crypto": true, "androidx.security:security-crypto-ktx": true,
+	"org.signal:libsignal-client": true, "org.signal:libsignal-android": true, "org.signal:libsignal-server": true,
+	"org.whispersystems:signal-protocol-java": true, "org.whispersystems:signal-protocol-android": true,
+	"com.jcraft:jsch": true, "com.github.mwiede:jsch": true, "tech.pegasys:jblst": true,
+	"org.apache.tuweni:crypto": true, "org.apache.tuweni:tuweni-crypto": true, "io.tmio:tuweni-crypto": true,
+	"dev.whyoleg.cryptography:cryptography-core": true, "com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings": true,
+	"org.kotlincrypto.hash:md": true, "org.kotlincrypto.hash:sha1": true, "org.kotlincrypto.hash:sha2": true, "org.kotlincrypto.hash:sha3": true, "org.kotlincrypto.hash:blake2": true,
+	"org.kotlincrypto.macs:hmac-md": true, "org.kotlincrypto.macs:hmac-sha1": true, "org.kotlincrypto.macs:hmac-sha2": true, "org.kotlincrypto.macs:hmac-sha3": true, "org.kotlincrypto.macs:blake2": true,
+	"com.soywiz.korlibs.krypto:krypto": true, "com.soywiz.korge:korlibs-crypto": true, "org.korge:korlibs-crypto": true,
 }
 
 func scanMaven(raw []byte, limit int) ([]engine.Observation, bool, string) {
@@ -407,6 +417,10 @@ var goPackages = map[string]bool{
 	"github.com/tink-crypto/tink-go/v2": true, "filippo.io/age": true, "github.com/golang-jwt/jwt/v5": true,
 	"github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
 	"github.com/trailofbits/lms-go": true, "github.com/bwesterb/go-xmssmt": true,
+	"github.com/consensys/gnark-crypto": true, "github.com/herumi/bls-eth-go-binary": true, "github.com/supranational/blst": true, "github.com/kilic/bls12-381": true,
+	"github.com/bytemare/frost": true, "github.com/taurusgroup/frost-ed25519": true, "github.com/bytemare/opaque": true, "salsa.debian.org/vasudev/gospake2": true,
+	"github.com/gtank/ristretto255": true, "github.com/bwesterb/go-ristretto": true, "filippo.io/edwards25519": true,
+	"github.com/miscreant/miscreant.go": true,
 }
 
 func scanGoManifest(source string) func([]byte, int) ([]engine.Observation, bool, string) {

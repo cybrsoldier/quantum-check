@@ -58,6 +58,8 @@ func addScriptLibraries(add func(place, names string, rule sourceRule)) {
 	add(forge, "aes.createEncryptionCipher aes.createDecryptionCipher", listed("AES", "encryption"))
 	add(forge, "des.createEncryptionCipher des.createDecryptionCipher", weakCipher("DES"))
 	add(forge, "rc2.createEncryptionCipher rc2.createDecryptionCipher", weakCipher("RC2"))
+	addScriptHashes(add)
+	addScriptCurves(add)
 }
 
 // cryptoFiles are the files of crypto-js that have one name each, as in
@@ -120,6 +122,9 @@ func (s *boundSource) libraryArguments(path string, call sourceCall, arguments [
 		}
 		return making("RSA", bits)
 	case "module:jsonwebtoken.sign", "module:jsonwebtoken.verify":
+		if call.inText {
+			return s.tokenRules(call, 2, strings.HasSuffix(path, ".sign"))
+		}
 		switch s.tokenChoice(call) {
 		case tokenNamed:
 			return nil // The name is found where it stands.
@@ -190,7 +195,7 @@ func (s *boundSource) libraryArguments(path string, call sourceCall, arguments [
 	case "module:openpgp.generateKey":
 		return s.openpgpKey(call, making, curve)
 	}
-	return nil
+	return s.newerArguments(path, call)
 }
 
 // openpgpKey reads openpgp.generateKey({ type: 'ecc', curve: 'nistP256' }).

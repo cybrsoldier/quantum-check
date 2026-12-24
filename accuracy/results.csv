@@ -558,7 +558,7 @@ python/parcel/tls.py,14,call,TLS,missed,
 python/parcel/tls.py,15,setting,TLS 1.2,right,TLS 1.2
 python/parcel/tls.py,16,setting,ECC P-256,right,ECC 256 P-256
 python/parcel/tls.py,17,step,TLS,missed,
-python/parcel/tls.py,23,call,TLS,missed,
+python/parcel/tls.py,23,call,TLS,right,TLS
 python/parcel/tls.py,24,setting,TLS 1.0,right,legacy TLS 1.0
 python/parcel/tls.py,26,step,TLS,missed,
 python/parcel/tls.py,33,call,TLS,place,AES gcm

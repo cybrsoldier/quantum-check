@@ -40,32 +40,33 @@ func weakCipher(algorithm string) sourceRule {
 const csharpFormats = " ImportSubjectPublicKeyInfo ImportPkcs8PrivateKey ImportEncryptedPkcs8PrivateKey ImportFromPem ImportFromEncryptedPem"
 
 var csharpClasses = []csharpClass{
-	// Create() and new RSACng() make a key, unless they are given one.
+	// Create() and new RSACng() make a key, unless they are given one. A class
+	// such as RSACng has Create() from the one that it is made from.
 	{dotnet, "RSA", "Create", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "RSACng", "", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "RSACryptoServiceProvider", "", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "RSAOpenSsl", "", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "RSACng", " Create", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "RSACryptoServiceProvider", " Create", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "RSAOpenSsl", " Create", atRisk("RSA", "", "key_generation", jsKeyGeneration)},
 	{dotnet, "ECDsa", "Create", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "ECDsaCng", "", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "ECDsaOpenSsl", "", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "ECDsaCng", " Create", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "ECDsaOpenSsl", " Create", atRisk("ECC", "", "key_generation", jsKeyGeneration)},
 	{dotnet, "ECDiffieHellman", "Create", atRisk("ECC", "", "key_establishment", classicalAgreement)},
-	{dotnet, "ECDiffieHellmanCng", "", atRisk("ECC", "", "key_establishment", classicalAgreement)},
-	{dotnet, "ECDiffieHellmanOpenSsl", "", atRisk("ECC", "", "key_establishment", classicalAgreement)},
+	{dotnet, "ECDiffieHellmanCng", " Create", atRisk("ECC", "", "key_establishment", classicalAgreement)},
+	{dotnet, "ECDiffieHellmanOpenSsl", " Create", atRisk("ECC", "", "key_establishment", classicalAgreement)},
 	{dotnet, "DSA", "Create", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "DSACng", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "DSACryptoServiceProvider", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
-	{dotnet, "DSAOpenSsl", "", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "DSACng", " Create", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "DSACryptoServiceProvider", " Create", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
+	{dotnet, "DSAOpenSsl", " Create", atRisk("DSA", "", "key_generation", jsKeyGeneration)},
 	{dotnet, "TripleDES", "Create", weakCipher("3DES")},
-	{dotnet, "TripleDESCng", "", weakCipher("3DES")},
-	{dotnet, "TripleDESCryptoServiceProvider", "", weakCipher("3DES")},
+	{dotnet, "TripleDESCng", " Create", weakCipher("3DES")},
+	{dotnet, "TripleDESCryptoServiceProvider", " Create", weakCipher("3DES")},
 	{dotnet, "DES", "Create", weakCipher("DES")},
-	{dotnet, "DESCryptoServiceProvider", "", weakCipher("DES")},
+	{dotnet, "DESCryptoServiceProvider", " Create", weakCipher("DES")},
 	{dotnet, "MD5", "Create HashData HashDataAsync", hashRule("MD5")},
-	{dotnet, "MD5CryptoServiceProvider", "", hashRule("MD5")},
+	{dotnet, "MD5CryptoServiceProvider", " Create", hashRule("MD5")},
 	{dotnet, "SHA1", "Create HashData HashDataAsync", hashRule("SHA-1")},
-	{dotnet, "SHA1CryptoServiceProvider", "", hashRule("SHA-1")},
-	{dotnet, "SHA1Managed", "", hashRule("SHA-1")},
-	{dotnet, "SHA1Cng", "", hashRule("SHA-1")},
+	{dotnet, "SHA1CryptoServiceProvider", " Create", hashRule("SHA-1")},
+	{dotnet, "SHA1Managed", " Create", hashRule("SHA-1")},
+	{dotnet, "SHA1Cng", " Create", hashRule("SHA-1")},
 	{dotnet, "HMACMD5", " HashData HashDataAsync", atRisk("MD5", "", "mac", jsLegacyHash)},
 	{dotnet, "HMACSHA1", " HashData HashDataAsync", atRisk("SHA-1", "", "mac", jsLegacyHash)},
 	{dotnet, "IncrementalHash", "CreateHash CreateHMAC", byArgument},
@@ -107,14 +108,15 @@ var csharpClasses = []csharpClass{
 var csharpCalls, csharpJudged, csharpTypes, csharpSpaces = func() (calls map[string]sourceRule, judged, types, spaces map[string]bool) {
 	calls, judged, types, spaces = map[string]sourceRule{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	wanted := map[string]bool{}
-	classes := slices.Concat(csharpClasses, bouncyInventory, csharpLibraries)
+	classes := slices.Concat(csharpClasses, bouncyInventory, csharpLibraries, csharpPackages)
 	for _, group := range csharpInventory {
 		for _, name := range strings.Fields(group.names) {
 			classes = append(classes, csharpClass{dotnet, name, group.members, group.rule})
 		}
 	}
 	for i, class := range classes {
-		types[class.name], spaces[class.space] = true, true
+		owner, _, _ := strings.Cut(class.name, ".") // SignatureAlgorithm.Ed25519 is a property of a class.
+		types[owner], spaces[class.space] = true, true
 		for _, member := range strings.Split(class.members, " ") {
 			call := class.space + "." + class.name
 			if member == "" {
@@ -192,7 +194,7 @@ var csharpCurves = map[string]sourceRule{
 	"nistP521": {parameter: "P-521", bits: 521},
 }
 
-func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sourceRule {
+func (s *boundSource) csharpRules(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
 	rule, known := csharpCalls[path]
 	if !known {
 		return nil
@@ -202,6 +204,9 @@ func (s *boundSource) csharpRules(path string, arguments []sourceArgument) []sou
 		first = arguments[0]
 	}
 	if rule.reason == namedByArgument {
+		if !strings.HasPrefix(path, dotnet+".") && !strings.HasPrefix(path, bouncyCastle+".") {
+			return s.csharpPackage(path, call)
+		}
 		return s.csharpNamed(path, first, arguments)
 	}
 	if !strings.HasPrefix(path, dotnet+".") || len(arguments) == 0 {
