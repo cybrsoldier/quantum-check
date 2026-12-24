@@ -312,8 +312,8 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 
 ## How accurate is it?
 
-- **The method it names is almost always right.** We checked it on 24 well known open source projects. In the second check, with 12 of them and version 0.9.0, none of 1,346 findings named a wrong method.
-- **It misses a lot.** In the last check it showed 11% of the places that have to do with cryptography. That check was before the tool could read TLS settings, constants, later steps, keys in a cloud and the calls of a project's own functions. An empty list does not mean that there is nothing to find.
+- **The method it names is almost always right.** We checked it on 44 well known open source projects. In the last check, with 20 of them and version 0.14.0, 3 of 200 findings were wrong. Two had the wrong purpose and one was a false alarm. None named a wrong method.
+- **It misses a lot.** In the last check it showed 46% of the calls of a cryptographic library, and 22% of all places that have to do with cryptography. It missed the most in C# and Kotlin. Most of the missed calls belong to libraries that it does not know. An empty list does not mean that there is nothing to find.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM. It cannot see if that code runs.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.

@@ -1,10 +1,11 @@
 # How accurate is Quantum Check?
 
-We ran Quantum Check on well known open source projects and compared the results with the code. We did this twice, each time with 12 projects that were new to the tool. The second check was for version 0.9.0.
+We ran Quantum Check on well known open source projects and compared the results with the code. We did this three times, each time with projects that were new to the tool. The last check was for version 0.14.0, with 20 programs.
 
-- **The method it names was right every time in the second check.** None of 1,346 findings named a wrong method or curve.
-- **It mixed up "used" and "only named" in 1 of 5 findings.** Telling the two apart is new in 0.9.0. Most of these are corrected in the release.
-- **It misses a lot.** Of 1,457 places that have to do with cryptography, it showed 159, or 11%. In the first check this was 6%.
+- **What it says is mostly right.** 3 of 200 findings were wrong: two had the wrong purpose and one was a false alarm. None named a wrong method.
+- **It misses a lot.** It showed 156 of 336 calls of a cryptographic library, or 46%. Version 0.13.0 showed 31% of the same calls.
+- **It misses even more of everything else.** Counted together with later steps, settings and names, it showed 213 of 987 places, or 22%.
+- **It is weakest in C# and Kotlin,** where it showed 26% and 17% of the calls.
 
 Use it as a fast first look, not as proof that nothing is left.
 
@@ -146,6 +147,80 @@ We compared the two versions on five folders of real source code with about 32,0
 - When the time for the check runs out, it stops following calls and says so in the report. The findings themselves are complete by then.
 - Separate reviews wrote more than 7,000 small projects to find calls that go missing without a word. They found many, and nearly all are corrected. Some rare ways to load a file are left, such as `require(name)` with a variable or `importlib` in Python. There the size of such a call is missing from the report.
 
+## Third check, version 0.14.0
+
+The first two checks used SSH, login token and certificate software. This time we took 20 programs that companies and people run, such as a password manager, a database, a messenger and an online file storage. They hold logins, files, messages or payments. The tool had never seen them, and no rule was changed before the count.
+
+### What it shows and what it misses
+
+Two AI readers read 420 source files without seeing a result, and a third one decided where they differed. That gave 987 places that have to do with cryptography.
+
+| Kind of place | Places | Right in 0.14.0 | Right in 0.13.0 |
+| --- | --- | --- | --- |
+| Calls of a library | 336 | 156 (46%) | 103 (31%) |
+| Later steps with an object | 167 | 31 (19%) | 11 (7%) |
+| Settings | 57 | 12 (21%) | 5 (9%) |
+| Methods that are only named | 421 | 14 (3%) | 12 (3%) |
+| Certificates and public keys inside code | 6 | 0 | 0 |
+| All | 987 | 213 (22%) | 131 (13%) |
+
+- For 20 more calls it shows the place, but not the method.
+- Of the 52 calls that it found and that have a size, a curve or a version, 40 have the right one.
+- 151 of the 421 names are in two files with lists of ciphers. Many others are texts, such as a message about a failed TLS handshake.
+- By chance alone, the 46% could be anything from 41% to 52%.
+
+The files come in two groups. We read 300 ordinary files with a word about cryptography first. They had only 89 calls of a library, so we added 120 files that really use one. The tool showed 42% of the calls in the first group and 48% in the second.
+
+The 11% of the second check counted all kinds of places. The number to put beside it is 22%, and only roughly, because the projects are different.
+
+### By language
+
+There are few calls for each language, so this is only a rough hint.
+
+| Language | Calls of a library | Right in 0.14.0 | Right in 0.13.0 |
+| --- | --- | --- | --- |
+| Rust | 51 | 39 (76%) | 21 (41%) |
+| PHP | 36 | 26 (72%) | 20 (56%) |
+| Go | 26 | 14 (54%) | 14 (54%) |
+| Java | 19 | 9 (47%) | 7 (37%) |
+| C and C++ | 60 | 26 (43%) | 8 (13%) |
+| JavaScript and TypeScript | 33 | 13 (39%) | 11 (33%) |
+| Python | 26 | 9 (35%) | 8 (31%) |
+| C# | 62 | 16 (26%) | 14 (23%) |
+| Kotlin | 23 | 4 (17%) | 0 |
+
+### Why it missed 160 calls
+
+| Reason | Calls |
+| --- | --- |
+| It does not know the library, such as jose-jwt in C#, libsignal in Kotlin and Java, or sodiumoxide in Rust | 96 |
+| The method comes from a table, a variable or a header of the project | 32 |
+| It knows the library, but not this way of calling it | 17 |
+| The code is inside a text or a template | 8 |
+| The program has its own implementation | 7 |
+
+### How often a finding is wrong
+
+We took 200 findings by chance, 10 from each project.
+
+| Answer | Findings |
+| --- | --- |
+| Right | 183 |
+| True, but it says less than the code shows | 14 |
+| The method is right, but the purpose is wrong | 2 |
+| False alarm | 1 |
+| Wrong method | 0 |
+
+A second judge looked at 50 of them without seeing the first answers. 46 answers were the same, and the other 4 were close calls. The false alarm is one of these.
+
+### What these numbers do not say
+
+- **AI models of one maker wrote the answers and judged the findings.** No cryptographer has checked them.
+- 20 well known programs do not stand for all code.
+- A place that all readers missed is not counted. So the true share is probably a little lower.
+- The 120 added files were picked with a list of known libraries. That can make the result look a little better than it is.
+- These numbers are for version 0.14.0. Version 0.14.1 has the same rules for finding things.
+
 ## Direct calls of libraries, version 0.11.0
 
 Version 0.11.0 lists many more calls of cryptographic libraries in Python, Go, Java, JavaScript and TypeScript. We took 12 projects that the tool had not seen: PyJWT, pyHanko, community.crypto, golang-jwt, cert-manager, age, java-jwt, PDFBox, webauthn4j, ssh2, node-oidc-provider and SimpleWebAuthn. An AI reader that had not seen the results of the tool read 56 files picked at random, and wrote down 51 calls that are made on the name of a library, such as `hashlib.new(name)`.
@@ -239,13 +314,38 @@ In the same projects up to 20 source files each were read, chosen before the fir
 ## How we checked
 
 - The projects, their versions and the files to read were fixed before the first run.
-- Keys and certificates were compared with OpenSSL and `ssh-keygen`, packages with their files, and code by reading it.
-- **AI models did the reading, not people.** In the second check all readers were models of one maker. In the first check the third reader was a model of another maker.
+- In the first two checks keys and certificates were compared with OpenSSL and `ssh-keygen`, and packages with their files. Code was always compared by reading it.
+- **AI models did the reading, not people.** In the second and third checks all readers were models of one maker. In the first check the third reader was a model of another maker.
 - **No independent cryptographer has checked the answers yet.** If you are one and would like to, please open an issue.
-- Many of these projects are SSH, login token and certificate software, so other code may give a different picture.
+- Many projects of the first two checks are SSH, login token and certificate software, so other code may give a different picture.
 - The next check needs other projects again.
 
 Using RSA or an elliptic curve is normal today. Nothing here says that one of these projects is unsafe.
+
+## The projects of the third check
+
+| Language | Project | Version | Commit |
+| --- | --- | --- | --- |
+| Go | [fatedier/frp](https://github.com/fatedier/frp) | v0.72.1 | `e5b06c767f62` |
+| Go | [syncthing/syncthing](https://github.com/syncthing/syncthing) | v2.2.0 | `4c7658921531` |
+| JavaScript and TypeScript | [immich-app/immich](https://github.com/immich-app/immich) | v4.0.1 | `276e3c4d6ad2` |
+| JavaScript and TypeScript | [hoppscotch/hoppscotch](https://github.com/hoppscotch/hoppscotch) | 2026.11.1 | `f690151d3f26` |
+| Python | [home-assistant/core](https://github.com/home-assistant/core) | 2026.12.3 | `88cf139e2cae` |
+| Python | [apache/superset](https://github.com/apache/superset) | 6.1.0 | `c83fb2bb1dcf` |
+| Java | [dbeaver/dbeaver](https://github.com/dbeaver/dbeaver) | 26.3.1 | `52a24547d728` |
+| Java | [keycloak/keycloak](https://github.com/keycloak/keycloak) | 26.8.4 | `25276dfef2cd` |
+| Java | [apache/kafka](https://github.com/apache/kafka) | 4.4.0 | `1156b2752aaa` |
+| Kotlin | [signalapp/Signal-Android](https://github.com/signalapp/Signal-Android) | v8.39.5 | `6e825c64f557` |
+| Kotlin | [thunderbird/thunderbird-android](https://github.com/thunderbird/thunderbird-android) | K9MAIL_26_1 | `070afee2da2e` |
+| C# | [PowerShell/PowerShell](https://github.com/PowerShell/PowerShell) | v7.7.1 | `abbce1456961` |
+| C# | [bitwarden/server](https://github.com/bitwarden/server) | v2026.11.4 | `36b47626c1d3` |
+| C# | [duplicati/duplicati](https://github.com/duplicati/duplicati) | v2.4.1.2_stable_2026-11-30 | `cf0f150878e3` |
+| Rust | [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) | 1.5.5 | `c8fcee54fa30` |
+| Rust | [juspay/hyperswitch](https://github.com/juspay/hyperswitch) | v1.132.1 | `b0513870975d` |
+| C and C++ | [postgres/postgres](https://github.com/postgres/postgres) | REL_19_0 | `5c839a2a08b9` |
+| C and C++ | [telegramdesktop/tdesktop](https://github.com/telegramdesktop/tdesktop) | v7.5.4 | `be80088b699f` |
+| PHP | [coollabsio/coolify](https://github.com/coollabsio/coolify) | v4.7.13 | `cd400c4d1364` |
+| PHP | [nextcloud/server](https://github.com/nextcloud/server) | v35.0.4 | `35fbfa08a0a6` |
 
 ## The projects of the second check
 
