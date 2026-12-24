@@ -27,7 +27,7 @@ var objectVerbs = func() map[string]map[string]string {
 			"encryption": "init update updateAAD doFinal wrap unwrap processByte processBytes processBlock processAADBytes",
 			"key_wrap":   "init wrap unwrap",
 			"hash":       "update digest doFinal", "mac": "init update doFinal",
-			"signature": "initSign initVerify update sign verify init generateSignature verifySignature", "key_establishment": "newEncapsulator newDecapsulator init doPhase generateSecret",
+			"signature": "initSign initVerify update sign verify init generateSignature verifySignature", "key_establishment": "newEncapsulator newDecapsulator init doPhase generateSecret getSession",
 			"key_derivation": "generateSecret init generateBytes", "key_generation": "initialize init generateKeyPair genKeyPair generateKey",
 			derived: "getPublic getPrivate",
 		},

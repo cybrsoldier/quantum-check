@@ -112,6 +112,9 @@ var accountCalls = func() map[string]map[string]sourceRule {
 // accountCall gives the rule for w3.eth.account.sign_message(...), where w3 is
 // an object that the code makes or gets. end is the last word of the name.
 func (s *boundSource) accountCall(name, end string) (sourceRule, bool) {
+	if s.startsTLS(name, end) {
+		return connectsTLS, true
+	}
 	rule, known := accountCalls[s.language][end]
 	if !known || len(name) == len(end) {
 		return sourceRule{}, false

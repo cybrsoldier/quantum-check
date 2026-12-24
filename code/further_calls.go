@@ -62,6 +62,9 @@ var furtherVerbs = map[string]map[string]string{
 		"verify": "signature", "verify_strict": "signature", "verify_digest": "signature",
 		"diffie_hellman": "key_establishment", "encrypt": "encryption", "decrypt": "encryption",
 		"public_key": derived, "verifying_key": derived, "to_public_key": derived,
+		// BLS, sr25519 and blind RSA.
+		"aggregate_verify": "signature", "fast_aggregate_verify": "signature", "sign_simple": "signature", "verify_simple": "signature", "blind_sign": "signature",
+		"sk_to_pk": derived,
 	},
 	"typescript": {
 		"sign": "signature", "verify": "signature", "computeSecret": "key_establishment", "generateKeys": "key_generation",
@@ -71,7 +74,15 @@ var furtherVerbs = map[string]map[string]string{
 		"signAuthorization": "signature", "authorize": "signature", "authorizeSync": "signature", "signDigest": "signature",
 		"computeSharedSecret": "key_establishment",
 	},
-	"go": {"Sign": "signature", "SignASN1": "signature", "Verify": "signature", "VerifyASN1": "signature", "Decrypt": "encryption", "ECDH": "key_establishment", "Write": "", "Sum": ""},
+	"go": {"Sign": "signature", "SignASN1": "signature", "Verify": "signature", "VerifyASN1": "signature", "Decrypt": "encryption", "ECDH": "key_establishment", "Write": "", "Sum": "",
+		// BLS, and work with a point.
+		"SetByCSPRNG": "key_generation", "SignByte": "signature", "SignHash": "signature", "VerifyByte": "signature", "VerifyHash": "signature",
+		"AggregateVerify": "signature", "FastAggregateVerify": "signature", "VerifyAggregateHashes": "signature", "VerifyCompressed": "signature",
+		"ScalarMult": "", "ScalarBaseMult": "", "ScalarMultBase": "", "PublicScalarMult": "", "PublicScalarMultBase": "", "MultiScalarMult": "",
+		"VarTimeMultiScalarMult": "", "VarTimeDoubleScalarBaseMult": "",
+		// OPRF and blind signatures.
+		"Blind": "", "BlindSign": "signature", "Evaluate": "", "FullEvaluate": "", "Finalize": "",
+	},
 }
 
 // assignment is a name that gets a value: name = value.

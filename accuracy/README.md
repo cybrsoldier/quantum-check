@@ -14,13 +14,13 @@ Add `-list` to see each place that was missed and each wrong report.
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 250 (82%) | 21 | 35 | 53 of 76 |
+| Calls of a library | 306 | 251 (82%) | 21 | 34 | 53 of 76 |
 | Later steps with an object | 164 | 73 (45%) | 5 | 86 | 26 of 44 |
 | Settings | 166 | 88 (53%) | 0 | 78 | 67 of 70 |
 | Methods that are only named | 27 | 5 (19%) | 0 | 22 | 1 of 1 |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
-| All | 733 | 464 (63%) | 26 | 243 | 159 of 203 |
+| All | 733 | 465 (63%) | 26 | 242 | 159 of 203 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -34,22 +34,22 @@ Wrong names: 1. False alarms: 0.
 | Kotlin | 80 | 51 (64%) | 3 | 26 | 17 of 25 | 0 | 0 |
 | Certificates and public keys | 19 | 14 (74%) | 0 | 5 | 12 of 12 | 0 | 0 |
 | PHP | 42 | 31 (74%) | 2 | 9 | 9 of 9 | 0 | 0 |
-| Python | 74 | 51 (69%) | 3 | 20 | 11 of 19 | 1 | 0 |
+| Python | 74 | 52 (70%) | 3 | 19 | 11 of 19 | 1 | 0 |
 | Rust | 54 | 38 (70%) | 0 | 16 | 16 of 19 | 0 | 0 |
 | Settings and dependency files | 108 | 39 (36%) | 0 | 69 | 14 of 17 | 0 | 0 |
-| All | 733 | 464 (63%) | 26 | 243 | 159 of 203 | 1 | 0 |
+| All | 733 | 465 (63%) | 26 | 242 | 159 of 203 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 228 (75%) | 2 | 76 | 52 of 75 |
+| Calls of a library | 306 | 229 (75%) | 2 | 75 | 52 of 75 |
 | Later steps with an object | 164 | 69 (42%) | 3 | 92 | 25 of 43 |
 | Settings | 166 | 78 (47%) | 0 | 88 | 59 of 62 |
 | Methods that are only named | 27 | 1 (4%) | 0 | 26 | none |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 733 | 416 (57%) | 5 | 312 | 136 of 184 |
+| All | 733 | 417 (57%) | 5 | 311 | 136 of 184 |
 
 Wrong names: 1. False alarms: 0.
 

@@ -282,6 +282,9 @@ var cCalls = func() map[string]cCall {
 	for name, rule := range sodiumCalls {
 		add("sodium", "crypto_"+name, rule, "", 0)
 	}
+	for name := range strings.FieldsSeq(ristrettoCalls) {
+		add("sodium", "crypto_"+name, usedOn(curveRistretto), "", 0)
+	}
 
 	add("oqs", "OQS_KEM_new OQS_SIG_new OQS_SIG_STFL_new", sourceRule{reason: namedByArgument}, "new", 0)
 	for _, size := range []string{"512", "768", "1024"} {

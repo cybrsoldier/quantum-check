@@ -78,6 +78,7 @@ func addPythonLibraries(calls map[string]sourceRule, add func(module, names stri
 		add(library+"Hash.", "KMAC256.new", listed("KMAC256", "mac"))
 		add(library+"Cipher.", "Salsa20.new", listed("Salsa20", "encryption"))
 	}
+	addPythonNewer(add)
 }
 
 // pythonNamed reads the calls above that say their method in an argument.
@@ -114,13 +115,16 @@ func (s *boundSource) pythonNamed(path string, call sourceCall, arguments []sour
 		}
 	case "jwcrypto.jwk.JWK.generate":
 		return jwkMade(arguments, "kty"), true
-	case "jwt.encode", "jwt.decode", "jose.jwt.encode", "jose.jwt.decode", "jose.jws.sign", "jose.jws.verify":
+	case "jwt.encode", "jwt.decode", "jwt.decode_complete", "jwt.api_jwt.encode", "jwt.api_jwt.decode", "jwt.api_jwt.decode_complete", "jose.jwt.encode", "jose.jwt.decode", "jose.jws.sign", "jose.jws.verify":
 		name, place := "algorithm", 2
 		if path == "jose.jws.sign" {
 			place = 3 // After its headers.
 		}
-		if strings.HasSuffix(path, "decode") || strings.HasSuffix(path, "verify") {
+		if strings.Contains(path, ".decode") || strings.HasSuffix(path, "verify") {
 			name = "algorithms"
+		}
+		if call.inText {
+			return s.tokenRules(call, place, name == "algorithm"), true
 		}
 		given := false
 		for i, one := range arguments {
@@ -135,7 +139,7 @@ func (s *boundSource) pythonNamed(path string, call sourceCall, arguments []sour
 			return []sourceRule{listed("HMAC-SHA-256", "mac")}, true // What they take without another name.
 		}
 	}
-	return nil, false
+	return pythonNewer(path, arguments)
 }
 
 // jwkMade reads JWK.generate(kty='EC', crv='P-256') and the older form

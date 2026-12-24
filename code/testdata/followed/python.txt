@@ -662,6 +662,7 @@ ctx.keys = KeyService()
 
 def on_sni(sock, name, context: ssl.SSLContext):
     context.keys.make(1024)
+-> app.py:4 TLS
 -> keys.py:6 RSA
 -> keys.py:6 RSA 4096 <- good.py:3
 

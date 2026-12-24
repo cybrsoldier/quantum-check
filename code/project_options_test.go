@@ -79,7 +79,7 @@ func TestTablesOfAFile(t *testing.T) {
 		{"Python", python + "make()\nmake('large')\n", named + "a.py:7 ECC P-256 <- a.py:8\na.py:7 ECC P-384 <- a.py:9"},
 		{"Python, get", "== a.py\nimport hashlib\nMETHODS = {'old': 'md5', 'new': 'sha256'}\ndef digest(kind):\n    return hashlib.new(METHODS.get(kind, 'sha512'))\ndigest('old')\n", "a.py:4 MD5 <- a.py:5"},
 		{"Python, TLS", "== a.py\nimport ssl\nVERSIONS = {'1.0': ssl.TLSVersion.TLSv1, '1.3': ssl.TLSVersion.TLSv1_3}\ndef context(lowest='1.3'):\n    context = ssl.create_default_context()\n    context.minimum_version = VERSIONS[lowest]\n    return context\ncontext('1.0')\ncontext()\n",
-			"a.py:5 TLS <- a.py:8\na.py:5 legacy TLS <- a.py:7"},
+			"a.py:4 TLS <- a.py:7 a.py:8\na.py:5 TLS <- a.py:8\na.py:5 legacy TLS <- a.py:7"},
 		{"JavaScript", "== a.js\nconst crypto = require('crypto');\nconst CURVES = { small: 'prime256v1', 'large': 'secp384r1' };\nconst make = (size) => crypto.generateKeyPairSync('ec', { namedCurve: CURVES[size] });\nmake('small');\nmake('large');\n",
 			"a.js:3 ECC P-256 <- a.js:4\na.js:3 ECC P-384 <- a.js:5"},
 		{"Go", "== a.go\npackage a\nimport (\n\t\"crypto/ecdsa\"\n\t\"crypto/elliptic\"\n\t\"crypto/rand\"\n)\nvar curves = map[string]elliptic.Curve{\"large\": elliptic.P384()}\nfunc make(name string) (*ecdsa.PrivateKey, error) {\n\treturn ecdsa.GenerateKey(curves[name], rand.Reader)\n}\nvar key, _ = make(\"large\")\n",

@@ -102,7 +102,7 @@ func jwtConstant(owner, name string) (sourceRule, bool) {
 }
 
 var (
-	jwtOwners = wordSet("Algorithm Algorithms ALGORITHMS SignatureAlgorithm JWSAlgorithm JWEAlgorithm AlgorithmIdentifiers SecurityAlgorithms JwsAlgorithm JwsAlgorithms " +
+	jwtOwners = wordSet("Algorithm Algorithms ALGORITHMS SignatureAlgorithm JWSAlgorithm JWEAlgorithm AlgorithmIdentifiers SecurityAlgorithms JwsAlgorithm JwsAlgorithms JweAlgorithm " +
 		"SIG jwt jose jwa")
 
 	// The calls of these libraries that take the name of a method.

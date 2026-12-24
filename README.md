@@ -184,13 +184,13 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 
 | Language | How it is read | Guides for changes |
 | --- | --- | --- |
-| JavaScript and TypeScript | Node.js, Web Crypto, login tokens (JWT) and common packages, also for wallets | `node` |
-| Python | `cryptography`, `hashlib`, PyCryptodome, login tokens, `argon2`, `paramiko` and others | `python` |
-| Java | The cryptography of Java and Bouncy Castle | `java` |
-| Kotlin | The same as in Java, and what Android adds: its Keystore, Tink, OkHttp and Conscrypt | `kotlin` |
-| Go | The standard library, `golang.org/x/crypto` and CIRCL | `go` |
-| C# | .NET, Bouncy Castle, the login tokens of Microsoft and SSH.NET | `csharp` |
-| Rust | RustCrypto, ring, aws-lc-rs, OpenSSL and others | `rust` |
+| JavaScript and TypeScript | Node.js, Web Crypto, login tokens (JWT), `@noble/curves`, `hash-wasm` and other common packages, also for wallets | `node` |
+| Python | `cryptography`, `hashlib`, PyCryptodome, login tokens, `argon2`, `paramiko`, `py_ecc` and others | `python` |
+| Java | The cryptography of Java, Bouncy Castle, Tink, libsignal and JSch | `java` |
+| Kotlin | The same as in Java, what Android adds, such as its Keystore, OkHttp and Conscrypt, and cryptography-kotlin | `kotlin` |
+| Go | The standard library, `golang.org/x/crypto`, CIRCL, gnark-crypto and others | `go` |
+| C# | .NET, ASP.NET Core data protection, Bouncy Castle, the login tokens of Microsoft, jose-jwt and SSH.NET | `csharp` |
+| Rust | RustCrypto, ring, aws-lc-rs, OpenSSL, sodiumoxide, `blst` and others | `rust` |
 | C and C++ | OpenSSL, libsodium, mbedTLS, wolfSSL, GnuTLS, libgcrypt, liboqs, and the calls of Windows and Mac | `c` |
 | PHP | OpenSSL, sodium, phpseclib and login tokens | `php` |
 | Solidity | Signature checks in contracts, OpenZeppelin and Solady | |

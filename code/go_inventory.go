@@ -90,6 +90,7 @@ var goInventory = func() map[string]sourceRule {
 	add(x+"ssh", "NewSignerFromKey NewSignerFromSigner NewSignerWithAlgorithms NewCertSigner", byKey("signature"))
 
 	goLibraries(add)
+	goCurves(add)
 	for name, size := range map[string]int{"P224": 224, "P256": 256, "P384": 384, "P521": 521} {
 		add("crypto/elliptic", name, curveNamed("P-"+name[1:], size))
 		add("filippo.io/nistec", "New"+name+"Point", curveNamed("P-"+name[1:], size))

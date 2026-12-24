@@ -85,10 +85,23 @@ func goPackageName(path string) string {
 		return "jwt"
 	case "github.com/btcsuite/btcd/btcec/v2":
 		return "btcec"
+	case "github.com/kilic/bls12-381":
+		return "bls12381"
+	case "github.com/supranational/blst/bindings/go":
+		return "blst"
+	case "github.com/bwesterb/go-ristretto":
+		return "ristretto"
+	case "github.com/miscreant/miscreant.go", "github.com/miscreant/miscreant/go":
+		return "miscreant"
+	case "github.com/quic-go/quic-go":
+		return "quic"
 	}
 	name := path[strings.LastIndexByte(path, '/')+1:]
 	if folder := strings.TrimSuffix(path, "/"+name); goMajor.MatchString(name) {
 		name = folder[strings.LastIndexByte(folder, '/')+1:]
+	}
+	if strings.HasPrefix(path, goGnark) {
+		name = strings.ReplaceAll(name, "-", "") // Its folder bls12-381 has the package bls12381.
 	}
 	return name
 }
