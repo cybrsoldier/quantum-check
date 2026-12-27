@@ -251,6 +251,29 @@ type Skip struct {
 	Reason  string `json:"reason"`
 }
 
+// The results of the test for newer browsers.
+const (
+	Works   = "works"
+	MayFail = "may_fail"
+)
+
+// NewerBrowsers says if a website answers the longer first message of newer
+// browsers. It is no finding about cryptography, and changes no exit code.
+type NewerBrowsers struct {
+	Result   string         `json:"result"` // works, may_fail or unknown
+	Reason   string         `json:"reason"`
+	Fix      string         `json:"fix,omitempty"` // The name of a guide.
+	Attempts []FirstMessage `json:"attempts"`
+}
+
+// A FirstMessage is one connection of that test.
+type FirstMessage struct {
+	Profile string `json:"profile"` // newer-browser, or one that this server has answered before
+	Bytes   int    `json:"first_message_bytes,omitempty"`
+	Pieces  int    `json:"pieces"`
+	Outcome string `json:"outcome"` // answered, silent, closed, refused, broken, unfinished or not_connected
+}
+
 type TLSObservation struct {
 	Profile       string `json:"profile"`
 	PeerStatus    string `json:"peer_status"`
@@ -412,6 +435,7 @@ type Run struct {
 	Observations   []Observation     `json:"observations"`
 	Gone           []Gone            `json:"gone,omitempty"` // Set only when a baseline was given.
 	TLS            []TLSObservation  `json:"tls,omitempty"`
+	Newer          *NewerBrowsers    `json:"newer_browsers,omitempty"`
 	SSH            *SSHObservation   `json:"ssh,omitempty"`
 	Login          *LoginObservation `json:"login_system,omitempty"`
 	Watch          *WatchObservation `json:"watch,omitempty"`
@@ -440,6 +464,10 @@ type Run struct {
 	// CertificateNames asks a check of a server to keep the names in
 	// certificates, from --certificate-names.
 	CertificateNames bool `json:"-"`
+
+	// TryNewer asks a check of a website to try the first message of newer
+	// browsers too, which needs more connections.
+	TryNewer bool `json:"-"`
 }
 
 // OfficialDates compares the findings with the dates of official rules, as they

@@ -20,7 +20,8 @@
 </div></header>
 <main>
 {{if .Connections}}<h2>{{if .Watched}}The connections{{else}}What {{if .Mail}}the servers{{else}}the server{{end}} did{{end}}</h2>
-<dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}</dl>{{end}}
+<dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}
+{{if .Newer}}<div><dt>Newer browsers</dt><dd>{{.Newer}}{{with .NewerGuide}}<br>How to find the cause and change it: <a href="{{.Link}}">{{.Name}}</a>.{{end}}</dd></div>{{end}}</dl>{{end}}
 {{if or .Steps .Guides}}<h2>What to do next</h2>
 {{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
 {{if .Guides}}<p class="soft">Guides for the people who make the changes: {{range $i, $one := .Guides}}{{if $i}}, {{end}}<a href="{{$one.Link}}">{{$one.Name}}</a>{{end}}.</p>{{end}}{{end}}

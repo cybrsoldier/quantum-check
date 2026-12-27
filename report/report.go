@@ -70,6 +70,13 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 		}
 		writeChain(&output, run, entry, chains)
 	}
+	if run.Newer != nil {
+		fmt.Fprintf(&output, "\nNewer browsers: %s\n", newerWords(run.Newer))
+		if run.Newer.Fix != "" {
+			fmt.Fprintf(&output, "  How to find the cause and change it: quantum-check fix %s\n", run.Newer.Fix)
+		}
+		fmt.Fprintln(&output)
+	}
 
 	if readsFiles(run.Mode) {
 		// What is weak today comes before what a quantum computer could break.

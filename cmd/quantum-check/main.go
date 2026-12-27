@@ -429,6 +429,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		var err error
 		switch mode {
 		case "web":
+			snapshot.TryNewer = true
 			err = scanWebsite(ctx, target, timeout, snapshot)
 		case "ssh":
 			err = web.ScanSSH(ctx, target, server.ssh, snapshot)

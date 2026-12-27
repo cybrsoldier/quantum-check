@@ -24,7 +24,7 @@ flowchart TB
     cli --> code
     cli --> web
     code <--> js
-    web <-->|"two connections"| site
+    web <-->|"a few connections"| site
     code --> engine
     web --> engine
     engine --> report

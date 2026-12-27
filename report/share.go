@@ -44,6 +44,8 @@ type shared struct {
 	Headline, Partial                  string
 	Figures                            []figure
 	Connections                        []connection
+	Newer                              string // If newer browsers can connect to a website.
+	NewerGuide                         *guideLink
 	Sections                           []section
 	Dates                              []endDate
 	Official                           *officialPart
@@ -279,6 +281,12 @@ func shareOf(run *engine.Run, credit bool) shared {
 	}
 	if run.Watch != nil {
 		out.Connections = watchedConnections(run.Watch)
+	}
+	if run.Newer != nil {
+		out.Newer = sentence(newerWords(run.Newer))
+		if name := run.Newer.Fix; fixes.Guide(name) != "" {
+			out.NewerGuide = &guideLink{name, template.URL(fixes.Page + name + ".md")}
+		}
 	}
 	most := 1
 	for _, count := range counts {

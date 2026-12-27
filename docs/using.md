@@ -26,6 +26,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check software without its source code](#check-software-without-its-source-code)
 - [Join the lists of your suppliers](#join-the-lists-of-your-suppliers)
 - [Use it with Docker](#use-it-with-docker)
+- [When newer browsers cannot connect](#when-newer-browsers-cannot-connect)
 - [Check an SSH server](#check-an-ssh-server)
 - [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
 - [Check a login system](#check-a-login-system)
@@ -564,6 +565,28 @@ docker run --rm ghcr.io/cybrsoldier/quantum-check web --authorized example.com
 ```
 
 The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.15.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
+
+## When newer browsers cannot connect
+
+Newer browsers begin a connection with a longer message, because it has a key for the new key exchange in it. It often arrives in two pieces. Some older servers, firewalls and load balancers read only the first one. Your website then fails for these browsers, and works for everybody else.
+
+`quantum-check web --authorized www.example.com` tries this from version 0.16.0 on, and says one of these at the end:
+
+```text
+Newer browsers: fine. It answers the longer first message of these browsers, also when that comes in two pieces.
+```
+
+```text
+Newer browsers: may fail. It answers a short first message, and stays silent after the longer one of these browsers. The cause can be the server, or a firewall or load balancer on the way.
+  How to find the cause and change it: quantum-check fix connections
+```
+
+For this the check makes two more connections, and up to twelve when some of them fail. A failure is only reported when it happens three times, and the server answers each time after that in the way that worked before.
+
+- The check cannot see which part is the cause. The guide `quantum-check fix connections` shows how to find it.
+- It is about the way from your computer to the server. From another network, the way can have other parts.
+- `unknown` comes with the reason. When the server stopped answering during the test, try it again later. When there was not enough time, give it more, as in `--timeout 1m`. Some servers take only key exchanges that few browsers offer. Then the test cannot tell anything about the length of the message.
+- This is no weakness in the cryptography, so it does not change the exit code. For a script, read `newer_browsers.result` in the JSON report: `works`, `may_fail` or `unknown`. When the server answers none of our first two connections, there is nothing to compare with. Then the line and `newer_browsers` are not there.
 
 ## Check an SSH server
 

@@ -24,6 +24,8 @@ The tool knocks on the front door of your site two times.
 
 A well prepared site often answers yes to both. So you can see `ready` and `at_risk` in the same report, and that is normal. The second answer tells you that older visitors can still come in the old way.
 
+After that it knocks like a newer browser. Such a browser begins with a longer message, because it has a key for the new method in it. That message often comes in two pieces. Some servers, firewalls and load balancers read only the first piece, and then the site fails for these browsers alone. The line `Newer browsers` in the report says if that can happen to yours. See [when newer browsers cannot connect](using.md#when-newer-browsers-cannot-connect).
+
 It also shows the TLS version and the certificate. It does not open your pages, log in or try passwords. An SSH server is only asked for its list of methods, and a mail server only for an encrypted connection. From a login system the tool reads the two public pages that apps read too.
 
 Want to see the parts inside? [How it is built](how-it-is-built.md)

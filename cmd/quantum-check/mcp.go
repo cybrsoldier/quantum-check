@@ -435,7 +435,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		name: "check_website", title: "Check a website",
-		description: "Check the key exchange, TLS version and certificate of a website on port 443. It connects to the site from this computer.",
+		description: "Check the key exchange, TLS version and certificate of a website on port 443, and if newer browsers can connect to it. It connects to the site from this computer.",
 		properties: map[string]any{
 			"site":       text("The host name or address of the site, such as example.com."),
 			"authorized": authorizedProperty,

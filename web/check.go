@@ -63,6 +63,7 @@ type network struct {
 	roots  *x509.CertPool
 	mail   func(context.Context, string) ([]*net.MX, error)
 	admit  func(netip.Addr) error
+	pace   pace // Zero for the usual one.
 }
 
 var specialAddresses = []netip.Prefix{
@@ -103,9 +104,17 @@ type profile struct {
 	groups     []tls.CurveID
 }
 
-var profiles = []profile{
-	{"hybrid-tls13", tls.VersionTLS13, []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}},
-	{"classical-comparison", tls.VersionTLS12, []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521}},
+var (
+	hybrid    = profile{"hybrid-tls13", tls.VersionTLS13, []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}}
+	classical = profile{"classical-comparison", tls.VersionTLS12, []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.CurveP521}}
+	profiles  = []profile{hybrid, classical}
+)
+
+func (p profile) config(host string, roots *x509.CertPool) *tls.Config {
+	return &tls.Config{
+		ServerName: host, RootCAs: roots, MinVersion: p.minVersion, MaxVersion: tls.VersionTLS13,
+		CurvePreferences: p.groups, SessionTicketsDisabled: true, NextProtos: []string{"h2", "http/1.1"},
+	}
 }
 
 // PublicRoots gives the public authorities that this program trusts, from the
@@ -149,6 +158,9 @@ func ScanWithAddressPolicy(ctx context.Context, host string, timeout time.Durati
 func scan(ctx context.Context, host string, timeout time.Duration, run *engine.Run, transport network) error {
 	run.Budgets["lookup_and_handshakes_ms"] = timeout.Milliseconds()
 	run.Budgets["connections"] = int64(len(profiles))
+	if run.TryNewer {
+		run.Budgets["connections"] += mostNewerConnections
+	}
 	run.Limitations = append(run.Limitations,
 		"Full TLS handshakes at one resolved address and local vantage. No HTTP, redirects, credentials, resumption, or QUIC.",
 		"Certificate chain and hostname are checked against embedded public roots; revocation is outside this observation.",
@@ -176,19 +188,35 @@ func scan(ctx context.Context, host string, timeout time.Duration, run *engine.R
 			return err
 		}
 	}
-	for _, p := range profiles {
+	seen := make([]look, len(profiles))
+	at := func(i int) {
 		if ctx.Err() != nil {
+			return
+		}
+		began := time.Now()
+		one := observe(ctx, transport, host, address, profiles[i])
+		if one.PeerStatus != "verified" {
+			one.Reason = engine.InterruptionReason(ctx, one.Reason)
+		}
+		seen[i] = look{one, true, time.Since(began)}
+	}
+	if run.TryNewer {
+		run.Newer = transport.lookAndTry(ctx, host, address, seen, at)
+	} else {
+		for i := range profiles {
+			at(i)
+		}
+	}
+	for i, p := range profiles {
+		if !seen[i].started {
 			run.Skip(p.name, engine.InterruptionReason(ctx, "TLS check deadline reached"))
 			continue
 		}
 		run.Coverage.Visited++
-		observation := observe(ctx, transport, host, address, p)
+		observation := seen[i].TLSObservation
 		hideNames(run, &observation)
 		if everyChainHasP256(observation) {
 			observation.ChainNote = p256Note
-		}
-		if observation.PeerStatus != "verified" {
-			observation.Reason = engine.InterruptionReason(ctx, observation.Reason)
 		}
 		run.TLS = append(run.TLS, observation)
 		if observation.PeerStatus != "verified" {
@@ -219,11 +247,7 @@ func observe(ctx context.Context, transport network, host string, address netip.
 		return out
 	}
 	defer raw.Close()
-	client := tls.Client(raw, &tls.Config{
-		ServerName: host, RootCAs: transport.roots, MinVersion: p.minVersion, MaxVersion: tls.VersionTLS13,
-		CurvePreferences: p.groups, SessionTicketsDisabled: true, NextProtos: []string{"h2", "http/1.1"},
-	})
-	handshake(ctx, client, &out)
+	handshake(ctx, tls.Client(raw, p.config(host, transport.roots)), &out)
 	return out
 }
 

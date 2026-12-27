@@ -213,7 +213,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | **Cloud and Kubernetes** | Keys and TLS settings in Terraform, Kubernetes and Helm files. A value that comes from a variable is `unknown` |
 | **Container images** | The files inside an image that you saved with `docker save`. Nothing in it is run |
 | **Compiled programs** | The calls to known libraries in `.jar`, `.war` and `.class` files, .NET libraries and programs, and Go programs. For programs in C, C++ and Rust, the functions they take from OpenSSL and others, and the libraries they hold. Nothing is run |
-| **Websites** | Key exchange, TLS version, and the certificate with its chain and last day, on port 443 |
+| **Websites** | Key exchange, TLS version, the certificate with its chain and last day, and if newer browsers can connect, on port 443 |
 | **SSH servers** | The key exchanges, host keys and old ciphers that the server offers. The check ends before any sign in |
 | **Mail servers** | The encryption of every server that receives mail for a domain. No mail is sent |
 | **Login systems** | The keys and methods that sign login tokens, as the login system publishes them for apps (OpenID Connect and OAuth). Nobody signs in |
@@ -276,6 +276,8 @@ TLS profile: hybrid-tls13
 
 TLS profile: classical-comparison
   Key establishment: at_risk · CurveP384
+
+Newer browsers: fine. It answers the longer first message of these browsers, also when that comes in two pieces.
 ```
 
 ### You answer for security or an audit

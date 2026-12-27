@@ -55,6 +55,19 @@ func writeSSH(output *bytes.Buffer, run *engine.Run) {
 	}
 }
 
+// newerWords say if newer browsers can connect to a website.
+func newerWords(newer *engine.NewerBrowsers) string {
+	words := map[string]string{engine.Works: "fine", engine.MayFail: "may fail"}[newer.Result]
+	if words == "" {
+		words = "unknown"
+	}
+	words += ". " + sentence(newer.Reason) + "."
+	if newer.Result == engine.MayFail {
+		words += " The cause can be the server, or a firewall or load balancer on the way."
+	}
+	return words
+}
+
 // writeChain lists the certificates of a connection. One that is the same as
 // before is not written again.
 func writeChain(output *bytes.Buffer, run *engine.Run, entry engine.TLSObservation, seen map[string]bool) {

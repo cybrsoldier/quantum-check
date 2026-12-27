@@ -74,7 +74,8 @@ tr{break-inside:avoid}td .soft{display:block;font-size:14px}
 
 <h2 id="findings">Findings</h2>
 {{if .Connections}}<h3 class="list">{{if .Watched}}The connections{{else}}What {{if .Mail}}the servers{{else}}the server{{end}} did{{end}}</h3>
-<dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Protocol}}<br>Connection: {{.Protocol}}.{{end}}{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}</dl>{{end}}
+<dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Protocol}}<br>Connection: {{.Protocol}}.{{end}}{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}
+{{if .Newer}}<div><dt>Newer browsers</dt><dd>{{.Newer}}{{with .NewerGuide}}<br>How to find the cause and change it: <a href="{{.Link}}">{{.Name}}</a>.{{end}}</dd></div>{{end}}</dl>{{end}}
 {{range .Sections}}<h3 class="list {{.Kind}}">{{.Name}}</h3>
 <p class="soft">{{.Text}}</p>
 {{range .Groups}}<div class="group" id="{{.Ref}}"><h3><span class="ref">{{.Ref}}</span>{{.Method}}{{if .Use}} <span>· {{.Use}}</span>{{end}}</h3>
