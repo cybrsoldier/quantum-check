@@ -314,10 +314,16 @@ func (k *kotlinReader) file(name string, script bool) {
 			k.put(";")
 			continue
 		case k.is(k.i, "import") && k.word(k.i+1):
+			k.at(k.i)
+			written := k.out.Len()
 			k.write("import")
 			k.path()
 			if k.is(k.i, "as") && !k.newLine(k.i) {
-				k.i += 2
+				whole := k.names[k.token(k.i+1).text]
+				if k.i += 2; hidesKnown(whole) {
+					k.out.Truncate(written) // Its short name stands for the known class here.
+					continue
+				}
 			}
 			k.put(";")
 			continue
@@ -338,6 +344,13 @@ func (k *kotlinReader) file(name string, script bool) {
 	}
 }
 
+// hidesKnown says if an import of this class in Java would hide a class that
+// the rules know. In Kotlin it does not when the import gives it another name.
+func hidesKnown(whole string) bool {
+	end := strings.LastIndexByte(whole, '.')
+	return end >= 0 && !javaLibrary(whole) && (javaShort[whole[end+1:]] || whole[end+1:] == "SSLContext")
+}
+
 // path copies a name such as java.security.*.
 func (k *kotlinReader) path() {
 	for first := true; k.i < len(k.tokens) && (first || !k.token(k.i).breaks); first = false {
@@ -352,6 +365,7 @@ func (k *kotlinReader) path() {
 // java.security.MessageDigest as Digest.
 func (k *kotlinReader) imports() {
 	others := map[string]string{}
+	imported := map[string]bool{}
 	seen := map[string]int{}
 	for i := 0; i < len(k.tokens) && k.work.more(); i++ {
 		if k.word(i) && !k.is(i-1, ".") && !k.is(i-1, "?.") {
@@ -379,6 +393,7 @@ func (k *kotlinReader) imports() {
 		}
 		if k.is(i, "as") && k.word(i+1) && !k.tokens[i].breaks {
 			others[k.tokens[i+1].text] = strings.Join(parts, ".")
+			imported[k.tokens[i+1].text] = true
 			i++
 		} else if i--; len(parts) != 0 {
 			seen[parts[len(parts)-1]]++
@@ -389,8 +404,8 @@ func (k *kotlinReader) imports() {
 			continue
 		}
 		short := whole[strings.LastIndexByte(whole, '.')+1:]
-		if seen[short] != 0 {
-			short = whole // The file has another class of this name.
+		if seen[short] != 0 || !imported[name] {
+			short = whole // The file has another class of this name, or no import of this one.
 		}
 		k.names[name] = short
 	}
