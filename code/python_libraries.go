@@ -67,6 +67,7 @@ func addPythonLibraries(calls map[string]sourceRule, add func(module, names stri
 	add("jwcrypto.jwk.", "JWK.generate", chosen("key_generation"))
 	add("jwcrypto.", "jws.JWS jwt.JWT", signs)
 	add("jwcrypto.", "jwe.JWE", byKey("encryption"))
+	add("fastecdsa.keys.", "gen_keypair gen_private_key", atRisk("ECC", "", "key_generation", jsKeyGeneration))
 
 	for _, library := range []string{"Crypto.", "Cryptodome."} {
 		add(library+"Protocol.KDF.", "bcrypt bcrypt_check", derives("bcrypt"))

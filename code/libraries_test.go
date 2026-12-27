@@ -57,7 +57,9 @@ func TestLibrariesInPython(t *testing.T) {
 			[]string{"2 HMAC-SHA-256 mac unknown", "3 signature unknown", "4 signature unknown"}},
 		{"older methods", "from Crypto.Hash import MD4, RIPEMD160\nfrom Crypto.Protocol.KDF import bcrypt\nMD4.new()\nRIPEMD160.new()\nbcrypt(p, 12)\n",
 			[]string{"3 MD4 unknown unknown", "4 RIPEMD-160 hash unknown", "5 bcrypt key_derivation unknown"}},
-		{"names that are no library", "import mycompany.argon2 as argon2\nfrom .ssh import SSHClient\nargon2.PasswordHasher()\nSSHClient()\ntransport.connect(host)\n# paramiko.SSHClient()\ntext = 'paramiko.SSHClient()'\n", nil},
+		{"fastecdsa", "from fastecdsa import curve, keys\nprivate_key, public_key = keys.gen_keypair(curve.P256)\nd = keys.gen_private_key(curve.secp256k1)\n",
+			[]string{"2 ECC P-256 key_generation at_risk", "3 ECC secp256k1 key_generation at_risk"}},
+		{"names that are no library", "import mycompany.argon2 as argon2\nfrom .ssh import SSHClient\nfrom myapp import keys\nargon2.PasswordHasher()\nSSHClient()\nkeys.gen_keypair(curve.P256)\nkeys.gen_private_key(curve.P256)\ntransport.connect(host)\n# paramiko.SSHClient()\ntext = 'paramiko.SSHClient()'\n", nil},
 	})
 }
 
