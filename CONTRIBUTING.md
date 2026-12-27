@@ -22,6 +22,10 @@ Please never paste real keys, passwords, tokens or private code. A few made up l
 
 Write a comment on an issue when you start, so that two people do not do the same work.
 
+## Get credit for your work
+
+You stay the author of your change when we merge it. We also thank you by your GitHub name in the [README](README.md#thank-you-to-our-contributors) and in the notes of the next version. This is for useful reports, samples and guides too, not only for code. If you would rather not be named, just tell us in the issue or pull request.
+
 ## Make a change
 
 1. Run `gofmt -l .`, `go vet ./...` and `go test ./...` with the Go version in `go.mod`.

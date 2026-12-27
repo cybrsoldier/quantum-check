@@ -483,6 +483,16 @@ Found something wrong, or missing? That is very useful to us.
 
 If Quantum Check helped you, a star helps other people find it.
 
+### Thank you to our contributors
+
+These people made Quantum Check better for everyone:
+
+| Who | What they added |
+| --- | --- |
+| [@omerdeb](https://github.com/omerdeb) | Support for keys made with fastecdsa in Python ([#69](https://github.com/cybrsoldier/quantum-check/pull/69)), and for MD5 made with blueimp-md5 in JavaScript ([#70](https://github.com/cybrsoldier/quantum-check/pull/70)) |
+
+Would you like to be here too? [Pick a first task](https://github.com/cybrsoldier/quantum-check/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Reports, samples and guides count as much as code.
+
 ## Who makes this
 
 | | |
