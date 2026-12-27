@@ -54,6 +54,7 @@ type shared struct {
 	Limits                             []string
 	NotCounted                         []string
 	Credit, Mail, Limited, Pages       bool
+	Watched                            bool
 }
 
 type figure struct {
@@ -193,10 +194,10 @@ func placeWords(item engine.Observation) string {
 }
 
 func shareOf(run *engine.Run, credit bool) shared {
-	website, server := len(run.Profiles) != 0, listsMethods(run.Mode) // Mail counts as a website: both show connections.
+	website, server := len(run.Profiles) != 0 || run.Watch != nil, listsMethods(run.Mode) // Mail counts as a website: both show connections.
 	out := shared{
 		Title: "Cryptography in this code", Scope: "A folder of source code", Date: run.StartedAt.UTC().Format("2 January 2006, 15:04 UTC"),
-		Tool: "Quantum Check " + run.Build, Revision: run.SourceRevision, Limits: run.Limitations, Credit: credit, Mail: run.Mode == "mail", Pages: run.Mode == loginMode,
+		Tool: "Quantum Check " + run.Build, Revision: run.SourceRevision, Limits: run.Limitations, Credit: credit, Mail: run.Mode == "mail", Pages: run.Mode == loginMode, Watched: run.Watch != nil,
 	}
 	if run.Mode == "image" {
 		out.Title, out.Scope = "Cryptography in this container image", "The files of a container image"
@@ -276,6 +277,9 @@ func shareOf(run *engine.Run, credit bool) shared {
 		}
 		out.Connections = append(out.Connections, one)
 	}
+	if run.Watch != nil {
+		out.Connections = watchedConnections(run.Watch)
+	}
 	most := 1
 	for _, count := range counts {
 		most = max(most, count)
@@ -310,6 +314,8 @@ func shareOf(run *engine.Run, credit bool) shared {
 		out.Headline = sshHeadline(run)
 	case loginMode:
 		out.Headline, out.Steps = loginHeadline(run), loginSteps(run)
+	case watchMode:
+		out.Headline, out.Steps = watchHeadline(run), watchSteps(run)
 	}
 	if !website {
 		if !server {
@@ -330,6 +336,10 @@ func shareOf(run *engine.Run, credit bool) shared {
 		unit = "servers"
 	case loginMode:
 		unit = "pages"
+	case watchMode:
+		if unit = "servers"; run.Watch != nil && run.Watch.Program == "" {
+			unit = "visitors"
+		}
 	}
 	out.Checked = append(out.Checked, fmt.Sprintf("%d of %d selected %s were checked.", coverage.Checked, coverage.Selected, unit))
 	if run.Login != nil {
@@ -500,6 +510,9 @@ func Picture(run *engine.Run, credit bool) ([]byte, error) {
 		data.Partial = "Counts of what was checked. No grade and no promise."
 		if len(data.Connections) != 0 {
 			data.Partial = "One connection of each kind. No grade and no promise."
+			if data.Watched {
+				data.Partial = "What was seen in one run. No grade and no promise."
+			}
 		}
 	}
 	var out bytes.Buffer

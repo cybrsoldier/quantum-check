@@ -44,6 +44,7 @@ flowchart TB
 | [`code`](../code) | Finds cryptography in code, dependency files, certificates and server settings, and in compiled programs. It turns the calls of a program back into lines of source code, so the same rules read both |
 | [`web`](../web) | Makes the connections to websites, SSH servers, mail servers and login systems, and only to public addresses |
 | [`login`](../login) | Reads the settings and the keys of a login system, and says what its signatures are |
+| [`watch`](../watch) | Starts a program that you name, passes its connections on and reads the first message of each side. It also opens the address that says what a visitor offers |
 | [`engine`](../engine) | Keeps every finding in one shape, with its place and its reason |
 | [`p256`](../p256) | Answers the question about P-256 from the results of the code and website checks |
 | [`report`](../report) | Writes the text, JSON and SARIF reports |

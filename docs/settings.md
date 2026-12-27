@@ -68,6 +68,32 @@ These belong to `quantum-check merge`:
 | `--csv` | Off | Save one row for each method, library and certificate of each list as a new file for a spreadsheet. |
 | `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML report. |
 
+These belong to `quantum-check watch`. It also takes `--format`, `--cbom`, `--html`, `--picture`, `--audit-pack`, `--no-credit`, `--dates`, `--dates-on`, `--fail-on-dates`, `--fail-on-risk` and `--allow-unknown`:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--for` | Off | Stop after this time, as in `30s` or `5m`. Without it, the check goes on until the program ends or you press Ctrl C. |
+| `--connect-timeout` | 30 seconds | Time to reach a server for the program. Zero selects the default. |
+| `--stop-timeout` | 5 seconds | Time that the program has to end after it was asked to. Then it is stopped, with all that it started. Windows has no way to ask, so there it is stopped at once. Zero selects the default. |
+| `--port` | Any free one | Without a program: the port of the address to open. |
+| `--network` | Off | Without a program: let other devices that can reach this computer open the address too, such as a phone. |
+| `--answer-timeout` | 10 seconds | Without a program: time for one visitor of the address. Zero selects the default. |
+
+A visitor that says nothing for 2 seconds gets a greeting for SSH, because many SSH programs wait for one. The address answers 64 visitors at the same time, and the next ones wait for their turn. A program can open as many connections as it likes.
+
+With `--format json`, the connections are in `watch`:
+
+| Field | What it says |
+| --- | --- |
+| `program`, `program_exit_code`, `program_ended_by`, `stopped` | The name of the program and how it ended. |
+| `connections` | One entry for each server and result, with `count` connections. |
+| `server` or `visitor` | The server that the program asked, or the kind of visitor and where it came from. |
+| `protocol` | `tls`, `ssh`, `http` for one without encryption, or `other`. |
+| `tls_version`, `named_group`, `cipher_suite` | What both sides agreed on. |
+| `offers_post_quantum`, `offered` | Whether the program offers the new key exchange, and all that it offers. |
+| `key_establishment_result`, `reason` | `ready`, `at_risk` or `unknown`, and why. |
+| `who_has_to_change` | `program`, `server` or `both`. It is not there when nobody has to, or when this check cannot say. |
+
 These belong to `quantum-check p256`. It also takes `--authorized`, `--format`, `--show-paths`, `--include-tests`, `--include-vendored`, `--allow-unknown`, `--max-entries`, `--max-file-bytes`, `--max-total-bytes`, `--max-depth`, `--max-findings` and `--javascript-file-timeout`, which do the same as above:
 
 | Setting | Default | What it controls |

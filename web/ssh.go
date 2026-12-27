@@ -153,6 +153,17 @@ func readSSHOffer(conn io.ReadWriter) (string, sshOffer, error) {
 	return "", sshOffer{}, errSSHMalformed
 }
 
+// ReadSSHClient reads which key exchanges an SSH program offers, in its order.
+// A program sends this list before anything is encrypted (RFC 4253, section
+// 7.1). The connection cannot be used for anything else after it.
+func ReadSSHClient(conn io.ReadWriter) (software string, exchanges []string, err error) {
+	software, offer, err := readSSHOffer(conn)
+	return software, offer.exchanges, err
+}
+
+// SSHExchange says what the name of a key exchange means.
+func SSHExchange(name string) engine.Observation { return sshExchange(name) }
+
 // readSSHPacket gives the payload of one packet without encryption, which has
 // at least one byte.
 func readSSHPacket(reader io.Reader) ([]byte, error) {

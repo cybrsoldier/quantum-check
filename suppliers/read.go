@@ -177,7 +177,7 @@ func Read(name string, data []byte) (*Source, error) {
 			return nil, fmt.Errorf("is a report whose content could not be used: %w", err)
 		}
 		data, out.Kind = built, OurReport
-		if run.Mode == "web" || run.Mode == "ssh" || run.Mode == "mail" || run.Mode == "login-system" {
+		if run.Mode == "web" || run.Mode == "ssh" || run.Mode == "mail" || run.Mode == "login-system" || run.Mode == "watch" {
 			out.Software = plain(run.Target)
 		}
 	case kind.SPDX != "":

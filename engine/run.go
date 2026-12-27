@@ -353,6 +353,41 @@ type LoginKey struct {
 	Count int `json:"count,omitempty"`
 }
 
+// WatchObservation is what quantum-check watch saw: the connections of one
+// program, or what visitors of an address on this computer offer.
+type WatchObservation struct {
+	Program     string              `json:"program,omitempty"` // Its name without its arguments, which can hold a password.
+	ExitCode    *int                `json:"program_exit_code,omitempty"`
+	EndedBy     string              `json:"program_ended_by,omitempty"` // Such as "signal: killed", when it has no code.
+	Stopped     bool                `json:"stopped,omitempty"`          // The person or --for ended it.
+	Connections []WatchedConnection `json:"connections"`
+}
+
+// WatchedConnection stands for all connections to one server that look the
+// same. The names are those of the first messages, which are not encrypted.
+type WatchedConnection struct {
+	Server    string   `json:"server,omitempty"`  // Its name and port.
+	Visitor   string   `json:"visitor,omitempty"` // The kind of a visitor, and where it came from.
+	Count     int      `json:"count"`
+	Protocol  string   `json:"protocol"` // tls, ssh, http for one without encryption, or other
+	Version   string   `json:"tls_version,omitempty"`
+	Group     string   `json:"named_group,omitempty"`
+	Cipher    string   `json:"cipher_suite,omitempty"`
+	OffersNew *bool    `json:"offers_post_quantum,omitempty"` // Whether the program does. Empty when nobody knows.
+	Offered   []string `json:"offered,omitempty"`             // Its key exchanges, in its own order.
+	HelloSize int      `json:"first_message_bytes,omitempty"`
+	Change    string   `json:"who_has_to_change,omitempty"` // program, server or both
+	Result    string   `json:"key_establishment_result"`
+	Reason    string   `json:"reason"`
+}
+
+// Who has to change, so that a connection gets the new key exchange.
+const (
+	ChangeProgram = "program"
+	ChangeServer  = "server"
+	ChangeBoth    = "both"
+)
+
 // How far a login system is with ML-DSA.
 const (
 	LoginOffered    = "offered"     // It is in the list for login tokens, and there is a key for it.
@@ -379,6 +414,7 @@ type Run struct {
 	TLS            []TLSObservation  `json:"tls,omitempty"`
 	SSH            *SSHObservation   `json:"ssh,omitempty"`
 	Login          *LoginObservation `json:"login_system,omitempty"`
+	Watch          *WatchObservation `json:"watch,omitempty"`
 	Limitations    []string          `json:"limitations"`
 
 	// OfficialDates is there only when it was asked for, from --dates.

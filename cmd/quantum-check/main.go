@@ -26,6 +26,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/fixes"
 	"github.com/cybrsoldier/quantum-check/login"
 	"github.com/cybrsoldier/quantum-check/report"
+	"github.com/cybrsoldier/quantum-check/watch"
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
@@ -61,6 +62,7 @@ type activeRun struct {
 	worker         atomic.Pointer[code.JavaScriptWorker]
 	cleanupTimeout atomic.Int64
 	publisher      cbom.Publisher
+	watched        atomic.Pointer[func()] // Ends the program that quantum-check watch has started.
 }
 
 func main() {
@@ -98,6 +100,9 @@ func interruptContext(active *activeRun) (context.Context, func()) {
 		case <-interrupts:
 			if worker := active.worker.Load(); worker != nil {
 				worker.KillActiveProcess()
+			}
+			if kill := active.watched.Load(); kill != nil {
+				(*kill)()
 			}
 			if path := active.publisher.TakeTemporaryPathForExit(); path != "" {
 				active.tryRemoveTemporaryCBOM(path, os.Remove, time.After)
@@ -138,6 +143,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
 	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
 	fmt.Fprintln(w, "       quantum-check login-system --authorized [flags] <address>")
+	fmt.Fprintln(w, "       quantum-check watch [flags] [-- <program> ...]")
 	fmt.Fprintln(w, "       quantum-check p256 [flags] <folder, certificate file or site> ...")
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check merge [flags] <list or folder of lists> ...")
@@ -226,6 +232,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return testRules(ctx, args[1:], stdout, stderr)
 	case "p256":
 		return checkP256(ctx, args[1:], stdout, stderr, executable, active, scanWebsite)
+	case watch.Mode:
+		return watchConnections(ctx, args[1:], stdout, stderr, active)
 	case "mcp":
 		return serveMCP(ctx, args[1:], os.Stdin, stdout, stderr, executable)
 	case "code", "image", "program", "web", "ssh", "mail", "login-system":

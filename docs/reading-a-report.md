@@ -6,7 +6,7 @@ The [README](../README.md#read-your-report) shows a whole report and its four ma
 
 | Word | What it means | What to do |
 | --- | --- | --- |
-| 🟢 `ready` | A server used or offered a method made to resist quantum computers. Only checks of servers give this, so it is empty for code | Nothing today. Check again after changes |
+| 🟢 `ready` | A server used or offered a method made to resist quantum computers. Only checks of servers and connections give this, so it is empty for code | Nothing today. Check again after changes |
 | 🟠 `weak today` | It can be broken without a quantum computer, such as TLS 1.1 or an RSA key below 2048 bits | Change it soon |
 | 🔴 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
 | 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA, SLH-DSA, LMS or XMSS | Check on the running system that it is really in use. For LMS and XMSS, also check that the program that signs never uses a part of its key twice |

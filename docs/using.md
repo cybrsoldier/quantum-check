@@ -29,6 +29,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check an SSH server](#check-an-ssh-server)
 - [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
 - [Check a login system](#check-a-login-system)
+- [See what your own programs use](#see-what-your-own-programs-use)
 - [Read the certificate chain](#read-the-certificate-chain)
 - [Check for P-256](#check-for-p-256)
 - [Check a very large project](#check-a-very-large-project)
@@ -622,6 +623,66 @@ The check reads the two pages that every app reads as well: the settings of the 
 The pages do not show which signature each app gets or still accepts, how access tokens are signed, whether a key is in use, or whether an app has keys of its own at another address. SAML is not checked.
 
 `--fail-on-risk` ends with 1 for nearly every login system today. A key for encryption, a shared secret (HS256) and a method without a key are listed and do not count.
+
+## See what your own programs use
+
+A connection gets the new key exchange only when both sides know it. `quantum-check web` looks at your server. This looks at the other side: your program, a script or a tool, while it works. It is part of version 0.16.0 and later.
+
+```sh
+quantum-check watch -- node server.js
+```
+
+Write your own command after the two dashes. It starts as always, with your rights, and can do all that it normally does. When it ends, or when you press Ctrl C, you get a list of the servers it asked:
+
+```text
+1 of 2 connections of this program used the new key exchange. It ended by itself.
+
+ready
+  api.example.com · X25519MLKEM768 · TLS 1.3
+    The program and the server agreed on the new key exchange
+
+at risk from quantum
+  old.example.com · X25519 · TLS 1.3
+    The program offered the new key exchange, and the server did not take it
+    Who has to change: the server
+```
+
+**Who has to change** is the part that matters. When it is the program, a newer version of it or of its language often is enough. When it is the server, tell the people who run it.
+
+**How it works.** The program gets a few settings, such as `HTTPS_PROXY`, that send its connections through Quantum Check on your own computer. There it reads the first message of each side, which is never encrypted, and passes the content on byte for byte. It decrypts nothing, installs no certificate and keeps no content. The way is open only on this computer, needs a password that only your program gets, and closes when the program ends. If `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` already names a proxy (http, https or SOCKS 5), the connections go on through it. A proxy that is only in the settings of your system is not used.
+
+**What it does not see:**
+
+- A program that does not follow these settings. The report then says that no connection was seen, and never that all is well. Java, the file functions of PHP and many programs with windows are like this. For those, use the address below.
+- Connections over QUIC, as in HTTP/3, and those to databases, over FTP and over SSH.
+- What a program offers by itself when it leaves the encryption to a proxy, as some older ones do. The report says so.
+- What another program does that was running before, such as a service that your command only calls.
+
+The report has the names of the servers and of the program, and not the arguments of your command, because they can hold a password. What your program prints goes to standard error, so `--format json > result.json` saves only the report.
+
+A program that never ends, such as a server, can be stopped after a time with `--for 1m`. The other programs that it started are stopped with it. The exit code follows the [same rules](#exit-codes-for-scripts) as the other checks, whatever your program ended with, so `--fail-on-risk` gives 1 for an old key exchange.
+
+### A phone, a browser or an SSH program
+
+Without a command, you get an address:
+
+```sh
+quantum-check watch
+```
+
+Open it in a browser, or with any other program on this computer, and each visit says what that program offers. For a phone, a tablet or another computer, use `quantum-check watch --network` and open the address that is shown there. Then every device that can reach your computer can open it until you press Ctrl C. On a rented server without a firewall, that can be the whole internet. It gives out nothing but the result.
+
+The browser warns about the certificate, because nobody knows it. That is expected. The result is already there, so you do not need to go on past the warning.
+
+A program can also know the new method and still send a key only for an older one. Many servers then take the older one, because that is faster. The result says so.
+
+For an SSH program, use the port that is shown: `ssh -p 50123 127.0.0.1`. The connection ends at once, and the result says what the program asks for first. That order decides in SSH. A program that knows the new method and asks for an older one first gets the older one from most servers. We saw this on a Mac, where a setting of the system puts `ecdh-sha2-nistp256` first. This line at the top of `.ssh/config` in your home folder changes it:
+
+```text
+KexAlgorithms ^mlkem768x25519-sha256
+```
+
+AI coding tools cannot use this check through the [MCP server](mcp.md), because it starts programs.
 
 ## Read the certificate chain
 

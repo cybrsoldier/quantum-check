@@ -19,7 +19,7 @@
 </ul>{{end}}
 </div></header>
 <main>
-{{if .Connections}}<h2>What {{if .Mail}}the servers{{else}}the server{{end}} did</h2>
+{{if .Connections}}<h2>{{if .Watched}}The connections{{else}}What {{if .Mail}}the servers{{else}}the server{{end}} did{{end}}</h2>
 <dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}</dl>{{end}}
 {{if or .Steps .Guides}}<h2>What to do next</h2>
 {{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
@@ -41,7 +41,7 @@
 {{if .Gaps}}<p>These parts could not be checked:</p>
 <dl>{{range .Gaps}}<div><dt>{{.Count}} × {{.Reason}}</dt><dd class="places">{{range .Places}}<span>{{.}}</span> {{end}}</dd></div>{{end}}</dl>{{end}}
 <h2>How far this check can see</h2>
-<p class="soft">It reads what is written in files, or what a server answers in {{if .Pages}}a few requests{{else}}one connection{{end}}. It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
+<p class="soft">It reads what is written in files, or {{if .Watched}}the first messages of connections{{else}}what a server answers in {{if .Pages}}a few requests{{else}}one connection{{end}}{{end}}. It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
 <ul class="soft">{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
 {{if .Credit}}<footer>Made with <a href="https://github.com/cybrsoldier/quantum-check">Quantum Check</a>, a free and open source tool from the makers of <a href="https://cybrsoldier.com/quantum/">Cyber Soldier Quantum</a>.</footer>{{end}}
 </main>

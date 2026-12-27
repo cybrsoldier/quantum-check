@@ -36,6 +36,7 @@ It is a free **cryptography scanner** for the command line, GitHub and AI coding
 
 - **Finds** old cryptography in 12 programming languages, settings, certificates, containers and finished programs
 - **Checks** websites, SSH servers, mail servers and login systems that you own
+- **Watches** your own programs, and says if the program or the server has to change
 - **Explains** each finding in plain words, and says so when it is not sure
 - **Helps you change it**, with guides that say how to test and undo each change
 - **Writes the lists** that auditors and customers ask for, such as a CBOM (cryptography bill of materials)
@@ -241,6 +242,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | See findings in your editor | [Try the extension for Visual Studio Code](editors/vscode) |
 | Let your AI coding tool run the checks | Add `quantum-check mcp` to its MCP servers. [More](docs/mcp.md) |
 | Mark a finding you have checked | [Add a comment, or list the path in an ignore file](docs/using.md#mark-a-finding-you-have-checked) |
+| See if your own program already uses the new key exchange | `quantum-check watch -- node server.js` [More](docs/using.md#see-what-your-own-programs-use) |
 | Find your own methods and libraries | [Write a rule](docs/rules.md). It is a small text file, and no Go is needed |
 
 ### You look after a build pipeline
@@ -324,6 +326,7 @@ AI models did the checking, and no independent cryptographer has yet. [Read the 
 
 - A code check stays on your computer. Nothing is sent to us, and there is no tracking.
 - A check of a website or an SSH server connects to the one you name and looks up its address. A mail check does this for the mail servers of your domain. A check of a login system also connects to the server where that system publishes its keys, which can be another one, and the report names every server it contacted. They contact nobody else, and never an address inside a private network.
+- `quantum-check watch` starts the program that you name. That program talks to its own servers as always, also inside your network. The tool only passes this on and asks nobody else.
 - File names are hidden in reports unless you add `--show-paths`.
 - An AI coding tool may send what it reads to the company that runs it, and a check in GitHub runs on the computers of GitHub. That is up to those services and not to Quantum Check.
 - Keep saved reports private. They describe your systems.
