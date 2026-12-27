@@ -214,10 +214,11 @@ type tlsReader struct {
 }
 
 type javaSSLContext struct {
-	importedJDK   bool // import javax.net.ssl.SSLContext; or import javax.net.ssl.*;
+	importedJDK   bool // import javax.net.ssl.SSLContext;
+	wildcardJDK   bool // import javax.net.ssl.*; or import module java.base;
 	importedOther bool // import <other>.SSLContext;
 	declaredLocal bool // class/interface/enum/record SSLContext in this file.
-	otherScope    bool // package <other>; or any import statement present.
+	otherScope    bool // package <other>; or import <other>.*;
 }
 
 // A tlsOnly is a finding that says that a property allows no TLS 1.3.
@@ -457,14 +458,19 @@ func (r *tlsReader) scanJavaSSLContext() {
 				}
 			}
 		case "import":
-			r.sslContext.otherScope = true
 			if look.acceptWord("static") || look.peek().kind != wordToken {
 				continue
 			}
 			path, name, _ := look.dotted(look.next())
+			if path == "module" && look.peek().kind == wordToken {
+				r.sslContext.wildcardJDK = true
+				continue
+			}
 			if look.accept('.') && look.accept('*') {
 				if path == "javax.net.ssl" {
-					r.sslContext.importedJDK = true
+					r.sslContext.wildcardJDK = true
+				} else {
+					r.sslContext.otherScope = true
 				}
 				continue
 			}
@@ -491,10 +497,13 @@ func (r *tlsReader) isJavaSSLContext(whole string) bool {
 	if strings.Contains(owner, ".") {
 		return owner == "javax.net.ssl.SSLContext"
 	}
+	if r.sslContext.importedJDK {
+		return true
+	}
 	if r.sslContext.importedOther || r.sslContext.declaredLocal {
 		return false
 	}
-	return r.sslContext.importedJDK || !r.sslContext.otherScope
+	return r.sslContext.wildcardJDK || !r.sslContext.otherScope
 }
 
 // oldMethods are the functions of OpenSSL and wolfSSL for one version.

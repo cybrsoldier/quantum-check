@@ -224,6 +224,27 @@ func TestJavaOwnSSLContextScan(t *testing.T) {
 	}
 }
 
+// The class of Java stays found when the file has another class of this name,
+// or does not show where the name comes from.
+func TestJavaSSLContextStaysFound(t *testing.T) {
+	const body = "class A { Object f() throws Exception { return SSLContext.getInstance(\"TLSv1.1\"); } }\n"
+	for name, one := range map[string]struct{ file, source string }{
+		"own class with another name": {"A.kt", "import javax.net.ssl.SSLContext\nimport com.example.SSLContext as OwnContext\nfun f() = SSLContext.getInstance(\"TLSv1.1\")\n"},
+		"nested in another class":     {"A.java", "package a;\nimport javax.net.ssl.SSLContext;\n" + body + "class B { static class SSLContext { } }\n"},
+		"import of a module":          {"A.java", "package a;\nimport module java.base;\n" + body},
+		"part of a file":              {"A.java", "import java.security.SecureRandom;\nSSLContext c = SSLContext.getInstance(\"TLSv1.1\");\n"},
+	} {
+		run := scanned(t, one.file, one.source, Defaults())
+		if len(run.Observations) != 1 || run.Observations[0].Algorithm != "legacy TLS" || run.Observations[0].Result != engine.AtRisk {
+			t.Errorf("%s: got %+v", name, run.Observations)
+		}
+	}
+	other := "import com.example.*;\n" + body
+	if run := scanned(t, "A.java", other, Defaults()); len(run.Observations) != 0 {
+		t.Errorf("a class of another package gave findings: %+v", run.Observations)
+	}
+}
+
 // Very long and broken input ends soon.
 func TestTLSSettingsHostileInput(t *testing.T) {
 	const size = 1 << 20
