@@ -33,7 +33,7 @@ type npmLock struct {
 var cryptoPackages = []string{
 	"@chainsafe/bls", "@chainsafe/blst", "@cloudflare/blindrsa-ts", "@cloudflare/voprf-ts",
 	"@noble/bls12-381", "@noble/ciphers", "@noble/curves", "@noble/ed25519", "@noble/hashes", "@noble/post-quantum", "@noble/secp256k1",
-	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "crypto-js", "crystals-kyber-js", "elliptic", "ethers", "hash-wasm", "hash.js",
+	"@peculiar/webcrypto", "bcrypt", "bcryptjs", "blueimp-md5", "crypto-js", "crystals-kyber-js", "elliptic", "ethers", "hash-wasm", "hash.js",
 	"jose", "js-md5", "js-sha1", "js-sha256", "js-sha3", "js-sha512", "jsrsasign", "jsonwebtoken", "md5", "md5-file", "mlkem", "node-forge",
 	"secp256k1", "sha.js", "sha1", "spark-md5", "tweetnacl", "viem", "web3",
 }

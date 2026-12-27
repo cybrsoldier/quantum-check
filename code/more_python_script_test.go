@@ -93,6 +93,11 @@ func TestMoreScriptLibraries(t *testing.T) {
 		{"hash-wasm, not a hash", "import { crc32, xxhash64 } from 'hash-wasm';\ncrc32(data);\nxxhash64(data);\n", nil},
 		{"files and parts", "import SparkMD5 from 'spark-md5';\nimport md5File from 'md5-file';\nnew SparkMD5.ArrayBuffer();\nSparkMD5.hash(text);\nmd5File.sync(path);\n",
 			[]string{"3 MD5 unknown unknown", "4 MD5 unknown unknown", "5 MD5 unknown unknown"}},
+		{"blueimp-md5 import", "import md5 from \"blueimp-md5\";\nconst sum = md5(\"hello\");\n",
+			[]string{"2 MD5 unknown unknown"}},
+		{"blueimp-md5 require", "const md5 = require(\"blueimp-md5\");\nconst sum = md5(\"hello\");\n",
+			[]string{"2 MD5 unknown unknown"}},
+		{"md5 from local file", "import md5 from \"./md5.js\";\nconst sum = md5(\"hello\");\n", nil},
 		{"object-hash", "import hash from 'object-hash';\nhash(value);\nhash(value, { algorithm: 'sha256', encoding: 'base64' });\nhash(value, { encoding: 'base64' });\nhash(value, options);\nhash(value, { algorithm: 'passthrough' });\nhash.MD5(value);\nhash(value, { ...options });\n",
 			[]string{"2 SHA-1 unknown unknown", "4 SHA-1 unknown unknown", "7 MD5 unknown unknown", "3 SHA-256 hash unknown", "5 hash unknown", "8 hash unknown"}},
 		{"a hash of something else", "import hash from './table';\nhash(value);\nhash.MD5(value);\n", nil},
@@ -128,4 +133,14 @@ func TestMoreScriptLibraries(t *testing.T) {
 	checkBound(t, "a.js", cases)
 	checkBound(t, "a.ts", []boundCase{{"a MAC with a hash of hash-wasm", "import { createHMAC, createSHA1, createSHA256 } from 'hash-wasm';\ncreateHMAC(createSHA256(), key);\ncreateHMAC(createSHA1(), key);\n",
 		[]string{"3 SHA-1 mac at_risk", "3 SHA-1 unknown unknown", "2 HMAC-SHA-256 mac unknown", "2 SHA-256 hash unknown"}}})
+}
+
+func TestBlueimpMD5InPackageJSON(t *testing.T) {
+	got, truncated, issue := scanManifest([]byte(`{"dependencies":{"blueimp-md5":"2.19.0"}}`), 10)
+	if truncated || issue != "" {
+		t.Fatalf("unexpected truncated=%v issue=%q", truncated, issue)
+	}
+	if len(got) != 1 || got[0].Package != "blueimp-md5" {
+		t.Fatalf("got %+v, want one blueimp-md5 observation", got)
+	}
 }
