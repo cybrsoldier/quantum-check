@@ -194,22 +194,30 @@ const deepestTLSValue = 32
 
 type tlsReader struct {
 	sourceCursor
-	method  string // The language as the report names it.
-	keys    map[string]tlsPlace
-	calls   map[string]tlsPlace
-	options map[string]tlsOption
-	content []byte
-	breaks  []int // Found when the first setting is.
-	known   map[tlsFinding]bool
-	at      map[tlsFinding]int // Where a finding is in found.
-	found   []engine.Observation
-	counted int // Of them, those that are not only listed or named.
-	limit   int
-	depth   int
-	key     string // The property that is judged now, and what it belongs to.
-	owner   string
-	only    []tlsOnly
-	added   map[[2]string]bool // The properties that get more versions elsewhere.
+	method     string // The language as the report names it.
+	keys       map[string]tlsPlace
+	calls      map[string]tlsPlace
+	options    map[string]tlsOption
+	content    []byte
+	breaks     []int // Found when the first setting is.
+	known      map[tlsFinding]bool
+	at         map[tlsFinding]int // Where a finding is in found.
+	found      []engine.Observation
+	counted    int // Of them, those that are not only listed or named.
+	limit      int
+	depth      int
+	key        string // The property that is judged now, and what it belongs to.
+	owner      string
+	only       []tlsOnly
+	added      map[[2]string]bool // The properties that get more versions elsewhere.
+	sslContext javaSSLContext     // What an unqualified SSLContext refers to in Java.
+}
+
+type javaSSLContext struct {
+	importedJDK   bool // import javax.net.ssl.SSLContext; or import javax.net.ssl.*;
+	importedOther bool // import <other>.SSLContext;
+	declaredLocal bool // class/interface/enum/record SSLContext in this file.
+	otherScope    bool // package <other>; or any import statement present.
 }
 
 // A tlsOnly is a finding that says that a property allows no TLS 1.3.
@@ -249,6 +257,9 @@ func tlsSettings(ctx context.Context, content []byte, language string, known []e
 	}
 	if language == "go" {
 		r.goDebug()
+	}
+	if syntax == "java" && bytes.Contains(content, []byte("SSLContext")) {
+		r.scanJavaSSLContext()
 	}
 	r.read()
 	if measured := sourceWork(ctx); measured != nil {
@@ -422,6 +433,70 @@ func (r *tlsReader) goDebug() {
 	}
 }
 
+// scanJavaSSLContext notes Java package, imports and local type declarations
+// that decide whether an unqualified SSLContext is javax.net.ssl.SSLContext.
+func (r *tlsReader) scanJavaSSLContext() {
+	look := r.sourceCursor
+	prevDot := false
+	for {
+		token := look.next()
+		if token.kind == 0 {
+			return
+		}
+		if token.kind != wordToken || prevDot {
+			prevDot = token.kind == '.'
+			continue
+		}
+		prevDot = false
+		switch look.word(token) {
+		case "package":
+			if look.peek().kind == wordToken {
+				path, _, _ := look.dotted(look.next())
+				if path != "javax.net.ssl" {
+					r.sslContext.otherScope = true
+				}
+			}
+		case "import":
+			r.sslContext.otherScope = true
+			if look.acceptWord("static") || look.peek().kind != wordToken {
+				continue
+			}
+			path, name, _ := look.dotted(look.next())
+			if look.accept('.') && look.accept('*') {
+				if path == "javax.net.ssl" {
+					r.sslContext.importedJDK = true
+				}
+				continue
+			}
+			if name == "SSLContext" {
+				if path == "javax.net.ssl.SSLContext" {
+					r.sslContext.importedJDK = true
+				} else {
+					r.sslContext.importedOther = true
+				}
+			}
+		case "class", "interface", "enum", "record":
+			if look.peek().kind == wordToken && look.word(look.next()) == "SSLContext" {
+				r.sslContext.declaredLocal = true
+			}
+		}
+	}
+}
+
+func (r *tlsReader) isJavaSSLContext(whole string) bool {
+	if plainOwner(whole) != "SSLContext" {
+		return false
+	}
+	owner := strings.TrimSuffix(whole, ".getInstance")
+	if strings.Contains(owner, ".") {
+		return owner == "javax.net.ssl.SSLContext"
+	}
+	if r.sslContext.importedOther || r.sslContext.declaredLocal {
+		return false
+	}
+	return r.sslContext.importedJDK || !r.sslContext.otherScope
+}
+
 // oldMethods are the functions of OpenSSL and wolfSSL for one version.
 var oldMethods = regexp.MustCompile(`^(?:wolf)?((?:SSLv3|TLSv1(?:_[123])?)_(?:client_|server_)?method)$`)
 
@@ -446,7 +521,7 @@ func (r *tlsReader) call(whole, name string, start int, previous sourceToken, la
 	} else if len(arguments) == 0 || r.calls[name] == noPlace {
 		arguments = []tlsArgument{{-1, r.calls[name]}}
 	}
-	if arguments[0].place == noPlace || name == "getInstance" && plainOwner(whole) != "SSLContext" {
+	if arguments[0].place == noPlace || name == "getInstance" && !r.isJavaSSLContext(whole) {
 		return false
 	}
 	r.next()

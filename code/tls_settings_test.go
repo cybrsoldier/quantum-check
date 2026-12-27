@@ -84,6 +84,9 @@ func TestTLSSettingsInCode(t *testing.T) {
 		{"Java, protocols", "java", "socket.setEnabledProtocols(new String[] {\"TLSv1\", \"TLSv1.2\"});", []string{"1 legacy TLS 1.0 at_risk", "1 TLS 1.2 at_risk"}},
 		{"Java, with the new version", "java", "p.setProtocols(new String[] {\"TLSv1.2\", \"TLSv1.3\"});", []string{"1 TLS 1.2 listed", "1 TLS 1.3 listed"}},
 		{"Java, context", "java", "SSLContext.getInstance(\"TLSv1.2\");\nSSLContext.getInstance(\"TLSv1.3\");", []string{"1 TLS 1.2 at_risk", "2 TLS 1.3 listed"}},
+		{"Java, imported SSLContext", "java", "import javax.net.ssl.SSLContext;\nclass A { void f() throws Exception { SSLContext.getInstance(\"TLSv1.1\"); } }", []string{"2 legacy TLS 1.1 at_risk"}},
+		{"Java, wildcard SSLContext", "java", "import javax.net.ssl.*;\nclass A { void f() throws Exception { SSLContext.getInstance(\"TLSv1.1\"); } }", []string{"2 legacy TLS 1.1 at_risk"}},
+		{"Java, qualified javax SSLContext beside own import", "java", "import com.example.SSLContext;\nclass A { void f() throws Exception { javax.net.ssl.SSLContext.getInstance(\"TLSv1.1\"); } }", []string{"2 legacy TLS 1.1 at_risk"}},
 		{"Java, groups", "java", "sslParameters.setNamedGroups(new String[] {\"x25519\", \"secp384r1\"});", []string{"1 X25519 at_risk", "1 ECC P-384 at_risk"}},
 		{"Java, OkHttp", "java", "new Builder(MODERN_TLS).tlsVersions(TlsVersion.TLS_1_2, TlsVersion.TLS_1_1).build();", []string{"1 TLS 1.2 at_risk", "1 legacy TLS 1.1 at_risk"}},
 		{"Java, properties", "java", "System.setProperty(\"jdk.tls.client.protocols\", \"TLSv1.1,TLSv1.2\");\nSystem.setProperty(\"jdk.tls.namedGroups\", \"secp256r1\");",
@@ -150,6 +153,11 @@ func TestNoTLSSettingsInCode(t *testing.T) {
 		{"Python, a list", "python", "options = [\n    ssl.OP_NO_TLSv1_2,\n    ssl.OP_NO_TLSv1_3,\n]\n"},
 		{"Python, taken back", "python", "context.options &= ~ssl.OP_NO_TLSv1_3\n"},
 		{"Java, any version", "java", "SSLContext.getInstance(\"TLS\"); Cipher.getInstance(\"TLSv1\"); client.protocols(List.of(Protocol.HTTP_1_1));"},
+		{"Java, own imported SSLContext", "java", "import com.example.SSLContext;\nclass Connection {\n    void open() throws Exception {\n        SSLContext.getInstance(\"TLSv1.1\");\n    }\n}\n"},
+		{"Java, own imported SSLContext shadows wildcard", "java", "import javax.net.ssl.*;\nimport com.example.SSLContext;\nclass Connection { void open() { SSLContext.getInstance(\"TLSv1.1\"); } }\n"},
+		{"Java, own declared SSLContext", "java", "import javax.net.ssl.*;\nclass Connection {\n    void open() { SSLContext.getInstance(\"TLSv1.1\"); }\n    static class SSLContext { static void getInstance(String p) {} }\n}\n"},
+		{"Java, qualified own SSLContext", "java", "import javax.net.ssl.SSLContext;\nclass Connection { void open() { com.example.SSLContext.getInstance(\"TLSv1.1\"); } }\n"},
+		{"Java, same-package SSLContext without javax import", "java", "package com.example;\nclass Connection { void open() { SSLContext.getInstance(\"TLSv1.1\"); } }\n"},
 		{"Java, another property", "java", "System.setProperty(\"app.tls\", \"TLSv1\");"},
 		{"C#, the system decides", "csharp", "handler.SslProtocols = SslProtocols.None;"},
 		{"C#, compared", "csharp", "if (options.SslProtocols == SslProtocols.Tls || x.SslProtocols.HasFlag(SslProtocols.Tls)) { }"},
@@ -197,6 +205,22 @@ func TestTLSSettingsCount(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Errorf("not found: %v", want)
+	}
+}
+
+func TestJavaOwnSSLContextScan(t *testing.T) {
+	ownJava := "import com.example.SSLContext;\n\nclass Connection {\n    void open() throws Exception {\n        SSLContext.getInstance(\"TLSv1.1\");\n    }\n}\n"
+	if run := scanned(t, "Connection.java", ownJava, Defaults()); len(run.Observations) != 0 {
+		t.Errorf("own Java SSLContext gave findings: %+v", run.Observations)
+	}
+	ownKotlin := "import com.example.SSLContext\n\nclass Connection {\n    fun open() {\n        SSLContext.getInstance(\"TLSv1.1\")\n    }\n}\n"
+	if run := scanned(t, "Connection.kt", ownKotlin, Defaults()); len(run.Observations) != 0 {
+		t.Errorf("own Kotlin SSLContext gave findings: %+v", run.Observations)
+	}
+	jdkJava := "import javax.net.ssl.SSLContext;\n\nclass Connection {\n    void open() throws Exception {\n        SSLContext.getInstance(\"TLSv1.1\");\n    }\n}\n"
+	run := scanned(t, "Connection.java", jdkJava, Defaults())
+	if len(run.Observations) != 1 || run.Observations[0].Algorithm != "legacy TLS" || run.Observations[0].Result != engine.AtRisk {
+		t.Errorf("javax.net.ssl.SSLContext gave unexpected findings: %+v", run.Observations)
 	}
 }
 
