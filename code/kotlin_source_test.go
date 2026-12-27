@@ -323,3 +323,16 @@ func TestValueAfterItsName(t *testing.T) {
 		}
 	}
 }
+
+
+// TLSv1 is emitted by the TLS settings reader, so lexical Java and Kotlin cues must not duplicate it.
+func TestTLSv1IsReportedOnceInJavaAndKotlin(t *testing.T) {
+	for _, tc := range []struct{ file, source string }{
+		{"A.java", `import javax.net.ssl.*; class A { Object a = SSLContext.getInstance("TLSv1"); }`},
+		{"A.kt", `import javax.net.ssl.*; fun f() = SSLContext.getInstance("TLSv1")`},
+	} {
+		got := everything(t, tc.file, tc.source)
+		want := []string{"1 CONFIGURED legacy TLS protocol_configuration at_risk"}
+		if !slices.Equal(got, want) { t.Errorf("%s: got %q, want %q", tc.file, got) }
+	}
+}
