@@ -368,7 +368,7 @@ var kindNames = map[string]string{"call": "Calls of a library", "step": "Later s
 	"library": "Libraries in dependency files", "material": "Certificates and public keys"}
 
 var folderNames = map[string]string{"c": "C and C++", "csharp": "C#", "go": "Go", "java": "Java", "javascript": "JavaScript and TypeScript", "mixed": "Several languages", "material": "Certificates and public keys",
-	"kotlin": "Kotlin", "php": "PHP", "python": "Python", "rust": "Rust", "settings": "Settings and dependency files"}
+	"kotlin": "Kotlin", "php": "PHP", "python": "Python", "ruby": "Ruby", "rust": "Rust", "settings": "Settings and dependency files", "swift": "Swift"}
 
 type tally struct {
 	all, sized, withSize, right, place, missed, wrong, alarms int

@@ -103,12 +103,14 @@ func programGuide(program string) string {
 		return "python"
 	case "dotnet":
 		return "csharp"
-	case "go", "java", "kotlin", "php":
+	case "go", "java", "kotlin", "php", "ruby", "swift":
 		return name
 	case "cargo":
 		return "rust"
 	case "composer":
 		return "php"
+	case "rails", "rake", "bundle", "puma", "rspec", "irb":
+		return "ruby"
 	}
 	return ""
 }

@@ -171,7 +171,7 @@ The report ends with the names of the guides that fit. Each guide says what to c
 quantum-check fix nginx
 ```
 
-There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, C and C++, C#, Rust, PHP, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
+There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, C and C++, C#, Rust, PHP, Ruby, Swift, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
@@ -195,21 +195,23 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 | Rust | RustCrypto, ring, aws-lc-rs, OpenSSL, sodiumoxide, `blst` and others | `rust` |
 | C and C++ | OpenSSL, libsodium, mbedTLS, wolfSSL, GnuTLS, libgcrypt, liboqs, Qt, and the calls of Windows and Mac | `c` |
 | PHP | OpenSSL, sodium, phpseclib, login tokens and the mail of Symfony. The code in Blade pages of Laravel too | `php` |
+| Ruby | OpenSSL, Digest, login tokens (`jwt`, `json-jwt`), `rbnacl`, `bcrypt`, `ed25519` and other common gems, and what Rails adds | `ruby` |
+| Swift | CryptoKit, Apple's Security library, CommonCrypto, swift-crypto, CryptoSwift, login tokens, swift-sodium and others | `swift` |
 | Solidity | Signature checks in contracts, OpenZeppelin and Solady | |
 
-The guides `old-hashes`, `small-keys` and `signatures` help in every language. When a folder has a language that is not read yet, such as Swift or Ruby, the report says so.
+The guides `old-hashes`, `small-keys` and `signatures` help in every language. When a folder has a language that is not read yet, such as Dart or Scala, the report says so.
 
 <details>
 <summary><b>Everything else it reads: libraries, certificates, settings, cloud files, containers, programs and servers</b></summary>
 
 | Area | What it reads |
 | --- | --- |
-| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle`, `go.mod`, `.csproj`, `packages.lock.json`, `Cargo.toml`, `Cargo.lock` and `composer.json`. It says which libraries offer post quantum methods |
+| **Libraries** | Common dependency files, such as `package.json`, `requirements.txt`, `pom.xml`, `build.gradle`, `go.mod`, `.csproj`, `packages.lock.json`, `Cargo.toml`, `Cargo.lock`, `composer.json`, `Gemfile`, `Podfile` and `Package.swift`. It says which libraries offer post quantum methods |
 | **Certificates and keys** | Certificates and public keys: small RSA keys, SHA-1 signatures and dates that have passed or end within 30 days. For a private key it only notes that the file is there |
 | **TLS settings in code** | The oldest and newest TLS version, the key exchange groups and the ciphers that code sets, in all languages above except Solidity. It also shows settings that keep the post quantum key exchange out, such as `maxVersion: 'TLSv1.2'` |
 | **Constants and later steps** | A key size or a method in a constant of the same file, and later calls on a key or an object, such as `key.sign()`. [How it works](docs/using.md#constants-and-later-steps) |
 | **Functions of your own** | A size or a method that your code gives to its own function in another file. In Go, JavaScript, TypeScript, Python and C# the report has one finding, with the calls that lead to it. In Java and Kotlin each such call is a finding of its own. [How it works](docs/using.md#functions-of-your-own) |
-| **Keys in a cloud, in code** | Calls that make or use a key in AWS KMS, Google Cloud KMS or Azure Key Vault, in all languages above except Solidity. [How it works](docs/using.md#keys-in-aws-google-cloud-and-azure) |
+| **Keys in a cloud, in code** | Calls that make or use a key in AWS KMS, Google Cloud KMS or Azure Key Vault, in all languages above except Ruby, Swift and Solidity. [How it works](docs/using.md#keys-in-aws-google-cloud-and-azure) |
 | **Server settings** | Settings of nginx, Apache, HAProxy, Caddy, lighttpd, Traefik, Envoy, Postfix, OpenSSH and OpenSSL. It also sees when a post quantum key exchange is set. [Which files](docs/using.md#settings-of-servers) |
 | **Cloud and Kubernetes** | Keys and TLS settings in Terraform, Kubernetes and Helm files. A value that comes from a variable is `unknown` |
 | **Container images** | The files inside an image that you saved with `docker save`. Nothing in it is run |

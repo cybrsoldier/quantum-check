@@ -10,6 +10,10 @@ Guides that walk through common tasks from start to end, such as checking your f
 
 ## Done
 
+### Ruby and Swift
+
+Quantum Check reads Ruby code, also of Rails apps, and Swift code of apps for iPhone and Mac and of servers. It also reads their dependency files, and there is a guide for changes in each language. See [Check Ruby code](docs/using.md#check-ruby-code) and [Check Swift code](docs/using.md#check-swift-code-and-apps-for-iphone-and-mac). It is part of version 0.18.0 and later.
+
 ### The programs on your computer
 
 `quantum-check computer` says which programs on your computer already offer the new key exchange, such as `curl`, `git`, Python and `ssh`, and what to update first. It also looks at your keys for SSH and at the settings of OpenSSL. See [Check this computer](docs/using.md#check-this-computer). It is part of version 0.16.0 and later.

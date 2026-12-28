@@ -77,7 +77,7 @@ func swiftNewMethod(name string) (sourceRule, bool) {
 	return postQuantumMethod(name)
 }
 
-// swiftRSA are the types of keys in other libraries.
+// swiftOwnKeys are the types of keys in other libraries.
 var swiftOwnKeys = map[string]struct {
 	library string
 	rule    sourceRule

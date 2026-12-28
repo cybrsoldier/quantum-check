@@ -509,7 +509,7 @@ func readLast(name string) bool {
 		return true
 	}
 	switch sourceLanguage(name) {
-	case "c", "php", "solidity", "kubernetes":
+	case "c", "php", "ruby", "swift", "solidity", "kubernetes":
 		return true
 	}
 	return false

@@ -10,6 +10,8 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
+- [Check Ruby code](#check-ruby-code)
+- [Check Swift code and apps for iPhone and Mac](#check-swift-code-and-apps-for-iphone-and-mac)
 - [Check code in Vue, Svelte and Blade pages](#check-code-in-vue-svelte-and-blade-pages)
 - [Check Kotlin and Android code](#check-kotlin-and-android-code)
 - [BLS, FROST and other newer methods](#bls-frost-and-other-newer-methods)
@@ -181,6 +183,46 @@ A call in C or C++ counts when the file includes a header of its library: OpenSS
 In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, the tokens of `firebase/php-jwt`, the mail of Symfony and the signed addresses of Amazon. A call on a variable, such as `$rsa->sign($text)`, is mostly not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
+
+## Check Ruby code
+
+The tool reads files that end in `.rb`, `.rake` and `.ru`. It knows the OpenSSL and Digest libraries of Ruby, the gems `jwt`, `json-jwt`, `rbnacl`, `bcrypt`, `ed25519`, `scrypt`, `argon2`, `net-ssh` and others, and what Rails adds, such as `has_secure_password` and `ActiveSupport::MessageEncryptor`.
+
+It follows a key or a cipher from the line that makes it to the later steps in the same file, also in an instance variable such as `@key` and in a method that gives it back:
+
+```ruby
+def key
+  @key ||= OpenSSL::PKey::RSA.new(File.read(path))
+end
+
+signature = key.sign("SHA256", text)
+```
+
+When the method comes from outside, such as from `ENV`, the call is `unknown`, and you decide. What a program puts together while it runs, as with `send(name)`, `eval` or a class that is opened again elsewhere, is not read. The code in `.erb` and `.haml` pages is not read either.
+
+The libraries come from `Gemfile`, `gems.rb`, `.gemspec` files, `Gemfile.lock` and `gems.locked`.
+
+## Check Swift code and apps for iPhone and Mac
+
+The tool reads files that end in `.swift`. It knows CryptoKit and swift-crypto, the keys, signatures and certificates of Apple's Security library, CommonCrypto, CryptoSwift, the libraries for login tokens (JWTKit, Swift-JWT, JOSESwift), swift-sodium, and the TLS settings of `URLSession`, the Network library and SwiftNIO.
+
+It follows a key through constants, properties, `if let`, `guard let` and closures of the same file. The method also comes from the type that you wrote:
+
+```swift
+final class Receipts {
+    private let key: P256.Signing.PrivateKey
+
+    func sign(_ text: Data) throws -> Data {
+        try key.signature(for: text).rawRepresentation
+    }
+}
+```
+
+A `SecKey` that comes from outside has no such type. There the method of the call decides, such as `.rsaSignatureMessagePSSSHA256`. When that comes from outside too, the call is `unknown`, and you decide. Objective-C files (`.m` and `.mm`) are read [like C](#check-c-c-and-php-code).
+
+In an `Info.plist` it reads the lowest TLS version that the app allows for a server (`NSExceptionMinimumTLSVersion`), when the file is in the text form.
+
+The libraries come from `Package.swift`, `Package.resolved`, `Podfile`, `Podfile.lock`, `.podspec` files and the files of Carthage. Swift files in the folders `Pods`, `Carthage`, `.build` and `SourcePackages` are copied libraries. They are listed and do not count.
 
 ## Check code in Vue, Svelte and Blade pages
 
@@ -412,11 +454,11 @@ A blockchain decides which signatures it can check, so a contract cannot simply 
 
 ## Languages that are not read
 
-When a folder has source code in a language that this version does not read, such as Swift, Scala or Ruby, the report says so right after the line `Found`:
+When a folder has source code in a language that this version does not read, such as Dart, Scala or Perl, the report says so right after the line `Found`:
 
 ```text
 Found: nothing
-Not read: 12 Swift files and 3 Scala files. This version does not read source code of this kind, so this report says nothing about it.
+Not read: 12 Dart files and 3 Scala files. This version does not read source code of this kind, so this report says nothing about it.
 ```
 
 It is a note and no gap, so the exit code stays the same. In the JSON report it is `coverage.not_read`. Files of a container image are not counted this way.

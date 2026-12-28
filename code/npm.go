@@ -47,7 +47,7 @@ var newMethodPackages = map[string]bool{
 	"aws-lc-rs": true, "rustls": true, "ml-kem": true, "ml-dsa": true, "slh-dsa": true, "oqs": true,
 	"pqcrypto-mlkem": true, "pqcrypto-kyber": true, "pqcrypto-mldsa": true, "pqcrypto-dilithium": true, "pqcrypto-sphincsplus": true,
 	"github.com/cloudflare/circl": true, "github.com/open-quantum-safe/liboqs-go": true, "filippo.io/mlkem768": true,
-	"liboqs": true, "wolfssl": true, "org.signal:libsignal-client": true,
+	"liboqs": true, "wolfssl": true, "org.signal:libsignal-client": true, "swift-crypto": true, "swift-nio-ssl": true, "SwiftKyber": true, "SwiftDilithium": true,
 	"hsslms": true, "pyhsslms": true, "lms-signature": true, "hbs-lms": true, "xmss": true,
 	"github.com/trailofbits/lms-go": true, "github.com/bwesterb/go-xmssmt": true,
 }

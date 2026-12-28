@@ -125,7 +125,7 @@ func TestOlderKeyFirst(t *testing.T) {
 }
 
 func TestProgramGuide(t *testing.T) {
-	for name, want := range map[string]string{"python3.14": "python", "pip3": "python", "npm.cmd": "node", "dotnet": "csharp", "Node": "node", "curl": "", "": ""} {
+	for name, want := range map[string]string{"python3.14": "python", "pip3": "python", "npm.cmd": "node", "dotnet": "csharp", "Node": "node", "ruby3.4": "ruby", "bundle": "ruby", "swift": "swift", "curl": "", "": ""} {
 		if got := programGuide(name); got != want {
 			t.Errorf("%s: %q", name, got)
 		}

@@ -4,6 +4,7 @@ package code
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -149,5 +150,42 @@ func TestAppManifestsInAFolder(t *testing.T) {
 		"Package.resolved": `{"pins": []}`, "Cartfile": "github \"a/CryptoSwift\"\n"}, Defaults())
 	if len(run.Observations) != 7 || len(run.Coverage.Skipped) != 0 || run.Coverage.Checked != 8 {
 		t.Errorf("%d findings: %+v", len(run.Observations), run.Coverage)
+	}
+}
+
+// Info.plist can allow old TLS versions for a server.
+func TestAppSettings(t *testing.T) {
+	plist := func(inner string) string {
+		return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n" + inner + "\n</dict>\n</plist>\n"
+	}
+	exception := func(key, value string) string {
+		return plist("<key>NSAppTransportSecurity</key>\n<dict><key>NSExceptionDomains</key><dict><key>old.example.com</key><dict>\n<key>" + key + "</key>\n<string>" + value + "</string>\n</dict></dict></dict>")
+	}
+	for _, one := range []struct{ name, content, want string }{
+		{"Info.plist", exception("NSExceptionMinimumTLSVersion", "TLSv1.0"), "8 legacy TLS 1.0 at_risk"},
+		{"Shop-Info.plist", exception("NSTemporaryExceptionMinimumTLSVersion", " TLSv1.1 "), "8 legacy TLS 1.1 at_risk"},
+		{"Info.plist", exception("NSThirdPartyExceptionMinimumTLSVersion", "TLSv1.2"), "8 TLS 1.2 unknown"},
+		{"Info.plist", exception("NSExceptionMinimumTLSVersion", "$(LOWEST_TLS)"), "8 TLS  unknown"},
+		{"Info.plist", exception("NSExceptionMinimumTLSVersion", "new"), "8 TLS  unknown"},
+		{"Info.plist", exception("CFBundleName", "TLSv1.0"), ""},
+		{"Info.plist", plist("<!-- <key>NSExceptionMinimumTLSVersion</key><string>TLSv1.0</string> --><key>NSExceptionMinimumTLSVersion</key><true/><key>a</key><string>TLSv1.0</string>"), ""},
+		{"Info.plist", "bplist00NSExceptionMinimumTLSVersion", ""},
+		{"Info.plist", "<plist><key>NSExceptionMinimumTLSVersion</key><string>TLSv1.0", ""},
+		{"Info.plist", "", ""},
+	} {
+		items, _, gap := appManifest(one.name)(context.Background(), []byte(one.content), 10)
+		var got []string
+		for _, item := range items {
+			got = append(got, fmt.Sprint(item.Line, " ", item.Algorithm, " ", item.ProtocolVersion, " ", item.Result))
+		}
+		if strings.Join(got, ", ") != one.want || gap != "" {
+			t.Errorf("%s: got %q and %q, want %q\n%s", one.name, got, gap, one.want, one.content)
+		}
+	}
+	if fileContext("Pods/Old/Info.plist") != "vendored" || fileContext("Shop/Info.plist") != "" {
+		t.Error("the settings of a copied library are not those of the app")
+	}
+	if appManifest("Settings.plist") != nil {
+		t.Error("another list has no settings for TLS")
 	}
 }

@@ -118,21 +118,25 @@ func TestLibrariesWithNewMethods(t *testing.T) {
 	python, _, _ := scanPythonRequirements([]byte("liboqs-python==0.14.0\nbcrypt==4.0.0\n"), 10)
 	golang, _, _ := scanGoManifest("go_mod")([]byte("module x\nrequire github.com/cloudflare/circl v1.6.1\n"), 10)
 	dotnet, _, _ := scanPackagesConfigContext(context.Background(), []byte(`<packages><package id="BouncyCastle.Cryptography" version="2.5.1" /><package id="NSec.Cryptography" version="24.4.0" /></packages>`), 10)
+	swift, _, _ := scanSwiftManifest(context.Background(), []byte(`dependencies: [.package(url: "https://github.com/apple/swift-crypto.git", from: "4.3.1"), .package(url: "https://github.com/krzyzanowskim/CryptoSwift", from: "1.8.0")]`), 10)
 	got := map[string]bool{}
-	for _, item := range slices.Concat(manifest, python, golang, dotnet) {
+	for _, item := range slices.Concat(manifest, python, golang, dotnet, swift) {
 		got[item.Package] = strings.Contains(item.Reason, "offer post quantum methods")
 		if item.Result != engine.Unknown || item.Version == "" {
 			t.Errorf("%+v", item)
 		}
 	}
 	for name, want := range map[string]bool{"@noble/post-quantum": true, "mlkem": true, "node-forge": false, "liboqs-python": true, "bcrypt": false, "github.com/cloudflare/circl": true,
-		"bouncycastle.cryptography": true, "nsec.cryptography": false} {
+		"bouncycastle.cryptography": true, "nsec.cryptography": false, "swift-crypto": true, "CryptoSwift": false} {
 		if offers, found := got[name]; !found || offers != want {
 			t.Errorf("%s: found %v, offers %v", name, found, offers)
 		}
 	}
 	for name := range newMethodPackages {
 		_, cargo := cargoPackage(name)
+		if _, swift := swiftPackage(name); swift {
+			continue
+		}
 		if _, nuget := nugetPackage(name); !pythonCrypto[name] && !javaPackages[name] && !goPackages[name] && !nuget && !cargo && !slices.Contains(vcpkgPackages, name) &&
 			!strings.Contains(strings.Join(cryptoPackages, " "), name) {
 			t.Errorf("%s is never found", name)

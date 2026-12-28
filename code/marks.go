@@ -70,7 +70,7 @@ func fileContext(name string) string {
 		if sourceLanguage(base) == "c" && (lower == "3rdparty" || lower == "thirdparty") {
 			return "vendored"
 		}
-		if extension == ".swift" && (folder == "Pods" || folder == "Carthage" || folder == ".build" || folder == "SourcePackages") {
+		if (extension == ".swift" || extension == ".plist") && (folder == "Pods" || folder == "Carthage" || folder == ".build" || folder == "SourcePackages") {
 			return "vendored"
 		}
 		// Foundry keeps what a project uses in lib, as in lib/solady/src/utils.

@@ -3,8 +3,10 @@
 package code
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"path"
 	"regexp"
 	"strings"
@@ -26,7 +28,7 @@ var swiftPackages = func() map[string]string {
 	for _, name := range strings.Fields("swift-crypto swift-certificates swift-nio-ssl swift-nio-ssh CryptoSwift jwt-kit jwt Swift-JWT SwiftJWT " +
 		"swift-sodium Sodium libsodium swift-secp256k1 secp256k1.swift secp256k1.c BlueRSA BlueECC BlueCryptor BlueSSLService SwiftyRSA OpenSSL OpenSSL-Universal " +
 		"OpenSSL-Package OpenSSL-Swift BoringSSL-GRPC JOSESwift IDZSwiftCommonCrypto RNCryptor ObjectivePGP themis TrustKit web3swift Web3.swift " +
-		"libsignal-client LibSignalClient liboqs swift-kyber swift-dilithium MIHCrypto GMEllipticCurveCrypto CryptorRSA CryptorECC mbedTLS wolfSSL") {
+		"libsignal-client LibSignalClient liboqs SwiftKyber SwiftDilithium SwiftECC MIHCrypto GMEllipticCurveCrypto CryptorRSA CryptorECC mbedTLS wolfSSL") {
 		names[strings.ToLower(name)] = name
 	}
 	return names
@@ -294,8 +296,55 @@ func scanCartfile(source, relation string) func(context.Context, []byte, int) ([
 	}
 }
 
-// appManifest gives the reader of a dependency file of Ruby, or of an app for
-// Apple's systems.
+// lowestAppTLS are the keys in Info.plist for the oldest TLS version that an
+// app takes from a server.
+var lowestAppTLS = wordSet("NSExceptionMinimumTLSVersion NSThirdPartyExceptionMinimumTLSVersion NSTemporaryExceptionMinimumTLSVersion")
+
+// scanAppSettings reads the Info.plist of an app for Apple's systems. Most of
+// them say nothing about TLS. One in the binary form, or one that is broken,
+// is made by a build and is no gap.
+func scanAppSettings(ctx context.Context, raw []byte, limit int) ([]engine.Observation, bool, string) {
+	if !bytes.Contains(raw, []byte("ExceptionMinimumTLSVersion")) {
+		return nil, false, ""
+	}
+	var items []engine.Observation
+	reader := xml.NewDecoder(bytes.NewReader(raw))
+	text, asked := "", false // What the element says, and if the key before it is one of these.
+	for i := 0; len(items) <= limit; i++ {
+		if i%1024 == 0 && ctx.Err() != nil {
+			return items, false, sourceDeadlineGap
+		}
+		token, err := reader.Token()
+		if err != nil {
+			break
+		}
+		switch token := token.(type) {
+		case xml.StartElement:
+			text = ""
+		case xml.CharData:
+			if len(text) < 100 {
+				text += string(token)
+			}
+		case xml.EndElement:
+			text = strings.TrimSpace(text)
+			if token.Name.Local == "string" && asked {
+				line, _ := reader.InputPos()
+				found := minimumTLS(text)
+				if strings.Contains(text, "$(") { // Such as $(LOWEST_TLS), from the settings of the build.
+					found = unknownTLS(configuredElsewhere)
+				}
+				for _, one := range found {
+					items = append(items, one.observation("app_settings", line))
+				}
+			}
+			asked, text = token.Name.Local == "key" && lowestAppTLS[text], ""
+		}
+	}
+	return capped(items, limit)
+}
+
+// appManifest gives the reader of a dependency file of Ruby, or of a file of an
+// app for Apple's systems.
 func appManifest(name string) func(context.Context, []byte, int) ([]engine.Observation, bool, string) {
 	switch name {
 	case "Gemfile", "gems.rb":
@@ -314,6 +363,9 @@ func appManifest(name string) func(context.Context, []byte, int) ([]engine.Obser
 		return scanCartfile("cartfile_manifest", "declared")
 	case "Cartfile.resolved":
 		return scanCartfile("cartfile_lockfile", "lockfile_recorded")
+	}
+	if name == "Info.plist" || strings.HasSuffix(name, "-Info.plist") {
+		return scanAppSettings
 	}
 	switch path.Ext(name) {
 	case ".gemspec":

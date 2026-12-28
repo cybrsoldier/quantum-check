@@ -7,7 +7,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--timeout` | 1 minute for `code` and `login-system`, 2 minutes for `mail`, 15 seconds for a website or an SSH server | Overall scan time. For a site or server the same budget applies to DNS and every connection. The first connection to a website gets half of it at most, so that a server that stays silent leaves time for the others. | All checks |
 | `--max-entries` | 20,000 | Directory entries examined. A directory can be skipped when its contents cannot be enumerated within the budget. | Local code checks |
 | `--max-file-bytes` | 32 MiB | Maximum bytes for one selected input. It also bounds JavaScript worker requests. | Local code checks |
-| `--max-total-bytes` | 512 MiB | Maximum bytes read across the source check. C, C++, PHP, Solidity, Terraform and Kubernetes files are read last, so they never take the room of the others. | Local code checks |
+| `--max-total-bytes` | 512 MiB | Maximum bytes read across the source check. C, C++, PHP, Ruby, Swift, Solidity, Terraform and Kubernetes files are read last, so they never take the room of the others. | Local code checks |
 | `--max-site-probe-bytes` | 64 KiB | Initial search for a supported TLS or SSH directive in a site file, and for `apiVersion` in a YAML file. Zero selects the default. | Local code checks covering site configuration and Kubernetes files |
 | `--max-depth` | 40 | Maximum directory depth below the selected root. | Local code checks |
 | `--max-findings` | 10,000 | Observations retained across a scan. It also bounds findings per JavaScript worker response. | Local code checks |

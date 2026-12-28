@@ -74,7 +74,7 @@ var knownPrograms = []known{
 	{name: "Python", files: []string{"python3", "python"}, silent: silentUsual, guide: "python", command: []string{"-I", "-c", askPython, watch.PortHere}},
 	{name: "Node.js", files: []string{"node"}, silent: silentUsual, guide: "node", command: []string{"-e", askNode, watch.PortHere}},
 	{name: "PHP", files: []string{"php"}, silent: silentUsual, guide: "php", more: []string{"XDEBUG_MODE=off"}, command: []string{"-r", askPHP, watch.PortHere}},
-	{name: "Ruby", files: []string{"ruby"}, silent: silentUsual, command: []string{"-rsocket", "-ropenssl", "-e", askRuby, watch.PortHere}},
+	{name: "Ruby", files: []string{"ruby"}, silent: silentUsual, guide: "ruby", command: []string{"-rsocket", "-ropenssl", "-e", askRuby, watch.PortHere}},
 	{name: "Java", files: []string{"java"}, silent: silentJava, guide: "java", command: []string{"-printcert", "-sslserver", here}},
 	{name: ".NET", files: []string{"dotnet"}, silent: silentNET, guide: "csharp",
 		command: []string{"package", "search", "quantum-check", "--source", "https://" + here + "/index.json"},
