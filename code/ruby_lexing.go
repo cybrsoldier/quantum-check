@@ -25,6 +25,9 @@ type rubyLexer struct {
 	noEnd    map[byte]int     // Up to here, a line has no end for such a text.
 	waiting  []rubyWaiting    // Texts that start on the next line.
 	lines    map[string][]int // Where short lines start, by what is in them.
+	line     [2]int           // The line of a text without an end, and where it ends.
+	names    map[string]bool  // Names that have got a value.
+	gets     string           // The sign after the names that a method or a block gets, when this place is in them.
 }
 
 type rubyWaiting struct {
@@ -41,7 +44,7 @@ var rubySigns = strings.Fields("**= <=> === ... <<= >>= &&= ||= ** == != >= <= &
 var rubyBefore = wordSet("if unless while until and or not return when in then else elsif do case yield begin rescue ensure next break defined?")
 
 func newRubyLexer(work *parseWork, text string) *rubyLexer {
-	l := &rubyLexer{work: work, text: text, end: len(text), open: map[byte]bool{}, noEnd: map[byte]int{}}
+	l := &rubyLexer{work: work, text: text, end: len(text), open: map[byte]bool{}, noEnd: map[byte]int{}, names: map[string]bool{}}
 	if strings.HasPrefix(text, "\xef\xbb\xbf") {
 		l.at = 3
 	}
@@ -126,8 +129,14 @@ func (l *rubyLexer) starts() bool {
 	if !l.value() {
 		return true
 	}
-	next := l.letter(1)
-	return l.last().kind == wordChain && l.spaced && next != ' ' && next != '\t' && next != '=' && next != '\n' && next != '\r'
+	last, next := l.last(), l.letter(1)
+	if last.kind != wordChain {
+		return false
+	}
+	if last.text[0] == '@' || last.text[0] == '$' || l.names[last.text] && !(len(l.tokens) > 1 && l.tokens[len(l.tokens)-2].sign(".")) { // It holds a value and gets none.
+		return false
+	}
+	return l.spaced && next != ' ' && next != '\t' && next != '=' && next != '\n' && next != '\r'
 }
 
 // read reads code, up to the } that ends the code in a text if there is one.
@@ -192,6 +201,9 @@ func (l *rubyLexer) read(inText bool) bool {
 
 func (l *rubyLexer) sign() {
 	start := l.at
+	if last := l.last(); l.text[start] == '=' && last.kind == wordChain && l.letter(1) != '=' && l.letter(1) != '~' && l.letter(1) != '>' {
+		l.names[last.text] = true
+	}
 	for _, sign := range rubySigns {
 		if l.sees(sign) {
 			l.at += len(sign)
@@ -200,7 +212,16 @@ func (l *rubyLexer) sign() {
 		}
 	}
 	l.at++
-	l.add(signChain, l.text[start:l.at], start)
+	sign := l.text[start:l.at]
+	switch {
+	case l.gets == sign:
+		l.gets = ""
+	case sign == "(" && l.last().kind == wordChain && l.definedAt(len(l.tokens)-2):
+		l.gets = ")"
+	case sign == "|" && (l.last().sign("{") || l.last().kind == wordChain && l.last().text == "do"):
+		l.gets = "|"
+	}
+	l.add(signChain, sign, start)
 }
 
 func (l *rubyLexer) lineStarts() bool { return l.at == 0 || l.text[l.at-1] == '\n' }
@@ -254,8 +275,10 @@ func (l *rubyLexer) definesName() bool {
 }
 
 // afterDef says if the name of a method comes, as after def and def self.
-func (l *rubyLexer) afterDef() bool {
-	at := len(l.tokens) - 1
+func (l *rubyLexer) afterDef() bool { return l.definedAt(len(l.tokens) - 1) }
+
+// definedAt says if a token is def, or the dot after def self.
+func (l *rubyLexer) definedAt(at int) bool {
 	if at > 1 && l.tokens[at].sign(".") {
 		at -= 2
 	}
@@ -280,6 +303,9 @@ func (l *rubyLexer) word() {
 		l.at++
 	}
 	name := l.text[start:l.at]
+	if l.gets != "" {
+		l.names[name] = true
+	}
 	last := l.last()
 	member := last.sign(".") || last.sign("&.")
 	switch {
@@ -373,8 +399,9 @@ func (l *rubyLexer) quoted(open, close byte, code bool, before int) bool {
 		l.at += before + 1
 		if text, plain, inside, ok := l.textUntil(open, close, code, l.end); ok {
 			l.spaced, l.breaks = spaced, breaks
+			chosen := l.last().sign("?") // choice ? "one": "other"
 			token := l.add(textChain, text, start)
-			if token.plain, token.inside = plain, inside; before == 0 && l.letter(0) == ':' && l.letter(1) != ':' && close != '`' { // "key": value
+			if token.plain, token.inside = plain, inside; before == 0 && l.letter(0) == ':' && l.letter(1) != ':' && close != '`' && !chosen { // "key": value
 				l.at++
 				token.kind = labelChain
 			}
@@ -386,7 +413,10 @@ func (l *rubyLexer) quoted(open, close byte, code bool, before int) bool {
 	// Up to the end of the line, when the whole file has no other end.
 	l.at, l.spaced, l.breaks = start+before+1, spaced, breaks
 	if start >= l.noEnd[close] {
-		line := l.at + lineLength(l.text[l.at:l.end])
+		if l.at < l.line[0] || l.at > l.line[1] {
+			l.line = [2]int{l.at, l.at + lineLength(l.text[l.at:])}
+		}
+		line := min(l.line[1], l.end)
 		if text, plain, _, ok := l.textUntil(open, close, false, line); ok {
 			l.spaced, l.breaks = spaced, breaks
 			l.add(textChain, text, start).plain = plain && !code
@@ -677,7 +707,7 @@ func rubyPairs(tokens []chainToken) {
 				open[len(open)-1].loop = false
 			}
 		}
-		member := before.sign(".") || before.sign("&.") || before.kind == wordChain && before.text == "def"
+		member := before.sign(".") || before.sign("&.") || before.sign("::") && !token.spaced || before.kind == wordChain && before.text == "def"
 		if token.kind == wordChain && !member && token.text != "end" {
 			if !rubyBlocks[token.text] {
 				continue

@@ -55,8 +55,11 @@ var swiftModifiers = wordSet("public private fileprivate internal open package s
 var swiftStops = wordSet("in else where case default catch while for if guard return throw break continue fallthrough do repeat switch let var func import " +
 	"class struct enum extension protocol typealias defer")
 
-// Signs between two values. = and the ? of a ? b : c are read elsewhere.
-var swiftBetween = wordSet("+ - * / % == != === !== > < >= <= && || ?? | & ^ << ... ..< &+ &- &*")
+// swiftLevels are the signs between two values. Those with a higher number come
+// first. The words as and is stand between the signs of a range and ??.
+var swiftLevels = signLevels("?", "||", "&&", "== != === !== > < >= <=", "??", "", "... ..<", "+ - | ^ &+ &-", "* / % & &*", "<<")
+
+const swiftCasts = 6 // The level of as and is.
 
 // Signs that change the value of a name.
 var swiftChanges = wordSet("+= -= *= /= %= |= &= ^= <<= >>= &+= &-= &*= &<<= &>>=")
@@ -370,7 +373,7 @@ func (r *swiftReader) part(token chainToken) chainValue {
 		}
 		read := func() { r.statements() }
 		if pair := r.peek().pair; token.text == "defer" || pair > 0 && pair+1 < r.end && r.tokens[pair+1].kind == wordChain && r.tokens[pair+1].text == "catch" {
-			read = func() { r.maybe(func() { r.statements() }) } // It runs later, or only in part.
+			read = func() { r.partly(func() { r.statements() }) } // It runs later, or only in part.
 		}
 		r.open(false)
 		if token.text == "repeat" {
@@ -1111,6 +1114,12 @@ func (r *swiftReader) expression() chainValue {
 	if r.tooDeep() {
 		return chainValue{}
 	}
+	return r.between(1)
+}
+
+// between reads values with signs between them, as far as the signs have this
+// level or a higher one.
+func (r *swiftReader) between(least int) chainValue {
 	value := r.operand()
 	for r.work.more() {
 		token := r.peek()
@@ -1118,6 +1127,9 @@ func (r *swiftReader) expression() chainValue {
 			break
 		}
 		if token.kind == wordChain && (token.text == "as" || token.text == "is") {
+			if least > swiftCasts {
+				break
+			}
 			if r.at++; r.peek().sign("?") || r.peek().sign("!") {
 				r.at++
 			}
@@ -1133,7 +1145,10 @@ func (r *swiftReader) expression() chainValue {
 		if token.kind != signChain {
 			break
 		}
-		mark := len(r.changed)
+		mark, level := len(r.changed), swiftLevels[token.text]
+		if level < max(least, 1) {
+			break
+		}
 		if token.text == "?" {
 			r.at++
 			first := r.expression()
@@ -1148,11 +1163,8 @@ func (r *swiftReader) expression() chainValue {
 			}
 			break
 		}
-		if !swiftBetween[token.text] {
-			break
-		}
 		r.at++
-		other := r.operand()
+		other := r.between(level + 1)
 		switch token.text {
 		case "+", "-", "*", "/", "<<":
 			if token.text == "+" && (value.sort == listValue || value.sort == pathValue || other.sort == listValue || other.sort == pathValue) {

@@ -119,7 +119,7 @@ func TestWhatARubyFileKnows(t *testing.T) {
 		{"not in another method", made + "def go(d)\n  key.sign('SHA256', d)\nend\n", []string{"1 RSA 2048 key_generation at_risk", "3 signature unknown"}},
 		{"in a block", made + "3.times do |i|\n  key.sign('SHA256', i)\nend\n[pem].each { |key| key.sign('SHA256', d) }\n", []string{"1 RSA 2048 key_generation at_risk", "3 RSA 2048 signature at_risk", "5 signature unknown"}},
 		{"in tap", "OpenSSL::PKey::RSA.new(2048).tap { |k| k.sign('SHA256', d) }\n", []string{"1 RSA 2048 key_generation at_risk", "1 RSA 2048 signature at_risk"}},
-		{"by its key", "keys = { main: OpenSSL::PKey::RSA.new(2048), other: nil }\nkeys[:main].sign('SHA256', d)\nkeys.fetch(:main).sign('SHA256', d)\nkeys[name].sign('SHA256', d)\n", []string{"1 RSA 2048 key_generation at_risk", "2 RSA 2048 signature at_risk", "3 RSA 2048 signature at_risk", "4 signature unknown"}},
+		{"by its key", "keys = { main: OpenSSL::PKey::RSA.new(2048), other: nil }\nkeys[:main].sign('SHA256', d)\nkeys.fetch(:main).sign('SHA256', d)\nkeys[name].sign('SHA256', d)\n", []string{"1 RSA 2048 key_generation at_risk", "2 RSA 2048 signature at_risk", "3 RSA 2048 signature at_risk", "4 RSA 2048 signature at_risk"}},
 		{"two values at once", "a, b = OpenSSL::PKey::RSA.new(2048), 1\na.sign('SHA256', d)\n", []string{"1 RSA 2048 key_generation at_risk", "2 RSA 2048 signature at_risk"}},
 		{"code in a text", "puts \"a #{Digest::MD5.hexdigest(\"b #{Digest::SHA1.hexdigest(c)}\")} d\"\nx = <<~SQL\n  a #{Digest::MD5.hexdigest(y)}\n  Digest::SHA1.new\nSQL\n", []string{"1 SHA-1 unknown unknown", "1 MD5 unknown unknown", "3 MD5 unknown unknown"}},
 		{"names without the first part", "include OpenSSL\nPKey::RSA.new(2048)\nCipher.new('aes-128-cbc')\n", []string{"2 RSA 2048 key_generation at_risk", "3 AES 128 encryption unknown"}},
@@ -171,6 +171,8 @@ func TestRubyLimits(t *testing.T) {
 func TestRubyTakesNoLongTime(t *testing.T) {
 	for _, piece := range []string{
 		"\"", "'", "`", "/", "/a ", "%w[", "%q(", "\"#{", "#{", "<<~A\n", "<<~A ", "x <<~A\nA\n", "=begin\n", "?", ":", "::A", ".a", "(", "[", "{", "a(", "a.b(", "if ", "do ", "do |a| ", "def ", "def a ", "class A ", "end ", "a, ", "a = ", "a.b = ", "a ||= ", "| ", "a | ", "! ", "-> ", "{ |", "a: ", "a ? b : ", "return ", "\\\n", "@", "$", "case ", "else ", "a[", "a[1] = ", "a \"b\" ", "'a' 'b' ", "x = {a: 1, ", "a\n.b\n", "*", "include A\n", "OpenSSL::", "Digest::MD5.new\n", "h[:a] = 1\n", "h = {}\nh[:a] = 1\n", "a = b\n", "b { ", "%w[a b c] ", "\"\\", "begin; ", "x rescue ", "x if ", "<<~'", "<<~\"a\n", "h = h.merge(a: 1)\n", "h = [h, h]\n", "a.tap { |a| ", "class << self\n", "def a; a; end\n", "def a = a\n", "\" ' ` / ", "' \"\n", "%(\n", "%i(a", "#", "# a\n", "\r", "\x00", "é",
+		"b { |c=(", "b { |c=begin\na\n", "for a in b; ", "while a, b = ", "a = b { ", "a = 1; while b; a = 2; ", "begin; a = 1; retry; ", "begin; a = 1; end while b\n", "begin\na = 1\nrescue\n",
+		"a => {b:, c:}\n", "a(*b, ", "{a: 1}.tap { |o| o[:a] = 2; ", "h = {a: 1}\nb = h; b[:a] = 2\n", "h[:a][:b] = 1\n", "A = Class.new do; ", "a ** ", "a + 1 * 2 | ", "alias a b\n", "yield self\n", "a ? ",
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if _, _, gap := rubySource(ctx)([]byte("Digest\n"+strings.Repeat(piece, (1<<17)/len(piece))), 1000); gap != "" {

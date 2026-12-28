@@ -1906,3 +1906,47 @@ func f(_ crates: [Crate], _ m: Bytes, _ p: Bytes, _ s: Bytes) {
     let sodium = Sodium()
     _ = sodium.box.seal(message: m, recipientPublicKey: p, senderSecretKey: s) #=> X25519 key_establishment!
 }
+
+=== signs that come first
+import Security
+func two() {
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 1024 + 512 * 2] as CFDictionary, nil) #=> RSA 2048 key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2 << 10 + 1024] as CFDictionary, nil) #=> RSA 3072 key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: strong && !weak ? 4096 : 2048 + 2048] as CFDictionary, nil) #=> RSA 4096 key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: strong ? 2048 : weak ? 1024 : 4096] as CFDictionary, nil) #=> RSA key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: strong ? 2048 : weak ? 2048 : 2048] as CFDictionary, nil) #=> RSA 2048 key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: any as? Int ?? 2048] as CFDictionary, nil) #=> RSA key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048 as NSNumber] as [CFString: Any] as CFDictionary, nil) #=> RSA 2048 key_generation!
+}
+
+=== a part that can stop
+import Security
+func one() throws {
+    var bits = 4096
+    do {
+        bits = 1024
+        try load()
+        bits = 4096
+    } catch {
+        print(error)
+    }
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+}
+func two() throws {
+    var bits = 4096
+    do {
+        bits = 4096
+        try load()
+    } catch {
+        print(error)
+    }
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 4096 key_generation!
+}
+func three() {
+    var bits = 4096
+    do {
+        bits = 1024
+        bits = 2048
+    }
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 2048 key_generation!
+}

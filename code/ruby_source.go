@@ -13,11 +13,18 @@ import (
 // rubyReader follows the calls of a Ruby file, see chainReader.
 type rubyReader struct {
 	chainReader
-	included []string   // Libraries whose names are known without the first part, from include.
-	method   string     // The method that this place is in.
-	stands   int        // Where the statement starts.
-	yields   chainValue // What the last call gives to its block.
-	waits    bool       // The last call keeps its block for later.
+	included []string                 // Libraries whose names are known without the first part, from include.
+	method   string                   // The method that this place is in.
+	stands   int                      // Where the statement starts.
+	yields   chainValue               // What the last call gives to its block.
+	waits    bool                     // The last call keeps its block for later.
+	taps     bool                     // The last call gives what its block has made of that value,
+	tapped   chainValue               // which is this.
+	opens    string                   // The class that the methods in the block of the last call belong to.
+	naming   string                   // The name that a class gets which the next call makes.
+	outmost  bool                     // A :: is before this place.
+	begins   chainToken               // The part around this place that a retry runs again.
+	lists    map[int][]*chainVariable // Names that hold the same list, or a part of it.
 }
 
 func rubySource(ctx context.Context) func([]byte, int) ([]engine.Observation, bool, string) {
@@ -29,7 +36,11 @@ func rubySource(ctx context.Context) func([]byte, int) ([]engine.Observation, bo
 		tokens, _ := rubyTokens(r.work, r.source)
 		r.breaks = sourceLineBreaks(ctx, content)
 		read := func() { r.statements() }
-		r.readAll(tokens, func() { r.method, r.included = "", nil }, read, read)
+		ready := func() {
+			r.method, r.included, r.begins, r.lists = "", nil, chainToken{}, map[int][]*chainVariable{}
+			r.fresh()
+		}
+		r.readAll(tokens, ready, read, read)
 		if ctx.Err() != nil {
 			return nil, false, sourceDeadlineGap
 		}
@@ -40,8 +51,9 @@ func rubySource(ctx context.Context) func([]byte, int) ([]engine.Observation, bo
 // Words that end an argument, or start another statement.
 var rubyStops = wordSet("if unless while until and or then do rescue in end else elsif when ensure")
 
-// Signs between two values.
-var rubyBetween = wordSet("+ - * / % ** == != > < >= <= <=> === =~ !~ && || | & ^ << >> .. ... ? :")
+// rubyLevels are the signs between two values. Those with a higher number come
+// first, so that a + b * c is a + (b * c).
+var rubyLevels = signLevels("?", ".. ...", "||", "&&", "<=> == === != =~ !~", "< <= > >=", "| ^", "&", "<< >>", "+ -", "* / %", "**")
 
 // Signs that change the value of a name.
 var rubyChanges = wordSet("+= -= *= /= %= **= |= &= ^= <<= >>=")
@@ -77,6 +89,9 @@ func (r *rubyReader) statements() chainValue {
 				last = chainValue{sort: nilValue}
 			}
 			over()
+			if len(r.marks) != 0 && (token.text == "rescue" || token.text == "ensure") {
+				r.stops(r.marks[len(r.marks)-1].at) // The part before it can have stopped at any place.
+			}
 			r.turn()
 			switch token.text {
 			case "elsif":
@@ -137,17 +152,34 @@ func (r *rubyReader) rescues() {
 }
 
 // forgets takes the values from all names up to a place, since they get others.
+// A name that is new hides a method of the class.
 func (r *rubyReader) forgets(to int) {
 	for ; r.at < to && r.work.more(); r.at++ {
-		if token := r.peek(); token.kind == wordChain || token.kind == labelChain {
-			if token.text != "" && (rubyObject(token.text) || r.variable(token.text) != nil) {
-				r.assign(token.text, chainValue{})
-			}
+		token := r.peek()
+		if token.kind != wordChain && token.kind != labelChain || token.text == "" || token.text[0] >= 'A' && token.text[0] <= 'Z' {
+			continue
 		}
+		if r.at > 0 && (r.tokens[r.at-1].sign(".") || r.tokens[r.at-1].sign("&.")) {
+			r.keep(r.collected.outer, "="+token.text, chainValue{}) // self.name, other = 1, 2
+			continue
+		}
+		if r.at > 0 && r.tokens[r.at-1].sign("^") { // In a pattern, it stands for what it has.
+			continue
+		}
+		r.assign(token.text, chainValue{})
 	}
 }
 
-func (r *rubyReader) statement() chainValue {
+func (r *rubyReader) statement() (value chainValue) {
+	if to, runs := r.loops[r.peek().start]; runs {
+		r.again(to, func() { value = r.plainStatement() })
+		return value
+	}
+	return r.plainStatement()
+}
+
+// plainStatement reads a statement with the words after it, such as if or while.
+func (r *rubyReader) plainStatement() chainValue {
 	mark, first := len(r.changed), r.peek()
 	var value chainValue
 	if equals := r.targets(); equals > 0 {
@@ -160,6 +192,16 @@ func (r *rubyReader) statement() chainValue {
 			r.expression()
 			value = chainValue{}
 		}
+		if next := r.peek(); next.sign("=>") && !next.breaks { // settings => { alg: }, or 2048 => bits
+			r.at++
+			if name, to := r.peek(), r.lineEnd(); name.kind == wordChain && r.at+1 == to {
+				r.at++
+				r.assign(name.text, value)
+			} else {
+				r.forgets(to)
+			}
+			return chainValue{}
+		}
 	}
 	for r.work.more() {
 		token := r.peek()
@@ -170,7 +212,10 @@ func (r *rubyReader) statement() chainValue {
 		case "if", "unless", "while", "until":
 			r.at++
 			r.expression()
-			r.leave(mark)
+			r.mayHold(mark)
+			if r.leave(mark); token.text == "while" || token.text == "until" {
+				r.collected.loops[first.start] = r.peek().start
+			}
 		case "rescue":
 			r.at++
 			value = r.joined(value, r.expression())
@@ -305,29 +350,46 @@ func (r *rubyReader) expression() chainValue {
 	if r.tooDeep() {
 		return chainValue{}
 	}
+	return r.between(1)
+}
+
+// between reads values with signs between them, as far as the signs have this
+// level or a higher one.
+func (r *rubyReader) between(least int) chainValue {
 	first := r.peek()
 	value := r.operand()
 	for r.work.more() {
 		token := r.peek()
-		if token.breaks || token.kind != signChain || !rubyBetween[token.text] {
+		level := rubyLevels[token.text]
+		if token.breaks || token.kind != signChain || level < max(least, 1) {
 			break
 		}
 		r.at++
+		if token.text == "?" {
+			value = r.choice()
+			continue
+		}
 		mark := len(r.changed)
-		other := r.operand()
+		other := r.between(level + 1)
 		switch token.text {
 		case "|": // OP_NO_SSLv3 | OP_NO_TLSv1_3
 			value = listOf(value.start, []chainArgument{{value: value}, {value: other}})
 		case "+", "-", "*", "/", "**", "<<":
 			switch {
-			case token.text == "<<" && value.sort == listValue && value.variable != nil:
+			case token.text == "<<" && value.sort == listValue:
 				made := r.with(value, chainArgument{value: other})
-				r.change(value.variable, made)
+				if value.variable != nil {
+					r.change(value.variable, made)
+				} else {
+					r.changesPart(value)
+				}
 				value = made
 			case token.text == "<<" && value.sort == objectValue: // digest << data
 			case token.text == "<<" && value.sort != numberValue:
 				if value.variable != nil { // Also when it is not known now, so that each time notes the same.
-					r.put(value.variable, chainValue{text: value.variable.value.text})
+					r.change(value.variable, chainValue{text: value.variable.value.text})
+				} else {
+					r.changesPart(value)
 				}
 				value = chainValue{start: value.start}
 			default:
@@ -343,12 +405,8 @@ func (r *rubyReader) expression() chainValue {
 		case "&&":
 			r.leave(mark)
 			value = chainValue{start: value.start}
-		case "?":
-			r.leave(mark)
-			value = other
-		case ":":
-			r.leave(mark)
-			value = r.either(value, other)
+		case "..", "...":
+			value = chainValue{class: rangeClass, start: value.start}
 		case "==", "!=", "===":
 			r.without(value)
 			r.without(other)
@@ -363,6 +421,31 @@ func (r *rubyReader) expression() chainValue {
 		}
 	}
 	return value
+}
+
+// rangeClass is the class of a value such as 1..3, of which nothing else is known.
+const rangeClass = "range"
+
+// choice reads what comes after a ?, which is one value or the other. In place of
+// the other one, there can be another condition with its values.
+func (r *rubyReader) choice() chainValue {
+	made := chainValue{sort: nilValue}
+	for {
+		mark := len(r.changed)
+		one := r.expression()
+		r.leave(mark)
+		if next := r.peek(); !r.accept(":") && (next.kind != symbolChain || next.breaks) { // As in a ? 1 :two.
+			return chainValue{start: one.start}
+		}
+		made = r.either(made, one)
+		mark = len(r.changed)
+		other := r.between(rubyLevels["?"] + 1)
+		r.leave(mark)
+		if next := r.peek(); !next.sign("?") || next.breaks || !r.work.more() {
+			return r.either(made, other)
+		}
+		r.at++
+	}
 }
 
 // matches is for a pattern that gives values to names, as in
@@ -396,6 +479,7 @@ func (r *rubyReader) operand() chainValue {
 		if token.closes() || token.text == "," || token.text == ";" {
 			return chainValue{}
 		}
+		r.outmost = token.text == "::"
 		if changed = changed || !(token.text == "&" || token.text == "*" || token.text == "**" || token.text == "::"); r.next().kind == endChain {
 			return chainValue{}
 		}
@@ -443,7 +527,8 @@ func (r *rubyReader) primary() chainValue {
 				}
 			}
 		}
-		r.yields, r.waits = chainValue{}, true
+		r.fresh()
+		r.waits = true
 		r.blockOf()
 		r.close()
 	}
@@ -501,8 +586,15 @@ func (r *rubyReader) word() chainValue {
 	case "self":
 		nothing.text = "self"
 		return nothing
-	case "alias", "undef":
-		r.at = min(r.at+2, r.end)
+	case "retry": // Nothing comes after it.
+		r.collected.loops[r.begins.start] = r.ends(r.begins)
+		nothing.sort = nilValue
+		return nothing
+	case "alias":
+		r.renames(r.next().text, r.next().text)
+		return nothing
+	case "undef":
+		r.at = min(r.at+1, r.end)
 		return nothing
 	case "BEGIN", "END":
 		return nothing
@@ -526,10 +618,10 @@ func (r *rubyReader) part(token chainToken) chainValue {
 		r.classOf(token)
 	case "do":
 		r.at--
-		r.yields, r.waits = chainValue{}, false
+		r.fresh()
 		r.blockOf()
 	case "begin":
-		r.inside(token, func() { r.maybe(func() { value = r.statements() }) })
+		r.inside(token, func() { r.maybe(func() { r.repeats(token, func() { value = r.statements() }) }) })
 	case "if", "unless", "case":
 		r.inside(token, func() {
 			r.maybe(func() {
@@ -547,6 +639,31 @@ func (r *rubyReader) part(token chainToken) chainValue {
 		r.inside(token, func() { r.maybe(func() { r.statements() }) })
 	}
 	return value
+}
+
+// repeats reads a part that a retry in it can run again.
+func (r *rubyReader) repeats(token chainToken, read func()) {
+	outer := r.begins
+	r.begins = token
+	if _, runs := r.loops[token.start]; runs {
+		r.again(r.ends(token), read)
+	} else {
+		read()
+	}
+	r.begins = outer
+}
+
+// renames is for alias_method :name, :old. A method that has the name already
+// can give the one or the other.
+func (r *rubyReader) renames(name, old string) {
+	value := chainValue{text: name}
+	if known := r.methodOf(r.class, old); known != nil {
+		value = known.value
+	}
+	if name != "" {
+		r.collected.written[name] = true
+		r.keep(r.collected.methods, r.class+"#"+name, value)
+	}
 }
 
 // forEach reads what is after for.
@@ -578,6 +695,14 @@ func (r *rubyReader) classNamed(class, name string) string {
 	return name
 }
 
+// classFrom is classNamed for a value, which can have :: before it.
+func (r *rubyReader) classFrom(class string, value chainValue) string {
+	if value.outside {
+		return value.text
+	}
+	return r.classNamed(class, value.text)
+}
+
 func (r *rubyReader) classOf(token chainToken) {
 	outer, method, included := r.class, r.method, r.included
 	r.inside(token, func() {
@@ -603,7 +728,7 @@ func (r *rubyReader) classOf(token chainToken) {
 			}
 			if r.accept("<") {
 				if base := r.expression(); base.sort == pathValue {
-					r.comesFrom(r.class, r.classNamed(outer, base.text))
+					r.comesFrom(r.class, r.classFrom(outer, base))
 				}
 			}
 		}
@@ -635,9 +760,12 @@ func (r *rubyReader) defines(token chainToken) {
 		} else if token.pair != 0 {
 			r.within(r.at, r.lineEnd(), r.parameters)
 		}
+		for _, known := range r.scopes[len(r.scopes)-1].names {
+			known.given = key[strings.IndexByte(key, '#')+1:]
+		}
 		switch {
 		case token.pair != 0:
-			r.inside(token, func() { r.maybe(func() { r.gives(r.statements()) }) })
+			r.inside(token, func() { r.maybe(func() { r.repeats(token, func() { r.gives(r.statements()) }) }) })
 		case r.accept("="):
 			r.gives(r.expression())
 		}
@@ -679,7 +807,21 @@ func (r *rubyReader) blockOf() {
 		return
 	}
 	r.at++
-	first, place := r.yields, r.chainPlace
+	first, waits, opens := r.yields, r.waits, r.opens
+	place, class, method := r.chainPlace, r.class, r.method
+	r.tapped = first
+	var names []*chainVariable
+	gets := func(name string) {
+		known := r.declare(name, first)
+		if names = append(names, known); first.sort == listValue && first.variable != nil {
+			r.sharesList(known, first.variable, false)
+		} else if first.sort == listValue && first.partOf != nil {
+			r.sharesList(known, first.partOf, true)
+		}
+	}
+	if r.fresh(); opens != "" {
+		r.class, r.method = opens, ""
+	}
 	read := func() {
 		if r.accept("|") {
 			to := r.at
@@ -690,14 +832,21 @@ func (r *rubyReader) blockOf() {
 			r.within(r.at, to, r.parameters)
 			r.accept("|")
 			if name.kind == wordChain {
-				r.declare(name.text, first)
+				gets(name.text)
 			}
+		} else if first.sort != unknownValue {
+			gets("it")
+			gets("_1")
 		}
 		r.statements()
+		for _, one := range names {
+			if one.changes {
+				r.tapped = one.value
+			}
+		}
 	}
 	r.open(false)
-	if r.waits {
-		r.waits = false
+	if waits {
 		r.apart(func() { r.inside(token, read) })
 	} else {
 		r.block = r.number()
@@ -705,11 +854,18 @@ func (r *rubyReader) blockOf() {
 		r.chainPlace = place
 	}
 	r.close()
+	r.class, r.method = class, method
+}
+
+// fresh forgets what the call before has said about its block.
+func (r *rubyReader) fresh() {
+	r.yields, r.waits, r.taps, r.opens = chainValue{}, false, false, ""
 }
 
 // list reads the values in a bracket, or those after a call without one.
 func (r *rubyReader) list(bracket bool) []chainArgument {
 	var list []chainArgument
+	var quoted map[string]bool // Names of pairs that are texts and no symbols, as in { "a" => 1 }.
 	add := func(one chainArgument) {
 		if one.name != "" {
 			if at := slices.IndexFunc(list, func(before chainArgument) bool { return before.name == one.name }); at >= 0 {
@@ -746,7 +902,14 @@ func (r *rubyReader) list(bracket bool) []chainArgument {
 				}
 				add(chainArgument{name: otherPairs})
 			default:
-				add(chainArgument{})
+				add(chainArgument{name: otherItems})
+			}
+		case token.sign("...") && r.after(1).closes(): // All that the method around it got.
+			r.at++
+			add(chainArgument{name: otherItems})
+		case token.sign("&"): // A block.
+			if r.at++; !r.peek().closes() {
+				r.expression()
 			}
 		case token.kind == labelChain:
 			r.at++
@@ -757,11 +920,14 @@ func (r *rubyReader) list(bracket bool) []chainArgument {
 			} else {
 				one.value = r.expression()
 			}
-			r.pair(one, token.start)
+			if r.pair(one, token.start); quoted[one.name] { // { "a" => 1, a: 2 } has two pairs, and a call can use the one or the other.
+				one.value = r.either(elementOf(listOf(0, list), chainValue{sort: textValue, text: one.name}), one.value)
+			}
 			add(one)
 		default:
 			one.value = r.expression()
 			if r.accept("=>") {
+				text := one.value.sort == textValue && !one.value.symbol
 				if one.name = one.value.last(); one.name == "" {
 					one.name = otherPairs // Any name.
 				}
@@ -769,6 +935,15 @@ func (r *rubyReader) list(bracket bool) []chainArgument {
 					r.pair(one, token.start)
 				} else {
 					one.value = chainValue{}
+				}
+				if known := hasPair(chainValue{items: list}, one.name); known && text != quoted[one.name] {
+					one.value = r.either(elementOf(listOf(0, list), chainValue{sort: textValue, text: one.name}), one.value)
+				}
+				if text {
+					if quoted == nil {
+						quoted = map[string]bool{}
+					}
+					quoted[one.name] = true
 				}
 			}
 			add(one)
@@ -854,7 +1029,7 @@ func (r *rubyReader) name(token chainToken) chainValue {
 		return value
 	}
 	list := r.given()
-	r.yields, r.waits = chainValue{}, false
+	r.fresh()
 	return r.ownCall(token.text, list, token.start)
 }
 
@@ -907,29 +1082,141 @@ func (r *rubyReader) assign(name string, value chainValue) {
 	}
 	if rubyObject(name) {
 		r.setField(r.fieldOf(name), value)
+		r.holdsList(r.variable(here+r.fieldOf(name)), value)
 		return
 	}
-	from := value.variable
 	r.set(name, value)
-	if known := r.variable(name); from != nil && from != known && value.sort == listValue {
-		known.twin, from.twin = from, known
+	r.holdsList(r.variable(name), value)
+}
+
+// holdsList remembers where a list comes from that a name has got.
+func (r *rubyReader) holdsList(known *chainVariable, value chainValue) {
+	if known == nil {
+		return
+	}
+	part := 0
+	if known.left = 0; len(r.marks) != 0 {
+		part = r.marks[len(r.marks)-1].part
+	}
+	if known.list != 0 && part <= known.listPart { // It is not the list that it had before.
+		r.lists[known.list] = slices.DeleteFunc(r.lists[known.list], func(one *chainVariable) bool { return one == known })
+		known.left, known.list, known.loose = known.list, 0, false
+	}
+	if known.list == 0 {
+		known.listPart = part
+	}
+	switch {
+	case value.sort != listValue || value.variable == known:
+	case value.variable != nil:
+		r.sharesList(known, value.variable, false)
+	case value.partOf != nil:
+		r.sharesList(known, value.partOf, true)
 	}
 }
 
-// change gives a list another value, which its other name then has as well.
-func (r *rubyReader) change(known *chainVariable, made chainValue) {
-	other := known.twin
-	if other != nil && !other.value.same(known.value) {
-		other = nil
+// mayHold is for a statement with an if after it. The names that got a value in
+// it can still hold the lists that they had.
+func (r *rubyReader) mayHold(mark int) {
+	for _, change := range r.changed[min(mark, len(r.changed)):] {
+		if known := change.variable; known.left != 0 && len(r.lists[known.left]) != 0 {
+			r.sharesList(known, r.lists[known.left][0], true)
+			known.left = 0
+		}
 	}
-	if r.put(known, made); other != nil {
-		r.put(other, made)
+}
+
+// sharesList is for a name that gets the list of another one, or a list that is
+// in it.
+func (r *rubyReader) sharesList(known, from *chainVariable, loose bool) {
+	for _, one := range []*chainVariable{known, from} {
+		if len(r.lists[one.list]) == 0 {
+			one.list = r.number()
+			r.lists[one.list] = []*chainVariable{one}
+		}
+	}
+	if known.list == from.list {
+		return
+	}
+	mine, others := r.lists[known.list], r.lists[from.list]
+	if len(mine)+len(others) > mostNames {
+		others = slices.DeleteFunc(others, func(one *chainVariable) bool { return one != from && !one.kept && r.variable(one.name.name) != one })
+	}
+	if len(mine)+len(others) > mostNames {
+		r.put(known, chainValue{})
+		return
+	}
+	known.loose = loose || len(mine) > 1 // It can still be the list that it had before.
+	delete(r.lists, known.list)
+	for _, one := range mine {
+		one.list = from.list
+	}
+	r.lists[from.list] = append(others, mine...)
+}
+
+// mostNames is how many names of one list are followed.
+const mostNames = 32
+
+// change is for a list or a text that changes. All names that hold it then have
+// another value.
+func (r *rubyReader) change(known *chainVariable, made chainValue) {
+	before := known.value
+	if known.given != "" {
+		r.collected.alters[known.given] = true
+	}
+	r.replace(known, made)
+	if known.list == 0 {
+		return
+	}
+	for _, other := range r.lists[known.list] {
+		switch {
+		case other == known:
+		case other.value.sort != listValue:
+			r.replace(other, chainValue{text: other.value.text})
+		case known.loose || other.loose || !other.value.same(before):
+			r.replace(other, r.with(other.value, chainArgument{name: otherPairs}))
+		default:
+			r.replace(other, made)
+		}
+	}
+}
+
+// replace is put, also for what a method of the file gives.
+func (r *rubyReader) replace(known *chainVariable, made chainValue) {
+	if field, found := strings.CutPrefix(known.name.name, here); found {
+		r.setField(field, made)
+		return
+	}
+	class, name, method := strings.Cut(known.field, "#")
+	if !method || !known.kept {
+		r.put(known, made)
+		return
+	}
+	r.keep(r.collected.methods, known.field, made)
+	if r.fields[class+"@"+name] != nil { // After attr_reader :name.
+		r.keep(r.collected.fields, class+"@"+name, made)
+	}
+}
+
+// lends is for a call that gets lists. A method of the file can change them.
+func (r *rubyReader) lends(name string, list []chainArgument) {
+	if !r.alters[name] {
+		return
+	}
+	for _, one := range list {
+		switch known := one.value.variable; {
+		case known == nil:
+		case one.value.sort == listValue:
+			r.change(known, r.with(one.value, chainArgument{name: otherPairs}))
+		case one.value.sort == unknownValue:
+			r.change(known, chainValue{text: known.value.text})
+		}
 	}
 }
 
 // constant reads a name such as OpenSSL::PKey::RSA or ALGORITHM.
 func (r *rubyReader) constant(token chainToken) chainValue {
-	path, first := token.text, r.at-1 == r.stands
+	path, first, outmost := token.text, r.at-1 == r.stands, r.outmost
+	r.outmost = false
 	for r.peek().sign("::") && !r.peek().spaced {
 		name := r.after(1)
 		if name.kind != wordChain || name.text[0] < 'A' || name.text[0] > 'Z' {
@@ -944,15 +1231,19 @@ func (r *rubyReader) constant(token chainToken) chainValue {
 	next := r.peek()
 	if (next.sign("=") || next.sign("||=")) && !next.breaks {
 		r.at++
+		if rubyMakers[r.peek().text] && r.after(1).sign(".") { // Name = Class.new(Other) do
+			r.naming = strings.TrimPrefix(within(r.class, path), ".")
+		}
 		value := r.assigned(first)
+		r.naming = ""
 		r.keep(r.collected.fields, strings.TrimPrefix(within(r.class, path), "."), value)
 		return value
 	}
-	if value, found := r.constantValue(path); found {
+	if value, found := r.constantValue(path, outmost); found {
 		value.start = token.start
 		return value
 	}
-	value := chainValue{sort: pathValue, text: r.whole(r.longName(path)), start: token.start}
+	value := chainValue{sort: pathValue, text: r.whole(r.longName(path)), outside: outmost, start: token.start}
 	if next.sign("(") && !next.spaced { // String(name)
 		list := r.given()
 		if len(list) == 1 && (path == "String" || path == "Integer" || path == "Array") {
@@ -971,34 +1262,38 @@ func (r *rubyReader) constant(token chainToken) chainValue {
 }
 
 // constantValue finds a constant of the file, from the class of this place
-// outwards.
-func (r *rubyReader) constantValue(path string) (chainValue, bool) {
-	for class := r.class; ; {
-		if known := r.fields[strings.TrimPrefix(within(class, path), ".")]; known != nil {
-			value := known.value
-			value.variable = known
+// outwards. With :: before it, it is one of no class.
+func (r *rubyReader) constantValue(path string, outmost bool) (chainValue, bool) {
+	find := func(name string) (chainValue, bool) {
+		known := r.fields[name]
+		if known == nil {
+			return chainValue{}, false
+		}
+		value := known.value
+		value.variable = known
+		return value, true
+	}
+	if outmost {
+		return find(path)
+	}
+	for class := r.class; class != ""; class = class[:max(0, strings.LastIndexByte(class, '.'))] {
+		if value, found := find(within(class, path)); found {
 			return value, true
 		}
-		if class == "" {
-			break
-		}
-		class = class[:max(0, strings.LastIndexByte(class, '.'))]
 	}
 	for _, base := range r.from(r.class) {
-		if known := r.fields[within(base, path)]; known != nil {
-			value := known.value
-			value.variable = known
+		if value, found := find(within(base, path)); found {
 			return value, true
 		}
 	}
-	return chainValue{}, false
+	return find(path)
 }
 
 // longName gives OpenSSL::SSL::SSLContext for TLS::SSLContext, after
 // TLS = OpenSSL::SSL.
 func (r *rubyReader) longName(path string) string {
 	for end := strings.LastIndexByte(path, '.'); end > 0; end = strings.LastIndexByte(path[:end], '.') {
-		if value, found := r.constantValue(path[:end]); found {
+		if value, found := r.constantValue(path[:end], false); found {
 			if value.sort == pathValue && value.text != path[:end] {
 				return value.text + path[end:]
 			}
@@ -1047,7 +1342,10 @@ func (r *rubyReader) calls(value chainValue) chainValue {
 			if last := r.tokens[r.at-1]; last.kind != wordChain && !last.sign(")") && last.kind != labelChain && token.sign("{") {
 				return value
 			}
-			r.blockOf()
+			taps := r.taps
+			if r.blockOf(); taps {
+				value = r.tapped
+			}
 		default:
 			return value
 		}
@@ -1061,12 +1359,15 @@ func (r *rubyReader) member(on chainValue, name chainToken) chainValue {
 		if adds := rubyChanges[next.text]; adds || next.text == "=" || next.text == "||=" {
 			r.at++
 			value := r.assigned(false)
+			if on.sort == pathValue || on.sort == unknownValue { // self.key = value, or the property of another object.
+				r.keep(r.collected.outer, "="+name.text, value)
+			}
 			r.gets(on, name.text, value, adds, name.start)
 			return value
 		}
 	}
 	list := r.given()
-	r.yields, r.waits = chainValue{}, false
+	r.fresh()
 	return r.call(on, name.text, list, name.start)
 }
 
@@ -1081,7 +1382,7 @@ func (r *rubyReader) element(on chainValue) chainValue {
 	key := list[0].value
 	next := r.peek()
 	if !next.sign("=") && !next.sign("||=") || next.breaks {
-		value := elementOf(on, key)
+		value := r.valueAt(on, key)
 		if value.start = open.start; value.sort == unknownValue && key.last() != "self" {
 			value.text = key.last()
 		}
@@ -1090,7 +1391,7 @@ func (r *rubyReader) element(on chainValue) chainValue {
 	r.at++
 	one := chainArgument{name: key.last(), value: r.assigned(false)}
 	if next.sign("||=") && (on.sort != listValue || hasPair(on, one.name) || hasPair(on, otherPairs)) {
-		one.value = r.either(elementOf(on, key), one.value)
+		one.value = r.either(r.valueAt(on, key), one.value)
 	}
 	if one.name == "" || key.sort == numberValue {
 		one = chainArgument{name: otherPairs}
@@ -1098,13 +1399,47 @@ func (r *rubyReader) element(on chainValue) chainValue {
 		r.gets(on, one.name, one.value, false, open.start)
 	}
 	switch {
-	case on.variable == nil:
-	case on.sort == listValue:
+	case on.variable != nil && on.sort == listValue:
 		r.change(on.variable, r.with(on, one))
-	case on.sort == nilValue || on.sort == unknownValue:
-		r.put(on.variable, r.with(listOf(on.start, []chainArgument{{name: otherPairs}}), one))
+	case on.variable != nil && (on.sort == nilValue || on.sort == unknownValue):
+		r.change(on.variable, r.with(listOf(on.start, []chainArgument{{name: otherPairs}}), one))
+	case on.variable != nil && on.sort == textValue: // name["RS"] = "ES"
+		r.change(on.variable, chainValue{})
+	default:
+		r.changesPart(on)
 	}
 	return one.value
+}
+
+// changesPart is for a change in a list that is in another one, as in
+// options[:jwt][:algorithm] = other.
+func (r *rubyReader) changesPart(on chainValue) {
+	if known := on.partOf; known != nil && on.variable == nil {
+		if value := known.value; value.sort == listValue {
+			r.change(known, r.with(value, chainArgument{name: otherPairs}))
+		} else {
+			r.change(known, chainValue{text: value.text})
+		}
+	}
+}
+
+// valueAt finds the value for a key, or the one at a place. When the key is not
+// known, it is what is known of each value.
+func (r *rubyReader) valueAt(on, key chainValue) chainValue {
+	value := elementOf(on, key)
+	if on.sort == listValue && value.sort == unknownValue && key.class != rangeClass && (key.last() == "" || key.sort == unknownValue) &&
+		len(on.items) != 0 && len(on.items) <= mostNames && !hasPair(on, otherPairs) && !hasPair(on, otherItems) {
+		value = on.items[0].value
+		for _, one := range on.items[1:] {
+			value = r.either(value, one.value)
+		}
+	}
+	if value.variable = nil; on.variable != nil {
+		value.partOf = on.variable
+	} else {
+		value.partOf = on.partOf
+	}
+	return value
 }
 
 func hasPair(list chainValue, name string) bool {
@@ -1116,16 +1451,17 @@ func elementOf(on, key chainValue) chainValue {
 	if on.sort != listValue {
 		return chainValue{}
 	}
-	if name := key.last(); key.sort != numberValue && name != "" {
-		for i := len(on.items) - 1; i >= 0; i-- {
-			if on.items[i].name == name {
-				return on.items[i].value
-			}
-		}
+	name := key.last()
+	if name == "" {
 		return chainValue{}
 	}
-	if place := key.number(); key.text == "0" || place > 0 {
-		if place < len(on.items) && on.items[place].name == "" {
+	for i := len(on.items) - 1; i >= 0; i-- {
+		if on.items[i].name == name {
+			return on.items[i].value
+		}
+	}
+	if place := key.number(); key.sort == numberValue && (key.text == "0" || place > 0) && place < len(on.items) {
+		if !slices.ContainsFunc(on.items[:place+1], func(one chainArgument) bool { return one.name != "" }) {
 			return on.items[place].value
 		}
 	}
