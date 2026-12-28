@@ -109,6 +109,7 @@ func addCInventory(calls map[string]cCall) {
 	add("wolfssl", "wolfSSL_CTX_new wolfSSL_CTX_new_ex", connectsTLS, "", 0)
 	add("mbedtls", "mbedtls_ssl_setup", connectsTLS, "", 0)
 	add("gnutls", "gnutls_init", connectsTLS, "", 0)
+	addCConnections(add)
 
 	mbed := func(names string, rule sourceRule, read string, place int) { add("mbedtls", names, rule, read, place) }
 	mbed("mbedtls_sha256 mbedtls_sha256_ret", listed("SHA-256", "hash"), "short", 3)

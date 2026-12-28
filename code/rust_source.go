@@ -31,6 +31,7 @@ const typeMention = "<type>"
 //	nid       a curve of OpenSSL, as in Nid::SECP384R1
 //	group     a group on a curve, as in OprfClient::<Ristretto255>
 //	rcgen     the kind of a key, as in &PKCS_ECDSA_P384_SHA384
+//	kept      nothing, when the argument at place says the method by itself
 type rustType struct {
 	path, members string
 	rule          sourceRule
@@ -705,6 +706,10 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 		return nil
 	case "jwt":
 		return s.rustToken(first)
+	case "kept":
+		if item.place >= len(arguments) || !arguments[item.place].plain || arguments[item.place].text == "default" {
+			return nil // Header::new(Algorithm::HS512) in the call has the name of its method.
+		}
 	case "hash":
 		if first.quoted && first.plain {
 			return orOtherName(hashNamed(strings.ToUpper(first.text)), "hash")

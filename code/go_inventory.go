@@ -79,6 +79,7 @@ var goInventory = func() map[string]sourceRule {
 	add("crypto/x509", "ParsePKCS8PrivateKey ParsePKIXPublicKey", byKey(engine.KeyLoading))
 	add("crypto/x509", "CreateCertificate CreateCertificateRequest CreateRevocationList", byKey("signature"))
 	add("crypto/x509", "EncryptPEMBlock DecryptPEMBlock", chosen("encryption"))
+	add("crypto/x509", "SystemCertPool", byKey(engine.KeyLoading))
 	add("crypto/cipher", "NewGCM NewGCMWithNonceSize NewGCMWithTagSize NewGCMWithRandomNonce", chosen("encryption").in("gcm"))
 	add("crypto/cipher", "NewCBCEncrypter NewCBCDecrypter", chosen("encryption").in("cbc"))
 	add("crypto/cipher", "NewCTR", chosen("encryption").in("ctr"))

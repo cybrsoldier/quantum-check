@@ -814,7 +814,7 @@ import Foundation
 func find() -> SecKey? {
     let query: [String: Any] = [kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: "a", kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecReturnRef as String: true]
     var item: CFTypeRef?
-    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    let status = SecItemCopyMatching(query as CFDictionary, &item) #=> RSA key_loading!
     guard status == errSecSuccess else { return nil }
     let key = item as! SecKey
     let pub = SecKeyCopyPublicKey(key)!
@@ -2068,3 +2068,28 @@ let a = try ECDSA.PrivateKey<P256>(pem: pem) #=> ECC P-256 key_loading!
 let b = try ECDSA.PublicKey<P384>(pem: pem) #=> ECC P-384 key_loading!
 let c = ECDSA.PrivateKey<P521>() #=> ECC P-521 key_generation!
 let d = try ES256PrivateKey(pem: pem) #=> ECC P-256 key_loading!
+
+=== keys and certificates in the keychain
+import Security
+func find() {
+    var item: CFTypeRef?
+    let identity: [String: Any] = [kSecClass as String: kSecClassIdentity, kSecReturnRef as String: true]
+    SecItemCopyMatching(identity as CFDictionary, &item) #=> key_loading
+    let word: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecReturnData as String: true]
+    SecItemCopyMatching(word as CFDictionary, &item)
+    SecItemCopyMatching(query, &item)
+    let status = unsafe SecItemCopyMatching(identity as CFDictionary, &item) #=> key_loading
+    SecItemAdd(identity as CFDictionary, nil)
+}
+
+=== every method of RNCryptor
+import RNCryptor
+let closed = RNCryptor.encrypt(data: data, withPassword: word) #=> SHA-1 key_derivation!, AES 256 cbc encryption, HMAC-SHA-256 mac
+
+=== functions of OpenSSH through a bridging header
+import Foundation
+func make() {
+    sshkey_generate(Int32(kind), 256, &key) #=> key_generation
+    ssh_pki_import_privkey_base64(text, word, nil, nil, &key) #=> key_loading
+    ssh_connect(session)
+}

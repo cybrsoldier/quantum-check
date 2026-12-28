@@ -105,7 +105,7 @@ csharp/Parcel/CourierLinks.cs,15,call,PKCS12,right,?
 csharp/Parcel/CourierLinks.cs,25,setting,TLS 1.2;1.3,right,TLS 1.2; TLS 1.3
 csharp/Parcel/CourierLinks.cs,26,setting,AES 256;GCM,right,AES 256 gcm
 csharp/Parcel/CourierLinks.cs,26,setting,SHA-2 SHA-384,right,SHA-384
-csharp/Parcel/CourierLinks.cs,38,call,TLS 1.1,missed,
+csharp/Parcel/CourierLinks.cs,38,call,TLS 1.1,right,TLS
 csharp/Parcel/CourierLinks.cs,39,step,TLS 1.1,right,legacy TLS 1.1
 csharp/Parcel/CourierLinks.cs,46,setting,TLS 1.2,right,TLS 1.2
 csharp/Parcel/FirmwareSigner.cs,15,call,ECC P-384,right,ECC 384 P-384
@@ -554,10 +554,10 @@ python/parcel/label_signing.py,36,call,ECC P-256,place,?
 python/parcel/label_signing.py,38,step,ECC P-256;SHA-256,right,ECC
 python/parcel/label_signing.py,46,call,ECC P-384,right,ECC 384 P-384
 python/parcel/label_signing.py,48,call,ECC P-384;SHA-384,place,?
-python/parcel/tls.py,14,call,TLS,missed,
+python/parcel/tls.py,14,call,TLS,right,TLS
 python/parcel/tls.py,15,setting,TLS 1.2,right,TLS 1.2
 python/parcel/tls.py,16,setting,ECC P-256,right,ECC 256 P-256
-python/parcel/tls.py,17,step,TLS,missed,
+python/parcel/tls.py,17,step,TLS,place,?
 python/parcel/tls.py,23,call,TLS,right,TLS
 python/parcel/tls.py,24,setting,TLS 1.0,right,legacy TLS 1.0
 python/parcel/tls.py,26,step,TLS,missed,
@@ -627,9 +627,9 @@ rust/bookshop/src/accounts/password.rs,50,step,Argon2,missed,
 rust/bookshop/src/auth/session.rs,30,call,ECC P-256,right,ECC
 rust/bookshop/src/auth/session.rs,31,call,ECC P-256,right,ECC
 rust/bookshop/src/auth/session.rs,43,call,ECC P-256;SHA-256,right,ECC 256 P-256
-rust/bookshop/src/auth/session.rs,44,call,ECC P-256;SHA-256,missed,
+rust/bookshop/src/auth/session.rs,44,call,ECC P-256;SHA-256,place,?
 rust/bookshop/src/auth/session.rs,48,call,ECC P-256;SHA-256,right,ECC 256 P-256
-rust/bookshop/src/auth/session.rs,51,call,ECC P-256;SHA-256,missed,
+rust/bookshop/src/auth/session.rs,51,call,ECC P-256;SHA-256,place,?
 rust/clinic/src/net/tls.rs,11,setting,AES 256;GCM,right,AES 256 gcm
 rust/clinic/src/net/tls.rs,11,setting,SHA-2 SHA-384,right,SHA-384
 rust/clinic/src/net/tls.rs,12,setting,ChaCha20 Poly1305,right,ChaCha20-Poly1305
@@ -819,7 +819,7 @@ swift/roastery/configure.swift,52,call,bcrypt,right,bcrypt
 swift/roastery/configure.swift,61,step,ECC P-256;SHA-256,place,?
 swift/roastery/configure.swift,71,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
 swift/stamp/ReleaseSigner.swift,25,call,RSA 3072;PSS;SHA-256,right,RSA
-swift/stamp/ReleaseSigner.swift,39,call,RSA 3072,missed,
+swift/stamp/ReleaseSigner.swift,39,call,RSA 3072,place,?
 swift/stamp/ReleaseSigner.swift,49,setting,RSA 3072,missed,
 swift/stamp/ReleaseSigner.swift,58,call,RSA 3072,right,RSA 3072
 swift/stamp/ReleaseSigner.swift,70,call,SHA-2 256,right,SHA-256

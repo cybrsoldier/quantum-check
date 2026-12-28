@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// Python and scripts can call a function inside a text, as in
-// f"{hashlib.md5(data).hexdigest()}" or `${createHash('md5')}`. The mask of a
-// file hides what is in quotes, so these places are opened here, for the calls
-// to imported libraries alone.
+// Python, scripts and C# can call a function inside a text, as in
+// f"{hashlib.md5(data).hexdigest()}", `${createHash('md5')}` or
+// $"{MD5.HashData(data)}". The mask of a file hides what is in quotes, so these
+// places are opened here, for the calls to imported libraries alone.
 
 // callsInText adds the calls in a text to the calls to judge. previous is the
 // token before the text, such as the f of Python.
@@ -19,6 +19,11 @@ func (s *boundSource) callsInText(token, previous sourceToken) {
 	text := s.text[token.start:token.end]
 	width := 1
 	switch {
+	case s.language == "csharp" && text[0] == '"':
+		if dollars, _ := csharpPrefix(s.text, token.start); dollars != 0 && s.inTexts < textLevels && bytes.IndexByte(text, '(') >= 0 {
+			s.csharpPlaces(token)
+		}
+		return
 	case s.language == "typescript" && text[0] == '`':
 	case s.language == "python" && previous.kind == wordToken && previous.end == token.start && formatPrefix(s.text[previous.start:previous.end]):
 		if len(text) >= 6 && text[1] == text[0] && text[2] == text[0] {
@@ -116,6 +121,9 @@ func (s *boundSource) callsBetween(from, to int) {
 			name, end, owner := c.dotted(token)
 			if word = c.word(token); !attribute && c.peek().kind == '(' && s.judged(name, word, end, false, before) {
 				s.calls = append(s.calls, sourceCall{start: owner, arguments: c.peek().end, name: name, begin: token.start, inText: true})
+			}
+			if first, verb, dotted := strings.Cut(name, "."); dotted && !attribute && c.peek().kind == '(' && s.usesObject(verb) {
+				s.uses = append(s.uses, furtherUse{first, verb, token.start, c.peek().end})
 			}
 		}
 		last, before = token, word

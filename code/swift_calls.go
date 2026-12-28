@@ -16,8 +16,8 @@ import (
 // documentation, 28 December 2026.
 
 // swiftParts are in each file that can have a finding.
-var swiftParts = byteParts("Crypto SecKey SecCertificate SecPKCS12 SecTrust kSecAttrKeyType CC_ CCCrypt CCHmac CCKeyDerivation CCSymmetricKey P256 Curve25519 " +
-	"secp256k1 JWT jwt JOSE Bcrypt odium crypto_ SSL TLS tls X509 RSA PBKDF NWParameters")
+var swiftParts = byteParts("Crypto SecKey SecCertificate SecPKCS12 SecTrust SecItemCopy kSecAttrKeyType CC_ CCCrypt CCHmac CCKeyDerivation CCSymmetricKey P256 Curve25519 " +
+	"secp256k1 JWT jwt JOSE Bcrypt odium crypto_ SSL TLS tls X509 RSA PBKDF NWParameters sshkey_ ssh_pki_")
 
 // A swiftKey is a kind of key that a type is for.
 type swiftKey struct {
@@ -441,7 +441,10 @@ func (r *swiftReader) classCall(on chainValue, name string, list []chainArgument
 		}
 		return r.makes(sourceRule{}, engine.KeyLoading, start)
 	case path == "RNCryptor" && (name == "encrypt" || name == "decrypt"), (path == "RNCryptor.Encryptor" || path == "RNCryptor.Decryptor") && name == "init":
+		// The format of its version 3. The one of version 2 differs in the text that has the HMAC.
 		r.add(start, listed("AES", "encryption").in("cbc").sizedAs(256))
+		r.add(start, listed("HMAC-SHA-256", "mac"))
+		r.derives("PBKDF2", "SHA-1", start) // From the password.
 	case path == "Bcrypt" && (name == "hash" || name == "verify") && r.has("Vapor"):
 		r.add(start, listed("bcrypt", "key_derivation"))
 	case path == "Sodium" && name == "init":
@@ -1027,6 +1030,7 @@ func (r *swiftReader) ownCall(name string, list []chainArgument, start int) chai
 // the module, which each package chooses itself.
 var swiftC = []struct{ part, library string }{
 	{"ssl", "openssl"}, {"sodium", "sodium"}, {"mbedtls", "mbedtls"}, {"oqs", "oqs"}, {"argon2", "argon2"}, {"gcrypt", "gcrypt"}, {"gnutls", "gnutls"},
+	{"ssh", "openssh"}, {"ssh", "libssh"}, {"ssh", "libssh2"},
 }
 
 // oldLibrary is a function of CommonCrypto, or of another library in C.
@@ -1089,7 +1093,9 @@ func (r *swiftReader) oldLibrary(name string, list []chainArgument, start int) {
 	if !found {
 		return
 	}
-	if known.library != "apple" && !r.importsC(known.library) {
+	// A bridging header gives an app the functions in C without an import.
+	alone := strings.HasPrefix(name, "sshkey_") || strings.HasPrefix(name, "ssh_pki_")
+	if known.library != "apple" && !alone && !r.importsC(known.library) {
 		return
 	}
 	arguments := make([]sourceArgument, 0, len(list))
@@ -1205,6 +1211,11 @@ func (r *swiftReader) security(name string, list []chainArgument, start int) cha
 				found = secKey(attributesOf(at(0)), start)
 			}
 			r.alters(one, found)
+		}
+		// A password in the keychain is nothing for this list.
+		if kind := elementOf(at(0), chainValue{sort: textValue, text: "kSecClass"}).last(); name == "SecItemCopyMatching" &&
+			(kind == "kSecClassKey" || kind == "kSecClassIdentity" || kind == "kSecClassCertificate") {
+			r.makes(attributesOf(at(0)), engine.KeyLoading, start)
 		}
 	}
 	return nothing

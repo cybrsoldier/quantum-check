@@ -235,6 +235,9 @@ Some calls name no method, because the library or a setting in another file deci
 | `Crypt::encryptString()` in Laravel | AES with 256 bits, in the mode CBC |
 | `cookies.encrypted` in Rails | AES with 256 bits, in the mode GCM |
 | `new TOTP()` of otpauth and `authenticator.verify()` of otplib in JavaScript, `pyotp.TOTP()` in Python, `new TimeBasedOneTimePasswordGenerator()` in Java and `totp.Validate()` in Go, for the codes of a second login step | HMAC with SHA-1 |
+| `RNCryptor.encrypt()` in Swift | AES with 256 bits in the mode CBC, HMAC with SHA-256, and SHA-1 for the key that it makes from the password |
+| `Fernet(key)` in Python and Ruby | AES with 128 bits in the mode CBC, and HMAC with SHA-256 |
+| `new SelfSignedCertificate()` of Netty in Java | A new RSA key with 2048 bits |
 
 A method that the call itself names is read. If your project sets another one in a settings file, trust your setting. Some apps for login codes know only SHA-1, so check yours before you change it. You can [mark the line](#mark-a-finding-you-have-checked) when you have checked it.
 
@@ -429,6 +432,18 @@ The newest versions of many libraries choose the post quantum key exchange by th
 The tool shows a setting only when the code has the value itself. A value may also stand in [a constant of the same file](#constants-and-later-steps). It can also come from [the call of a function of your own](#functions-of-your-own). It says nothing when the value comes from another file in another way, from the environment or from the result of a function, or when the code leaves the choice to the library. Code can also change a setting again later, so check the running system. For a server that anybody can reach, `quantum-check web` does that.
 
 If a program needs an old version on purpose, for example to test other servers, [mark the line](#mark-a-finding-you-have-checked).
+
+### Connections, keys and certificates without a method
+
+Many lines use cryptography and name no method. The report lists them too, so that your list is full. They do not count as at risk and do not change the exit code:
+
+| In the code | In the report |
+| --- | --- |
+| A connection with TLS that leaves the version to the library, such as `ssl.create_default_context()` in Python, `SslContextBuilder.forClient()` of Netty, `new SslStream()` in C# or `SSL_new()` in C | `TLS`, only in the list for a full inventory |
+| A key or a certificate that is read, such as `context.load_cert_chain()` in Python, `pool.AppendCertsFromPEM()` in Go or `SSL_CTX_use_PrivateKey_file()` in C | A line under `used, but the method is not clear from the code` |
+| A question to the keychain of Apple for a key, as in `SecItemCopyMatching()` | The method, when the question names it, as in `kSecAttrKeyTypeRSA`. A key with RSA or an elliptic curve is at risk |
+
+When a line reads a key, look at the key itself. A question for a password in the keychain is not listed.
 
 ## Settings of servers
 

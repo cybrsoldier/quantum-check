@@ -19,6 +19,10 @@ const (
 	javaOneTime     = "com.eatthepath.otp."
 )
 
+// javaSocketFactories are the packages of Apache HttpClient with the class
+// SSLConnectionSocketFactory.
+var javaSocketFactories = []string{"org.apache.http.conn.ssl.", "org.apache.hc.client5.http.ssl."}
+
 // addJavaLibraries adds the classes of well known libraries that are made with
 // new. The names are those of their own documentation, 23 December 2026.
 func addJavaLibraries(made map[string]sourceRule) {
@@ -69,6 +73,11 @@ func addJavaLibraries(made map[string]sourceRule) {
 	add("org.apache.http.conn.ssl.", "SSLContextBuilder", connectsTLS)
 	add("org.apache.http.ssl.", "SSLContextBuilder", connectsTLS)
 	add("org.apache.hc.core5.ssl.", "SSLContextBuilder", connectsTLS)
+	for _, place := range javaSocketFactories {
+		add(place, "SSLConnectionSocketFactory", connectsTLS)
+	}
+	add("io.netty.handler.ssl.util.", "SelfSignedCertificate", sourceRule{})
+	add("org.eclipse.jetty.util.ssl.", "SslContextFactory SslContextFactory.Client SslContextFactory.Server", connectsTLS)
 	// An address with rights to files of Azure, signed with the key of the account.
 	add("com.azure.storage.", "blob.sas.BlobServiceSasSignatureValues common.sas.AccountSasSignatureValues "+
 		"file.share.sas.ShareServiceSasSignatureValues queue.sas.QueueServiceSasSignatureValues", listed("HMAC-SHA-256", "mac"))
@@ -130,6 +139,24 @@ var javaStatic = func() map[string]sourceRule {
 	for _, place := range []string{"org.apache.http.ssl.", "org.apache.http.conn.ssl.", "org.apache.hc.core5.ssl."} {
 		add(place+"SSLContexts", "custom createDefault createSystemDefault", connectsTLS)
 	}
+	for _, place := range javaSocketFactories {
+		add(place+"SSLConnectionSocketFactory", "getSocketFactory getSystemSocketFactory", connectsTLS)
+	}
+	add("org.apache.hc.client5.http.ssl.SSLConnectionSocketFactoryBuilder", "create", connectsTLS)
+	add("org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder", "create", connectsTLS)
+	add("org.apache.hc.client5.http.ssl.DefaultClientTlsStrategy", "createDefault createSystemDefault getDefault getSystemDefault", connectsTLS)
+	add("javax.net.ssl.SSLContext", "getDefault", connectsTLS)
+	add("javax.net.ssl.SSLSocketFactory", "getDefault", connectsTLS)
+	add("javax.net.ssl.SSLServerSocketFactory", "getDefault", connectsTLS)
+	for _, netty := range []string{"io.netty.", "io.grpc.netty.shaded.io.netty."} { // gRPC has a copy of it inside.
+		add(netty+"handler.ssl.SslContextBuilder", "forClient forServer", connectsTLS)
+		add(netty+"handler.ssl.SslContext", "newClientContext newServerContext", connectsTLS)
+	}
+	for _, place := range []string{"io.grpc.netty.", "io.grpc.netty.shaded.io.grpc.netty."} {
+		add(place+"GrpcSslContexts", "forClient forServer", connectsTLS)
+	}
+	add("io.grpc.TlsChannelCredentials", "create newBuilder", connectsTLS)
+	add("io.grpc.TlsServerCredentials", "create newBuilder", connectsTLS)
 	add("org.apache.http.ssl.SSLContextBuilder", "create", connectsTLS)
 	add("org.apache.hc.core5.ssl.SSLContextBuilder", "create", connectsTLS)
 	add("at.favre.lib.crypto.bcrypt.BCrypt", "withDefaults with verifyer", derives("bcrypt"))
@@ -190,6 +217,17 @@ func (s *boundSource) javaLibraryObject(class string, call sourceCall) []sourceR
 			return macWith(hash)
 		}
 		return []sourceRule{listed("HMAC", "mac")}
+	case "io.netty.handler.ssl.util.SelfSignedCertificate": // It makes a key: new SelfSignedCertificate("name", "EC", 256)
+		rule := atRisk("RSA", "", "key_generation", jsKeyGeneration)
+		for _, one := range arguments {
+			if one.text == "EC" {
+				return []sourceRule{atRisk("ECC", "", "key_generation", jsKeyGeneration)}
+			}
+		}
+		if len(arguments) < 2 {
+			rule = rule.sizedAs(2048)
+		}
+		return []sourceRule{rule}
 	case springDigest, javaDigestUtils, javaDigestUtils + ".getDigest": // new DigestUtils("SHA-256")
 		name, plain := s.javaText(first)
 		if first.plain && first.dotted {

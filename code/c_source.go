@@ -31,12 +31,15 @@ var cHeaders = []struct{ header, library string }{
 	{"xmss.h", "xmss-reference"}, // The code beside RFC 8391.
 	{"bcrypt.h", "windows"}, {"ncrypt.h", "windows"}, {"wincrypt.h", "windows"}, {"windows.h", "windows"},
 	{"dpapi.h", "windows"}, {"wintrust.h", "windows"}, {"softpub.h", "windows"}, {"cryptuiapi.h", "windows"},
+	{"schannel.h", schannel}, {"schnlsp.h", schannel}, // The TLS of Windows. They bring wincrypt.h too.
 	{"commoncrypto/", "apple"},
 	{"gcrypt.h", "gcrypt"}, {"gnutls/", "gnutls"}, {"nettle/", "nettle"},
 	{"argon2.h", "argon2"}, {"blake3.h", "blake3"},
 	{"wolfssl/ssl.h", "wolfssl"},
 	{"qc3cci.h", "ibmi"},                               // The cryptographic services of IBM i.
 	{"sshkey.h", "openssh"}, {"authfile.h", "openssh"}, // The key functions of OpenSSH, in its own code.
+	{"libssh/", "libssh"}, {"libssh2.h", "libssh2"},
+	{"pkcs11-helper-1.0/", "pkcs11-helper"},
 }
 
 // nettleKeys says which headers of Nettle have the functions that start with a
@@ -93,6 +96,7 @@ func cLibrary(header string) string {
 //	gcipher  a cipher with its mode right after it, as in libgcrypt
 //	cipherkey  a cipher with the key and its size after it
 //	short    1 for the shorter hash, such as SHA-224 and not SHA-256
+//	package  what a connection of Windows uses, as in UNISP_NAME for TLS
 type cCall struct {
 	library string
 	rule    sourceRule
@@ -694,11 +698,17 @@ func (s *boundSource) collectC() {
 			callers = append(callers, named)
 			typed = false
 		case ')', ']':
-			callers = callers[:max(0, len(callers)-1)]
+			closed := cCaller{}
+			if len(callers) != 0 {
+				closed, callers = callers[len(callers)-1], callers[:len(callers)-1]
+			}
 			if len(hashed) != 0 {
 				hashed = hashed[:len(hashed)-1]
 			}
 			typed, words = token.kind == ')', 0
+			if closed.name == "STACK_OF" { // STACK_OF(X509) *name(...) declares name.
+				words = 1
+			}
 		case '*', '&', '.':
 		case stringToken:
 			typed = typed && last == "extern"
@@ -727,7 +737,7 @@ func (s *boundSource) collectC() {
 				typed, words = true, 0
 			case cWaits[word]:
 				typed = false
-			case known && called && !member && name == end:
+			case known && called && (!member || call.library == schannel) && name == end: // functions->InitializeSecurityContext(...)
 				switch {
 				case typed && words > 0:
 					s.hidden[word] = true // The file has its own function of this name.
@@ -736,6 +746,8 @@ func (s *boundSource) collectC() {
 						strings.HasPrefix(word, "EVP_") && (oldHash(word) != "" || hashed[len(hashed)-1] != "signing" && newerHash(word) != "")):
 					// HMAC(EVP_sha1(), ...) is one finding. In a choice of two
 					// hashes, each one is its own.
+				case previous.kind == '(' && last == "" && len(callers) != 0 && opensTLS[callers[len(callers)-1].name] && strings.HasSuffix(word, "_method"):
+					// SSL_CTX_new(TLS_client_method()) is one place too.
 				default:
 					s.calls = append(s.calls, sourceCall{start: token.start, arguments: s.peek().end, name: word})
 				}
@@ -810,7 +822,10 @@ func (s *boundSource) included(name, library string) bool {
 			return s.headers["nettle "+header] || s.fromHeaders("nettle "+header)
 		})
 	}
-	return s.headers[library] || strings.HasPrefix(name, "mbedtls_") || s.fromHeaders(library)
+	if library == "windows" && (s.headers[schannel] || s.fromHeaders(schannel)) {
+		return true
+	}
+	return s.headers[library] || strings.HasPrefix(name, "mbedtls_") || strings.HasPrefix(name, "pkcs11h_") || s.fromHeaders(library)
 }
 
 // cRules gives what a call shows, when the file includes its library.
@@ -822,7 +837,7 @@ func (s *boundSource) cRules(call sourceCall) []sourceRule {
 		return qtRules(value)
 	}
 	known := cCalls[call.name]
-	if !s.included(call.name, known.library) {
+	if !s.included(call.name, known.library) || known.library == schannel && !s.saysSchannel() {
 		return nil
 	}
 	rules := s.cShown(call, known)
@@ -1126,6 +1141,10 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 			return []sourceRule{chosen(purpose)}
 		}
 		return capiRules(text)
+	case "package":
+		if !windowsPackage(value) {
+			return nil
+		}
 	case "psa":
 		name := value.text
 		if !value.plain && value.inner == "" {

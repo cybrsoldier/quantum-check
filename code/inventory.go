@@ -108,6 +108,9 @@ var csharpCertificateKeys = map[string]sourceRule{
 	"GetDSAPrivateKey":   atRisk("DSA", "", "", "").loaded(),
 	"GetDSAPublicKey":    atRisk("DSA", "", "", "").loaded(),
 
+	"ImportFromPemFile": byKey(engine.KeyLoading), // Of an X509Certificate2Collection.
+	"ImportFromPem":     byKey(engine.KeyLoading), // This one is there for other keys too, see certificateKey.
+
 	"GetECDiffieHellmanPrivateKey": atRisk("ECC", "", "key_establishment", classicalAgreement),
 	"GetECDiffieHellmanPublicKey":  atRisk("ECC", "", "key_establishment", classicalAgreement),
 }
@@ -124,7 +127,25 @@ func (s *boundSource) certificateKey(call sourceCall) (sourceRule, bool) {
 		slices.ContainsFunc(s.resolve(call.name), func(path string) bool { return s.more.calls[path].source != "" }) {
 		return sourceRule{}, false
 	}
+	if call.name[end+1:] == "ImportFromPem" && !s.isCollection(call.name[:end]) {
+		return sourceRule{}, false
+	}
 	return rule, !s.isDeclaration(call)
+}
+
+// csharpCollections finds the names that hold several certificates, as in
+// X509Certificate2Collection all and var all = new X509Certificate2Collection().
+var csharpCollections = regexp.MustCompile(`X509Certificate2Collection\??\s{1,9}(\w{1,99})|(\w{1,99})\s{0,9}=\s{0,9}new\s{1,9}X509Certificate2Collection\b`)
+
+// isCollection says if a name holds several certificates.
+func (s *boundSource) isCollection(name string) bool {
+	if s.collections == nil {
+		s.collections = map[string]bool{}
+		for _, found := range csharpCollections.FindAllSubmatch(s.text, -1) {
+			s.collections[string(found[1])+string(found[2])] = true
+		}
+	}
+	return s.collections[strings.TrimPrefix(name, "this.")]
 }
 
 const pythonPrimitives = "cryptography.hazmat.primitives."

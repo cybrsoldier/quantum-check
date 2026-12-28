@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -187,6 +188,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 	compared := map[ast.Expr]bool{} // A size after case or beside == is only a name.
 	blocks := map[string]bool{}     // Names that got their last value from aes.NewCipher.
 	made := map[ast.Expr]sourceRule{}
+	certificates := slices.Contains(slices.Collect(maps.Values(imports)), "crypto/x509")
 	ast.Inspect(file, func(node ast.Node) bool {
 		if overflow || ctx.Err() != nil {
 			return false
@@ -235,6 +237,12 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		}
 		sel, ok := goCalled(call).(*ast.SelectorExpr)
 		if !ok {
+			return true
+		}
+		if sel.Sel.Name == "AppendCertsFromPEM" && len(call.Args) == 1 && certificates { // pool.AppendCertsFromPEM(pem)
+			if len(inventory) <= limit {
+				inventory = append(inventory, byKey(engine.KeyLoading).observation("go", fset.PositionFor(call.Pos(), false).Line))
+			}
 			return true
 		}
 		if name, is := sel.X.(*ast.SelectorExpr); is { // digest.Canonical.Digester()

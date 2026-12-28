@@ -27,7 +27,7 @@ Use it as a fast first look, not as proof that nothing is left.
 
 ## Measure it yourself
 
-[The accuracy folder](../accuracy) has 109 small files with 733 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
+[The accuracy folder](../accuracy) has 125 small files with 833 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
 
 ```sh
 go run ./accuracy -list

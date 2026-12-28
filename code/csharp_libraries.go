@@ -25,6 +25,10 @@ var csharpLibraries = []csharpClass{
 	{csharpCertificates, "X509SubjectKeyIdentifierExtension", "", byArgument},
 	{dotnet, "PbeParameters", "", byArgument},
 
+	{"System.Net.Security", "SslStream", "", connectsTLS},
+	{"System.Net.Quic", "QuicConnection", "ConnectAsync", connectsTLS},
+	{"System.Net.Quic", "QuicListener", "ListenAsync", connectsTLS},
+
 	{"Microsoft.AspNetCore.Cryptography.KeyDerivation", "KeyDerivation", "Pbkdf2", listed("PBKDF2", "key_derivation")},
 	{"BCrypt.Net", "BCrypt", "HashPassword EnhancedHashPassword Verify EnhancedVerify", listed("bcrypt", "key_derivation")},
 	{"Konscious.Security.Cryptography", "Argon2id", "", listed("Argon2id", "key_derivation")},

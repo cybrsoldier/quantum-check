@@ -20,8 +20,40 @@ func rustConnections(add func(path, members string, rule sourceRule, read string
 			add(crate+"crypto."+name, "", connectsTLS, "", 0)
 		}
 	}
-	add("native_tls.TlsConnector", "new builder", connectsTLS, "", 0)
-	add("native_tls.TlsAcceptor", "new builder", connectsTLS, "", 0)
+	for _, crate := range []string{"rustls.", "tokio_rustls.rustls."} {
+		for _, name := range []string{"ClientConnection", "ServerConnection", "client.ClientConnection", "server.ServerConnection"} {
+			add(crate+name, "new", connectsTLS, "", 0)
+		}
+	}
+	for _, crate := range []string{"native_tls.", "tokio_native_tls.native_tls."} {
+		add(crate+"TlsConnector", "new builder", connectsTLS, "", 0)
+		add(crate+"TlsAcceptor", "new builder", connectsTLS, "", 0)
+	}
+	for _, crate := range []string{"tokio_rustls.", "tokio_native_tls."} {
+		add(crate+"TlsConnector", "from", connectsTLS, "", 0)
+		add(crate+"TlsAcceptor", "from", connectsTLS, "", 0)
+	}
+	add("openssl.ssl.SslConnector", "builder", connectsTLS, "", 0)
+	add("openssl.ssl.SslAcceptor", "mozilla_intermediate mozilla_intermediate_v5 mozilla_modern mozilla_modern_v5", connectsTLS, "", 0)
+	add("openssl.ssl.SslContext", "builder", connectsTLS, "", 0)
+	add("openssl.ssl.SslContextBuilder", "new", connectsTLS, "", 0)
+	add("openssl.ssl.Ssl", "new", connectsTLS, "", 0)
+
+	const pem = "from_pem_file from_pem_slice from_pem_reader pem_file_iter pem_slice_iter pem_reader_iter"
+	for _, crate := range []string{"rustls_pki_types.", "rustls.pki_types.", "tokio_rustls.rustls.pki_types."} {
+		add(crate+"CertificateDer", pem, reads, "", 0)
+		add(crate+"CertificateRevocationListDer", pem, reads, "", 0)
+		add(crate+"PrivateKeyDer", pem, reads, "", 0)
+		add(crate+"PrivatePkcs8KeyDer", pem, reads, "", 0)
+		add(crate+"PrivatePkcs1KeyDer", pem, rustGivenRSA.loading(), "", 0)
+		add(crate+"PrivateSec1KeyDer", pem, rustSignature("ECC").loading(), "", 0)
+	}
+	for _, name := range strings.Fields("certs private_key pkcs8_private_keys crls csr read_one read_all") {
+		add("rustls_pemfile."+name, "", reads, "", 0)
+	}
+	add("rustls_pemfile.rsa_private_keys", "", rustGivenRSA.loading(), "", 0)
+	add("rustls_pemfile.ec_private_keys", "", rustSignature("ECC").loading(), "", 0)
+	add("rustls_native_certs.load_native_certs", "", reads, "", 0)
 	add("native_tls.Identity", "from_pkcs12 from_pkcs8", reads, "", 0)
 	add("native_tls.Certificate", "from_pem from_der stack_from_pem", reads, "", 0)
 	for _, module := range []string{"reqwest.", "reqwest.tls."} {
@@ -179,6 +211,8 @@ var rustInventory = func() []rustType {
 	// JSON Web Tokens. Without another name, HS256 is taken.
 	add("jsonwebtoken.Header", "default", listed("HMAC-SHA-256", "mac"), "", 0)
 	add("jsonwebtoken.Validation", "default", listed("HMAC-SHA-256", "mac"), "", 0)
+	add("jsonwebtoken.encode", "", byKey("signature"), "kept", 0) // encode(&header, &claims, &key)
+	add("jsonwebtoken.decode", "", byKey("signature"), "kept", 2) // decode::<Claims>(token, &key, &validation)
 	rustConnections(add)
 	for _, name := range []string{"EncodingKey", "DecodingKey"} {
 		add("jsonwebtoken."+name, "from_secret from_base64_secret", listed("HMAC", engine.KeyLoading), "", 0)

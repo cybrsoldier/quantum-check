@@ -74,12 +74,13 @@ var rubyCalls = func() map[string]rubyCall {
 	add("Lockbox", "new", listed("AES", "encryption").in("gcm").sizedAs(256), "")
 	add("Lockbox", "attribute_key", derives("HKDF"), "")
 	add("Aws.Sigv4.Signer", "new", listed("HMAC-SHA-256", "mac"), "")
-	add("Fernet", "generate verifier", listed("AES", "encryption").in("cbc").sizedAs(128), "")
+	add("Fernet", "generate verifier", listed("AES", "encryption").in("cbc").sizedAs(128), "") // It has an HMAC too, see known.
 	add("Digest.UUID", "uuid_v3", hashRule("MD5"), "")
 	add("Digest.UUID", "uuid_v5", hashRule("SHA-1"), "")
 	add("Net.SSH Net.SFTP Net.SCP", "start", listed("SSH", "key_establishment"), "")
 	add("Net.SCP", "upload! download!", listed("SSH", "key_establishment"), "")
 	add("OpenSSL.SSL.SSLServer", "new", connectsTLS, "")
+	add("OpenSSL.SSL.SSLSocket", "new open", connectsTLS, "store")
 	add("ActiveSupport.MessageVerifier", "new", listed("HMAC", "mac"), "")
 	add("ActiveSupport.KeyGenerator", "new", derives("PBKDF2"), "")
 
@@ -639,6 +640,9 @@ func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chain
 	case "lambda", "proc", "private", "public", "protected", "module_function", "private_class_method":
 	default:
 		if rule, known := rubyAlone[name]; known && (name == "has_secure_password" || len(list) != 0 && list[0].value.symbol) {
+			if turned, given := argumentAt(list, -1, "if"); given && turned.text == "false" {
+				break // It is turned off.
+			}
 			if method, given := argumentAt(list, -1, "algorithm"); given && name == "has_encrypted" {
 				rule = lockboxMethod(method, rule)
 			} else if given && name == "attr_encrypted" {
@@ -829,7 +833,7 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 			digest, _ := argumentAt(list, 4)
 			r.derives("PBKDF2", digest, start)
 		}
-	case "OpenSSL.X509.Store", "OpenSSL.SSL.SSLSocket":
+	case "OpenSSL.X509.Store":
 		return chainValue{sort: objectValue, class: "store", start: start}
 	case "ActiveSupport.MessageEncryptor":
 		if name == "new" {
@@ -958,6 +962,8 @@ func (r *rubyReader) known(path, name string, known rubyCall, list []chainArgume
 		if method, given := argumentAt(list, -1, "algorithm"); given {
 			rule = lockboxMethod(method, rule)
 		}
+	case "Fernet":
+		r.shows(path, start, listed("HMAC-SHA-256", "mac"))
 	}
 	r.shows(path, start, rule)
 	if known.class == "" {
@@ -1280,8 +1286,11 @@ func (r *rubyReader) objectCall(on chainValue, name string, list []chainArgument
 			r.add(start, byKey("unknown"))
 		}
 	case "store":
-		if name == "verify" {
+		switch name {
+		case "verify":
 			r.add(start, byKey("signature"))
+		case "set_default_paths", "add_file", "add_path":
+			r.add(start, byKey(engine.KeyLoading))
 		}
 	case "token":
 		return r.tokenObject(on, name, list, start)

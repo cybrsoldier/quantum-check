@@ -25,7 +25,7 @@ csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,55,step,
 csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,55,step,AES 128;CBC,missed,,
 csharp/ClinicDesk/src/ClinicDesk/Infrastructure/Security/RecordVault.cs,59,call,HKDF SHA-256,right,HKDF,all
 csharp/ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs,44,call,PBKDF2 SHA-1,right,PBKDF2,all
-csharp/ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs,45,step,PBKDF2 SHA-1,missed,,
+csharp/ClinicDesk/tests/ClinicDesk.Tests/PasswordServiceTests.cs,45,step,PBKDF2 SHA-1,right,PBKDF2,all
 csharp/Northbank/Security/FieldProtector.cs,33,call,AES 256;GCM,right,AES gcm,all
 csharp/Northbank/Security/FieldProtector.cs,34,step,AES 256;GCM,right,AES gcm,all
 csharp/Northbank/Security/FieldProtector.cs,48,call,AES 256;GCM,right,AES gcm,all

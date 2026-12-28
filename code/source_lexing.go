@@ -262,6 +262,9 @@ func literalWidth(work *parseWork, content []byte, start int, language string) i
 func stringEnd(work *parseWork, s []byte, start int, language string) int {
 	switch {
 	case language == "csharp" && s[start] == '"':
+		if dollars, _ := csharpPrefix(s, start); dollars != 0 {
+			return csharpTextEnd(work, s, start)
+		}
 		return csharpStringEnd(work, s, start)
 	case language == "rust":
 		return rustStringEnd(work, s, start)

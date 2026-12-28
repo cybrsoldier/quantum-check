@@ -109,6 +109,7 @@ func addPHPInventory(add func(library, names string, rule sourceRule, read strin
 	add("", "hash_hkdf", derives("HKDF"), "", 0)
 	add("", "password_hash password_needs_rehash", derives("bcrypt"), "password", 1)
 	add("", "openssl_x509_read openssl_x509_parse openssl_pkcs12_read", byKey(engine.KeyLoading), "", 0)
+	add("", "stream_socket_enable_crypto", connectsTLS, "stream", 2)
 	add("", "openssl_csr_new openssl_csr_sign", byKey("signature"), "", 0)
 	for names, rule := range sodiumListed {
 		for _, name := range strings.Fields(names) {
@@ -186,8 +187,8 @@ var phpArguments = map[string]string{
 	"openssl_digest": "digest_algo", "openssl_pbkdf2": "digest_algo", "openssl_sign": "algorithm", "openssl_verify": "algorithm",
 	"openssl_public_encrypt": "padding", "openssl_private_decrypt": "padding", "openssl_private_encrypt": "padding",
 	"openssl_public_decrypt": "padding", "openssl_encrypt": "cipher_algo", "openssl_decrypt": "cipher_algo",
-	"openssl_pkey_new": "options",
-	"password_hash":    "algo", "password_needs_rehash": "algo",
+	"openssl_pkey_new": "options", "stream_socket_enable_crypto": "crypto_method",
+	"password_hash": "algo", "password_needs_rehash": "algo",
 	"new " + phpLaravel + "encryption.encrypter": "cipher", phpLaravel + "support.facades.hash.driver": "driver",
 	phpTokens + "jwt.encode": "alg", phpTokens + "jwt.sign": "alg", "new " + phpTokens + "key": "algorithm",
 }
@@ -463,6 +464,10 @@ func (s *boundSource) phpArgumentRules(call sourceCall, known cCall, arguments [
 			return []sourceRule{{purpose: "signature", result: engine.Unknown, reason: jsArgumentComputed}}
 		}
 		return phpToken(text)
+	case "stream": // stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)
+		if on, _ := phpArgument(arguments, "enable", 1); strings.EqualFold(on.text, "false") || namesVersion(value) {
+			return nil // It ends TLS, or the settings for TLS show the version.
+		}
 	case "size":
 		rule.bits = cNumber(text)
 	case "mode":

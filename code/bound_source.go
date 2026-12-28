@@ -164,13 +164,15 @@ type boundSource struct {
 	opened     bool            // The mask has places in a text open, see callsInText.
 	inTexts    int             // How many texts are around the code that is read there.
 	mails      bool            // In Python, a library is imported that has starttls.
+	secures    bool            // In Python, ssl or pyOpenSSL is imported.
 	signal     bool            // In Java, something of libsignal is imported.
 	declared   map[string]bool // Names of csharpNamedAlone or javaOwnNames that the file has a method for.
 	modules    map[string]bool // In Rust, the modules that the file declares.
 
-	onlyMore     bool // In JavaScript, only the calls that its own reader leaves out.
-	certificates bool // In C#, the file uses the certificates of .NET.
-	protects     bool // In C#, the file sets the method of data protection.
+	onlyMore     bool            // In JavaScript, only the calls that its own reader leaves out.
+	certificates bool            // In C#, the file uses the certificates of .NET.
+	collections  map[string]bool // In C#, the names that hold several certificates. Nil until they are looked for.
+	protects     bool            // In C#, the file sets the method of data protection.
 
 	assigned []assignment // Names that get a value, and calls on names, for further.
 	typed    []typedName
@@ -241,6 +243,7 @@ func (s *boundSource) bind(name, path string) {
 	s.names[name] = append(s.names[name], path)
 	s.again = s.again || s.started
 	s.mails = s.mails || s.language == "python" && (strings.HasPrefix(path, "smtplib") || strings.HasPrefix(path, "imaplib"))
+	s.secures = s.secures || s.language == "python" && (path == "ssl" || strings.HasPrefix(path, "ssl.") || path == "OpenSSL" || strings.HasPrefix(path, "OpenSSL."))
 	s.signal = s.signal || signalLibrary(path)
 }
 

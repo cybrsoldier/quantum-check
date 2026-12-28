@@ -60,7 +60,7 @@ class A {
     SSLContext five = SSLContext.getDefault();
   }
 }
-`, []string{"5 key_loading unknown", "6 key_loading unknown", "7 TLS key_establishment unknown", "8 TLS unknown unknown"}},
+`, []string{"5 key_loading unknown", "6 key_loading unknown", "7 TLS key_establishment unknown", "8 TLS unknown unknown", "9 TLS key_establishment unknown"}},
 		"another key store": {"A.java", "import com.example.*;\nclass A { Object a = KeyStore.getInstance(kind), b = SSLContext.getInstance(kind); }\n", nil},
 		"a cipher in a variable in Rust": {"a.rs", `use openssl::symm::{encrypt, Cipher, Crypter, Mode};
 fn a() {
