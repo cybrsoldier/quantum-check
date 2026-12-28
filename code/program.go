@@ -73,7 +73,8 @@ func packed(name string) bool {
 func knownInput(name string) bool {
 	base := path.Base(name)
 	return sourceLanguage(name) != "" || materialKind(name) != "" || namedServerSettings(name) || strings.EqualFold(path.Ext(name), ".conf") ||
-		base == "package.json" || base == "package-lock.json" || strings.HasSuffix(base, ".lock") || strings.HasSuffix(base, ".xml") || strings.HasSuffix(base, ".toml")
+		base == "package.json" || base == "package-lock.json" || strings.HasSuffix(base, ".lock") || strings.HasSuffix(base, ".xml") || strings.HasSuffix(base, ".toml") ||
+		appManifest(base) != nil
 }
 
 // SizeLimit is the most bytes of a file with this name that a check reads.

@@ -16,7 +16,7 @@ import (
 // which is F# and also a shader.
 var unreadLanguages = map[string]string{
 	".swift": "Swift", ".scala": "Scala", ".groovy": "Groovy", ".clj": "Clojure", ".cljs": "Clojure",
-	".rb": "Ruby", ".pl": "Perl", ".pm": "Perl", ".lua": "Lua", ".dart": "Dart", ".ex": "Elixir", ".exs": "Elixir", ".erl": "Erlang",
+	".pl": "Perl", ".pm": "Perl", ".lua": "Lua", ".dart": "Dart", ".ex": "Elixir", ".exs": "Elixir", ".erl": "Erlang",
 	".vb": "Visual Basic", ".cshtml": "Razor", ".razor": "Razor", ".jsp": "JSP", ".hs": "Haskell", ".ml": "OCaml", ".jl": "Julia", ".r": "R",
 	".zig": "Zig", ".nim": "Nim", ".cbl": "COBOL", ".cob": "COBOL",
 	".sh": "Shell", ".bash": "Shell", ".zsh": "Shell", ".ps1": "PowerShell", ".psm1": "PowerShell",

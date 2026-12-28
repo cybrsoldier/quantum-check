@@ -70,6 +70,9 @@ func fileContext(name string) string {
 		if sourceLanguage(base) == "c" && (lower == "3rdparty" || lower == "thirdparty") {
 			return "vendored"
 		}
+		if extension == ".swift" && (folder == "Pods" || folder == "Carthage" || folder == ".build" || folder == "SourcePackages") {
+			return "vendored"
+		}
 		// Foundry keeps what a project uses in lib, as in lib/solady/src/utils.
 		if extension == ".sol" && lower == "lib" && i+3 < len(parts) && (parts[i+2] == "src" || parts[i+2] == "contracts") {
 			return "vendored"
@@ -108,6 +111,10 @@ func fileContext(name string) string {
 	case ".sol":
 		if strings.HasSuffix(stem, ".t") {
 			return "test" // As in Vault.t.sol, for Foundry.
+		}
+	case ".rb":
+		if strings.HasPrefix(lower, "test_") || strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, "_spec") {
+			return "test"
 		}
 	}
 	return ""
@@ -171,9 +178,14 @@ func sourceLanguage(name string) string {
 		return "php"
 	case ".sol":
 		return "solidity"
+	case ".rb", ".rake", ".ru":
+		return "ruby"
 	}
 	return ""
 }
+
+// chainLanguage says if a language has a reader of its own, see chainReader.
+func chainLanguage(language string) bool { return language == "ruby" || language == "swift" }
 
 // loneReturns says if a carriage return alone ends a line for the scanner of
 // this language. It does not in Go, in infrastructure files and in settings.
@@ -199,6 +211,8 @@ func commentSpans(ctx context.Context, content []byte, language string, lines []
 		return yamlComments(ctx, content)
 	case "kotlin":
 		kotlinTokens(&parseWork{ctx: ctx}, content, func(start, end int) { spans = append(spans, [2]int{start, end}) })
+	case "ruby":
+		_, spans = rubyTokens(&parseWork{ctx: ctx}, string(content))
 	case "go":
 		var source goscanner.Scanner
 		file := token.NewFileSet().AddFile("", -1, len(content))

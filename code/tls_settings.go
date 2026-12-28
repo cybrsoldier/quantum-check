@@ -266,6 +266,12 @@ func tlsSettings(ctx context.Context, content []byte, language string, known []e
 	if measured := sourceWork(ctx); measured != nil {
 		measured.searches += uint(len(masked))
 	}
+	r.settle()
+	return r.found
+}
+
+// settle looks at the settings that allow no TLS 1.3 when all are read.
+func (r *tlsReader) settle() {
 	for _, one := range r.only {
 		// Another line allows more. In new Handler { SslProtocols = x } the object has no name yet.
 		if r.added[[2]string{one.key, one.owner}] || one.owner == "" && r.added[[2]string{one.key, ""}] {
@@ -273,7 +279,6 @@ func tlsSettings(ctx context.Context, content []byte, language string, known []e
 			item.Kind, item.Result, item.Reason = engine.Inventory, engine.Unknown, allowedHere(item.ProtocolVersion)
 		}
 	}
-	return r.found
 }
 
 // read goes through the file and judges each setting.

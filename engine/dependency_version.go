@@ -9,7 +9,7 @@ const (
 	releaseVersion   = `[vV]?[0-9]{1,8}(?:\.[0-9]{1,8}){0,3}`
 	prerelease       = `(?:[-.]?(?i:alpha|beta|rc|dev|preview|release|snapshot|next|canary|pre|a|b|c)(?:[.-]?[0-9]{1,8}){0,3}|-[0-9]{1,8}(?:[.-][0-9]{1,8}){0,3})?`
 	wildcardVersion  = `[vV]?(?:[0-9]{1,8}\.){0,2}[xX*](?:\.[xX*]){0,2}`
-	comparison       = `(?:(?:<=?|>=?|={1,3}|!=|~=?|\^) *)?(?:` + releaseVersion + prerelease + `|` + wildcardVersion + `)`
+	comparison       = `(?:(?:<=?|>=?|={1,3}|!=|~[=>]?|\^) *)?(?:` + releaseVersion + prerelease + `|` + wildcardVersion + `)`
 	rangeSeparator   = `(?: +| *, *| *\|\| *| +- +)`
 )
 

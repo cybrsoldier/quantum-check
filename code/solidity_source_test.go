@@ -113,9 +113,9 @@ func TestPairingsHaveNoReplacement(t *testing.T) {
 }
 
 func TestLanguagesThatAreNotRead(t *testing.T) {
-	files := map[string]string{"a.swift": "import CryptoKit", "b/c.SWIFT": "", "d.scala": "", "e.rb": "", "notes.txt": "", "f.py": "a = 1\n", "g.sol": "", "h.fs": ""}
+	files := map[string]string{"a.dart": "import 'dart:io';", "b/c.DART": "", "d.scala": "", "e.pl": "", "notes.txt": "", "f.py": "a = 1\n", "g.sol": "", "h.fs": ""}
 	run := scanFiles(t, files, Defaults())
-	if got := run.Coverage.NotReadWords(); got != "2 Swift files, 1 Ruby file and 1 Scala file" {
+	if got := run.Coverage.NotReadWords(); got != "2 Dart files, 1 Perl file and 1 Scala file" {
 		t.Errorf("got %q", got)
 	}
 	if len(run.Coverage.Skipped) != 0 || run.Coverage.Checked != 2 || run.Coverage.Excluded != 6 {

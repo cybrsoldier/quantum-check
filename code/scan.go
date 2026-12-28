@@ -539,6 +539,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	if s.options.Programs && s.program(name, entry) {
 		return
 	}
+	appManifest := appManifest(entry.Name())
 	settings := namedSettings || strings.EqualFold(extension, ".conf") ||
 		siteDirectory && (extension == "" || domainSiteSettingsName(entry.Name()))
 	terraform, terraformInJSON := terraformInput(name)
@@ -583,6 +584,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		scan = s.contextParser(scanComposerLockContext)
 	case entry.Name() == "vcpkg.json":
 		scan = s.contextParser(scanVcpkgContext)
+	case appManifest != nil:
+		scan = s.contextParser(appManifest)
 	case entry.Name() == "go.mod":
 		scan = scanGoManifestContext(s.ctx, "go_mod")
 	case entry.Name() == "go.sum":
@@ -611,6 +614,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(withCFile(s.ctx, s.includes, name), "c")
 		case ".php":
 			scan = boundedSource(s.ctx, "php")
+		case ".rb", ".rake", ".ru":
+			scan = rubySource(s.ctx)
 		case ".sol":
 			scan = boundedSource(s.ctx, "solidity")
 		case ".go":
@@ -722,7 +727,9 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			s.run.Coverage.Excluded++
 			return
 		}
-		if language != "" && !infrastructure(language) && !overflow {
+		if chainLanguage(language) {
+			named = curves // Its reader knows the names in the file already.
+		} else if language != "" && !infrastructure(language) && !overflow {
 			observations, inventory, named, overflow = s.withNames(text, values, language, observations, inventory, curves, findingsLeft)
 		}
 		if sourceLanguage(name) == "kotlin" {
