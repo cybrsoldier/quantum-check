@@ -41,6 +41,7 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 	work := parseWork{ctx: ctx, p256: p256}
 	var items []engine.Observation
 	var recognized bool
+	var command lighttpdCommand
 	lineNumber := 0
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		if ctx.Err() != nil {
@@ -51,7 +52,10 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 			line = strings.TrimPrefix(line, settingsBOM)
 		}
 		for directive := range settingsDirectives(&work, line) {
-			finding, known := serverDirective(&work, directive)
+			finding, known := command.read(&work, directive)
+			if !known {
+				finding, known = serverDirective(&work, directive)
+			}
 			recognized = recognized || known
 			var guide string
 			if len(finding) != 0 {
@@ -155,9 +159,6 @@ func p256Setting(purpose string) serverFinding {
 
 func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) {
 	directive = strings.TrimSpace(directive)
-	if strings.Contains(directive, "=>") {
-		return lighttpdFindings(work, directive)
-	}
 	end := strings.IndexAny(directive, " \t\r=")
 	if end < 0 {
 		return nil, false
@@ -182,7 +183,7 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	case "ssl.cipher-list": // This one and the next two are of lighttpd.
 		return cipherFindings(openSSLRisks(work, value)), true
 	case "ssl.use-sslv2", "ssl.use-sslv3":
-		if !strings.EqualFold(firstQuoted(value), "enable") {
+		if !strings.EqualFold(lighttpdText(value), "enable") {
 			return nil, true
 		}
 		return protocolFindings(work, strings.TrimPrefix(key, "ssl.use-"), false), true
@@ -468,7 +469,7 @@ func groupFindings(work *parseWork, value string) []serverFinding {
 	for name := range settingValues(work, value) {
 		for part := range strings.SplitSeq(name, "/") { // OpenSSL 3.5 separates groups of one kind with a slash.
 			switch strings.ToLower(strings.Trim(part, "*?")) {
-			case "prime256v1", "secp256r1", "p-256":
+			case "prime256v1", "secp256r1", "p-256", "curvep256":
 				p256 = work.p256
 			}
 			for _, known := range []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"} {

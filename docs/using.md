@@ -382,10 +382,10 @@ The tool reads the TLS versions, ciphers and key exchange groups that these prog
 | --- | --- | --- |
 | nginx, Apache | `nginx.conf`, `httpd.conf`, `apache2.conf`, `ssl.conf` and other `.conf` files, and the files in `sites-available` and `sites-enabled` | For example `ssl_protocols`, `ssl_ciphers`, `ssl_ecdh_curve`, `SSLProtocol` and `SSLCipherSuite` |
 | HAProxy | `haproxy.cfg` | The `ssl-default-bind-…` and `ssl-default-server-…` settings, and those on a `bind` or `server` line |
-| Caddy | `Caddyfile`, `Caddyfile.…` and `….caddyfile` | `protocols`, `ciphers`, `curves` and `key_type` in a `tls` block, `key_type` at the top, and `tls_curves` |
+| Caddy | `Caddyfile`, `Caddyfile.…` and `….caddyfile` | `protocols`, `ciphers`, `curves` and `key_type` in a `tls` block or in a snippet for one, `key_type` at the top, and `tls_curves` |
 | lighttpd | `lighttpd.conf` and other `.conf` files | `ssl.openssl.ssl-conf-cmd`, and the older settings such as `ssl.cipher-list` |
 | Traefik | YAML and TOML files with any name | `minVersion`, `cipherSuites` and `curvePreferences` in `tls.options` and `serversTransports`, and the `keyType` of new certificates |
-| Envoy | YAML files with any name | What stands in `tls_params` |
+| Envoy | YAML files with any name | The oldest version, the ciphers and the curves in `tls_params` |
 | Postfix | `main.cf` and `master.cf` | The protocols, ciphers and curves of `smtpd`, `smtp`, `lmtp` and `tlsproxy` |
 | OpenSSH, OpenSSL | `sshd_config`, `openssl.cnf` | Key exchanges, host keys, ciphers and versions |
 

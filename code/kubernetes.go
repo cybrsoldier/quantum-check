@@ -45,8 +45,8 @@ func (s *scanner) yamlInput(name string, entry os.DirEntry) settingsParser {
 			}
 		}
 	}
-	if s.proxyInput(name, head, scanProxyYAML) {
-		return scanProxyYAML
+	if read := scanProxyYAML(name, s.options.P256); s.proxyInput(name, head, read) {
+		return read
 	}
 	return nil
 }
@@ -54,6 +54,10 @@ func (s *scanner) yamlInput(name string, entry os.DirEntry) settingsParser {
 // keysAbove is how many names above a setting are kept, which is enough for
 // tcp.serversTransports.main.tls.
 const keysAbove = 4
+
+// levelsAbove is in how many levels they are looked for, since lists in lists
+// have no name.
+const levelsAbove = 16
 
 // A yamlSetting is one value under a name that has a rule.
 type yamlSetting struct {
@@ -117,7 +121,7 @@ var (
 	elbAnnotations = wordSet("alb.ingress.kubernetes.io/ssl-policy service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy")
 	yamlMinimums   = wordSet("minProtocolVersion minTLSVersion tlsMinVersion minVersion")
 	yamlCiphers    = wordSet("cipherSuites tlsCipherSuites")
-	yamlOthers     = wordSet("keyType tls_minimum_protocol_version cipher_suites ecdh_curves algorithm size curvePreferences args command " + certAlgorithm + " " + certSize)
+	yamlOthers     = wordSet("keyType tls_minimum_protocol_version cipher_suites ecdh_curves tlsMinimumProtocolVersion ecdhCurves algorithm size curvePreferences args command " + certAlgorithm + " " + certSize)
 )
 
 func yamlWanted(key string) bool {
@@ -251,7 +255,7 @@ func (o *yamlObject) judge(work *parseWork, helm, certificate bool, setting yaml
 		if ciphers, found := strings.CutPrefix(text, "--tls-cipher-suites="); found {
 			return fromDirective(work, "ssl_ciphers", ciphers)
 		}
-	case setting.parent == "tls_params": // Of Envoy.
+	case setting.parent == "tls_params" || setting.parent == "tlsParams" || setting.key == "keyType": // Of Envoy, and of the chart of Traefik.
 		found, _ := proxyFindings(work, setting)
 		return found
 	}
@@ -614,7 +618,7 @@ func (r *yamlReader) save(text string, computed bool, line int) {
 	if at > 0 {
 		setting.parent, setting.block = r.levels[at-1].key, r.levels[at-1].block
 	}
-	for i := at - 1; i >= 0 && len(setting.above) < keysAbove; i-- {
+	for i := at - 1; i >= max(0, at-levelsAbove) && len(setting.above) < keysAbove; i-- {
 		if !r.levels[i].item {
 			setting.above = append(setting.above, r.levels[i].key)
 		}

@@ -623,11 +623,12 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			}
 			scan = s.contextParser(read)
 		case ".toml":
-			if s.probe == nil && !s.proxyInput(name, s.fileHead(name, entry), scanProxyTOML) {
+			read := scanProxyTOML(name, s.options.P256)
+			if s.probe == nil && !s.proxyInput(name, s.fileHead(name, entry), read) {
 				s.run.Coverage.Excluded++
 				return
 			}
-			scan = s.contextParser(scanProxyTOML)
+			scan = s.contextParser(read)
 		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock":
 			s.run.Skip(s.locator(name), "source or archive type is outside the selected parser scope")
 		default:
