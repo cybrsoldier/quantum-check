@@ -887,9 +887,8 @@ func (r *swiftReader) origins(name string) bool {
 				base = within(base, r.after(1).text)
 				r.at += 2
 			}
-			if next = false; r.quiet && len(r.collected.bases[name]) < mostAncestors {
-				r.collected.bases[name] = append(r.collected.bases[name], r.typeNamed(base))
-			}
+			next = false
+			r.comesFrom(name, r.typeNamed(base))
 		}
 	}
 	return true
@@ -1648,16 +1647,9 @@ func (r *swiftReader) places(name string, found func(key string) bool) {
 		if found(strings.TrimPrefix(within(class, name), ".")) {
 			return
 		}
-		if len(r.bases[class]) != 0 {
-			above, known := r.above[class]
-			if !known {
-				above = r.ancestors(class)
-				r.above[class] = above
-			}
-			for _, base := range above {
-				if found(within(base, name)) {
-					return
-				}
+		for _, base := range r.from(class) {
+			if found(within(base, name)) {
+				return
 			}
 		}
 		if class == "" {

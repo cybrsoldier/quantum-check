@@ -154,7 +154,7 @@ type keptValues struct {
 	outer   map[string]*chainVariable // What a property gets from outside of its class, by its whole name or by a dot and its name.
 	fixed   map[string]bool           // Properties that nothing else can set.
 	written map[string]bool           // Methods and functions that the file has itself.
-	bases   map[string][]string       // In Swift, what a type comes from.
+	bases   map[string][]string       // What a class or a type comes from. In Ruby each class has a place here.
 	mixed   map[variableName]chainValue
 	sets    []chainSet
 }
@@ -414,6 +414,26 @@ func (k keptValues) ancestors(class string) []string {
 	return all[1:]
 }
 
+// from are the types that a type comes from, as the time before found them.
+func (r *chainReader) from(class string) []string {
+	if len(r.bases[class]) == 0 {
+		return nil
+	}
+	above, known := r.above[class]
+	if !known {
+		above = r.ancestors(class)
+		r.above[class] = above
+	}
+	return above
+}
+
+// comesFrom keeps that a type comes from another one.
+func (r *chainReader) comesFrom(class, base string) {
+	if known := r.collected.bases[class]; r.quiet && base != class && len(known) < mostAncestors && !slices.Contains(known, base) {
+		r.collected.bases[class] = append(known, base)
+	}
+}
+
 // mostAncestors is how many types one can come from, as far as they are followed.
 const mostAncestors = 32
 
@@ -432,7 +452,10 @@ func (r *chainReader) fromHeirs() {
 	}
 	above := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		dot := strings.LastIndexByte(name, '.')
+		dot := strings.IndexAny(name, "#@") // A#name and A@name in Ruby, where a constant is not replaced.
+		if dot < 0 && r.language == "swift" {
+			dot = strings.LastIndexByte(name, '.')
+		}
 		if dot <= 0 || len(k.bases[name[:dot]]) == 0 || !r.work.more() {
 			continue
 		}
@@ -448,8 +471,11 @@ func (r *chainReader) fromHeirs() {
 		}
 		for _, one := range above[class] {
 			for _, known := range []*chainVariable{k.fields[one+name[dot:]], k.methods[one+name[dot:]]} {
-				if known != nil {
-					known.value = r.joined(known.value, value)
+				if known == nil {
+					continue
+				}
+				if known.value = r.joined(known.value, value); name[dot] == '@' { // It is the same variable of one object.
+					k.fields[name].value = r.joined(k.fields[name].value, known.value)
 				}
 			}
 		}

@@ -567,6 +567,17 @@ func (r *rubyReader) forEach() {
 	r.statements()
 }
 
+// classNamed gives the whole name of a class of the file, such as Outer.Inner for
+// Inner, as the class of a place sees it.
+func (r *rubyReader) classNamed(class, name string) string {
+	for ; class != ""; class = class[:max(0, strings.LastIndexByte(class, '.'))] {
+		if _, known := r.bases[within(class, name)]; known {
+			return within(class, name)
+		}
+	}
+	return name
+}
+
 func (r *rubyReader) classOf(token chainToken) {
 	outer, method, included := r.class, r.method, r.included
 	r.inside(token, func() {
@@ -587,8 +598,13 @@ func (r *rubyReader) classOf(token chainToken) {
 				r.defined[first] = true
 			}
 			r.class = strings.TrimPrefix(within(r.class, name), ".")
+			if _, known := r.collected.bases[r.class]; !known {
+				r.collected.bases[r.class] = nil
+			}
 			if r.accept("<") {
-				r.expression()
+				if base := r.expression(); base.sort == pathValue {
+					r.comesFrom(r.class, r.classNamed(outer, base.text))
+				}
 			}
 		}
 		r.method = ""
@@ -871,10 +887,18 @@ func (r *rubyReader) fieldOf(name string) string {
 
 // held finds what a name holds.
 func (r *rubyReader) held(name string) *chainVariable {
-	if rubyObject(name) {
-		return r.fieldAt(r.fieldOf(name))
+	if !rubyObject(name) {
+		return r.variable(name)
 	}
-	return r.variable(name)
+	known := r.fieldAt(r.fieldOf(name))
+	if known == nil && name[0] == '@' {
+		for _, base := range r.from(r.class) {
+			if known = r.fields[base+name]; known != nil {
+				break
+			}
+		}
+	}
+	return known
 }
 
 func (r *rubyReader) assign(name string, value chainValue) {
@@ -956,10 +980,18 @@ func (r *rubyReader) constantValue(path string) (chainValue, bool) {
 			return value, true
 		}
 		if class == "" {
-			return chainValue{}, false
+			break
 		}
 		class = class[:max(0, strings.LastIndexByte(class, '.'))]
 	}
+	for _, base := range r.from(r.class) {
+		if known := r.fields[within(base, path)]; known != nil {
+			value := known.value
+			value.variable = known
+			return value, true
+		}
+	}
+	return chainValue{}, false
 }
 
 // longName gives OpenSSL::SSL::SSLContext for TLS::SSLContext, after

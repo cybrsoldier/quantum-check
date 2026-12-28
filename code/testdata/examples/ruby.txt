@@ -374,7 +374,7 @@ JWT.encode(p, k, alg) #=> signature
 class A
   ALG = "RS256" #=> (RSA pkcs1v15 signature)
   def alg = "RS256"
-  def go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!
+  def go = JWT.encode(p, k, alg) #=> signature
   def go2 = JWT.encode(p, k, self.class::ALG) #=> signature
   def go3 = JWT.encode(p, k, ALG) #=> RSA pkcs1v15 signature!
 end
@@ -389,7 +389,7 @@ class A
   ALG = "RS256" #=> (RSA pkcs1v15 signature)
 end
 class B < A
-  def go = JWT.encode(p, k, ALG) #=> signature
+  def go = JWT.encode(p, k, ALG) #=> RSA pkcs1v15 signature!
 end
 
 === pkey new forms
@@ -1407,4 +1407,63 @@ require "openssl"
 module Mine
   KEYS = Other::Store
   def self.make = KEYS::RSA.new(2048)
+end
+
+=== methods and variables of a class and of what comes from it
+require "openssl"
+class Maker
+  def initialize = @bits = 1024
+  def size = 2048
+  def own = 3072
+  def one = OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+  def two = OpenSSL::PKey::RSA.new(size) #=> RSA key_generation!
+  def three = OpenSSL::PKey::RSA.new(own) #=> RSA 3072 key_generation!
+end
+class Strong < Maker
+  def stronger = @bits = 4096
+  def size = 4096
+  def four = OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+  def five = OpenSSL::PKey::RSA.new(size) #=> RSA 4096 key_generation!
+  def six = OpenSSL::PKey::RSA.new(own) #=> RSA 3072 key_generation!
+end
+class Usual
+  def initialize = @length = 2048
+end
+class Other < Usual
+  def make = OpenSSL::PKey::RSA.new(@length) #=> RSA 2048 key_generation!
+end
+
+=== methods of a module
+require "openssl"
+module Sized
+  BITS = 3072
+  def bits = 2048
+  def fixed = 2048
+  def make = OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+  def again = OpenSSL::PKey::RSA.new(fixed) #=> RSA 2048 key_generation!
+end
+module Before
+  def length = 4096
+end
+class Key
+  include Sized
+  prepend Before
+  def bits = 4096
+  def length = 1024
+  def one = OpenSSL::PKey::RSA.new(length) #=> RSA key_generation!
+  def two = OpenSSL::PKey::RSA.new(BITS) #=> RSA 3072 key_generation!
+  def three = OpenSSL::PKey::RSA.new(fixed) #=> RSA 2048 key_generation!
+end
+
+=== a list that changes in a block
+require "openssl"
+class Lists
+  def go(names)
+    sizes = [2048]
+    names.each { |name| sizes << name.size }
+    OpenSSL::PKey::RSA.new(sizes.first) #=> RSA key_loading!
+    @kinds = ["RS256"] #=> (RSA pkcs1v15 signature)
+    names.each { |name| @kinds.unshift(name) }
+    JWT.encode(names, @key, @kinds.first) #=> signature
+  end
 end

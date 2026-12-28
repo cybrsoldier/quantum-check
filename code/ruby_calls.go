@@ -486,12 +486,25 @@ func (r *rubyReader) keyFromPassword(list []chainArgument, start int) {
 	}
 }
 
+// methodOf finds a method of a class, or one of those that the class comes from.
+func (r *rubyReader) methodOf(class, name string) *chainVariable {
+	if known := r.methods[class+"#"+name]; known != nil {
+		return known
+	}
+	for _, base := range r.from(class) {
+		if known := r.methods[base+"#"+name]; known != nil {
+			return known
+		}
+	}
+	return nil
+}
+
 // ownCall is a call of a method without anything before it.
 func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chainValue {
 	if r.written[name] {
 		r.called++ // It can set a property.
 	}
-	if known := r.methods[r.class+"#"+name]; known != nil {
+	if known := r.methodOf(r.class, name); known != nil {
 		value := known.value
 		value.start = start
 		return value
@@ -507,8 +520,14 @@ func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chain
 		return chainValue{sort: nilValue, start: start}
 	case "attr_reader", "attr_accessor", "attr_writer":
 		r.accessors(name, list)
-	case "include", "extend":
+	case "include", "extend", "prepend":
 		for _, one := range list {
+			if one.value.sort == pathValue && r.class != "" && r.method == "" {
+				base := r.classNamed(r.class, one.value.text)
+				if r.comesFrom(r.class, base); name == "prepend" { // Its methods come before those of the class.
+					r.comesFrom(base, r.class)
+				}
+			}
 			if one.value.sort == pathValue && rubyIncluded[one.value.text] && !slices.Contains(r.included, one.value.text) {
 				r.included = append(r.included, one.value.text)
 			}
@@ -613,7 +632,7 @@ func (r *rubyReader) pair(one chainArgument, start int) {
 
 // classCall is a call on a class, such as OpenSSL::PKey::RSA.new(2048).
 func (r *rubyReader) classCall(path, name string, list []chainArgument, start int) chainValue {
-	if known := r.methods[path+"#"+name]; known != nil {
+	if known := r.methodOf(path, name); known != nil {
 		value := known.value
 		value.start = start
 		return value
