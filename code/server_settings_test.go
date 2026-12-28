@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -170,6 +171,22 @@ frontend web
 	want := []string{"proxy/haproxy.cfg:2 legacy TLS 1.0", "proxy/haproxy.cfg:3 3DES ", "proxy/haproxy.cfg:6 legacy TLS 1.0"}
 	if !reflect.DeepEqual(atRisk, want) {
 		t.Errorf("at risk: %q, want %q", atRisk, want)
+	}
+}
+
+func TestLongSettingsLineIsReadOnce(t *testing.T) {
+	const repeats = 2000
+	line := []byte("bind :443 ssl " + strings.Repeat("ssl-min-ver TLSv1.0 ciphers RC4-SHA ", repeats))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	found, overflow, _ := scanServerSettings(line, 10*repeats)
+	runtime.ReadMemStats(&after)
+	if len(found) != 2*repeats || overflow {
+		t.Fatalf("%d findings, overflow %t", len(found), overflow)
+	}
+	// A copy of the line for each finding would take about 290 MB.
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 50 {
+		t.Errorf("%d MB for a line of %d bytes", used, len(line))
 	}
 }
 

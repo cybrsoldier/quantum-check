@@ -50,6 +50,10 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 		for directive := range settingsDirectives(&work, line) {
 			finding, known := serverDirective(&work, directive)
 			recognized = recognized || known
+			var guide string
+			if len(finding) != 0 {
+				guide = settingsOf(directive) // Once, because a long line can have many findings.
+			}
 			for _, f := range finding {
 				if len(items) >= limit {
 					return items, true, recognized
@@ -64,7 +68,7 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 				}
 				items = append(items, engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Confidence: "CONFIRMED",
 					Purpose: purpose, Algorithm: f.algorithm, ProtocolVersion: f.version, Result: f.result, Line: lineNumber,
-					Reason: reason, Fix: settingsOf(directive), Parameter: f.parameter, Bits: f.bits})
+					Reason: reason, Fix: guide, Parameter: f.parameter, Bits: f.bits})
 			}
 		}
 	}
