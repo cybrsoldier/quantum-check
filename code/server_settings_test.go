@@ -66,6 +66,10 @@ func TestServerSettingsDirectiveInterpretation(t *testing.T) {
 		{"HAProxy strong ciphers", "bind :443 ssl ciphers ECDHE-RSA-AES128-GCM-SHA256:!RC4:!3DES", "", ""},
 		{"HAProxy comment and other words", "bind :443 ssl crt ssl-min-ver.pem # ssl-min-ver TLSv1.0", "", ""},
 		{"HAProxy word without a value", "bind :443 ssl ssl-min-ver", "", ""},
+		{"PostgreSQL oldest version", "ssl_min_protocol_version = 'TLSv1'", "legacy TLS", ""},
+		{"PostgreSQL oldest version without an equals sign", "SSL_min_protocol_version 'tlsv1.1' # was 'TLSv1.2'", "legacy TLS", ""},
+		{"PostgreSQL newer version", "ssl_min_protocol_version = 'TLSv1.2'", "", "TLS"},
+		{"PostgreSQL default in a comment", "#ssl_min_protocol_version = 'TLSv1'", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			items, overflow, _ := scanServerSettings([]byte("# fixture\n"+tc.body+"\n"), 50)
@@ -169,6 +173,29 @@ frontend web
 		}
 	}
 	want := []string{"proxy/haproxy.cfg:2 legacy TLS 1.0", "proxy/haproxy.cfg:3 3DES ", "proxy/haproxy.cfg:6 legacy TLS 1.0"}
+	if !reflect.DeepEqual(atRisk, want) {
+		t.Errorf("at risk: %q, want %q", atRisk, want)
+	}
+}
+
+func TestPostgreSQLSettingsOfAProject(t *testing.T) {
+	// The file that comes with PostgreSQL has long comments before its TLS settings.
+	config := strings.Repeat("# This file consists of lines of the form: name = value\n", 2000) +
+		"ssl = on\nssl_ciphers = 'HIGH:RC4-SHA'\nssl_min_protocol_version = 'TLSv1'\n"
+	options := Defaults()
+	options.ShowPaths = true
+	run := scanTree(t, map[string]string{
+		"db/postgresql.conf":  config,
+		"db/postgresql.txt":   config,
+		"new/postgresql.conf": strings.NewReplacer("'TLSv1'", "'TLSv1.2'", ":RC4-SHA", "").Replace(config),
+	}, options)
+	var atRisk []string
+	for _, item := range run.Observations {
+		if item.Result == engine.AtRisk {
+			atRisk = append(atRisk, fmt.Sprintf("%s:%d %s %s guide=%q", item.Locator, item.Line, item.Algorithm, item.ProtocolVersion, item.Fix))
+		}
+	}
+	want := []string{`db/postgresql.conf:2002 RC4  guide=""`, `db/postgresql.conf:2003 legacy TLS 1.0 guide=""`}
 	if !reflect.DeepEqual(atRisk, want) {
 		t.Errorf("at risk: %q, want %q", atRisk, want)
 	}

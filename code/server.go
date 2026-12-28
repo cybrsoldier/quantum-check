@@ -13,7 +13,7 @@ import (
 
 func namedServerSettings(name string) bool {
 	switch strings.ToLower(path.Base(name)) {
-	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg":
+	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg", "postgresql.conf":
 		return true
 	}
 	if !strings.EqualFold(path.Ext(name), ".conf") {
@@ -121,6 +121,12 @@ func settingsOf(directive string) string {
 	key := strings.ToLower(strings.TrimSpace(directive))
 	switch {
 	case strings.HasPrefix(key, "ssl_"):
+		// PostgreSQL, which has no guide yet, can have an equals sign after the
+		// name. NGINX has none.
+		name := key[:max(strings.IndexAny(key, " \t\r="), 0)]
+		if name == "ssl_min_protocol_version" || strings.HasPrefix(strings.TrimLeft(key[len(name):], " \t\r"), "=") {
+			return ""
+		}
 		return "nginx"
 	case strings.HasPrefix(key, "ssl-"): // HAProxy, which has no guide yet.
 		return ""
@@ -161,7 +167,7 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	switch key {
 	case "sslprotocol":
 		return protocolFindings(work, value, true), true
-	case "ssl_protocols", "minprotocol", "maxprotocol":
+	case "ssl_protocols", "minprotocol", "maxprotocol", "ssl_min_protocol_version":
 		return protocolFindings(work, value, false), true
 	case "ssl_ciphers", "sslciphersuite", "cipherstring", "ciphersuites", "ssl-default-bind-ciphers", "ssl-default-server-ciphers":
 		return cipherFindings(openSSLRisks(work, value)), true
