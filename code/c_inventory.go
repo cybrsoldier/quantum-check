@@ -105,6 +105,10 @@ func addCInventory(calls map[string]cCall) {
 		"PEM_read_X509 PEM_read_bio_X509 d2i_X509 d2i_X509_bio PEM_read_X509_REQ PEM_read_bio_X509_REQ PKCS12_parse", byKey(engine.KeyLoading), "", 0)
 	openssl("X509_sign X509_REQ_sign X509_CRL_sign X509_verify X509_REQ_verify", byKey("signature"), "", 0)
 	openssl("EVP_PKEY_encapsulate_init EVP_PKEY_decapsulate_init", byKey("key_establishment"), "", 0)
+	openssl("SSL_CTX_new SSL_CTX_new_ex", connectsTLS, "", 0)
+	add("wolfssl", "wolfSSL_CTX_new wolfSSL_CTX_new_ex", connectsTLS, "", 0)
+	add("mbedtls", "mbedtls_ssl_setup", connectsTLS, "", 0)
+	add("gnutls", "gnutls_init", connectsTLS, "", 0)
 
 	mbed := func(names string, rule sourceRule, read string, place int) { add("mbedtls", names, rule, read, place) }
 	mbed("mbedtls_sha256 mbedtls_sha256_ret", listed("SHA-256", "hash"), "short", 3)

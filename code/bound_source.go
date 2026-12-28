@@ -142,28 +142,30 @@ const notBound = "?."
 
 type boundSource struct {
 	sourceCursor
-	names     map[string][]string // What an imported name stands for, in a library we know.
-	wildcards []string            // Libraries we know that are imported as a whole.
-	hidden    map[string]bool     // Names above that the file also uses for something else.
-	parts     map[string]bool     // Names above from a line such as const { md } = forge.
-	constants map[string]javaConstant
-	callAt    int             // Where the call that is judged starts.
-	blockEnds []int           // By brace: where the block that holds the text after it ends.
-	wanted    map[string]bool // Last words of the calls to look at.
-	more      *languageRules  // From rule files.
-	calls     []sourceCall
-	started   bool // There was something before this import.
-	again     bool // So what came before has to be read once more.
-	read      uint
-	headers   map[string]bool // In C, the libraries that the file includes.
-	php       phpState
-	sol       solidityState
-	web3      bool            // The file imports the package web3.
-	opened    bool            // The mask has places in a text open, see callsInText.
-	mails     bool            // In Python, a library is imported that has starttls.
-	signal    bool            // In Java, something of libsignal is imported.
-	declared  map[string]bool // Names of csharpNamedAlone or javaOwnNames that the file has a method for.
-	modules   map[string]bool // In Rust, the modules that the file declares.
+	names      map[string][]string // What an imported name stands for, in a library we know.
+	wildcards  []string            // Libraries we know that are imported as a whole.
+	hidden     map[string]bool     // Names above that the file also uses for something else.
+	parts      map[string]bool     // Names above from a line such as const { md } = forge.
+	constants  map[string]javaConstant
+	callAt     int             // Where the call that is judged starts.
+	blockEnds  []int           // By brace: where the block that holds the text after it ends.
+	wanted     map[string]bool // Last words of the calls to look at.
+	more       *languageRules  // From rule files.
+	calls      []sourceCall
+	started    bool // There was something before this import.
+	again      bool // So what came before has to be read once more.
+	read       uint
+	headers    map[string]bool // In C, the libraries that the file includes.
+	ownHeaders []string        // In C, what else it includes.
+	brought    map[string]bool // The libraries that these bring. It is nil until it is asked for.
+	php        phpState
+	sol        solidityState
+	web3       bool            // The file imports the package web3.
+	opened     bool            // The mask has places in a text open, see callsInText.
+	mails      bool            // In Python, a library is imported that has starttls.
+	signal     bool            // In Java, something of libsignal is imported.
+	declared   map[string]bool // Names of csharpNamedAlone or javaOwnNames that the file has a method for.
+	modules    map[string]bool // In Rust, the modules that the file declares.
 
 	onlyMore     bool // In JavaScript, only the calls that its own reader leaves out.
 	certificates bool // In C#, the file uses the certificates of .NET.

@@ -31,6 +31,7 @@ var cHeaders = []struct{ header, library string }{
 	{"commoncrypto/", "apple"},
 	{"gcrypt.h", "gcrypt"}, {"gnutls/", "gnutls"},
 	{"argon2.h", "argon2"}, {"blake3.h", "blake3"},
+	{"wolfssl/ssl.h", "wolfssl"},
 	{"qc3cci.h", "ibmi"},                               // The cryptographic services of IBM i.
 	{"sshkey.h", "openssh"}, {"authfile.h", "openssh"}, // The key functions of OpenSSH, in its own code.
 }
@@ -45,6 +46,9 @@ func cLibrary(header string) string {
 			known.library == "ibmi" && strings.HasSuffix(header, "/qc3cci") {
 			return known.library
 		}
+	}
+	if qtHeader(header) {
+		return "qt"
 	}
 	return ""
 }
@@ -630,6 +634,8 @@ func (s *boundSource) collectC() {
 	var last string
 	var hashed []string // For each open bracket, how its call reads the hash in it.
 	opensHash := ""
+	var callers []cCaller // For each open bracket, the name before it.
+	var named cCaller
 	for {
 		token := s.next()
 		s.bracket(token)
@@ -647,8 +653,13 @@ func (s *boundSource) collectC() {
 			typed, words = true, 0
 		case '(', '[':
 			hashed, opensHash = append(hashed, opensHash), ""
+			if previous.kind != wordToken {
+				named = cCaller{}
+			}
+			callers = append(callers, named)
 			typed = false
 		case ')', ']':
+			callers = callers[:max(0, len(callers)-1)]
 			if len(hashed) != 0 {
 				hashed = hashed[:len(hashed)-1]
 			}
@@ -663,6 +674,18 @@ func (s *boundSource) collectC() {
 			word := s.word(token)
 			name, end, _ := s.dotted(token)
 			called := s.peek().kind == '('
+			around := named // As in QCryptographicHash hash{QCryptographicHash::Sha1}.
+			if previous.kind != '{' {
+				if around = (cCaller{}); len(callers) != 0 {
+					around = callers[len(callers)-1]
+				}
+			}
+			if call, found := s.qtValue(name, previous.kind, around); found {
+				s.calls = append(s.calls, call)
+			} else if called && (member || name != end) && qtTLS[end] {
+				s.calls = append(s.calls, sourceCall{start: token.start, name: qtCall + "tls"})
+			}
+			named = cCaller{token.start, name, last}
 			call, known := cCalls[word]
 			switch {
 			case cOpens[word]:
@@ -722,8 +745,13 @@ func (s *boundSource) cPreprocessor(token sourceToken) bool {
 		header, end = cIncluded(s.text, to)
 		if library := cLibrary(header); library != "" {
 			s.headers[library] = true
-		} else if header != "" && s.text[end-1] == '"' {
-			s.headers[ownHeader] = true
+		} else if header != "" {
+			if s.text[end-1] == '"' {
+				s.headers[ownHeader] = true
+			}
+			if len(s.ownHeaders) < cHeadersRead {
+				s.ownHeaders = append(s.ownHeaders, header)
+			}
 		}
 	case "define":
 		from, end = cWord(s.text, to)
@@ -744,11 +772,17 @@ const ownHeader = "own"
 // with mbedtls_ belong to no other library, so they need no header: the file
 // can be a part of another one that has it.
 func (s *boundSource) included(name, library string) bool {
-	return s.headers[library] || strings.HasPrefix(name, "mbedtls_")
+	return s.headers[library] || strings.HasPrefix(name, "mbedtls_") || s.fromHeaders(library)
 }
 
 // cRules gives what a call shows, when the file includes its library.
 func (s *boundSource) cRules(call sourceCall) []sourceRule {
+	if value, found := strings.CutPrefix(call.name, qtCall); found {
+		if !s.included(call.name, "qt") {
+			return nil
+		}
+		return qtRules(value)
+	}
 	known := cCalls[call.name]
 	if !s.included(call.name, known.library) {
 		return nil

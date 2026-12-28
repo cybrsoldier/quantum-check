@@ -117,9 +117,10 @@ type scanner struct {
 	project       *projectIndex    // What the files in other languages call.
 	unindexed     bool             // There was an error in that.
 	crates        *crateModules    // The names that Rust modules give to crates.
+	includes      *cIncludes       // The libraries that the headers of a C project include.
 	inside        []packedFiles    // The packed files that are open, the innermost last.
 	held          int64            // Bytes of packed files that are open in memory.
-	counted       map[string]int64 // Rust files read for their names, by the bytes counted, so no file counts twice.
+	counted       map[string]int64 // Files read for others, such as Rust modules, by the bytes counted, so no file counts twice.
 }
 
 // gradleKotlin is a build script that is a program in Kotlin.
@@ -245,6 +246,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
 	s.project = newProjectIndex()
 	s.crates, s.counted = newCrateModules(s.moduleFile), map[string]int64{}
+	s.includes = newCIncludes(s.moduleFile)
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
 	if options.OnlyFiles != nil {
@@ -606,7 +608,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		case ".rs":
 			scan = boundedSource(withRustFile(s.ctx, s.crates, name), "rust")
 		case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
-			scan = boundedSource(s.ctx, "c")
+			scan = boundedSource(withCFile(s.ctx, s.includes, name), "c")
 		case ".php":
 			scan = boundedSource(s.ctx, "php")
 		case ".sol":
@@ -652,7 +654,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	limit := min(s.options.MaxFileBytes, remaining)
 	before := s.readBytes
 	content, reason := s.readFile(name, limit, settings, siteDirectory)
-	if path.Ext(name) == ".rs" {
+	if readAhead(name) {
 		s.counted[name] = s.readBytes - before
 	}
 	if s.ctx.Err() != nil {
@@ -946,11 +948,14 @@ func readWhole(input io.Reader, size int64) ([]byte, error) {
 	return content.Bytes(), err
 }
 
+// readAhead says if a file can be read for another one, before its own turn.
+func readAhead(name string) bool { return path.Ext(name) == ".rs" || cHeaderFile(name) }
+
 // moduleFile reads a Rust module file that another file names, as in
-// use super::ring_like::signature;. It counts in the byte budget, and a large
-// file is left out.
+// use super::ring_like::signature;, or a header of C. It counts in the byte
+// budget, and a large file is left out.
 func (s *scanner) moduleFile(name string) ([]byte, bool) {
-	if path.Ext(name) != ".rs" || engine.SensitiveName(name) || s.ctx.Err() != nil || s.ignore.match(s.ctx, name).reason != "" {
+	if !readAhead(name) || engine.SensitiveName(name) || s.ctx.Err() != nil || s.ignore.match(s.ctx, name).reason != "" {
 		return nil, false // A file that the ignore file names is not read for this.
 	}
 	limit := min(s.options.MaxFileBytes, s.options.MaxTotalBytes-s.readBytes, moduleFileBytes)

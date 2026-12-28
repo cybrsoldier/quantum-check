@@ -158,6 +158,7 @@ type collectBlock struct {
 	indent int
 	class  int  // The class that this place is in, or 0.
 	direct bool // It is the body of that class.
+	clear  bool // Its names count after it too, as with namespace { } in C++.
 	names  []*fileValue
 }
 
@@ -354,6 +355,8 @@ func (v *valueReader) collect() {
 					head = classHead{}
 				}
 			} else if token.kind == '{' {
+				block.clear = v.language == "c" && len(words) != 0 && !assigned && !called &&
+					(previous.kind == wordToken && words[len(words)-1].text == "namespace" || previous.kind == stringToken && words[0].text == "extern")
 				reset()
 			}
 			if len(open) < scriptBrackets {
@@ -361,6 +364,9 @@ func (v *valueReader) collect() {
 			}
 		case ')', ']', '}':
 			if len(open) > 1 {
+				if last := &open[len(open)-1]; last.clear {
+					open[len(open)-2].names, last.names = append(open[len(open)-2].names, last.names...), nil
+				}
 				v.close(&open[len(open)-1], token.start)
 				open = open[:len(open)-1]
 			}
