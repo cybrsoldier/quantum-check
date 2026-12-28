@@ -4,6 +4,7 @@ package code
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -53,6 +54,17 @@ func TestServerSettingsDirectiveInterpretation(t *testing.T) {
 		{"ssh mac removal includes SHA1", "MACs -hmac-sha2-256,hmac-sha1", "", ""},
 		{"ssh invalid second operator", "MACs ^+hmac-sha1", "", ""},
 		{"initial semicolon comment", "; HostKeyAlgorithms ssh-rsa", "", ""},
+		{"HAProxy oldest version of all listeners", "ssl-default-bind-options no-tls-tickets ssl-min-ver TLSv1.0", "legacy TLS", ""},
+		{"HAProxy oldest version of all servers", "ssl-default-server-options ssl-min-ver SSLv3 no-tls-tickets", "legacy TLS", ""},
+		{"HAProxy oldest version of one listener", "bind :443 ssl crt /etc/haproxy/site.pem ssl-min-ver TLSv1.1 alpn h2,http/1.1", "legacy TLS", ""},
+		{"HAProxy oldest version of one server", `server app "${APP}:443" check ssl ssl-min-ver "TLSv1.0" ca-file ca.pem`, "legacy TLS", ""},
+		{"HAProxy newer version", "bind :443 ssl crt site.pem ssl-min-ver TLSv1.2", "", "TLS"},
+		{"HAProxy ciphers of all listeners", "ssl-default-bind-ciphers ECDHE-RSA-AES128-SHA:DES-CBC3-SHA", "3DES", ""},
+		{"HAProxy ciphers of all servers", "ssl-default-server-ciphers HIGH:RC4-SHA:!DES-CBC3-SHA", "RC4", ""},
+		{"HAProxy ciphers and version of one line", "default-server ssl ciphers RC4-SHA:HIGH ssl-min-ver TLSv1.0 weight 10", "RC4,legacy TLS", ""},
+		{"HAProxy strong ciphers", "bind :443 ssl ciphers ECDHE-RSA-AES128-GCM-SHA256:!RC4:!3DES", "", ""},
+		{"HAProxy comment and other words", "bind :443 ssl crt ssl-min-ver.pem # ssl-min-ver TLSv1.0", "", ""},
+		{"HAProxy word without a value", "bind :443 ssl ssl-min-ver", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			items, overflow, _ := scanServerSettings([]byte("# fixture\n"+tc.body+"\n"), 50)
@@ -131,6 +143,33 @@ func TestServerSettingsSelectionAndFixtureRedaction(t *testing.T) {
 	}
 	if strings.Contains(string(data), "synthetic-sensitive-value") || strings.Contains(string(data), "custom-settings.conf") {
 		t.Fatal("configuration output retained source data")
+	}
+}
+
+func TestHAProxySettingsOfAProject(t *testing.T) {
+	const config = `global
+    ssl-default-bind-options ssl-min-ver TLSv1.0
+    ssl-default-bind-ciphers ECDHE-RSA-AES128-SHA:DES-CBC3-SHA
+
+frontend web
+    bind :443 ssl crt /etc/haproxy/site.pem ssl-min-ver TLSv1.0
+`
+	options := Defaults()
+	options.ShowPaths = true
+	run := scanTree(t, map[string]string{
+		"proxy/haproxy.cfg": config,
+		"proxy/other.cfg":   config,
+		"new/haproxy.cfg":   strings.NewReplacer("TLSv1.0", "TLSv1.2", ":DES-CBC3-SHA", "").Replace(config),
+	}, options)
+	var atRisk []string
+	for _, item := range run.Observations {
+		if item.Result == engine.AtRisk {
+			atRisk = append(atRisk, fmt.Sprintf("%s:%d %s %s", item.Locator, item.Line, item.Algorithm, item.ProtocolVersion))
+		}
+	}
+	want := []string{"proxy/haproxy.cfg:2 legacy TLS 1.0", "proxy/haproxy.cfg:3 3DES ", "proxy/haproxy.cfg:6 legacy TLS 1.0"}
+	if !reflect.DeepEqual(atRisk, want) {
+		t.Errorf("at risk: %q, want %q", atRisk, want)
 	}
 }
 
