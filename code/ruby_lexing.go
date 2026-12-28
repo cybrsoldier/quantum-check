@@ -264,7 +264,7 @@ func (l *rubyLexer) read(inText bool) bool {
 			l.symbol()
 		case c == '?' && !l.value() && l.oneLetter():
 		case c == '%' && l.starts() && l.percent():
-		case c == '/' && !l.last().sign(".") && l.starts() && l.pattern():
+		case c == '/' && !l.last().sign(".") && l.starts() && (!l.value() || l.endsInLine()) && l.pattern():
 		case c == '<' && l.starts() && l.longText():
 		default:
 			if inText && c == '}' && braces == 0 {
@@ -680,6 +680,21 @@ func (l *rubyLexer) pattern() bool {
 		l.flags(true)
 	}
 	return true
+}
+
+// endsInLine says if there is one more / in the line. After a name that is not
+// known, as in size /2, a / starts a pattern only then. Else a / of a later
+// line would be its end, and the code between them would be lost.
+func (l *rubyLexer) endsInLine() bool {
+	for at := l.at + 1; ; at++ {
+		next := strings.IndexByte(l.text[at:l.end], '/')
+		if next < 0 || strings.IndexByte(l.text[at:at+next], '\n') >= 0 {
+			return false
+		}
+		if at += next; l.text[at-1] != '\\' {
+			return true
+		}
+	}
 }
 
 // longText reads <<~NAME, whose text starts on the next line and ends with a

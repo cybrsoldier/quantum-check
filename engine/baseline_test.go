@@ -72,6 +72,9 @@ func TestBaselineOfTests(t *testing.T) {
 		"it moved to a test":              {[]string{""}, []string{"test"}, nil, 0, 0},
 		"both stay":                       {[]string{"", "test"}, []string{"test", ""}, nil, 0, 0},
 		"only the test stays":             {[]string{"", "test"}, []string{"test"}, nil, 0, 1},
+		"a test comes before it":          {[]string{""}, []string{"test", ""}, nil, 0, 0},
+		"a test comes after it":           {[]string{""}, []string{"", "test"}, nil, 0, 0},
+		"two tests, one more product":     {[]string{"", "test"}, []string{"test", "", "test", ""}, nil, 1, 0},
 		"tests count, so nothing changed": {[]string{"test"}, []string{""}, []string{"test"}, 0, 0},
 	} {
 		var before []Observation

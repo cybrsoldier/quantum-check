@@ -2109,3 +2109,76 @@ petition.sign(by: 1, **options)
 key.sign("SHA1", data, **options) #=> signature, SHA-1 signature!
 @blob.signed_id(expires_in: 1.hour) #=> HMAC mac
 request.cookie_jar.signed[:a] = 1 #=> HMAC mac
+
+=== a method in one line that divides
+class Money
+  def cents(x) = x /100
+  def self.half(x, y: 1) = (x /2)
+  def third(x) =
+    x /3
+  def parts(size) = [size].each do |x|
+    x /4
+  end
+  def sign(data)
+    key = OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+    key.sign("SHA1", data) #=> RSA 1024 pkcs1v15 signature!, SHA-1 signature!
+  end
+  def ratio(a, b) = a / b
+end
+
+=== tabs and spaces in one method
+      def make(items)
+	size = 5
+	items.each do |i|
+	  size += i
+	end
+	half = size /2
+	key = OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+	half / 2
+      end
+
+=== a part for a debugger at the left edge
+class Z
+  def zz
+    size = 5
+if $DEBUG
+    puts size
+end
+    c = size /2
+    OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+    d = 4 / 5
+  end
+end
+
+=== a block in the line of a while
+def a
+  size = 5
+  while size > 3; [1].each do |x| size -= 1 end; end
+  c = size /2
+  OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+  d = 4 / 5
+end
+
+=== more ways to give a name a value
+sum, count = 0, 0
+mean = sum /count
+OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+mean / 2
+for size in opts
+  half = size /2
+end
+OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+work = ->(bits) { bits /8 }
+OpenSSL::PKey::RSA.new(3072) #=> RSA 3072 key_generation!
+work.call(4) / 2
+
+=== a pattern of several lines
+name.match(/a
+  OpenSSL::PKey::RSA.new(1024)
+/x)
+name =~ /a
+  OpenSSL::PKey::RSA.new(1024)
+/x
+name.split /[\/]"/
+OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+name.split /"/

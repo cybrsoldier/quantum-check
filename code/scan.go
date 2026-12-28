@@ -1023,13 +1023,57 @@ func (s *scanner) rustOwner(name string) ([]byte, bool) {
 // markRustTests marks what is in Rust files that only tests have. It comes at
 // the end, when it is known what each file uses.
 func (s *scanner) markRustTests() {
+	all := s.listed == nil && s.only == "" // Every file was read.
 	for _, found := range [][]engine.Observation{s.run.Observations, s.names, s.inventory} {
 		for i := range found {
-			if name, rust := s.rustFiles[found[i].Locator]; rust && found[i].Context == "" && s.crates.onlyInTests(name) {
-				found[i].Context = "test"
+			name, rust := s.rustFiles[found[i].Locator]
+			if !rust || found[i].Context != "" || !s.crates.onlyInTests(name) {
+				continue
 			}
+			if !all {
+				if !s.otherRustFiles() {
+					return
+				}
+				all = true
+				if !s.crates.onlyInTests(name) {
+					continue
+				}
+			}
+			if s.ctx.Err() != nil {
+				s.stop("scan deadline reached") // What is left counts.
+				return
+			}
+			found[i].Context = "test"
 		}
 	}
+}
+
+// otherRustFiles reads what the files that are not on the list say about
+// others. It says if that is known for all of them.
+func (s *scanner) otherRustFiles() bool {
+	if s.root == nil {
+		return false
+	}
+	entries := 0
+	err := fs.WalkDir(s.root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if entries++; err != nil || s.ctx.Err() != nil || entries > s.options.MaxEntries {
+			return cmp.Or(err, s.ctx.Err(), fs.ErrInvalid)
+		}
+		if entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "node_modules") {
+			return fs.SkipDir
+		}
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".rs") || engine.SensitiveName(name) || s.crates.modules[name] != nil {
+			return nil
+		}
+		content, gap := s.readFile(name, min(s.options.MaxFileBytes, s.options.MaxTotalBytes-s.readBytes), false, false)
+		if gap != "" {
+			return fs.ErrInvalid
+		}
+		s.crates.see(name, content, fileContext(name))
+		return nil
+	})
+	s.crates.tests, s.crates.users = map[string]bool{}, map[string]map[string][]string{} // Ask again.
+	return err == nil
 }
 
 // moduleFileBytes is the most of a module file that is read for its names.

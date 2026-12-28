@@ -41,6 +41,8 @@ func TestSensitiveName(t *testing.T) {
 func TestKeysOfRussianServers(t *testing.T) {
 	for name, want := range map[string]bool{
 		"deploy/id_rsa.example.ru": true, "certs/client-secret.example.ru": true, "secrets/config.ru": false, "secrets/admin.config.ru": false, "secrets/token.rb": false, "app/shop.ru": false,
+		"sites-enabled/client-secret.example.rs": true, "etc/nginx/sites-available/secret.example.cc": true, "nginx/conf.d/secret.py": true, "sites-enabled/shop.example.rs": false,
+		"src/secret.pb.cc": false, "src/secret.v1.rs": false, "app/secret.service.ts": false, "my-sites-enabled/secret.py": false,
 	} {
 		if SensitiveName(name) != want {
 			t.Errorf("%s: %t", name, !want)

@@ -231,14 +231,19 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 		}
 	}
 	fresh := make([]bool, len(r.Observations))
-	for i, item := range r.Observations {
-		from := left
-		if item.Kind == Named && named.has(item.MatchKey, aside(item)) {
-			from = named
-		}
-		fresh[i] = item.MatchKey == "" || !from.take(item.MatchKey, aside(item))
-		if !fresh[i] || item.LineKey != "" {
-			lines.has(item)
+	for _, tests := range []bool{false, true} { // The product first, so that a test never takes what is its own.
+		for i, item := range r.Observations {
+			if aside(item) != tests {
+				continue
+			}
+			from := left
+			if item.Kind == Named && named.has(item.MatchKey, tests) {
+				from = named
+			}
+			fresh[i] = item.MatchKey == "" || !from.take(item.MatchKey, tests)
+			if !fresh[i] || item.LineKey != "" {
+				lines.has(item)
+			}
 		}
 	}
 	still := map[string]string{} // The methods that such lines have without a value.

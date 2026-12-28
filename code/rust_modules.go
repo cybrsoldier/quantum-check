@@ -31,7 +31,9 @@ type crateModules struct {
 	listed    map[string][]string              // By folder: these names.
 	modules   map[string]*rustBrings           // By file: the files that it brings.
 	users     map[string]map[string][]string   // By folder: which files have a module without a test.
-	paths     map[string][]string              // By the end of a path: which files use such a file by its path.
+	exact     map[string][]string              // By file: which files use it by its path.
+	paths     map[string][]string              // By the end of a path: the same, when the whole path is not clear.
+	unclear   map[string][]string              // By folder of a crate: which files bring others that are not known.
 	testPaths map[string]bool                  // By file: if a test uses it by its path.
 	tests     map[string]bool                  // By file: if it is there only for tests.
 }
@@ -39,7 +41,7 @@ type crateModules struct {
 func newCrateModules(ctx context.Context, read, own func(string) ([]byte, bool), list func(string) []string) *crateModules {
 	return &crateModules{
 		read: read, names: map[string]map[string][]string{}, found: map[string]bool{},
-		ctx: ctx, own: own, list: list, listed: map[string][]string{}, modules: map[string]*rustBrings{}, users: map[string]map[string][]string{}, paths: map[string][]string{}, testPaths: map[string]bool{}, tests: map[string]bool{},
+		ctx: ctx, own: own, list: list, listed: map[string][]string{}, modules: map[string]*rustBrings{}, users: map[string]map[string][]string{}, exact: map[string][]string{}, paths: map[string][]string{}, unclear: map[string][]string{}, testPaths: map[string]bool{}, tests: map[string]bool{},
 	}
 }
 

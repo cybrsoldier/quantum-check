@@ -702,18 +702,20 @@ var (
 	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
 	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
 	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|kts?|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php|sol|rb|rake|gemspec|swift|vue|svelte)$|(?:^|[/.])config\.ru$|(?:^|/)(?:rake|cap|fast|vagrant|guard|thor|danger)file$`)
+	siteFolder   = regexp.MustCompile(`(?:^|/)(?:sites-enabled|sites-available|conf\.d)/[^/]*$`)
 )
 
 // SensitiveName says if a name suggests a secret. Source code that works with
 // secrets, such as SecretKey.java or credentials/store.go, is code like any
-// other. The ending .ru is code only in config.ru, as names of servers have it
-// too. The name of a folder can end with a slash.
+// other. Names of servers can end with .ru, .rs or .cc too, so .ru is code only
+// in config.ru, and no file with the settings of a site is code. The name of a
+// folder can end with a slash.
 func SensitiveName(path string) bool {
 	path = strings.ToLower(path)
 	if !slices.ContainsFunc(secretParts, func(part string) bool { return strings.Contains(path, part) }) {
 		return false // Most names, and quicker than the patterns.
 	}
-	return secretEnding.MatchString(path) || secretWord.MatchString(path) && !sourceEnding.MatchString(path)
+	return secretEnding.MatchString(path) || secretWord.MatchString(path) && (!sourceEnding.MatchString(path) || siteFolder.MatchString(path))
 }
 
 // MayHoldCode says if a folder with a sensitive name can have source code to

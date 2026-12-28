@@ -41,6 +41,34 @@ mod tests { //T
     fn two<'a>(x: &'a str) -> char { '}' } //T
 } //T
 fn b() { Md5::new(); }`,
+		"a block that a macro gets": `
+macro_rules! make {
+    ($name:ident, $t:ty, $body:block) => {
+        #[cfg(test)] //T
+        fn $name() -> $t $body //T
+
+        pub fn one() { md5::Md5::new(); }
+        #[cfg(test)] //T
+        mod tests $body //T
+        #[inline]
+        fn two() { md5::Md5::new(); }
+        #[cfg(test)] //T
+        impl<$t> A<$t> for $name where $t: B $body //T
+        $name!{ md5::Md5::new() }
+        #[cfg(test)] //T
+        fn $name $(<$t>)* (a: $t) -> [$t; 3] { //T
+            md5::Md5::new(); //T
+        } //T
+        fn three() { md5::Md5::new(); }
+        #[cfg(test)] //T
+        impl $t for $name { //T
+            a; //T
+        } //T
+        #[cfg(test)] //T
+        const $name: $t = $body; //T
+        fn four() { md5::Md5::new(); }
+    };
+}`,
 		"a closure and a block": `
 let make = |rng: &mut R, #[cfg(test)] seed: u8| {
     md5::Md5::new()
@@ -281,6 +309,24 @@ func TestRustFilesOfMorePrograms(t *testing.T) {
 		"a test with a path":                 {map[string]string{"src/lib.rs": "#[cfg(test)]\n#[path = \"keys.rs\"]\nmod tests;\n"}, "test"},
 		"a path before the mark":             {map[string]string{"src/lib.rs": "#[path = \"keys.rs\"]\n#[cfg(test)]\nmod tests;\n"}, "test"},
 		"a path in a comment":                {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys; // path = \"keys.rs\"\n"}, "test"},
+		"with include and parts of the name": {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/\", \"keys\", \".rs\"));\n"}, ""},
+		"with include and a name in parts":   {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/ke\", \"ys.rs\"));\n"}, ""},
+		"with include and a name not known":  {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/src/\", env!(\"WHICH\"), \".rs\"));\n"}, ""},
+		"with include of another file":       {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "include!(concat!(env!(\"OUT_DIR\"), \"/bindings.rs\"));\n"}, "test"},
+		"with include of no Rust file":       {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "include!(concat!(env!(\"OUT_DIR\"), \"/\", env!(\"WHICH\"), \".inc\"));\n"}, "test"},
+		"with include and a comment":         {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "include!(\n // the keys; for the \"server\"\n \"keys.rs\"\n);\n"}, ""},
+		"with include and spaces":            {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "include ! (\"keys.rs\");\n"}, ""},
+		"with include in a macro":            {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "macro_rules! part { ($f:literal) => { include!($f); } }\npart!(\"keys.rs\");\n"}, ""},
+		"with include by another name":       {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "use std::include as part;\npart!(\"keys.rs\");\n"}, ""},
+		"in a list for a macro":              {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "macro_rules! mods { ($($n:ident),*) => { $(mod $n;)* } }\nmods!(keys);\n"}, ""},
+		"a macro for tests":                  {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/other.rs": "macro_rules! mods { ($($n:ident),*) => { $(#[cfg(test)] mod $n;)* } }\nmods!(keys);\n"}, "test"},
+		"a macro of another project":         {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "other/src/lib.rs": "macro_rules! mods { ($($n:ident),*) => { $(mod $n;)* } }\nmods!(a);\n"}, "test"},
+		"a path that a macro gets":           {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "macro_rules! part { ($p:literal) => { #[path = $p] mod part; } }\npart!(\"keys.rs\");\n"}, ""},
+		"a path with a code for a letter":    {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "#[path = \"k\\x65ys.rs\"] mod b;\n"}, ""},
+		"a path after a comment":             {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "#[path = /* here */ r\"keys.rs\"] mod b;\n"}, ""},
+		"with other capitals":                {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "mod Keys;\n"}, ""},
+		"by a path with other capitals":      {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "#[path = \"Keys.rs\"] mod k;\n"}, ""},
+		"a whole folder":                     {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/main.rs": "automod::dir!(\"src\");\n"}, ""},
 	} {
 		tc.files["src/keys.rs"] = weak
 		found := false
@@ -292,6 +338,94 @@ func TestRustFilesOfMorePrograms(t *testing.T) {
 		if !found {
 			t.Errorf("%s: nothing was found", name)
 		}
+	}
+}
+
+// Files that the product has although a test names them too, and those of a
+// test although another project has a file with the same name.
+func TestRustFilesOfTheProduct(t *testing.T) {
+	const keys = "use rsa::RsaPrivateKey;\npub fn make() { let k = RsaPrivateKey::new(&mut rng, 1024); }\n"
+	const program = keys + "fn main() { make(); }\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		file  string
+		want  string
+	}{
+		"a program that a test also has": {map[string]string{"src/lib.rs": "#[cfg(test)]\n#[path = \"bin/keys.rs\"]\nmod keys;\n", "src/bin/keys.rs": program}, "src/bin/keys.rs", ""},
+		"a program without a main":       {map[string]string{"src/lib.rs": "#[cfg(test)]\n#[path = \"bin/keys.rs\"]\nmod keys;\n", "src/bin/keys.rs": "start!(make);\n" + keys}, "src/bin/keys.rs", ""},
+		"the build":                      {map[string]string{"src/lib.rs": "#[cfg(test)]\n#[path = \"../build.rs\"]\nmod build;\n", "build.rs": program}, "build.rs", ""},
+		"a program of Cargo.toml":        {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod server;\n", "src/server.rs": keys + "#[tokio::main]\nasync fn main() { make(); }\n"}, "src/server.rs", ""},
+		"a main in a test of the file":   {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod server;\n", "src/server.rs": keys + "#[cfg(test)]\nfn main() { make(); }\n"}, "src/server.rs", "test"},
+		"a module in the same file":      {map[string]string{"src/main.rs": "mod util { pub mod keys; }\n", "src/lib.rs": "pub mod util;\n", "src/util/mod.rs": "#[cfg(test)]\nmod keys;\n", "src/util/keys.rs": keys}, "src/util/keys.rs", ""},
+		"its folder":                     {map[string]string{"src/main.rs": "mod util { pub mod keys; }\n", "src/lib.rs": "pub mod util;\n", "src/util/mod.rs": "#[cfg(test)]\nmod keys;\n", "src/util/keys/mod.rs": keys}, "src/util/keys/mod.rs", ""},
+		"a path in such a module":        {map[string]string{"src/main.rs": "mod util { #[path = \"keys.rs\"] pub mod k; }\n", "src/lib.rs": "pub mod util;\n", "src/util/mod.rs": "#[cfg(test)]\nmod keys;\n", "src/util/keys.rs": keys, "src/keys.rs": "\n"}, "src/util/keys.rs", ""},
+		"the same name elsewhere":        {map[string]string{"a/src/lib.rs": "#[cfg(test)]\nmod vectors;\n", "a/src/vectors.rs": keys, "b/src/lib.rs": "include!(\"vectors.rs\");\n", "b/src/vectors.rs": "const A: u8 = 1;\n"}, "a/src/vectors.rs", "test"},
+	} {
+		found := false
+		for _, item := range scanFiles(t, tc.files, Defaults()).Observations {
+			if item.Locator != engine.Locator(tc.file, false) {
+				continue
+			}
+			if found = true; item.Context != tc.want {
+				t.Errorf("%s: the context is %q", name, item.Context)
+			}
+		}
+		if !found {
+			t.Errorf("%s: nothing was found", name)
+		}
+	}
+}
+
+// A check of a few files says the same about them as one of the whole folder.
+func TestRustTestsOfListedFiles(t *testing.T) {
+	const weak = "fn a() { let a = md5::Md5::new(); }\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"only a test":     {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n"}, "test"},
+		"by its path":     {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/bin/server.rs": "#[path = \"../keys.rs\"]\nmod keys;\n"}, ""},
+		"from other code": {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "app/deep/er/a.rs": "include!(\"../../../src/keys.rs\");\n"}, ""},
+		"from a test":     {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "tests/a.rs": "include!(\"../src/keys.rs\");\n"}, "test"},
+		"in a large file": {map[string]string{"src/lib.rs": "#[cfg(test)]\nmod keys;\n", "src/bin/server.rs": strings.Repeat("// A long comment.\n", 70000) + "#[path = \"../keys.rs\"]\nmod keys;\n"}, ""},
+	} {
+		tc.files["src/keys.rs"] = weak
+		for _, listed := range []bool{false, true} {
+			options := Defaults()
+			if listed {
+				options.OnlyFiles = []string{"src/keys.rs"}
+			}
+			run := scanFiles(t, tc.files, options)
+			if len(run.Observations) != 1 || run.Observations[0].Context != tc.want || len(run.Coverage.Skipped) != 0 {
+				t.Errorf("%s, listed %t: %+v %v", name, listed, run.Observations, run.Coverage.Skipped)
+			}
+		}
+	}
+}
+
+// Files that name each other very often take no long time.
+func TestManyUsersOfRustFiles(t *testing.T) {
+	modules := map[string]*rustBrings{}
+	files, found := map[string][]string{}, newCrateModules(context.Background(), nil, func(string) ([]byte, bool) { return nil, false }, nil)
+	for i := range 3000 {
+		folder := fmt.Sprintf("a%d", i)
+		files[folder] = []string{"k.rs", "mod.rs", "z.rs"}
+		modules[folder+"/mod.rs"] = rustModulesIn(context.Background(), []byte("#[cfg(test)]\nmod k;\n#[cfg(test)]\nmod z;\n"))
+		modules[folder+"/z.rs"] = rustModulesIn(context.Background(), []byte(strings.Repeat("path=\"no/k.rs\" ", 100)+"mod zz;"))
+		modules[folder+"/k.rs"] = &rustBrings{}
+	}
+	found.list = func(folder string) []string { return files[folder] }
+	for name, its := range modules {
+		found.keep(name, its)
+	}
+	start := time.Now()
+	for i := range 3000 {
+		if !found.onlyInTests(fmt.Sprintf("a%d/k.rs", i)) {
+			t.Fatalf("%d is not a test", i)
+		}
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("it took %s", took)
 	}
 }
 
@@ -349,7 +483,7 @@ func TestRustNamesInTestsAndProduct(t *testing.T) {
 // The work grows with the size of the file, also when nothing has an end.
 func TestRustTestsOfHostileFiles(t *testing.T) {
 	const size = 1 << 20
-	for _, part := range []string{"#[", "#[test]", "#[cfg(test)]{", "#![", "#[cfg(all(", "#[cfg(test)]fn a(){}", "#", "#[test]\n}", "#[cfg(test)]a,\n", "#[test]pub(", "#[test]default ", "#[test]$(", "#[test]$a ", "#[cfg(test)]const A<", "mod a;", "#[test]$(#)$(#[a])*", "#[[]\nmod a;", "]mod a;", ")mod a;", "include!(", "#[cfg(test)]mod a;", "#[test]|"} {
+	for _, part := range []string{"#[", "#[test]", "#[cfg(test)]{", "#![", "#[cfg(all(", "#[cfg(test)]fn a(){}", "#", "#[test]\n}", "#[cfg(test)]a,\n", "#[test]pub(", "#[test]default ", "#[test]$(", "#[test]$a ", "#[cfg(test)]const A<", "mod a;", "#[test]$(#)$(#[a])*", "#[[]\nmod a;", "]mod a;", ")mod a;", "include!(", "#[cfg(test)]mod a;", "#[test]|", "include!(a", "include!(concat!(", "path=", "path=\"a.rs\" ", "mod a{", "mod a{mod b;", "mod $a;", "#[test]fn a()$b ", "#[test]fn a()$(", "path=/*", "fn main("} {
 		rustTests(context.Background(), []byte(strings.Repeat(part, size/len(part))))
 		rustModulesIn(context.Background(), []byte(strings.Repeat(part, size/len(part))))
 	}

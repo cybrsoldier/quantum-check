@@ -244,6 +244,15 @@ func rustItemEnd(code []byte, i int) int {
 	angles := 0
 	for open := 0; i < len(code); i++ {
 		switch code[i] {
+		case '$':
+			if open != 0 || kind != rustBlock && kind != rustPart {
+				break
+			}
+			end, last := macroBlockEnd(code, i)
+			if end < 0 || last {
+				return end
+			}
+			i = end - 1
 		case '(', '[', '{':
 			open++
 		case ')', ']', '}':
@@ -313,6 +322,45 @@ func macroPartEnd(code []byte, i int) (end int, attributes bool) {
 	return i, false
 }
 
+// macroBlockEnd is where a part of a macro ends that comes later in an item.
+// It can be the block of the item, as $body is in fn a() $body. Then it is the
+// last thing, and what follows starts like something new.
+func macroBlockEnd(code []byte, i int) (end int, last bool) {
+	before := i
+	for before > 0 && blank(code[before-1]) {
+		before--
+	}
+	from := before
+	for from > 0 && sourceWord(code[from-1]) {
+		from--
+	}
+	end, _ = macroPartEnd(code, i)
+	next := max(end, 0)
+	for next < len(code) && blank(code[next]) {
+		next++
+	}
+	if next == len(code) || code[next] != '#' && code[next] != '$' && !sourceWord(code[next]) {
+		return end, false
+	}
+	to := next
+	for to < len(code) && sourceWord(code[to]) {
+		to++
+	}
+	switch string(code[next:to]) {
+	case "for", "where", "as", "in", "if":
+		return end, false
+	}
+	switch string(code[from:before]) {
+	case "fn", "mod", "impl", "trait", "struct", "enum", "for", "where", "dyn", "as":
+		return end, false // It is a name or a type.
+	case "":
+		if before > 0 && (strings.IndexByte(":<,+&=", code[before-1]) >= 0 || before > 1 && string(code[before-2:before]) == "->") {
+			return end, false
+		}
+	}
+	return end, true
+}
+
 type rustKind int
 
 const (
@@ -340,73 +388,352 @@ func rustItemKind(code []byte) rustKind {
 	return rustStatement
 }
 
-// rustBrings are the ways in which a Rust file brings other files.
+// rustBrings are the ways in which a Rust file brings other files. Names that
+// the product has are in small letters, as some disks do not tell them apart.
 type rustBrings struct {
 	product   map[string]bool // Modules such as mod keys; that the product can have.
 	tests     map[string]bool // Those that only a test has.
-	paths     []string        // The files that the product can have by their name, as in include!("keys.rs").
+	paths     []rustPath      // The files that the product can have by their name, as in include!("keys.rs").
 	testPaths []string        // Those that only a test has.
+	unclear   bool            // The product has more files, and their names are not known.
+	program   bool            // It has a main, so nobody else has to bring it.
+}
+
+// A rustPath is the name of a file as another one has it.
+type rustPath struct {
+	name string
+	ends bool // Only the end of the path is known.
+}
+
+// A rustSign is a word of Rust with what has to follow it. A search for the
+// word alone is much quicker than one for a pattern.
+type rustSign struct {
+	word string
+	rest *regexp.Regexp
 }
 
 var (
-	moduleOfFile = regexp.MustCompile(`\bmod\s+(?:r#)?([\pL_][\pL\pN_]*)\s*;`)
-	// path = "keys.rs" can also be in cfg_attr, and the text for include! in concat!.
-	fileOfModule = regexp.MustCompile(`(?:\bpath\s*=\s*|\binclude!\s*[({\[][^;]{0,200}?)r?#*"([^"\n]*\.rs)"`)
+	moduleOfFile   = rustSign{"mod", regexp.MustCompile(`^mod\s+(?:r#)?([\pL_][\pL\pN_]*)\s*;`)}
+	moduleWithCode = rustSign{"mod", regexp.MustCompile(`^mod\s+(?:r#)?([\pL_][\pL\pN_]*)\s*\{`)}
+	pathOfFile     = rustSign{"path", regexp.MustCompile(`^path\s*=`)} // Also in cfg_attr.
+	includedFile   = rustSign{"include", regexp.MustCompile(`^include\s*!\s*[({\[]`)}
+	mainOfFile     = rustSign{"fn", regexp.MustCompile(`^fn\s+main\s*[(<]`)}
+	// Modules that a macro names, and include! with another name.
+	unclearFiles = []rustSign{{"mod", regexp.MustCompile(`^mod\s+\$`)}, {"include", regexp.MustCompile(`^include\s+as\b`)}, {"automod", regexp.MustCompile(`^automod\s*::`)}}
+)
+
+// in gives where the sign is, and where the name in it is.
+func (s rustSign) in(code []byte) (found [][]int) {
+	for at := 0; ; at += len(s.word) {
+		next := bytes.Index(code[at:], []byte(s.word))
+		if next < 0 {
+			return found
+		}
+		if at += next; at > 0 && sourceWord(code[at-1]) {
+			continue
+		}
+		if match := s.rest.FindSubmatchIndex(code[at:]); match != nil {
+			for i := range match {
+				match[i] += at
+			}
+			found = append(found, match)
+		}
+	}
+}
+
+const (
+	rustNameBytes = 2000 // The most of include!( ) that is read for a name.
+	rustDeep      = 40   // The most modules in modules of one file whose names are followed.
 )
 
 // rustModulesIn reads them. What is not clear is something that the product has.
 func rustModulesIn(ctx context.Context, content []byte) *rustBrings {
 	found := &rustBrings{product: map[string]bool{}, tests: map[string]bool{}}
-	if !bytes.Contains(content, []byte("mod")) && !bytes.Contains(content, []byte("include!")) {
+	if !slices.ContainsFunc([]string{"mod", "include", "main"}, func(word string) bool { return bytes.Contains(content, []byte(word)) }) {
 		return found
 	}
 	code, parts := rustTestParts(ctx, content)
-	inTest := func(at int) bool { // The places come in their order.
-		for len(parts) != 0 && parts[0][1] <= at {
-			parts = parts[1:]
-		}
-		return len(parts) != 0 && parts[0][0] <= at
+	if len(code) != len(content) {
+		found.unclear = true // Time ran out.
+		return found
 	}
-	all := parts
-	var marks [][2]int // The attributes of the modules that only a test has.
-	depth, seen := 0, 0
-	for _, match := range moduleOfFile.FindAllSubmatchIndex(code, -1) {
-		from := attributesBefore(code, seen, match[0])
-		for ; seen < match[0]; seen++ {
-			switch code[seen] {
-			case '(', '[', '{':
-				depth++
-			case ')', ']', '}':
-				depth--
-			}
+	inTest := func(at int) bool {
+		i := sort.Search(len(parts), func(i int) bool { return parts[i][1] > at })
+		return i < len(parts) && parts[i][0] <= at
+	}
+	inProduct := func(sign rustSign) bool {
+		return slices.ContainsFunc(sign.in(code), func(match []int) bool { return !inTest(match[0]) })
+	}
+	found.program, found.unclear = inProduct(mainOfFile), slices.ContainsFunc(unclearFiles, inProduct)
+	opens := moduleWithCode.in(code)
+	places := rustPlaces{code: code, opens: opens}
+	type namedFile struct {
+		at   int
+		file rustPath
+		what rustNameKind
+	}
+	var files []namedFile
+	names := append(pathOfFile.in(code), includedFile.in(code)...)
+	slices.SortFunc(names, func(a, b []int) int { return a[0] - b[0] })
+	for _, match := range names {
+		file, what := rustFileName(content, code, match[0], match[1])
+		if what != rustNoName {
+			files = append(files, namedFile{match[0], file, what})
 		}
+	}
+	var marks [][2]int // The attributes of the modules that only a test has.
+	seen := 0
+	for _, match := range moduleOfFile.in(code) {
+		from := attributesBefore(code, seen, match[0])
+		seen = match[0]
+		depth, around, known := places.at(match[0])
 		name := string(code[match[2]:match[3]])
 		if !inTest(match[0]) {
-			found.product[name] = true
+			found.product[strings.ToLower(name)] = true
+			if !known {
+				found.unclear = true
+			} else if around != "" { // As in mod util { mod keys; }, which is util/keys.rs.
+				found.paths = append(found.paths, rustPath{name: around + "/" + name + ".rs"}, rustPath{name: around + "/" + name + "/mod.rs"})
+			}
 			continue
 		}
 		marks = append(marks, [2]int{from, match[0]})
 		if depth > 0 {
 			continue // Its file is in the folder of the module around it.
 		}
-		if files := fileOfModule.FindAllSubmatch(content[from:match[0]], -1); len(files) != 0 {
-			for _, file := range files {
-				found.testPaths = append(found.testPaths, string(file[1]))
+		its := files[sort.Search(len(files), func(i int) bool { return files[i].at >= from }):]
+		if len(its) != 0 && its[0].at < match[0] {
+			for ; len(its) != 0 && its[0].at < match[0]; its = its[1:] {
+				if its[0].what == rustClearName {
+					found.testPaths = append(found.testPaths, its[0].file.name)
+				}
 			}
 		} else if !bytes.Contains(content[from:match[0]], []byte("path")) {
 			found.tests[name] = true
 		}
 	}
-	parts = all
-	for _, match := range fileOfModule.FindAllSubmatchIndex(content, -1) {
-		for len(marks) != 0 && marks[0][1] <= match[0] {
+	places = rustPlaces{code: code, opens: opens}
+	for _, one := range files {
+		for len(marks) != 0 && marks[0][1] <= one.at {
 			marks = marks[1:]
 		}
-		if match[0] < len(code) && !blank(code[match[0]]) && !inTest(match[0]) && (len(marks) == 0 || match[0] < marks[0][0]) {
-			found.paths = append(found.paths, string(content[match[2]:match[3]]))
+		if inTest(one.at) || len(marks) != 0 && one.at >= marks[0][0] {
+			continue
 		}
+		if one.what == rustUnclearName {
+			found.unclear = true
+			continue
+		}
+		if _, around, known := places.at(one.at); around != "" || !known {
+			one.file.ends = true // It starts in the folder of that module.
+		}
+		found.paths = append(found.paths, one.file)
 	}
 	return found
+}
+
+// rustPlaces says which modules are around a place. Ask for places in their order.
+type rustPlaces struct {
+	code  []byte
+	opens [][]int // Where mod a { is, with its name.
+	seen  int
+	open  []bool // The brackets around the place, and if they are of a module.
+	names []string
+}
+
+func (p *rustPlaces) at(place int) (depth int, around string, known bool) {
+	for ; p.seen < place; p.seen++ {
+		switch p.code[p.seen] {
+		case '(', '[', '{':
+			for len(p.opens) != 0 && p.opens[0][1] <= p.seen {
+				p.opens = p.opens[1:]
+			}
+			module := len(p.opens) != 0 && p.opens[0][1] == p.seen+1
+			if module {
+				p.names = append(p.names, string(p.code[p.opens[0][2]:p.opens[0][3]]))
+			}
+			p.open = append(p.open, module)
+		case ')', ']', '}':
+			if last := len(p.open) - 1; last >= 0 {
+				if p.open[last] {
+					p.names = p.names[:len(p.names)-1]
+				}
+				p.open = p.open[:last]
+			}
+		}
+	}
+	if len(p.names) > rustDeep {
+		return len(p.open), "", false
+	}
+	return len(p.open), strings.Join(p.names, "/"), true
+}
+
+type rustNameKind int
+
+const (
+	rustNoName      rustNameKind = iota // Not the name of a Rust file.
+	rustClearName                       // The name, or its end from a / on.
+	rustUnclearName                     // It can be any file.
+)
+
+// rustFileName reads the name after path = or include!(. The place to is after
+// that sign.
+func rustFileName(content, code []byte, from, to int) (rustPath, rustNameKind) {
+	if code[to-1] == '=' {
+		rest := content[to:min(len(content), to+rustNameBytes)]
+		text, plain, end := rustText(rest, rustGap(rest))
+		if end < 0 {
+			if start := to + rustGap(rest); start < len(code) && code[start] == '$' && rustInAttribute(code, from) {
+				return rustPath{}, rustUnclearName
+			}
+			return rustPath{}, rustNoName
+		}
+		return rustNamed(text, plain, false)
+	}
+	limit, end := min(len(code), to+rustNameBytes), -1
+	for i, open := to, 1; i < limit; i++ {
+		switch code[i] {
+		case '(', '[', '{':
+			open++
+		case ')', ']', '}':
+			if open--; open == 0 {
+				end = i
+			}
+		}
+		if end >= 0 {
+			break
+		}
+	}
+	if end < 0 {
+		return rustPath{}, rustUnclearName
+	}
+	// The texts of concat!( ) after the last thing that is not known.
+	name, plain, ends := "", true, false
+	for i := to; i < end; {
+		i += rustGap(content[i:end])
+		if i >= end {
+			break
+		}
+		if text, clear, after := rustText(content[i:end], 0); after >= 0 {
+			name, plain = name+text, plain && clear
+			i += after
+			continue
+		}
+		if word := rustMacroWord.Find(code[i:end]); len(word) != 0 && bytes.HasPrefix(word, []byte("concat")) {
+			i += len(word)
+			continue
+		} else if len(word) != 0 { // Another macro, such as env!("OUT_DIR").
+			name, plain, ends = "", true, true
+			i += len(word)
+			for open := 1; i < end && open > 0; i++ {
+				switch code[i] {
+				case '(', '[', '{':
+					open++
+				case ')', ']', '}':
+					open--
+				}
+			}
+			continue
+		}
+		if strings.IndexByte(",()[]{}", code[i]) < 0 {
+			name, plain, ends = "", true, true
+		}
+		i++
+	}
+	return rustNamed(name, plain, ends)
+}
+
+var rustMacroWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_:]*\s*!\s*[({\[]`)
+
+// rustInAttribute says if a place is the first thing in #[ ].
+func rustInAttribute(code []byte, at int) bool {
+	for _, sign := range []byte("[#") {
+		for at > 0 && blank(code[at-1]) {
+			at--
+		}
+		if at == 0 || code[at-1] != sign {
+			return false
+		}
+		at--
+	}
+	return true
+}
+
+func rustNamed(name string, plain, ends bool) (rustPath, rustNameKind) {
+	name = strings.ReplaceAll(name, "\\", "/")
+	if small := strings.ToLower(name); !plain || strings.HasSuffix(".rs", small) {
+		return rustPath{}, rustUnclearName
+	} else if !strings.HasSuffix(small, ".rs") {
+		return rustPath{}, rustNoName
+	}
+	if slash := strings.IndexByte(name, '/'); ends && slash < 0 {
+		return rustPath{}, rustUnclearName // It can be the end of a longer name.
+	} else if ends {
+		name = name[slash:]
+	}
+	return rustPath{name, ends || strings.HasPrefix(name, "/")}, rustClearName
+}
+
+// rustGap is how long the spaces and comments at the start are.
+func rustGap(text []byte) int {
+	i := 0
+	for i < len(text) {
+		switch {
+		case blank(text[i]):
+			i++
+		case bytes.HasPrefix(text[i:], []byte("//")):
+			i += lineLength(string(text[i:min(len(text), i+rustNameBytes)]))
+		case bytes.HasPrefix(text[i:], []byte("/*")):
+			open := 0
+			for ; i < len(text); i++ {
+				if bytes.HasPrefix(text[i:], []byte("/*")) {
+					open++
+					i++
+				} else if bytes.HasPrefix(text[i:], []byte("*/")) {
+					i++
+					if open--; open == 0 {
+						i++
+						break
+					}
+				}
+			}
+		default:
+			return i
+		}
+	}
+	return len(text)
+}
+
+// rustText reads "keys.rs" or r#"keys.rs"# and says where it ends, which is
+// below 0 when there is none. It is not plain when a \ stands for something else.
+func rustText(text []byte, i int) (value string, plain bool, end int) {
+	raw := i < len(text) && text[i] == 'r'
+	if raw {
+		i++
+	}
+	signs := 0
+	for ; raw && i < len(text) && text[i] == '#'; i++ {
+		signs++
+	}
+	if i >= len(text) || text[i] != '"' {
+		return "", false, -1
+	}
+	i++
+	plain = true
+	for start := i; i < len(text); i++ {
+		switch {
+		case raw && text[i] == '"' && bytes.HasPrefix(text[i+1:], bytes.Repeat([]byte("#"), signs)):
+			return string(text[start:i]), true, i + 1 + signs
+		case raw:
+		case text[i] == '"':
+			return string(text[start:i]), plain, i + 1
+		case text[i] == '\\':
+			if i++; i < len(text) && text[i] != '\\' {
+				plain = false
+			}
+		}
+	}
+	return "", false, -1
 }
 
 // attributesBefore is where the attributes of an item begin that is here. It
@@ -462,13 +789,53 @@ func (m *crateModules) see(name string, content []byte, context string) {
 
 func (m *crateModules) keep(name string, its *rustBrings) {
 	m.modules[name] = its
+	if its.unclear {
+		folder := crateFolder(name)
+		m.unclear[folder] = append(m.unclear[folder], name)
+	}
 	for _, file := range its.paths {
-		file = path.Clean("/" + strings.ReplaceAll(file, "\\", "/")) // Without .. at the start.
-		m.paths[file] = append(m.paths[file], name)
+		if m.keepExact(name, file) {
+			continue
+		}
+		end := strings.ToLower(path.Clean("/" + file.name)) // Without .. at the start.
+		if users := m.paths[end]; len(users) == 0 || users[len(users)-1] != name {
+			m.paths[end] = append(users, name)
+		}
 	}
 	for _, file := range its.testPaths {
 		m.testPaths[path.Join(path.Dir(name), file)] = true
 	}
+}
+
+// keepExact keeps the use of a file that is where its path says, seen from the
+// folder of the file that names it or from the folder of its modules.
+func (m *crateModules) keepExact(name string, file rustPath) bool {
+	if file.ends {
+		return false
+	}
+	found := false
+	for _, folder := range []string{path.Dir(name), strings.TrimSuffix(name, ".rs")} {
+		place := path.Join(folder, file.name)
+		if strings.HasPrefix(place, "../") || !slices.ContainsFunc(m.files(path.Dir(place)), func(base string) bool { return strings.EqualFold(base, path.Base(place)) }) {
+			continue
+		}
+		found, place = true, strings.ToLower(place)
+		if users := m.exact[place]; len(users) == 0 || users[len(users)-1] != name {
+			m.exact[place] = append(users, name)
+		}
+	}
+	return found
+}
+
+// crateFolder is the folder around src, or that of the file when there is none.
+func crateFolder(name string) string {
+	parts := strings.Split(path.Dir(name), "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i] == "src" {
+			return path.Join(append([]string{"."}, parts[:i]...)...)
+		}
+	}
+	return path.Dir(name)
 }
 
 // brings gives what a file says about others. It is nil for a file that is
@@ -517,16 +884,19 @@ func (m *crateModules) testsOnly(file string) bool {
 	if name == "mod" {
 		folder, name = path.Dir(folder), path.Base(folder)
 	}
-	if name == "lib" || name == "main" || name == "." || name == "/" {
+	if name == "lib" || name == "main" || name == "." || name == "/" || folder == "src/bin" || strings.HasSuffix(folder, "/src/bin") {
 		return false
 	}
-	found := false
+	if its := m.brings(file); its == nil || its.program {
+		return false
+	}
+	small, found := strings.ToLower(name), false
 	for _, owner := range moduleFiles(folder) {
 		its := m.brings(owner)
 		if its == nil {
 			return false
 		}
-		if its.product[name] {
+		if its.product[small] {
 			if !m.onlyInTests(owner) {
 				return false
 			}
@@ -534,22 +904,34 @@ func (m *crateModules) testsOnly(file string) bool {
 		}
 		found = found || its.tests[name]
 	}
-	if m.elsewhere(folder, name) || !found && !m.testPaths[file] {
+	if m.elsewhere(folder, name) || !found && !m.testPaths[file] || m.inProduct(m.exact[strings.ToLower(file)], file) {
 		return false
 	}
-	for from := "/" + file; from != "/"; { // By any end of its path, as the start is not always clear.
-		for _, user := range m.paths[from] {
-			if user != file && !m.onlyInTests(user) {
-				return false
-			}
+	for around := path.Dir(file); ; around = path.Dir(around) {
+		if m.inProduct(m.unclear[around], file) {
+			return false
+		}
+		if around == "." || around == "/" {
+			break
+		}
+	}
+	for from := "/" + strings.ToLower(file); ; { // By any end of its path, as the start is not always clear.
+		if m.inProduct(m.paths[from], file) {
+			return false
 		}
 		_, rest, more := strings.Cut(from[1:], "/")
 		if !more {
-			break
+			return true
 		}
 		from = "/" + rest
 	}
-	return true
+}
+
+// inProduct says if one of the files that use this one is not a test.
+func (m *crateModules) inProduct(users []string, file string) bool {
+	return slices.ContainsFunc(users, func(user string) bool {
+		return user != file && (m.ctx.Err() != nil || !m.onlyInTests(user))
+	})
 }
 
 // elsewhere says if another file of the folder has this module without a test.
@@ -574,7 +956,7 @@ func (m *crateModules) elsewhere(folder, name string) bool {
 	if users == nil {
 		return true
 	}
-	for _, stem := range users[name] {
+	for _, stem := range users[strings.ToLower(name)] {
 		if stem != "mod" && stem != "lib" && stem != "main" && !m.exists(path.Join(folder, stem, name+".rs")) && !m.exists(path.Join(folder, stem, name, "mod.rs")) {
 			return true // Not one of its own, as keys is in server/keys.rs.
 		}
