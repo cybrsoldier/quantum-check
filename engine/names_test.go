@@ -2,7 +2,10 @@
 
 package engine
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The name of an algorithm that 0.7.0 did not know keeps its old match key.
 func TestMatchKeyOfNewNames(t *testing.T) {
@@ -23,6 +26,8 @@ func TestSensitiveName(t *testing.T) {
 		"server.key": true, "server.key.old": true, "keys/a.pem": true, "a.p12": true, "a.pfx": true, ".npmrc": true, "id_rsa": true, "id_ed25519.pub": true,
 		"secrets.json": true, "credentials": true, "secrets/a.json": true, "secrets/": true, "secrets.js/": true, "secrets/.env": true, "secrets/a.key.js": true, ".env/a.go": true, "keys.pem/a.go": true, "my-private-key.txt": true, "Secret.java/a.txt": true,
 		"src/SecretKey.java": false, "secrets/a.go": false, "com/acme/credentials/Store.kt": false, "src/CredentialManager.kt": false, "secrets.gradle.kts": false, "credentials.py": false, "id_rsa.go": false, "secrets.spec.ts": false, "src/secret_key.c": false, "SecretKey.hpp": false, "src/Credential.php": false, "src/SecretVault.sol": false, "secrets.mk": true,
+		"db/migrate/add_secret_to_hooks.rb": false, "lib/tasks/secret.rake": false, "credentials/config.ru": false, "client-secret.gemspec": false, "credentials/Rakefile": false, "Sources/SecretStore.swift": false, "pages/SecretForm.vue": false, "Credentials.svelte": false, "Secret.swift/a.json": true,
+		"config/secrets.yml.erb": true, "config/credentials.yml.enc": true, "config/credentials/production.key": true, "secrets/server.key.rb": true, "secrets/Gemfile": true, "secrets/Profile": true, "Secrets.plist": true, "Secrets.xcconfig": true, "secrets/a.rbx": true,
 		"Media.Keyframes/a.cs": false, "App.Environment/a.cs": false, "a.keyboard": false, "envoy.yaml": false,
 	} {
 		if got := SensitiveName(name); got != want {
@@ -43,5 +48,20 @@ func TestMatchKeyAfterBetterNames(t *testing.T) {
 	}
 	if MatchKey(Observation{Source: "python_source", Algorithm: "DES"}, "a", "f") == MatchKey(Observation{Source: "python_source", Algorithm: "3DES"}, "a", "f") {
 		t.Error("two methods have one key")
+	}
+}
+
+// Swift names files after the type and what they add, as in Data+Hash.swift.
+func TestNamesThatAreShown(t *testing.T) {
+	for name, shown := range map[string]bool{
+		"src/a.go": true, "Sources/Data+Hash.swift": true, "src/routes/+page.svelte": true, "include/c++/a.hpp": true, "@scope/a-b_c.js": true,
+		"Data+Secret.json": false, "a b.go": false, "a%2Bb.go": false, "app/[id]/a.ts": false, "a`b.go": false, "a\nb.go": false, "a=b.go": false, strings.Repeat("a", 241): false,
+	} {
+		if got := Locator(name, true); got == name != shown {
+			t.Errorf("%q is written as %q", name, got)
+		}
+		if got := Locator(name, false); !HiddenLocator(got) {
+			t.Errorf("%q is shown although nobody asked", name)
+		}
 	}
 }

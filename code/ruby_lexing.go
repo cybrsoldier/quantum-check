@@ -26,8 +26,17 @@ type rubyLexer struct {
 	waiting  []rubyWaiting    // Texts that start on the next line.
 	lines    map[string][]int // Where short lines start, by what is in them.
 	line     [2]int           // The line of a text without an end, and where it ends.
-	names    map[string]bool  // Names that have got a value.
+	methods  []rubyMethod     // The names that have got a value, in each method around this place. The first one is for the file.
+	indent   int              // How far the code of this line stands to the right,
+	first    int              // and where it starts.
 	gets     string           // The sign after the names that a method or a block gets, when this place is in them.
+}
+
+// rubyMethod has the names that got a value in a method. No other method sees
+// them. The method goes from its def to an end that stands as far to the right.
+type rubyMethod struct {
+	indent int
+	values map[string]bool
 }
 
 type rubyWaiting struct {
@@ -44,11 +53,40 @@ var rubySigns = strings.Fields("**= <=> === ... <<= >>= &&= ||= ** == != >= <= &
 var rubyBefore = wordSet("if unless while until and or not return when in then else elsif do case yield begin rescue ensure next break defined?")
 
 func newRubyLexer(work *parseWork, text string) *rubyLexer {
-	l := &rubyLexer{work: work, text: text, end: len(text), open: map[byte]bool{}, noEnd: map[byte]int{}, names: map[string]bool{}}
+	l := &rubyLexer{work: work, text: text, end: len(text), open: map[byte]bool{}, noEnd: map[byte]int{}, methods: []rubyMethod{{indent: -1, values: map[string]bool{}}}}
 	if strings.HasPrefix(text, "\xef\xbb\xbf") {
 		l.at = 3
 	}
+	l.startsLine()
 	return l
+}
+
+// startsLine notes where the code of a new line starts.
+func (l *rubyLexer) startsLine() {
+	l.first = l.at
+	for l.first < l.end && (l.text[l.first] == ' ' || l.text[l.first] == '\t') {
+		l.first++
+	}
+	l.indent = l.first - l.at
+}
+
+// getsValue notes that a name holds a value from here on.
+func (l *rubyLexer) getsValue(name string) { l.methods[len(l.methods)-1].values[name] = true }
+
+func (l *rubyLexer) holdsValue(name string) bool { return l.methods[len(l.methods)-1].values[name] }
+
+// inMethod follows where a method starts and ends. One without an end, as in
+// def size = 2048, goes on to the next one.
+func (l *rubyLexer) inMethod(word string, start int) {
+	last := len(l.methods) - 1
+	switch {
+	case word == "def":
+		for ; l.methods[last].indent >= l.indent; last-- {
+		}
+		l.methods = append(l.methods[:last+1], rubyMethod{l.indent, map[string]bool{}})
+	case word == "end" && start == l.first && l.methods[last].indent == l.indent:
+		l.methods = l.methods[:last]
+	}
 }
 
 // rubyTokens gives the tokens of a file, and where its comments are.
@@ -133,7 +171,7 @@ func (l *rubyLexer) starts() bool {
 	if last.kind != wordChain {
 		return false
 	}
-	if last.text[0] == '@' || last.text[0] == '$' || l.names[last.text] && !(len(l.tokens) > 1 && l.tokens[len(l.tokens)-2].sign(".")) { // It holds a value and gets none.
+	if last.text[0] == '@' || last.text[0] == '$' || l.holdsValue(last.text) && !(len(l.tokens) > 1 && l.tokens[len(l.tokens)-2].sign(".")) { // It holds a value and gets none.
 		return false
 	}
 	return l.spaced && next != ' ' && next != '\t' && next != '=' && next != '\n' && next != '\r'
@@ -202,7 +240,7 @@ func (l *rubyLexer) read(inText bool) bool {
 func (l *rubyLexer) sign() {
 	start := l.at
 	if last := l.last(); l.text[start] == '=' && last.kind == wordChain && l.letter(1) != '=' && l.letter(1) != '~' && l.letter(1) != '>' {
-		l.names[last.text] = true
+		l.getsValue(last.text)
 	}
 	for _, sign := range rubySigns {
 		if l.sees(sign) {
@@ -255,6 +293,7 @@ func (l *rubyLexer) newLine() {
 			l.textOfLines(one)
 		}
 	}
+	l.startsLine()
 }
 
 // definesName reads the name after def, which can be a sign, as in def ==(other).
@@ -304,7 +343,7 @@ func (l *rubyLexer) word() {
 	}
 	name := l.text[start:l.at]
 	if l.gets != "" {
-		l.names[name] = true
+		l.getsValue(name)
 	}
 	last := l.last()
 	member := last.sign(".") || last.sign("&.")
@@ -318,6 +357,9 @@ func (l *rubyLexer) word() {
 		name = l.text[start:l.at]
 	}
 	l.add(wordChain, name, start)
+	if !member {
+		l.inMethod(name, start)
+	}
 }
 
 func (l *rubyLexer) number() {

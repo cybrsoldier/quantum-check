@@ -902,6 +902,15 @@ func finishNames(ctx context.Context, content []byte, language string, found []n
 	for _, item := range known {
 		lines[item.Line] = true
 	}
+	var tests []lineRange
+	if language == "rust" {
+		tests = rustTests(ctx, content)
+	}
+	if len(tests) != 0 { // The product comes first, so that a name in a test does not take the place of one in it.
+		inTest := func(item namedMethod) bool { return inParts(tests, 1+sort.SearchInts(breaks, item.start)) }
+		product := slices.DeleteFunc(slices.Clone(found), inTest)
+		found = append(product, slices.DeleteFunc(slices.Clone(found), func(item namedMethod) bool { return !inTest(item) })...)
+	}
 	for _, item := range found {
 		line, text := 1+sort.SearchInts(breaks, item.start), strings.ToLower(item.text)
 		if item.used || item.token && library || once[text] && !(item.each && library) || lines[line] && !item.each || seen[method{line, item.rule.algorithm}] {
@@ -913,6 +922,9 @@ func finishNames(ctx context.Context, content []byte, language string, found []n
 		named := item.rule.observation(language, line)
 		named.Kind, named.Confidence, named.Result, named.Reason = engine.Named, "POSSIBLE", engine.Unknown, engine.NamedReason
 		names = append(names, named)
+	}
+	if len(tests) != 0 {
+		slices.SortStableFunc(names, func(a, b engine.Observation) int { return a.Line - b.Line })
 	}
 	return uses, names
 }

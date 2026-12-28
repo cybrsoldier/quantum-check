@@ -318,7 +318,7 @@ func (r *swiftReader) listCall(on chainValue, name string, list []chainArgument,
 	switch name {
 	case "updateValue", "setValue", "setObject":
 		if key, given := argumentAt(list, -1, "forKey"); given && key.last() != "" && len(list) == 2 {
-			made = r.with(on, chainArgument{key.last(), list[0].value})
+			made = r.with(on, chainArgument{name: key.last(), value: list[0].value})
 		}
 	case "append":
 		if len(list) == 1 && list[0].name == "" {
@@ -1327,7 +1327,7 @@ func (r *swiftReader) versions(value chainValue) chainValue {
 		}
 		items := make([]chainArgument, 0, len(value.items))
 		for _, one := range value.items {
-			items = append(items, chainArgument{one.name, r.versions(one.value)})
+			items = append(items, chainArgument{name: one.name, value: r.versions(one.value)})
 		}
 		value.items = items
 		return value

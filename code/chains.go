@@ -95,8 +95,9 @@ type chainValue struct {
 // A chainArgument is a value in a call or in a list, with its name if it has
 // one.
 type chainArgument struct {
-	name  string
-	value chainValue
+	name   string
+	value  chainValue
+	quoted bool // In Ruby, the name is a text and no symbol, as in { "a" => 1 }.
 }
 
 type chainVariable struct {
@@ -899,7 +900,7 @@ func (r *chainReader) joinedLists(one, other chainValue) chainValue {
 	if slices.EqualFunc(one.items, other.items, alike) {
 		items := make([]chainArgument, len(one.items))
 		for i, item := range one.items {
-			items[i] = chainArgument{item.name, r.joined(item.value, other.items[i].value)}
+			items[i] = chainArgument{item.name, r.joined(item.value, other.items[i].value), item.quoted}
 		}
 		return r.copied(one.start, items)
 	}
@@ -919,7 +920,7 @@ func (r *chainReader) joinedLists(one, other chainValue) chainValue {
 		if delete(values, item.name); found {
 			value = r.joined(item.value, value)
 		}
-		items = append(items, chainArgument{item.name, value})
+		items = append(items, chainArgument{item.name, value, item.quoted})
 	}
 	for _, item := range other.items {
 		if _, found := values[item.name]; found {

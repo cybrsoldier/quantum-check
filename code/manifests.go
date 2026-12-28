@@ -441,7 +441,9 @@ func scanGoManifestContext(ctx context.Context, source string) func([]byte, int)
 			relation := "declared"
 			if source == "go_sum" {
 				relation = "checksum_recorded"
-				if len(fields) != 3 || !strings.HasPrefix(fields[2], "h1:") {
+				// A version that has only a line with /go.mod was compared when
+				// Go chose the versions, and its code is not part of the program.
+				if len(fields) != 3 || !strings.HasPrefix(fields[2], "h1:") || strings.HasSuffix(fields[1], "/go.mod") {
 					continue
 				}
 			} else {
@@ -460,7 +462,7 @@ func scanGoManifestContext(ctx context.Context, source string) func([]byte, int)
 				}
 			}
 			if goPackages[fields[0]] {
-				items = append(items, declaredDependency(source, fields[0], strings.TrimSuffix(fields[1], "/go.mod"), relation))
+				items = append(items, declaredDependency(source, fields[0], fields[1], relation))
 			}
 			if len(items) > limit {
 				break

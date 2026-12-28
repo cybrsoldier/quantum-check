@@ -1958,3 +1958,63 @@ require "openssl"
 OpenSSL::PKey::RSA.new(strength_key_pem) #=> RSA key_loading!
 OpenSSL::PKey::EC.new(group_key_pem) #=> ECC key_loading!
 OpenSSL::PKey::EC.new(group) #=> ECC unknown!
+
+=== a name with a value in another method, and a pattern
+require "openssl"
+def check(value, expect: nil)
+  expect
+end
+describe "keys" do
+  expect /don't match/
+  OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+  it "it's" do
+  end
+end
+def parts
+  split = 1
+end
+def words(text)
+  text.lines
+  split /"/
+  OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+end
+def half(split)
+  [split /2, "/"]
+  OpenSSL::PKey::RSA.new(3072) #=> RSA 3072 key_generation!
+end
+
+=== a pattern after a method on one line, and a division after a block
+class A
+  def size = 4
+  def count; total = 1; end
+  def find; total /'/; end
+  def share(total)
+    if total
+      total = 2
+    end
+    a = total /2
+    b = "/"
+    Digest::MD5.hexdigest(b) #=> MD5 unknown
+  end
+end
+
+=== a text for a key where the list has a symbol
+def a
+  o = { bits: 4096 }
+  o["bits"] = 1024
+  OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA key_generation!
+end
+def b
+  o = { "bits" => 4096 }
+  o["bits"] = 1024
+  OpenSSL::PKey::RSA.new(o["bits"]) #=> RSA 1024 key_generation!
+end
+def c
+  o = { bits: 1024, "bits" => 4096 }
+  OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA key_generation!
+end
+def d
+  o = { bits: 1024 }
+  o[:bits] = 4096
+  OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA 4096 key_generation!
+end

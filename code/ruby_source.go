@@ -865,7 +865,6 @@ func (r *rubyReader) fresh() {
 // list reads the values in a bracket, or those after a call without one.
 func (r *rubyReader) list(bracket bool) []chainArgument {
 	var list []chainArgument
-	var quoted map[string]bool // Names of pairs that are texts and no symbols, as in { "a" => 1 }.
 	add := func(one chainArgument) {
 		if one.name != "" {
 			if at := slices.IndexFunc(list, func(before chainArgument) bool { return before.name == one.name }); at >= 0 {
@@ -920,14 +919,12 @@ func (r *rubyReader) list(bracket bool) []chainArgument {
 			} else {
 				one.value = r.expression()
 			}
-			if r.pair(one, token.start); quoted[one.name] { // { "a" => 1, a: 2 } has two pairs, and a call can use the one or the other.
-				one.value = r.either(elementOf(listOf(0, list), chainValue{sort: textValue, text: one.name}), one.value)
-			}
-			add(one)
+			r.pair(one, token.start)
+			add(r.beside(list, one))
 		default:
 			one.value = r.expression()
 			if r.accept("=>") {
-				text := one.value.sort == textValue && !one.value.symbol
+				one.quoted = one.value.sort == textValue && !one.value.symbol
 				if one.name = one.value.last(); one.name == "" {
 					one.name = otherPairs // Any name.
 				}
@@ -936,15 +933,7 @@ func (r *rubyReader) list(bracket bool) []chainArgument {
 				} else {
 					one.value = chainValue{}
 				}
-				if known := hasPair(chainValue{items: list}, one.name); known && text != quoted[one.name] {
-					one.value = r.either(elementOf(listOf(0, list), chainValue{sort: textValue, text: one.name}), one.value)
-				}
-				if text {
-					if quoted == nil {
-						quoted = map[string]bool{}
-					}
-					quoted[one.name] = true
-				}
+				one = r.beside(list, one)
 			}
 			add(one)
 		}
@@ -956,6 +945,19 @@ func (r *rubyReader) list(bracket bool) []chainArgument {
 		}
 	}
 	return list
+}
+
+// beside is for a pair in a list that has one with the same name already, but a
+// text for a symbol or the other way round. { "a" => 1, a: 2 } has two pairs,
+// and a call can use the one or the other.
+func (r *rubyReader) beside(list []chainArgument, one chainArgument) chainArgument {
+	if one.name == "" || one.name == otherPairs {
+		return one
+	}
+	if at := slices.IndexFunc(list, func(before chainArgument) bool { return before.name == one.name }); at >= 0 && list[at].quoted != one.quoted {
+		one.value = r.either(list[at].value, one.value)
+	}
+	return one
 }
 
 // given reads the values that a call gets. A name that holds a value gets none.
@@ -1389,7 +1391,7 @@ func (r *rubyReader) element(on chainValue) chainValue {
 		return value
 	}
 	r.at++
-	one := chainArgument{name: key.last(), value: r.assigned(false)}
+	one := r.beside(on.items, chainArgument{name: key.last(), value: r.assigned(false), quoted: key.sort == textValue && !key.symbol})
 	if next.sign("||=") && (on.sort != listValue || hasPair(on, one.name) || hasPair(on, otherPairs)) {
 		one.value = r.either(r.valueAt(on, key), one.value)
 	}

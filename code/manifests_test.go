@@ -115,3 +115,28 @@ func assertManifestItems(t *testing.T, items []engine.Observation, source, relat
 		}
 	}
 }
+
+// go.sum also names versions that Go only compared. They have a line with
+// /go.mod and none for their code.
+func TestGoSumHasOnlyWhatIsUsed(t *testing.T) {
+	run := scanFiles(t, map[string]string{"go.sum": strings.Join([]string{
+		"filippo.io/edwards25519 v1.1.0/go.mod h1:old",
+		"filippo.io/edwards25519 v1.2.0 h1:code",
+		"filippo.io/edwards25519 v1.2.0/go.mod h1:file",
+		"github.com/cloudflare/circl v1.3.7/go.mod h1:never",
+		"golang.org/x/crypto v0.7.0/go.mod h1:old",
+		"golang.org/x/crypto v0.50.0 h1:left",
+		"golang.org/x/crypto v0.60.0 h1:code",
+		"golang.org/x/crypto v0.60.0/go.mod h1:file",
+	}, "\n")}, Defaults())
+	var got []string
+	for _, item := range run.Observations {
+		got = append(got, item.Package+" "+item.Version)
+	}
+	if want := "filippo.io/edwards25519 v1.2.0,golang.org/x/crypto v0.50.0,golang.org/x/crypto v0.60.0"; strings.Join(got, ",") != want {
+		t.Errorf("got %s\nwant %s", strings.Join(got, ","), want)
+	}
+	if len(run.Coverage.Skipped) != 0 || run.Coverage.Checked != 1 {
+		t.Errorf("%+v", run.Coverage)
+	}
+}

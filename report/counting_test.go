@@ -46,7 +46,7 @@ func TestNotCountedText(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"--include-tests and --include-vendored count the ones in folders again",
+		"--include-tests and --include-vendored count the ones in tests, examples and copied libraries again",
 		"tests/c.py:4 · RSA   signature · signs · at_risk, in test code",
 		"vendor/d.py:5 · MD5   unknown · hash · unknown, in a copied library folder",
 		"src/e.py:6 · RSA   signature · signs · at_risk, ignored: test vector",

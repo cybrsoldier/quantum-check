@@ -373,7 +373,11 @@ func countAgain(run *engine.Run) string {
 	if len(options) == 0 {
 		return "Remove the mark or the line in " + ignoreFile + " to count one again."
 	}
-	return strings.Join(options, " and ") + " count the ones in folders again."
+	places := map[string]string{"--include-tests": "tests and examples", "--include-vendored": "copied libraries"}[options[0]]
+	if len(options) == 2 {
+		places = "tests, examples and copied libraries"
+	}
+	return strings.Join(options, " and ") + " count the ones in " + places + " again."
 }
 
 // ignoreFile is the name of the ignore file, as the code package reads it.

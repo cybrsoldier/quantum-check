@@ -245,7 +245,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
 	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
 	s.project = newProjectIndex()
-	s.crates, s.counted = newCrateModules(s.moduleFile), map[string]int64{}
+	s.crates, s.counted = newCrateModules(s.moduleFile, s.rustNames), map[string]int64{}
 	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames)
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
@@ -755,6 +755,9 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		observations = append(observations, more...)
 	}
 	where := s.facts(name)
+	if language == "rust" && where.context == "" && len(observations)+len(named)+len(inventory) != 0 && s.crates.onlyInTests(name) {
+		where.context = "test"
+	}
 	where.read(s.ctx, content, settings, append(append(slices.Clip(observations), named...), inventory...))
 	if language == "java" && !settings && reason == "" {
 		s.java.read(s.ctx, text, locator, sourceLanguage(name) == "kotlin", func(lines []int) fileFacts { return where.kept(s.ctx, content, lines) })

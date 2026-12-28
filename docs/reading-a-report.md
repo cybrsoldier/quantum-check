@@ -20,8 +20,8 @@ The [README](../README.md#read-your-report) shows a whole report and its four ma
 
 - In the JSON report, `weak today` and `at risk from quantum` are both `at_risk`. The field `risks` says which one it is, and it can be both: a small RSA key is weak today and at risk from quantum.
 - When a file also uses the name of a method for something else, the finding is `unknown`. An RSA key in a file is `weak today` when it is below 2048 bits.
-- Findings in folders such as `test`, `tests`, `examples` and `vendor`, and in files such as `keys_test.go` or `login.test.ts`, are **not counted**. So are findings you [marked as checked](using.md#mark-a-finding-you-have-checked), and Python hashes such as `hashlib.md5(data, usedforsecurity=False)`, because the code itself says they are not for security.
-- What is not counted is still in the text and JSON reports. It does not change the exit code, the next steps or the GitHub Action's result. `--include-tests` and `--include-vendored` count the ones in folders again. A file in such a folder that could not be read is still a gap in what was checked.
+- Findings in folders such as `test`, `tests`, `examples` and `vendor`, and in files such as `keys_test.go` or `login.test.ts`, are **not counted**. The same goes for the parts of a Rust file that only a test has, after `#[cfg(test)]` or `#[test]`, and for a file that such a part brings in, as `#[cfg(test)] mod checks;` does with `checks.rs`. Also not counted are findings you [marked as checked](using.md#mark-a-finding-you-have-checked), and Python hashes such as `hashlib.md5(data, usedforsecurity=False)`, because the code itself says they are not for security.
+- What is not counted is still in the text and JSON reports. It does not change the exit code, the next steps or the GitHub Action's result. `--include-tests` and `--include-vendored` count the ones in tests, examples and copied libraries again. A file in such a folder that could not be read is still a gap in what was checked.
 - The next steps come in the order we suggest, and only those that fit your findings are there.
 
 ## Which calls lead to a finding

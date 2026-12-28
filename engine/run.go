@@ -666,7 +666,7 @@ func GivenBy(item Observation) string {
 	return hex.EncodeToString(digest[:])
 }
 
-var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@-]+$`)
+var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@+-]+$`)
 
 // PlainPath says if a path has only characters that are safe in every report.
 func PlainPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }
@@ -701,7 +701,7 @@ var (
 	secretEnding = regexp.MustCompile(`(?:^|/)\.env|\.(?:env|pem|key|p12|pfx)s?(?:[^a-z]|$)|\.key(?:store|pair|tab|ring)$|\.npmrc`)
 	secretWord   = regexp.MustCompile(`id_rsa|id_ed25519|secret|credential|private-key`)
 	secretParts  = []string{".env", ".pem", ".key", ".p12", ".pfx", ".npmrc", "id_rsa", "id_ed25519", "secret", "credential", "private-key"}
-	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|kts?|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php|sol)$`)
+	sourceEnding = regexp.MustCompile(`\.(?:[cm]?[jt]s|[jt]sx|py|java|kts?|cs|rs|go|c|cc|cpp|cxx|h|hh|hpp|hxx|mm?|php|sol|rb|rake|ru|gemspec|swift|vue|svelte)$|(?:^|/)(?:rake|cap|fast|vagrant|guard|thor|danger)file$`)
 )
 
 // SensitiveName says if a name suggests a secret. Source code that works with

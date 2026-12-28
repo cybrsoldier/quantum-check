@@ -1469,10 +1469,10 @@ func (r *swiftReader) list(call bool) []chainArgument {
 			continue
 		case call && token.kind == wordChain && r.after(1).sign(":"):
 			r.at += 2
-			one = chainArgument{token.text, r.expression()}
+			one = chainArgument{name: token.text, value: r.expression()}
 		default:
 			if one.value = r.expression(); !call && r.accept(":") {
-				if one = (chainArgument{one.value.last(), r.expression()}); one.name == "" {
+				if one = (chainArgument{name: one.value.last(), value: r.expression()}); one.name == "" {
 					one = chainArgument{name: otherPairs}
 				}
 			}
@@ -1923,7 +1923,7 @@ func (r *swiftReader) element(on chainValue) chainValue {
 	if next.text != "=" || len(list) != 1 {
 		value = chainValue{start: value.start}
 	}
-	one := chainArgument{key.last(), value}
+	one := chainArgument{name: key.last(), value: value}
 	switch place := key.number(); {
 	case on.sort == listValue && on.class == "" && key.sort == numberValue && place < len(on.items) && (place > 0 || key.text == "0") && on.items[place].name == "":
 		items := slices.Clone(on.items)

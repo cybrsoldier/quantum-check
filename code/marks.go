@@ -439,6 +439,7 @@ type fileFacts struct {
 	ignore  commentMark // From the ignore file. Without a reason, no line matches.
 	marks   map[int]commentMark
 	lines   func(int) string
+	tests   []lineRange // The parts of a Rust file that only a test has.
 }
 
 func (s *scanner) facts(name string) fileFacts {
@@ -459,6 +460,9 @@ func (p *fileFacts) read(ctx context.Context, content []byte, settings bool, fin
 	}
 	if slices.ContainsFunc(findings, func(item engine.Observation) bool { return item.Line > 0 }) {
 		p.marks = commentMarks(ctx, content, language)
+		if language == "rust" && p.context == "" {
+			p.tests = rustTests(ctx, content)
+		}
 	}
 	p.lines = fileLines(content, loneReturns(language))
 }
@@ -467,6 +471,9 @@ func (p *fileFacts) read(ctx context.Context, content []byte, settings bool, fin
 // whether it is ignored, its match key and a suggested replacement.
 func (p fileFacts) annotate(item *engine.Observation) {
 	item.Context = p.context
+	if item.Context == "" && item.Line > 0 && inParts(p.tests, item.Line) {
+		item.Context = "test"
+	}
 	var mark commentMark
 	if item.Line > 0 {
 		mark = p.marks[item.Line]

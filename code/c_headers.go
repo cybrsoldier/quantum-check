@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -159,6 +160,20 @@ func (c *cIncludes) mayHave(name string) bool {
 
 // headerNames lists the headers in a folder of the scan, in small letters.
 func (s *scanner) headerNames(folder string) (map[string]bool, bool) {
+	return s.namesIn(folder, func(name string) (string, bool) {
+		name = strings.ToLower(name)
+		return name, cHeaderFile(name)
+	})
+}
+
+// rustNames lists the Rust files in a folder of the scan.
+func (s *scanner) rustNames(folder string) []string {
+	names, _ := s.namesIn(folder, func(name string) (string, bool) { return name, strings.HasSuffix(name, ".rs") })
+	return slices.Sorted(maps.Keys(names))
+}
+
+// namesIn lists those names in a folder of the scan that are wanted.
+func (s *scanner) namesIn(folder string, wanted func(string) (string, bool)) (map[string]bool, bool) {
 	opened, err := s.open(folder)
 	if err != nil {
 		return nil, errors.Is(err, fs.ErrNotExist)
@@ -172,7 +187,7 @@ func (s *scanner) headerNames(folder string) (map[string]bool, bool) {
 	for s.ctx.Err() == nil {
 		batch, err := dir.ReadDir(256)
 		for _, entry := range batch {
-			if name := strings.ToLower(entry.Name()); cHeaderFile(name) {
+			if name, want := wanted(entry.Name()); want {
 				names[name] = true
 			}
 		}

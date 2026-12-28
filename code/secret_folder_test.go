@@ -33,13 +33,17 @@ func (o *openedFiles) Open(name string) (fs.File, error) {
 // one line for all other files in it, and none when there are no others.
 func TestFoldersOfSecrets(t *testing.T) {
 	const python, script = "import hashlib\nhashlib.md5(b'')\n", "const c = require('crypto'); c.createHash('md5');\n"
+	const ruby, swift = "require 'digest'\nDigest::MD5.hexdigest('')\n", "import CryptoKit\nlet a = Insecure.MD5.hash(data: Data())\n"
 	code := map[string]string{
-		"app/credentials/store.py":       python,
-		"app/credentials/web/secrets.ts": script,
-		"only/client-secret/a.py":        python,
-		"only/client-secret/b/c.py":      python,
-		"secrets/next.js/a.js":           script,
-		"id_rsa/tool.py":                 python,
+		"app/credentials/store.py":        python,
+		"app/credentials/web/secrets.ts":  script,
+		"only/client-secret/a.py":         python,
+		"only/client-secret/b/c.py":       python,
+		"secrets/next.js/a.js":            script,
+		"id_rsa/tool.py":                  python,
+		"app/credentials/add_secret.rb":   ruby,
+		"app/credentials/Rakefile":        ruby,
+		"app/credentials/web/Vault.swift": swift,
 	}
 	others := map[string]string{
 		"app/credentials/prod.json":           `{"password": "x"}`,
@@ -50,6 +54,9 @@ func TestFoldersOfSecrets(t *testing.T) {
 		"app/credentials/config.key.js":       script,
 		"app/credentials/.env/lib/a.py":       python,
 		"app/credentials/node_modules/x/a.js": script,
+		"app/credentials/secrets.yml.erb":     "key: <%= Digest::MD5.hexdigest('') %>",
+		"app/credentials/production.key.rb":   ruby,
+		"app/credentials/Secrets.plist":       "x",
 		"secrets/server.crt":                  "x",
 		"secrets/server.pem":                  "x",
 		"secrets/next.js/server.crt":          "x",
