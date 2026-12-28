@@ -616,6 +616,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(s.ctx, "php")
 		case ".rb", ".rake", ".ru":
 			scan = rubySource(s.ctx)
+		case ".swift":
+			scan = swiftSource(s.ctx)
 		case ".sol":
 			scan = boundedSource(s.ctx, "solidity")
 		case ".go":

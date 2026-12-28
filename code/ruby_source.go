@@ -186,12 +186,6 @@ func (r *rubyReader) primary() chainValue {
 	return value
 }
 
-// inside reads what is between a bracket, or a word such as do, and its end.
-func (r *rubyReader) inside(open chainToken, read func()) {
-	r.within(r.at, open.pair, read)
-	r.at = min(r.at+1, r.end)
-}
-
 // textValue reads a text, and the ones right after it, which belong to it.
 func (r *rubyReader) textValue() chainValue {
 	token := r.next()

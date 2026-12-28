@@ -87,6 +87,9 @@ func fileContext(name string) string {
 				return "test"
 			}
 		}
+		if extension == ".swift" && (folder == "Tests" || strings.HasSuffix(folder, "UITests") || strings.HasSuffix(folder, "Tests")) {
+			return "test" // Xcode names them after the app, as in ShopTests.
+		}
 	}
 	lower := strings.ToLower(base)
 	stem := strings.TrimSuffix(lower, extension)
@@ -115,6 +118,10 @@ func fileContext(name string) string {
 	case ".rb":
 		if strings.HasPrefix(lower, "test_") || strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, "_spec") {
 			return "test"
+		}
+	case ".swift":
+		if strings.HasSuffix(stem, "tests") || strings.HasSuffix(strings.TrimSuffix(base, path.Ext(base)), "Test") {
+			return "test" // As in VaultTests.swift.
 		}
 	}
 	return ""
@@ -180,6 +187,8 @@ func sourceLanguage(name string) string {
 		return "solidity"
 	case ".rb", ".rake", ".ru":
 		return "ruby"
+	case ".swift":
+		return "swift"
 	}
 	return ""
 }
@@ -213,6 +222,8 @@ func commentSpans(ctx context.Context, content []byte, language string, lines []
 		kotlinTokens(&parseWork{ctx: ctx}, content, func(start, end int) { spans = append(spans, [2]int{start, end}) })
 	case "ruby":
 		_, spans = rubyTokens(&parseWork{ctx: ctx}, string(content))
+	case "swift":
+		_, spans = swiftTokens(&parseWork{ctx: ctx}, string(content))
 	case "go":
 		var source goscanner.Scanner
 		file := token.NewFileSet().AddFile("", -1, len(content))

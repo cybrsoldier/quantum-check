@@ -101,6 +101,9 @@ type chainChange struct {
 	had      bool
 }
 
+// eitherOne is the class of a list with the two values of a ? b : c.
+const eitherOne = "either"
+
 const (
 	deepestChain  = 100 // How deep expressions in each other are followed at once.
 	longestValues = 256 // This many values of one list are kept.
@@ -199,6 +202,12 @@ func (r *chainReader) within(from, to int, read func()) {
 	r.at, r.end = from, max(from, min(to, end))
 	read()
 	r.at, r.end = r.end, end
+}
+
+// inside reads what is between a bracket, or a word such as do, and its end.
+func (r *chainReader) inside(open chainToken, read func()) {
+	r.within(r.at, open.pair, read)
+	r.at = min(r.at+1, r.end)
 }
 
 // inText reads the code in a text.
@@ -407,6 +416,10 @@ func tlsValuesOf(value chainValue, depth int) []tlsValue {
 			one.owner = parts[len(parts)-2]
 		}
 	case listValue:
+		if value.class == eitherOne {
+			one.unclear = true
+			break
+		}
 		var all []tlsValue
 		for _, item := range value.items {
 			if depth < 4 {

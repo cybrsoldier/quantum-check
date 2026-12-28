@@ -16,6 +16,8 @@ type swiftLexer struct {
 	breaks   bool
 	level    int             // How many texts are around this code.
 	open     map[string]bool // Kinds of texts that have no end from here on.
+	noEnd    map[int]bool    // Where a text starts that has no end.
+	lost     int             // How much was read for such texts. No real file has many.
 }
 
 // Signs of more than one letter. Longer ones come first. >> is two signs, since
@@ -24,7 +26,7 @@ var swiftSigns = strings.Fields("... ..< === !== &+= &-= &*= -> == != <= && || ?
 
 // swiftTokens gives the tokens of a file, and where its comments are.
 func swiftTokens(work *parseWork, text string) ([]chainToken, [][2]int) {
-	l := &swiftLexer{work: work, text: text, end: len(text), open: map[string]bool{}}
+	l := &swiftLexer{work: work, text: text, end: len(text), open: map[string]bool{}, noEnd: map[int]bool{}}
 	if strings.HasPrefix(text, "\xef\xbb\xbf") {
 		l.at = 3
 	}
@@ -98,7 +100,7 @@ func (l *swiftLexer) read(inText bool) bool {
 				l.at++
 			}
 			l.add(wordChain, l.text[start:l.at], start)
-		case c == '`' && rubyLetter(l.letter(1)):
+		case c == '`' && l.letter(1) > ' ' && l.letter(1) != '`': // A name such as `default`, or `==`.
 			at := l.at + 1
 			for at < l.end && at-start <= longestName && l.text[at] != '`' && l.text[at] != '\n' {
 				at++
@@ -189,7 +191,7 @@ func (l *swiftLexer) quoted() {
 	}
 	spaced, breaks, kept, comments := l.spaced, l.breaks, len(l.tokens), len(l.comments)
 	l.at += len(quote)
-	if end := quote + signs; !l.open[end] {
+	if end := quote + signs; !l.open[end] && !l.noEnd[start] && l.lost <= 8*len(l.text) {
 		if text, plain, inside, closed := l.textUntil(end, `\`+signs, long || quote == "/"); closed {
 			l.tokens, l.spaced, l.breaks = l.tokens[:kept], spaced, breaks
 			token := l.add(textChain, text, start)
@@ -197,7 +199,8 @@ func (l *swiftLexer) quoted() {
 			return
 		}
 		l.tokens, l.comments = l.tokens[:kept], l.comments[:comments]
-		if long {
+		l.lost += l.at - start
+		if l.noEnd[start] = true; long {
 			l.open[end] = true // Nothing after this place ends it either.
 		}
 	}
