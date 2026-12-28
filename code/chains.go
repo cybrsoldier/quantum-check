@@ -5,6 +5,7 @@ package code
 import (
 	"bytes"
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -88,6 +89,7 @@ type chainValue struct {
 	outside  bool         // A path with the name of its library, so it is none of the file.
 	start    int
 	variable *chainVariable // Where it is kept.
+	partOf   *chainVariable // The list that it was read from, as in list[key].
 }
 
 // A chainArgument is a value in a call or in a list, with its name if it has
@@ -100,6 +102,7 @@ type chainArgument struct {
 type chainVariable struct {
 	value   chainValue
 	kind    chainValue // What its type says. That stays true whatever its value is.
+	typed   chainValue // In Swift, the path of that type.
 	field   string     // Its name in the fields, if it is kept for the whole file too.
 	kept    bool       // It is one of the fields, where the order of the places says nothing.
 	empty   bool       // Nothing is in it yet.
@@ -110,6 +113,7 @@ type chainVariable struct {
 	logged int            // The part that has noted a change of it.
 	called int            // How many methods of the file were called when it got its value.
 	twin   *chainVariable // In Ruby, one that got the same list from it.
+	lives  bool           // In Swift, a list that can change under another name too.
 }
 
 // A chainPlace says which part a place is in, by numbers.
@@ -147,10 +151,10 @@ type keptValues struct {
 	fields  map[string]*chainVariable // Constants, properties and variables of objects.
 	methods map[string]*chainVariable // What a method of the file gives.
 	types   map[string]*chainVariable // In Swift, what the type of a property or of a result says.
-	outer   map[string]*chainVariable // What a property gets from outside of its class, by its name alone or after a dot.
+	outer   map[string]*chainVariable // What a property gets from outside of its class, by its whole name or by a dot and its name.
 	fixed   map[string]bool           // Properties that nothing else can set.
 	written map[string]bool           // Methods and functions that the file has itself.
-	bases   map[string]string         // The class that a class comes from.
+	bases   map[string][]string       // In Swift, what a type comes from.
 	mixed   map[variableName]chainValue
 	sets    []chainSet
 }
@@ -158,37 +162,66 @@ type keptValues struct {
 func newKeptValues() keptValues {
 	return keptValues{
 		fields: map[string]*chainVariable{}, methods: map[string]*chainVariable{}, types: map[string]*chainVariable{}, outer: map[string]*chainVariable{},
-		fixed: map[string]bool{}, written: map[string]bool{}, bases: map[string]string{}, mixed: map[variableName]chainValue{},
+		fixed: map[string]bool{}, written: map[string]bool{}, bases: map[string][]string{}, mixed: map[variableName]chainValue{},
 	}
 }
 
-// knows counts how much is known.
-func (k keptValues) knows() int {
-	count := 0
-	for _, names := range []map[string]*chainVariable{k.fields, k.methods, k.types} {
-		for _, one := range names {
-			count += one.value.knows()
-		}
-	}
-	return count
+// A valuePairs compares what two readings of a file know. It remembers the lists
+// that are alike, since many names can have the same one.
+type valuePairs struct {
+	work  *parseWork
+	alike map[[2]*chainArgument]bool
 }
 
-func (v chainValue) knows() int {
-	if v.sort == unknownValue {
-		return 0
+// settled says if both know the same.
+func (r *chainReader) settled(one, other keptValues) bool {
+	pairs := valuePairs{r.work, map[[2]*chainArgument]bool{}}
+	names := func(k keptValues) []map[string]*chainVariable {
+		return []map[string]*chainVariable{k.fields, k.methods, k.types, k.outer}
 	}
-	count := 1
-	for _, known := range []bool{v.rule.algorithm != "", v.rule.parameter != "", v.rule.bits != 0} {
-		if known {
-			count++
+	others := names(other)
+	for i, known := range names(one) {
+		if len(known) != len(others[i]) {
+			return false
+		}
+		for name, value := range known {
+			if before := others[i][name]; before == nil || !pairs.same(value.value, before.value) {
+				return false
+			}
 		}
 	}
-	for _, one := range v.items {
-		if one.value.sort != unknownValue {
-			count++
+	if len(one.mixed) != len(other.mixed) || len(one.sets) != len(other.sets) {
+		return false
+	}
+	for name, value := range one.mixed {
+		if before, found := other.mixed[name]; !found || !pairs.same(value, before) {
+			return false
 		}
 	}
-	return count
+	return slices.EqualFunc(one.sets, other.sets, func(a, b chainSet) bool {
+		return a.at == b.at && a.name == b.name && pairs.same(a.value, b.value)
+	})
+}
+
+// same says if as much is known of one value as of the other.
+func (p valuePairs) same(one, other chainValue) bool {
+	if !p.work.more() || one.sort != other.sort || one.class != other.class || one.rule != other.rule || one.outside != other.outside ||
+		one.sort != unknownValue && one.text != other.text || len(one.items) != len(other.items) || len(one.types) != len(other.types) {
+		return false
+	}
+	if len(one.items) != 0 {
+		both := [2]*chainArgument{&one.items[0], &other.items[0]}
+		if both[0] == both[1] || p.alike[both] {
+			return true
+		}
+		for i, item := range one.items {
+			if item.name != other.items[i].name || !p.same(item.value, other.items[i].value) {
+				return false
+			}
+		}
+		p.alike[both] = true
+	}
+	return slices.EqualFunc(one.types, other.types, p.same)
 }
 
 // eitherOne is the class of a list with the two values of a ? b : c.
@@ -207,7 +240,7 @@ const (
 	longestValues = 256     // This many values of one list are kept.
 	largestList   = 1000    // A list with more values, also in its lists, is not followed.
 	mostCopies    = 1 << 18 // This many values of lists are copied in one file.
-	mostReadings  = 5       // How often a file is read at most.
+	mostReadings  = 8       // How often a file is read at most.
 )
 
 // A chainPart waits because it is too deep inside of others.
@@ -245,7 +278,8 @@ type chainReader struct {
 	class   string          // The class that this place is in.
 	defined map[string]bool // Names of classes that the file has itself.
 	keptValues
-	collected keptValues // What this time collects, for the next one.
+	collected keptValues          // What this time collects, for the next one.
+	above     map[string][]string // For each type, those that it comes from.
 
 	limit    int
 	breaks   []int
@@ -272,13 +306,14 @@ func newChainReader(ctx context.Context, content []byte, language string, limit 
 	}
 }
 
-// readAll reads the tokens of a file, and calls ready before each time.
+// readAll reads the tokens of a file, and calls ready before each time. The last
+// time comes when two others in a row have found the same.
 func (r *chainReader) readAll(tokens []chainToken, ready func(), read, deeper func()) {
 	r.collected = newKeptValues()
 	for number, last := 1, false; r.work.more(); number++ {
 		r.keptValues, r.collected = r.collected, newKeptValues()
 		r.quiet, r.late, r.class, r.depth, r.copies, r.called = !last, false, "", 0, 0, 0
-		r.scopes, r.changed, r.marks, r.whole, r.chainPlace = nil, nil, nil, true, chainPlace{}
+		r.scopes, r.changed, r.marks, r.whole, r.chainPlace, r.above = nil, nil, nil, true, chainPlace{}, map[string][]string{}
 		r.tokens, r.at, r.end = tokens, 0, len(tokens)
 		ready()
 		r.open(true)
@@ -288,8 +323,64 @@ func (r *chainReader) readAll(tokens []chainToken, ready func(), read, deeper fu
 			return
 		}
 		r.fromOutside()
+		r.fromHeirs()
 		slices.SortStableFunc(r.collected.sets, func(a, b chainSet) int { return a.at - b.at })
-		last = number > 1 && r.collected.knows() == r.knows() || number == mostReadings-1
+		if number >= mostReadings/2 { // Something comes and goes, so all that was found counts.
+			r.addBefore()
+		}
+		if last = number > 1 && r.settled(r.collected, r.keptValues); !last && number == mostReadings-1 {
+			last = true
+			r.collected.forget()
+		}
+	}
+}
+
+// addBefore adds what the time before has found to what this one has. A value
+// that is not the same in both is not known.
+func (r *chainReader) addBefore() {
+	now, before := r.collected, r.keptValues
+	for _, both := range [][2]map[string]*chainVariable{{now.fields, before.fields}, {now.methods, before.methods}, {now.types, before.types}, {now.outer, before.outer}} {
+		for name, one := range both[1] {
+			if known := both[0][name]; known != nil {
+				known.value = r.joined(known.value, one.value)
+			} else {
+				both[0][name] = one
+			}
+		}
+	}
+	for name, value := range before.mixed {
+		if known, found := now.mixed[name]; found {
+			value = r.joined(known, value)
+		}
+		now.mixed[name] = value
+	}
+	pairs := valuePairs{r.work, map[[2]*chainArgument]bool{}}
+	for _, one := range before.sets {
+		first := sort.Search(len(now.sets), func(i int) bool { return now.sets[i].at >= one.at })
+		found := false
+		for ; first < len(now.sets) && now.sets[first].at == one.at && !found; first++ {
+			found = now.sets[first].name == one.name && pairs.same(now.sets[first].value, one.value)
+		}
+		if !found {
+			r.collected.sets = append(r.collected.sets, one)
+		}
+	}
+	slices.SortStableFunc(r.collected.sets, func(a, b chainSet) int { return a.at - b.at })
+}
+
+// forget is for a file where each time finds something else. Then only that is
+// known which the place itself says.
+func (k keptValues) forget() {
+	for _, names := range []map[string]*chainVariable{k.fields, k.methods} {
+		for _, one := range names {
+			one.value = chainValue{start: one.value.start}
+		}
+	}
+	for name, value := range k.mixed {
+		k.mixed[name] = chainValue{start: value.start}
+	}
+	for i, one := range k.sets {
+		k.sets[i].value = chainValue{start: one.value.start}
 	}
 }
 
@@ -305,6 +396,61 @@ func (r *chainReader) fromOutside() {
 		for _, name := range []string{key, key[max(0, strings.LastIndexByte(key, '.')):]} { // Maker.bits and .bits
 			if set := r.collected.outer[name]; set != nil {
 				known.value = r.joined(known.value, set.value)
+			}
+		}
+	}
+}
+
+// ancestors are the types that a type comes from, the nearest ones first.
+func (k keptValues) ancestors(class string) []string {
+	all := []string{class}
+	for at := 0; at < len(all); at++ {
+		for _, base := range k.bases[all[at]] {
+			if len(all) <= mostAncestors && !slices.Contains(all, base) {
+				all = append(all, base)
+			}
+		}
+	}
+	return all[1:]
+}
+
+// mostAncestors is how many types one can come from, as far as they are followed.
+const mostAncestors = 32
+
+// fromHeirs adds what a type has in place of the properties and the functions of
+// those that it comes from. What they do can use the one or the other.
+func (r *chainReader) fromHeirs() {
+	k := r.collected
+	if len(k.bases) == 0 {
+		return
+	}
+	names := map[string]bool{}
+	for _, known := range []map[string]*chainVariable{k.fields, k.methods, k.types} {
+		for name := range known {
+			names[strings.TrimSuffix(name, "()")] = true
+		}
+	}
+	above := map[string][]string{}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		dot := strings.LastIndexByte(name, '.')
+		if dot <= 0 || len(k.bases[name[:dot]]) == 0 || !r.work.more() {
+			continue
+		}
+		class := name[:dot]
+		if above[class] == nil {
+			above[class] = k.ancestors(class)
+		}
+		value := chainValue{}
+		for _, one := range []*chainVariable{k.types[name], k.types[name+"()"], k.methods[name], k.fields[name]} {
+			if one != nil && one.value.sort != unknownValue {
+				value = one.value
+			}
+		}
+		for _, one := range above[class] {
+			for _, known := range []*chainVariable{k.fields[one+name[dot:]], k.methods[one+name[dot:]]} {
+				if known != nil {
+					known.value = r.joined(known.value, value)
+				}
 			}
 		}
 	}
@@ -450,7 +596,7 @@ func (r *chainReader) place() int {
 
 // declare makes a new name in the scope of this place.
 func (r *chainReader) declare(name string, value chainValue) *chainVariable {
-	value.variable = nil
+	value.variable, value.partOf = nil, nil
 	made := &chainVariable{value: value, name: variableName{r.place(), name}, chainPlace: r.chainPlace, called: r.called}
 	if mixed, found := r.mixed[made.name]; found && value.sort != unknownValue {
 		made.value = r.joined(value, mixed)
@@ -472,7 +618,7 @@ func (r *chainReader) set(name string, value chainValue) {
 // put gives a variable another value. When a function in this one sets it too,
 // or uses it, only what all its values have in common is known.
 func (r *chainReader) put(known *chainVariable, value chainValue) {
-	value.variable = nil
+	value.variable, value.partOf = nil, nil
 	if known.kept {
 		r.setField(known.field, value)
 		return
@@ -579,7 +725,7 @@ func (r *chainReader) keep(names map[string]*chainVariable, name string, value c
 	if !r.quiet {
 		return
 	}
-	value.variable = nil
+	value.variable, value.partOf = nil, nil
 	if known := names[name]; known != nil {
 		known.value = r.joined(known.value, value)
 		return
@@ -721,18 +867,16 @@ func (r *chainReader) with(list chainValue, pairs ...chainArgument) chainValue {
 		}
 	}
 	for _, one := range pairs {
-		one.value.variable = nil
+		one.value.variable, one.value.partOf = nil, nil
 		at, found := places[one.name]
 		if len(pairs) == 1 {
 			at = slices.IndexFunc(items, func(item chainArgument) bool { return item.name == one.name })
 			found = at >= 0
 		}
 		switch {
-		case one.name == otherPairs: // Any of the pairs before it can be another one.
+		case one.name == otherPairs: // Any of those before it can be another one.
 			for i := range items {
-				if items[i].name != "" {
-					items[i].value = chainValue{}
-				}
+				items[i].value = chainValue{}
 			}
 			if !found {
 				places[one.name] = len(items)

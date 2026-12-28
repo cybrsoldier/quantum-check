@@ -18,15 +18,17 @@ type swiftLexer struct {
 	open     map[string]bool // Kinds of texts that have no end from here on.
 	noEnd    map[int]bool    // Where a text starts that has no end.
 	lost     int             // How much was read for such texts. No real file has many.
+	single   map[string]int  // Up to where nothing ends a text on one line, by its # signs.
+	line     int             // Where the line ends that was measured last.
 }
 
 // Signs of more than one letter. Longer ones come first. >> is two signs, since
 // it can also close two lists of types.
-var swiftSigns = strings.Fields("... ..< === !== &+= &-= &*= -> == != <= && || ?? += -= *= /= %= |= &= ^= << &+ &- &*")
+var swiftSigns = strings.Fields("&<<= &>>= ... ..< === !== &+= &-= &*= <<= >>= -> == != <= && || ?? += -= *= /= %= |= &= ^= << &+ &- &*")
 
 // swiftTokens gives the tokens of a file, and where its comments are.
 func swiftTokens(work *parseWork, text string) ([]chainToken, [][2]int) {
-	l := &swiftLexer{work: work, text: text, end: len(text), open: map[string]bool{}, noEnd: map[int]bool{}}
+	l := &swiftLexer{work: work, text: text, end: len(text), open: map[string]bool{}, noEnd: map[int]bool{}, single: map[string]int{}}
 	if strings.HasPrefix(text, "\xef\xbb\xbf") {
 		l.at = 3
 	}
@@ -222,7 +224,7 @@ func (l *swiftLexer) quoted() {
 		l.at++
 	}
 	signs, quote := l.text[start:l.at], l.text[l.at:l.at+1]
-	long := strings.HasPrefix(l.text[l.at:l.end], `"""`)
+	long := strings.HasPrefix(l.text[l.at:l.end], `"""`) && !l.short(signs)
 	if long {
 		quote = `"""`
 	}
@@ -245,6 +247,22 @@ func (l *swiftLexer) quoted() {
 	l.spaced, l.breaks = spaced, breaks
 	l.at = start + 1
 	l.add(signChain, l.text[start:l.at], start)
+}
+
+// short says if a text such as #"""# ends on its line, so that it has quotes in
+// it and is no long one.
+func (l *swiftLexer) short(signs string) bool {
+	if signs == "" || l.at < l.single[signs] {
+		return false
+	}
+	if l.at >= l.line {
+		l.line = l.at + lineLength(l.text[l.at:l.end])
+	}
+	if strings.Contains(l.text[l.at+1:l.line], `"`+signs) {
+		return true
+	}
+	l.single[signs] = l.line
+	return false
 }
 
 // textUntil reads up to the end of a text. One that is not long ends on its line.

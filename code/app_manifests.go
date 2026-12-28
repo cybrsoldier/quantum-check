@@ -196,6 +196,9 @@ func scanSwiftManifest(ctx context.Context, raw []byte, limit int) ([]engine.Obs
 		name, known, version, label := "", false, "", ""
 		for at := i + 2; at < min(tokens[i+1].pair, len(tokens)); at++ {
 			token := tokens[at]
+			if text := swiftVersion(tokens[at:]); text != "" { // exact: Version(1, 8, 0)
+				token = chainToken{kind: textChain, text: text, plain: true}
+			}
 			switch {
 			case token.kind == wordChain && at+1 < len(tokens) && tokens[at+1].sign(":"):
 				label = token.text
@@ -203,7 +206,7 @@ func scanSwiftManifest(ctx context.Context, raw []byte, limit int) ([]engine.Obs
 				label = token.text
 			case token.kind == wordChain && (token.text == "branch" || token.text == "revision"):
 				label = token.text
-			case token.kind == textChain && token.plain:
+			case token.kind == textChain && (token.plain || label == "url" && !strings.Contains(path.Base(token.text), `\`)): // "\(base)/swift-crypto.git"
 				switch label {
 				case "url", "id":
 					name, known = swiftPackage(token.text)
@@ -236,6 +239,15 @@ func scanSwiftManifest(ctx context.Context, raw []byte, limit int) ([]engine.Obs
 		return items, false, sourceDeadlineGap
 	}
 	return capped(items, limit)
+}
+
+// swiftVersion reads Version(1, 8, 0).
+func swiftVersion(tokens []chainToken) string {
+	if len(tokens) < 7 || tokens[0].kind != wordChain || tokens[0].text != "Version" || !tokens[1].sign("(") ||
+		tokens[2].kind != numberChain || tokens[4].kind != numberChain || tokens[6].kind != numberChain {
+		return ""
+	}
+	return tokens[2].text + "." + tokens[4].text + "." + tokens[6].text
 }
 
 // scanSwiftResolved reads Package.resolved. Its first form had other names.

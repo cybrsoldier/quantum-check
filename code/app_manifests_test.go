@@ -111,11 +111,13 @@ let package = Package(
         .package(url: "https://github.com/Kitura/BlueRSA.git", .upToNextMajor(from: "1.0.0")),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.0.0"),
         .package(path: "../CryptoSwift"),
+        .package(url: "\(base)/swift-nio-ssh.git", exact: Version(0, 8, 0)),
+        .package(url: "https://github.com/\(name)", exact: "1.0.0"),
     ],
     targets: [.target(name: "Shop", dependencies: [.product(name: "Crypto", package: "swift-crypto")])]
 )
 `, "swift_manifest|swift-crypto|^3.2.0|declared swift_manifest|CryptoSwift|~1.8.0|declared swift_manifest|jwt-kit|5.1.0|declared swift_manifest|swift-nio-ssl|>=2.0.0 <3.0.0|declared " +
-			"swift_manifest|swift-sodium||declared swift_manifest|swift-certificates|1.0.0|declared swift_manifest|BlueRSA|^1.0.0|declared"},
+			"swift_manifest|swift-sodium||declared swift_manifest|swift-certificates|1.0.0|declared swift_manifest|BlueRSA|^1.0.0|declared swift_manifest|swift-nio-ssh|0.8.0|declared"},
 		{"Package.resolved", `{"originHash": "0a", "pins": [{"identity": "swift-crypto", "kind": "remoteSourceControl", "location": "https://github.com/apple/swift-crypto.git",
 "state": {"revision": "f0525da2", "version": "3.2.0"}}, {"identity": "swift-log", "location": "https://github.com/apple/swift-log.git", "state": {"version": "1.5.4"}}], "version": 3}`,
 			"swift_lockfile|swift-crypto|3.2.0|lockfile_recorded"},

@@ -148,7 +148,7 @@ func TestWhatASwiftFileKnows(t *testing.T) {
 func TestWhatIsNoCallInSwift(t *testing.T) {
 	checkBound(t, "input.swift", []boundCase{
 		{"comments and texts", "import CryptoKit\n// SHA256.hash(data: d)\n/* P256.Signing.PrivateKey() */\nlet a = \"SHA256.hash(data: d)\"\nlet b = #\"\\(P256.Signing.PrivateKey())\"#\n", nil},
-		{"names only", "import CryptoKit\nfunc a(_ key: P256.Signing.PrivateKey, box: AES.GCM.SealedBox) -> SHA256.Digest? { nil }\nif x is P256.Signing.PublicKey { }\nlet t = SHA256.self\nlet n = SHA256.byteCount\nlet k = SymmetricKey(size: .bits256)\n", nil},
+		{"names only", "import CryptoKit\nfunc a(_ key: P256.Signing.PrivateKey, box: AES.GCM.SealedBox) -> SHA256.Digest? { nil }\nif x is P256.Signing.PublicKey { }\nlet n = SHA256.byteCount\nlet same = kind == SHA256.self\nlet k = SymmetricKey(size: .bits256)\n", nil},
 		{"other types", "let a = MyKit.P256.Signing.PrivateKey()\nlet b = RSA(keySize: 2048)\nlet c = HMAC(key: k)\nlet d = Digest.md5(x)\nlet e = JWTSigner.rs256(privateKey: k)\n", nil},
 		{"methods with such names", "let a = totp.verify(token)\nlet b = invoice.sign(with: name)\nclient.add(rsa: 1)\nsession.jwt.verify()\nx.signature(for: y)\n", nil},
 	})

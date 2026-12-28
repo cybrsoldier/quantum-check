@@ -326,8 +326,8 @@ func (r *rubyReader) expression() chainValue {
 				value = made
 			case token.text == "<<" && value.sort == objectValue: // digest << data
 			case token.text == "<<" && value.sort != numberValue:
-				if value.variable != nil && value.sort != unknownValue {
-					r.put(value.variable, chainValue{})
+				if value.variable != nil { // Also when it is not known now, so that each time notes the same.
+					r.put(value.variable, chainValue{text: value.variable.value.text})
 				}
 				value = chainValue{start: value.start}
 			default:

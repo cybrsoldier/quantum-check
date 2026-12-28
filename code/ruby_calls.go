@@ -291,6 +291,9 @@ func (r *rubyReader) call(on chainValue, name string, list []chainArgument, star
 		if on.text == "self" && on.class == "" {
 			return r.ownCall(name, list, start)
 		}
+		if on.variable != nil && rubyListChanges[name] && !strings.Contains(name, "merge") && !strings.Contains(name, "defaults") && name != "update" {
+			r.put(on.variable, chainValue{text: on.variable.value.text}) // Also when it is not known now, so that each time notes the same.
+		}
 	}
 	return r.anyCall(on, name, list, start)
 }

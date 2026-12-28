@@ -4,6 +4,7 @@ package code
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,8 @@ type swiftReader struct {
 	choices  int              // How many #if this place is in.
 	lastBody bodyPlace        // What bodyEnd found last.
 	lent     []*chainVariable // Those that a call gets with an &, so it can change them.
+	wrapped  bool             // After an attribute such as @State, which can change a property.
+	extended chainValue       // The type of a library that this extension is for.
 }
 
 func swiftSource(ctx context.Context) func([]byte, int) ([]engine.Observation, bool, string) {
@@ -34,7 +37,7 @@ func swiftSource(ctx context.Context) func([]byte, int) ([]engine.Observation, b
 		r.breaks = sourceLineBreaks(ctx, content)
 		ready := func() {
 			r.method, r.header, r.loose, r.itself, r.lent, r.choices = "", false, true, chainValue{}, nil, 0
-			r.wanted = chainValue{}
+			r.wanted, r.wrapped, r.extended = chainValue{}, false, chainValue{}
 		}
 		r.readAll(tokens, ready, func() { r.statements() }, func() { r.header, r.loose = false, false; r.statements() })
 		if ctx.Err() != nil {
@@ -53,10 +56,10 @@ var swiftStops = wordSet("in else where case default catch while for if guard re
 	"class struct enum extension protocol typealias defer")
 
 // Signs between two values. = and the ? of a ? b : c are read elsewhere.
-var swiftBetween = wordSet("+ - * / % == != === !== > < >= <= && || ?? | & ^ << ... ..< &+ &- &* &+= &-= &*=")
+var swiftBetween = wordSet("+ - * / % == != === !== > < >= <= && || ?? | & ^ << ... ..< &+ &- &*")
 
 // Signs that change the value of a name.
-var swiftChanges = wordSet("+= -= *= /= %= |= &= ^=")
+var swiftChanges = wordSet("+= -= *= /= %= |= &= ^= <<= >>= &+= &-= &*= &<<= &>>=")
 
 // nothing is what a statement gives that is no value.
 var nothing = chainValue{sort: nilValue}
@@ -246,10 +249,11 @@ func (r *swiftReader) statement() chainValue {
 	if value, known := r.givenAs(r.wanted); known {
 		return value
 	}
-	token := r.peek()
+	token, wrapped := r.peek(), r.wrapped
+	r.wrapped = false
 	switch {
 	case token.sign("@"):
-		r.attribute()
+		r.wrapped = r.attribute() || wrapped
 		return nothing
 	case token.kind != wordChain:
 		return r.expression()
@@ -279,6 +283,7 @@ func (r *swiftReader) statement() chainValue {
 		return r.expression()
 	case swiftModifiers[token.text] || token.text == "class" && (r.after(1).text == "func" || r.after(1).text == "var"):
 		next := r.after(1)
+		r.wrapped = wrapped
 		if next.sign("(") && next.pair > 0 && next.pair+1 < r.end && r.tokens[next.pair+1].kind == wordChain && !r.tokens[next.pair+1].breaks { // private(set) var
 			r.at = next.pair + 1
 			return nothing
@@ -289,6 +294,7 @@ func (r *swiftReader) statement() chainValue {
 		}
 		return r.expression()
 	}
+	r.wrapped = wrapped && (token.text == "let" || token.text == "var")
 	return r.part(token)
 }
 
@@ -331,8 +337,12 @@ func (r *swiftReader) part(token chainToken) chainValue {
 			r.generics()
 		}
 		if r.accept("=") && name.kind == wordChain {
-			r.keep(r.collected.fields, r.inClass(name.text), r.typed())
-			r.collected.fixed[r.inClass(name.text)] = true
+			key, kind := r.inClass(name.text), r.typed()
+			r.keep(r.collected.fields, key, kind)
+			if r.collected.fixed[key] = true; r.choices > 0 { // There can be another one for it.
+				r.keep(r.collected.types, "typealias "+key, r.typeObject(kind))
+				r.hashType(kind)
+			}
 		}
 	case "associatedtype":
 		r.at = min(r.at+2, r.end)
@@ -465,9 +475,16 @@ func (r *swiftReader) forEach() {
 	r.close()
 }
 
-// attribute reads @Name(...).
-func (r *swiftReader) attribute() {
+// Attributes with a capital letter that leave a property as it is. The others,
+// such as @State and @AppStorage, can give it another value.
+var swiftPlainAttributes = wordSet("MainActor NSManaged NSCopying IBOutlet IBAction IBDesignable GKInspectable Sendable ObservationIgnored ObservationTracked " +
+	"UIApplicationMain NSApplicationMain ViewBuilder Test Suite")
+
+// attribute reads @Name(...). It says if this is one that can change a property.
+func (r *swiftReader) attribute() (wraps bool) {
 	r.at++
+	first := r.peek()
+	wraps = first.kind == wordChain && first.text[0] >= 'A' && first.text[0] <= 'Z' && !swiftPlainAttributes[first.text]
 	for r.peek().kind == wordChain && !r.peek().spaced {
 		if r.at++; !r.peek().sign(".") {
 			break
@@ -477,6 +494,7 @@ func (r *swiftReader) attribute() {
 	if open := r.peek(); open.sign("(") && !open.spaced && !open.breaks {
 		r.at = min(open.pair+1, r.end)
 	}
+	return wraps
 }
 
 // body reads { ... }.
@@ -556,6 +574,8 @@ func (r *swiftReader) conditions() {
 
 // binding reads what comes after let or var. In a condition there is one name.
 func (r *swiftReader) binding(fixed, once bool) {
+	wrapped := r.wrapped
+	r.wrapped = false
 	for r.at < r.end && r.work.more() {
 		token := r.next()
 		var names []string
@@ -596,7 +616,9 @@ func (r *swiftReader) binding(fixed, once bool) {
 			}
 		} else {
 			if given {
-				value = r.givenFor(wanted)
+				if value = r.givenFor(wanted); wrapped {
+					value = swiftKind(value)
+				}
 			}
 			switch {
 			case given && value.sort == unknownValue || !given:
@@ -609,7 +631,22 @@ func (r *swiftReader) binding(fixed, once bool) {
 			case value.sort == objectValue && value.rule == sourceRule{} && kind.rule.algorithm != "":
 				value = kind
 			}
+			lives := swiftLives(wanted.text) || given && swiftLives(r.tokens[r.at-1].text)
+			if lives && r.loose && !once {
+				value = chainValue{}
+			}
 			r.binds(names[0], value, kind, fixed, once, given)
+			if made := r.scopes[len(r.scopes)-1].names[names[0]]; made != nil {
+				made.lives, made.typed = lives, wanted
+			}
+			if key := r.inClass(names[0]); r.loose && !once && r.class != "" {
+				if wanted.sort == pathValue {
+					r.keep(r.collected.types, "type of "+key, wanted)
+				}
+				if swiftSodiumParts[names[0]] {
+					r.collected.written["."+names[0]] = true
+				}
+			}
 			if open := r.peek(); !once && open.sign("{") && (typed || !open.breaks) {
 				before := r.wanted
 				r.wanted = wanted
@@ -629,6 +666,7 @@ func (r *swiftReader) binds(name string, value, kind chainValue, fixed, once, gi
 	if name == "self" { // guard let self
 		return
 	}
+	value = r.apartFrom(value)
 	loose, key := r.loose && !once, r.inClass(name)
 	if !loose || r.class == "" {
 		before := r.scopes[len(r.scopes)-1].names[name]
@@ -695,6 +733,25 @@ func (r *swiftReader) givenAs(kind chainValue) (chainValue, bool) {
 	return r.calls(kind), true
 }
 
+// typeOfName is the type of a variable or a property, when the next value leaves
+// it out, as in key = .init().
+func (r *swiftReader) typeOfName(name string) (kind chainValue) {
+	if next := r.peek(); !next.sign(".") && !(next.kind == wordChain && (next.text == "try" || next.text == "await")) {
+		return kind
+	}
+	if known := r.variable(name); known != nil && known.typed.sort == pathValue {
+		return known.typed
+	}
+	r.places(name, func(key string) bool {
+		known := r.types["type of "+key]
+		if known != nil {
+			kind = known.value
+		}
+		return known != nil
+	})
+	return kind
+}
+
 // field keeps what a property, or a name of the whole file, holds. Its type can
 // say less than its value.
 func (r *swiftReader) field(key string, value, kind chainValue, given bool) {
@@ -708,6 +765,22 @@ func (r *swiftReader) field(key string, value, kind chainValue, given bool) {
 
 func (r *swiftReader) inClass(name string) string {
 	return strings.TrimPrefix(within(r.class, name), ".")
+}
+
+// swiftLives says if a type is one of a list that is the same one under each of
+// its names.
+func swiftLives(name string) bool {
+	return strings.HasPrefix(name, "NSMutable") || strings.HasPrefix(name, "CFMutable")
+}
+
+// apartFrom is for a value that gets another name. When both names are then for
+// the same list, which can change under each of them, nothing of it is known.
+func (r *swiftReader) apartFrom(value chainValue) chainValue {
+	if value.variable == nil || !value.variable.lives {
+		return value
+	}
+	r.put(value.variable, chainValue{})
+	return chainValue{start: value.start}
 }
 
 // accessors reads the { ... } after a property. alone says that it has no value
@@ -766,31 +839,71 @@ func (r *swiftReader) typeOf(kind string) {
 		r.at += 2
 	}
 	if kind != "extension" && r.quiet {
-		first, _, _ := strings.Cut(r.inClass(name), ".")
-		r.defined[first] = true
 		r.defined[r.inClass(name)] = true
 	}
-	class, method, loose, itself := r.class, r.method, r.loose, r.itself
-	r.class, r.itself = r.inClass(name), chainValue{}
+	class, method, loose, itself, extended := r.class, r.method, r.loose, r.itself, r.extended
+	own := r.inClass(name)
 	if kind == "extension" {
-		r.class = name
-		r.itself = r.typeObject(r.resolve(chainValue{sort: pathValue, text: name}))
+		own = name
 	}
-	for r.at < r.end && !r.peek().sign("{") && r.work.more() { // <T: A>, : B, where C == D
-		token := r.peek()
-		if token.kind == wordChain && token.breaks && token.text != "where" {
-			r.class, r.itself = class, itself
-			return
-		}
-		if r.at++; token.sign(":") && kind == "class" && r.peek().kind == wordChain && r.collected.bases[r.class] == "" {
-			r.collected.bases[r.class] = r.peek().text
-		}
+	if !r.origins(own) {
+		return
+	}
+	r.class, r.itself, r.extended = own, chainValue{}, chainValue{}
+	if kind == "extension" {
+		r.extended = r.resolve(chainValue{sort: pathValue, text: name})
+		r.itself = r.typeObject(r.extended)
 	}
 	r.method, r.loose = "", true
 	r.open(true)
 	r.apart(func() { r.body(func() { r.statements() }) })
 	r.close()
-	r.class, r.method, r.loose, r.itself = class, method, loose, itself
+	r.class, r.method, r.loose, r.itself, r.extended = class, method, loose, itself, extended
+}
+
+// origins reads what comes after the name of a type: <T: A>, : B, C where D == E.
+// It keeps what the type comes from, and says if its { } follows.
+func (r *swiftReader) origins(name string) bool {
+	depth, next := 0, false
+	for r.at < r.end && !r.peek().sign("{") && r.work.more() {
+		token := r.next()
+		switch {
+		case token.kind == wordChain && token.breaks && token.text != "where":
+			r.at--
+			return false
+		case token.kind == wordChain && token.text == "where":
+			depth = 1 // Nothing that comes now is one of them.
+		case token.sign("<"):
+			depth++
+		case token.sign(">"):
+			depth--
+		case token.sign("@") && r.peek().kind == wordChain: // @unchecked Sendable
+			r.at++
+		case depth == 0 && token.kind == signChain:
+			next = token.text == ":" || token.text == ","
+		case depth == 0 && next && token.kind == wordChain:
+			base := token.text
+			for r.peek().sign(".") && r.after(1).kind == wordChain {
+				base = within(base, r.after(1).text)
+				r.at += 2
+			}
+			if next = false; r.quiet && len(r.collected.bases[name]) < mostAncestors {
+				r.collected.bases[name] = append(r.collected.bases[name], r.typeNamed(base))
+			}
+		}
+	}
+	return true
+}
+
+// typeNamed gives the whole name of a type of the file, such as Outer.Inner for
+// Inner, as this place sees it.
+func (r *swiftReader) typeNamed(name string) string {
+	for class := r.class; class != ""; class = class[:max(0, strings.LastIndexByte(class, '.'))] {
+		if whole := within(class, name); r.defined[whole] {
+			return whole
+		}
+	}
+	return name
 }
 
 // functionOf reads what comes after func or init.
@@ -1116,8 +1229,12 @@ func (r *swiftReader) operand() chainValue {
 		changed, lends = changed || token.text != "&", token.text == "&"
 	}
 	value := r.calls(r.primary())
-	if lends && value.variable != nil {
+	switch {
+	case !lends:
+	case value.variable != nil:
 		r.lent = append(r.lent, value.variable)
+	default:
+		r.alters(value, chainValue{})
 	}
 	if changed {
 		return chainValue{start: value.start}
@@ -1304,7 +1421,8 @@ func (r *swiftReader) closureNames() int {
 	for number := 0; number < 64; {
 		token := r.after(number)
 		switch {
-		case token.kind == endChain, token.kind == textChain, token.kind == numberChain, number > 0 && token.breaks:
+		case token.kind == endChain, token.kind == textChain, token.kind == numberChain,
+			number > 0 && token.breaks && !(r.peek().sign("[") && r.at+number == r.peek().pair+1): // { [weak self] and then the names on the next line
 			return 0
 		case token.kind == wordChain && token.text == "in":
 			return r.at + number
@@ -1348,9 +1466,6 @@ func (r *swiftReader) list(call bool) []chainArgument {
 				}
 			}
 		}
-		if last := r.tokens[r.at-1]; last.kind == wordChain && last.text == "self" { // sum(Insecure.MD5.self)
-			r.hashType(one.value)
-		}
 		if len(list) < longestValues {
 			list = append(list, one)
 		}
@@ -1370,6 +1485,11 @@ func (r *swiftReader) given(name string) (list []chainArgument) {
 	if !swiftFills[name] {
 		for _, one := range r.lent {
 			r.put(one, chainValue{})
+		}
+		for _, one := range list {
+			if one.value.variable != nil && one.value.variable.lives && !strings.HasPrefix(name, "Sec") {
+				r.put(one.value.variable, chainValue{})
+			}
 		}
 	}
 	r.lent = before
@@ -1400,6 +1520,9 @@ var swiftOldNames = wordSet("SecKeyGeneratePair SecKeyVerifySignature SecKeyEncr
 
 // name reads a variable, a type, or a call of a function.
 func (r *swiftReader) name(token chainToken) chainValue {
+	if len(token.text) > 1 && token.text[0] == '$' && !(token.text[1] >= '0' && token.text[1] <= '9') {
+		return r.bound(token.text[1:])
+	}
 	if value, done := r.changes(token.text); done {
 		return value
 	}
@@ -1416,6 +1539,11 @@ func (r *swiftReader) name(token chainToken) chainValue {
 			break
 		}
 		if r.itself.sort != unknownValue {
+			if r.peek().sign(".") && r.after(1).text == "init" { // self.init(rawRepresentation: data)
+				value := r.extended
+				value.start = token.start
+				return value
+			}
 			value := r.itself
 			value.start = token.start
 			return value
@@ -1456,6 +1584,19 @@ func (r *swiftReader) name(token chainToken) chainValue {
 	return chainValue{text: token.text, start: token.start}
 }
 
+// bound reads $bits and $model.bits, which give something else the place where a
+// value is, as in Stepper("Size", value: $bits).
+func (r *swiftReader) bound(name string) chainValue {
+	if known := r.held(name); known != nil {
+		r.assign(name, swiftKind(r.holds(known)))
+	}
+	for r.peek().sign(".") && r.after(1).kind == wordChain && !r.after(2).sign("(") {
+		r.keep(r.collected.outer, "."+r.after(1).text, chainValue{})
+		r.at += 2
+	}
+	return chainValue{}
+}
+
 // changes reads name = value.
 func (r *swiftReader) changes(name string) (chainValue, bool) {
 	next := r.peek()
@@ -1463,7 +1604,7 @@ func (r *swiftReader) changes(name string) (chainValue, bool) {
 		return chainValue{}, false
 	}
 	r.at++
-	value := r.expression()
+	value := r.givenFor(r.typeOfName(name))
 	if next.text != "=" {
 		value = calculated(r.holds(r.held(name)), strings.TrimSuffix(next.text, "="), value)
 	}
@@ -1474,7 +1615,7 @@ func (r *swiftReader) changes(name string) (chainValue, bool) {
 
 // assign gives a name its value: a variable of this place, or a property.
 func (r *swiftReader) assign(name string, value chainValue) {
-	if value.sort == unknownValue {
+	if value = r.apartFrom(value); value.sort == unknownValue {
 		value.text = ""
 	}
 	if known := r.variable(name); known != nil {
@@ -1507,13 +1648,16 @@ func (r *swiftReader) places(name string, found func(key string) bool) {
 		if found(strings.TrimPrefix(within(class, name), ".")) {
 			return
 		}
-		base := class
-		for range 8 {
-			if base = r.bases[base]; base == "" {
-				break
+		if len(r.bases[class]) != 0 {
+			above, known := r.above[class]
+			if !known {
+				above = r.ancestors(class)
+				r.above[class] = above
 			}
-			if found(within(base, name)) {
-				return
+			for _, base := range above {
+				if found(within(base, name)) {
+					return
+				}
 			}
 		}
 		if class == "" {
@@ -1631,7 +1775,11 @@ func (r *swiftReader) member(on chainValue, name chainToken) chainValue {
 	next := r.peek()
 	if next.kind == signChain && !next.breaks && (next.text == "=" || swiftChanges[next.text]) {
 		r.at++
-		value := r.expression()
+		wanted := chainValue{}
+		if on.text == "self" && on.sort == unknownValue {
+			wanted = r.typeOfName(name.text)
+		}
+		value := r.givenFor(wanted)
 		if next.text != "=" {
 			value = chainValue{}
 		}
@@ -1643,8 +1791,12 @@ func (r *swiftReader) member(on chainValue, name chainToken) chainValue {
 			}
 			r.setField(key, value)
 		case on.sort == pathValue: // Maker.bits = 4096
-			r.keep(r.collected.outer, within(on.text, name.text), value)
-		case on.sort == unknownValue:
+			key, known := r.fieldOf(within(on.text, name.text))
+			if known == nil {
+				key = within(on.text, name.text)
+			}
+			r.keep(r.collected.outer, key, value)
+		default:
 			r.keep(r.collected.outer, "."+name.text, value)
 		}
 		r.gets(on, name.text, value, next.text != "=")
@@ -1656,6 +1808,9 @@ func (r *swiftReader) member(on chainValue, name chainToken) chainValue {
 		next = r.peek()
 	}
 	if next.sign("(") && !next.spaced && !next.breaks {
+		if on.sort == pathValue && (on.text == "Security" || on.text == "CommonCrypto") && !r.defined[on.text] { // Security.SecKeyCreateRandomKey(...)
+			return r.ownCall(name.text, r.given(name.text), name.start)
+		}
 		if on.sort == pathValue && swiftTypeName(name.text) { // The next one is the call of a type.
 			on.text, on.types = within(on.text, name.text), types
 			return r.resolve(on)
@@ -1671,6 +1826,9 @@ func (r *swiftReader) member(on chainValue, name chainToken) chainValue {
 		}
 		return on
 	case name.text == "self" || name.text == "rawValue":
+		if name.text == "self" && !r.compared() { // sum(Insecure.MD5.self)
+			r.hashType(on)
+		}
 		return on
 	case on.sort == unknownValue && on.text == "self":
 		if _, known := r.fieldOf(name.text); known != nil {
@@ -1707,10 +1865,27 @@ func (r *swiftReader) member(on chainValue, name chainToken) chainValue {
 		value := r.eachOf(on)
 		value.start = name.start
 		return value
-	case on.sort == unknownValue && swiftSodiumParts[name.text] && r.has("Sodium"): // sodium.box
+	case on.sort == unknownValue && swiftSodiumParts[name.text] && r.has("Sodium") &&
+		(!r.written["."+name.text] || strings.Contains(strings.ToLower(on.text), "sodium")): // sodium.box
 		return chainValue{sort: objectValue, class: "sodium", text: name.text, start: name.start}
 	}
 	return chainValue{text: name.text, start: name.start}
+}
+
+// longestPath is how many words and dots the path of a type has at most.
+const longestPath = 16
+
+// compared says if the path of a type that ends here, as in kind == SHA256.self,
+// is only compared with another one.
+func (r *swiftReader) compared() bool {
+	if next := r.peek(); next.sign("==") || next.sign("!=") {
+		return true
+	}
+	at := r.at - 1
+	for first := max(at-longestPath, 0); at > first && (r.tokens[at].kind == wordChain || r.tokens[at].sign(".")); {
+		at--
+	}
+	return r.tokens[at].sign("==") || r.tokens[at].sign("!=")
 }
 
 // element reads value[key], and value[key] = other.
@@ -1718,25 +1893,59 @@ func (r *swiftReader) element(on chainValue) chainValue {
 	open := r.next()
 	var list []chainArgument
 	r.inside(open, func() { list = r.list(true) })
-	if len(list) != 1 {
-		return chainValue{}
+	at, key := r.at, chainValue{}
+	if len(list) != 0 {
+		key = list[0].value
 	}
-	key := list[0].value
+	for next := r.peek(); (next.sign("!") || next.sign("?")) && !next.spaced && !next.breaks; next = r.peek() { // value[key]! = other
+		r.at++
+	}
 	next := r.peek()
-	if !next.sign("=") || next.breaks {
-		return elementOf(on, key)
+	if next.breaks || !next.sign("=") && !(next.kind == signChain && swiftChanges[next.text]) {
+		r.at = at
+		value := chainValue{}
+		if len(list) == 1 || len(list) == 2 && list[1].name == "default" {
+			if value = elementOf(on, key); len(list) == 2 {
+				value = r.joined(value, list[1].value)
+			}
+		}
+		if value.variable, value.partOf = nil, on.variable; on.variable == nil {
+			value.partOf = on.partOf
+		}
+		return value
 	}
 	r.at++
-	one := chainArgument{key.last(), r.expression()}
-	if one.name == "" || key.sort == numberValue {
+	value := r.expression()
+	if next.text != "=" || len(list) != 1 {
+		value = chainValue{start: value.start}
+	}
+	one := chainArgument{key.last(), value}
+	switch place := key.number(); {
+	case on.sort == listValue && on.class == "" && key.sort == numberValue && place < len(on.items) && (place > 0 || key.text == "0") && on.items[place].name == "":
+		items := slices.Clone(on.items)
+		value.variable, value.partOf = nil, nil
+		items[place].value = value
+		r.alters(on, r.copied(on.start, items))
+		return value
+	case one.name == "" || key.sort == numberValue:
 		one = chainArgument{name: otherPairs}
 	}
-	switch {
-	case on.variable == nil:
-	case on.sort == listValue && on.class == "":
-		r.put(on.variable, r.with(on, one))
-	case on.sort == nilValue || on.sort == unknownValue || on.sort == listValue:
-		r.put(on.variable, r.with(listOf(on.start, []chainArgument{{name: otherPairs}}), one))
+	if on.sort != listValue || on.class != "" {
+		on.items = []chainArgument{{name: otherPairs}}
 	}
-	return one.value
+	r.alters(on, r.with(on, one))
+	return value
+}
+
+// alters gives a list another value where it is kept. When it is a part of
+// another one, or is one of something else, nothing is known of that any more.
+func (r *swiftReader) alters(on, made chainValue) {
+	switch {
+	case on.variable != nil:
+		r.put(on.variable, made)
+	case on.partOf != nil:
+		r.put(on.partOf, chainValue{})
+	case on.sort == unknownValue && on.text != "" && on.text != "self": // other.attributes[key] = value
+		r.keep(r.collected.outer, "."+on.text, chainValue{})
+	}
 }
