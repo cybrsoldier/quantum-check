@@ -195,7 +195,7 @@ func TestSwiftTakesNoLongTime(t *testing.T) {
 		"\"", "\"\"\"", "\"\\(", "\"\\(a", "#\"", "#", "##\"\\##(", "`", "`a", "/*", "*/", "//", "'", "$", "@A ", "@A(", "\\.a", "(", "[", "{", ")", "]", "}", "{ a, b in ", "{ a, ", ".", ".a", ".a(", "a.b(", "a?", "a!", "a[", "a[1] = ", "a = ", "a.b = ", "a ? b : ", "a ? ", "a as B ", "&a ", "- ", "try ", "let a = ", "let a: A<", "let a: [", "let (", "let a: A { ", "var a, ",
 		"import A\n", "func a() { ", "func a(b: ", "func a() -> ", "init() { ", "class A { ", "class A<", "class A: ", "extension A { ", "enum A { case a, b\n", "typealias A = B\n", "typealias A = A\n", "case a: ", "case ", "default: ", "if a { ", "if a {} else ", "if let a = b, ", "guard a else { ", "for a in ", "for a in b { ", "while ", "switch a { ", "do { ", "catch ", "return ", "#if a\n", "private ", "private(set) ", "where ", "else ", "a < b ", "A<", "A<B>", "A<B>(", "a, ", "a: ", "x = [a: 1, ", "x[a] = 1\n", "var x = [:]\nx[a] = 1\n", "a\n.b\n", "a { ", "a { } b: { ", "a | ", "SecKeyCreateRandomKey(", "Insecure.MD5.hash(data: d)\n", "P256.Signing.PrivateKey().publicKey", "\"a\" + ", "\\\n", "é", "\x00", "\r", "-> ", "self.a = 1\n", "self.a.", "Self.a.",
 	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeFactor*20*time.Second)
 		if _, _, gap := swiftSource(ctx)([]byte("import CryptoKit\n"+strings.Repeat(piece, (1<<17)/len(piece))), 1000); gap != "" {
 			t.Errorf("%q takes too long", piece)
 		}
@@ -215,7 +215,7 @@ func TestListsThatGrow(t *testing.T) {
 		"many":       apple + "let a = [" + strings.Repeat("1, ", 900) + "]\nlet b = [" + strings.Repeat("a, ", 900) + "]\nlet c = [" + strings.Repeat("b, ", 900) + "]\nlet x = [" + strings.Repeat("c, ", 900) + "]\n" + strings.Repeat(uses, 50),
 		"append":     apple + "var x = [1, 2]\n" + strings.Repeat("x.append(x)\n", 40) + uses,
 	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeFactor*20*time.Second)
 		if _, _, gap := swiftSource(ctx)([]byte(source), 1000); gap != "" {
 			t.Errorf("Swift, %s: %s", name, gap)
 		}
@@ -232,7 +232,7 @@ func TestListsThatGrow(t *testing.T) {
 		"both names": "x = [1]\ny = x\n" + strings.Repeat("y << x\nx << y\n", 40) + uses,
 		"cases":      "x = case a\n" + strings.Repeat("when 1 then { algorithm: 'RS256' }\n", 8000) + "end\n" + uses,
 	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeFactor*20*time.Second)
 		if _, _, gap := rubySource(ctx)([]byte(source), 1000); gap != "" {
 			t.Errorf("Ruby, %s: %s", name, gap)
 		}

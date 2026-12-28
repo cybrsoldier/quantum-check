@@ -33,8 +33,12 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	if run.SourceRevision != "" {
 		fmt.Fprintf(&output, "Revision: %s\n", run.SourceRevision)
 	}
-	fmt.Fprintf(&output, "Coverage: %d checked / %d selected · %d entries visited · %d excluded\n",
-		run.Coverage.Checked, run.Coverage.Selected, run.Coverage.Visited, run.Coverage.Excluded)
+	unit := ""
+	if run.Mode == computerMode { // Its headline counts the programs alone.
+		unit = " " + computerUnit
+	}
+	fmt.Fprintf(&output, "Coverage: %d checked / %d selected%s · %d entries visited · %d excluded\n",
+		run.Coverage.Checked, run.Coverage.Selected, unit, run.Coverage.Visited, run.Coverage.Excluded)
 
 	if readsFiles(run.Mode) {
 		fmt.Fprintf(&output, "Found: %s\n", totalWords(run.Totals()))

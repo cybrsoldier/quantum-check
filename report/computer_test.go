@@ -113,7 +113,7 @@ func TestComputerReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := out.String()
-	for _, words := range []string{"1 of 4 checked programs is ready", "programs · ready\n  Node.js · /opt/node\n", "programs · at risk from quantum\n  curl · /usr/bin/curl\n    It is at_risk\n    It offers: X25519",
+	for _, words := range []string{"1 of 4 checked programs is ready", " selected programs and files with settings or keys · ", "programs · ready\n  Node.js · /opt/node\n", "programs · at risk from quantum\n  curl · /usr/bin/curl\n    It is at_risk\n    It offers: X25519",
 		"It offers: ecdh-sha2-nistp256, mlkem768x25519-sha256, and 2 more", "programs · unknown\n  Ruby", "own keys: 3 with Ed25519 · 1 with a kind that this version does not know\n    one.pub", "known servers: 2 with ECC P-256",
 		"weak today · own key 4 · RSA, 1024 bits", "Read: /etc/ssl/openssl.cnf\n  /etc/ssl/openssl.cnf:5", "not checked\n  /etc/ssh/sshd_config · it could not be read\n\n", "1. Change what is weak today first"} {
 		if !strings.Contains(text, words) {
@@ -127,7 +127,7 @@ func TestComputerReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, words := range []string{"Cryptography of this computer", `aria-label="4 programs: 2 to change now, 1 without an answer, 1 ready"`, "programs and files were checked", "It starts the programs that it knows", "Weak today",
+	for _, words := range []string{"Cryptography of this computer", `aria-label="4 programs: 2 to change now, 1 without an answer, 1 ready"`, "programs and files with settings or keys were checked", "It starts the programs that it knows", "Weak today",
 		"Change this first: 2 keys or settings are weak today.", "<li>ssh<span>One line in its settings</span></li>", `<code class="line">KexAlgorithms ^mlkem768x25519-sha256</code>`, "1 file was read. What they say", "SSH, known servers"} {
 		if !strings.Contains(string(page), words) {
 			t.Errorf("no %q in the page", words)

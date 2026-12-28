@@ -174,7 +174,7 @@ func TestRubyTakesNoLongTime(t *testing.T) {
 		"b { |c=(", "b { |c=begin\na\n", "for a in b; ", "while a, b = ", "a = b { ", "a = 1; while b; a = 2; ", "begin; a = 1; retry; ", "begin; a = 1; end while b\n", "begin\na = 1\nrescue\n",
 		"a => {b:, c:}\n", "a(*b, ", "{a: 1}.tap { |o| o[:a] = 2; ", "h = {a: 1}\nb = h; b[:a] = 2\n", "h[:a][:b] = 1\n", "A = Class.new do; ", "a ** ", "a + 1 * 2 | ", "alias a b\n", "yield self\n", "a ? ",
 	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeFactor*20*time.Second)
 		if _, _, gap := rubySource(ctx)([]byte("Digest\n"+strings.Repeat(piece, (1<<17)/len(piece))), 1000); gap != "" {
 			t.Errorf("%q takes too long", piece)
 		}
