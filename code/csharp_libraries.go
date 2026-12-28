@@ -22,6 +22,8 @@ var csharpLibraries = []csharpClass{
 	{csharpCertificates, "X509Certificate2", " CreateFromPem CreateFromPemFile CreateFromEncryptedPem CreateFromEncryptedPemFile", byKey(engine.KeyLoading)},
 	{csharpCertificates, "X509Certificate", " CreateFromCertFile CreateFromSignedFile", byKey(engine.KeyLoading)},
 	{csharpCertificates, "CertificateRequest", " LoadSigningRequest LoadSigningRequestPem", byKey("signature")},
+	{csharpCertificates, "X509SubjectKeyIdentifierExtension", "", byArgument},
+	{dotnet, "PbeParameters", "", byArgument},
 
 	{"Microsoft.AspNetCore.Cryptography.KeyDerivation", "KeyDerivation", "Pbkdf2", listed("PBKDF2", "key_derivation")},
 	{"BCrypt.Net", "BCrypt", "HashPassword EnhancedHashPassword Verify EnhancedVerify", listed("bcrypt", "key_derivation")},

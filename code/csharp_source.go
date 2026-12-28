@@ -207,6 +207,9 @@ func (s *boundSource) csharpRules(path string, call sourceCall, arguments []sour
 		if !strings.HasPrefix(path, dotnet+".") && !strings.HasPrefix(path, bouncyCastle+".") {
 			return s.csharpPackage(path, call)
 		}
+		if strings.HasSuffix(path, ".X509SubjectKeyIdentifierExtension") {
+			return keyIdentifier(s.callArguments(call.arguments, true))
+		}
 		return s.csharpNamed(path, first, arguments)
 	}
 	if !strings.HasPrefix(path, dotnet+".") || len(arguments) == 0 {
@@ -277,6 +280,9 @@ func (s *boundSource) csharpNamed(path string, first sourceArgument, arguments [
 		return csharpMAC(first)
 	case "SymmetricAlgorithm":
 		return csharpCipher(first)
+	}
+	if method == "PbeParameters" {
+		return protectedKey(first.text)
 	}
 	if strings.HasPrefix(path, bouncyCastle+".") {
 		java := map[string]string{

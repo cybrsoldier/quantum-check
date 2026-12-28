@@ -4,6 +4,7 @@ package code
 
 import (
 	"bytes"
+	"maps"
 	"slices"
 	"strings"
 
@@ -230,7 +231,13 @@ func joseMethod(text string) (rules []sourceRule, known bool) {
 // csharpNamedAlone are extension methods and other calls on an object that are
 // found by their own name, since the namespace often comes from an implicit
 // using directive. No other well known library has a method of such a name.
-var csharpNamedAlone = map[string]sourceRule{
+var csharpNamedAlone = func() map[string]sourceRule {
+	list := maps.Clone(csharpExtensions)
+	maps.Copy(list, windowsAlone)
+	return list
+}()
+
+var csharpExtensions = map[string]sourceRule{
 	"AddDataProtection":                   byArgument,
 	"UseCryptographicAlgorithms":          byArgument,
 	"UseCustomCryptographicAlgorithms":    chosen("encryption"),
@@ -241,6 +248,9 @@ var csharpNamedAlone = map[string]sourceRule{
 	"AddSigningCredential":                byArgument,
 	// It makes a key with RSA.Create(2048), or reads the one of the last time.
 	"AddDeveloperSigningCredential": atRisk("RSA", "", "key_generation", jsKeyGeneration).sizedAs(2048),
+	"Export":                        byArgument, // Of a certificate with its key.
+	"AddTokenProvider":              byArgument,
+	"AddDefaultTokenProviders":      chosen("encryption"),
 }
 
 // namedAlone says if collect has to keep a call that is found by its own name,
@@ -252,7 +262,12 @@ func (s *boundSource) namedAlone(name, end string, attribute bool, last string) 
 	if _, known := csharpNamedAlone[end]; !known || s.language != "csharp" {
 		return false
 	}
+	if _, windows := windowsAlone[end]; windows {
+		return attribute || name != end || startsCall(last)
+	}
 	switch end {
+	case "Export":
+		return attribute || name != end
 	case "AuthenticatedEncryptorConfiguration":
 		return last == "new"
 	case "CreateProtector":
@@ -322,6 +337,10 @@ func (s *boundSource) aloneMethods(call sourceCall) ([]sourceRule, bool) {
 		return s.protectionChosen(call), true
 	case "AddSigningCredential":
 		return s.signingCredential(call), true
+	case "Export":
+		return s.exported(call), true
+	case "AddTokenProvider":
+		return s.tokenProvider(call), true
 	}
 	return []sourceRule{rule}, true
 }

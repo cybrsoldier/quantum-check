@@ -31,7 +31,7 @@ func TestPHPLibraries(t *testing.T) {
 		{"whole names", "<?php\nnamespace App;\nuse phpseclib3\\Crypt;\n$a = \\phpseclib3\\Crypt\\RSA::createKey();\n$b = Crypt\\DH::createParameters(2048);\n$c = phpseclib3\\Crypt\\RSA::createKey();\n", []string{"4 RSA key_generation at_risk", "5 DH 2048 key_establishment at_risk"}},
 		{"phpseclib 2", "<?php\nuse phpseclib\\Crypt\\RSA, phpseclib\\Crypt\\Hash;\n$a = new RSA(); $b = new Hash; $c = new \\phpseclib\\Crypt\\RC4();\n", []string{"3 RSA unknown at_risk", "3 SHA-1 unknown unknown", "3 RC4 unknown unknown"}},
 		{"tokens", "<?php\nuse Firebase\\JWT\\JWT;\nuse Firebase\\JWT\\Key;\n$a = JWT::encode($p, $k, 'RS256');\n$b = JWT::decode($t, new Key($k, 'ES384'));\n$c = JWT::encode($p, $k, 'HS256'); $d = JWT::encode($p, $k, 'EdDSA');\n",
-			[]string{"4 RSA signature at_risk", "5 ECC P-384 signature at_risk", "6 Ed25519 signature at_risk"}},
+			[]string{"4 RSA signature at_risk", "5 ECC P-384 signature at_risk", "6 Ed25519 signature at_risk", "6 HMAC-SHA-256 mac unknown"}},
 		{"functions with another name", "<?php\nnamespace App;\nuse function hash_hmac as mac;\nuse function App\\Text\\{md5, sha1 as short};\n$a = mac('sha1', $d, $k); $b = md5($x); $c = \\md5($x);\n", []string{"5 SHA-1 mac at_risk", "5 MD5 unknown unknown"}},
 	})
 }

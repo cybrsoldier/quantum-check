@@ -184,6 +184,10 @@ func addCInventory(calls map[string]cCall) {
 	add("apple", "CC_SHA512 CC_SHA512_Init", listed("SHA-512", "hash"), "", 0)
 	add("apple", "CCKeyDerivationPBKDF", derives("PBKDF2"), "", 0)
 	add("windows", "BCryptDeriveKeyPBKDF2", derives("PBKDF2"), "", 0)
+	add("windows", windowsProtects, chosen("encryption"), "", 0)
+	add("windows", windowsSigns, byKey("signature"), "", 0)
+	add("windows", "PFXImportCertStore", byKey(engine.KeyLoading), "", 0)
+	add("windows", "PFXExportCertStoreEx", chosen("encryption"), "", 0)
 }
 
 // sodiumListed are the functions of libsodium for a full inventory, without

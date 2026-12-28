@@ -28,6 +28,7 @@ var cHeaders = []struct{ header, library string }{
 	{"hss.h", "hash-sigs"}, {"hss_verify.h", "hash-sigs"}, {"hss_verify_inc.h", "hash-sigs"}, {"hss_sign_inc.h", "hash-sigs"}, // LMS and HSS by Cisco.
 	{"xmss.h", "xmss-reference"}, // The code beside RFC 8391.
 	{"bcrypt.h", "windows"}, {"ncrypt.h", "windows"}, {"wincrypt.h", "windows"}, {"windows.h", "windows"},
+	{"dpapi.h", "windows"}, {"wintrust.h", "windows"}, {"softpub.h", "windows"}, {"cryptuiapi.h", "windows"},
 	{"commoncrypto/", "apple"},
 	{"gcrypt.h", "gcrypt"}, {"gnutls/", "gnutls"},
 	{"argon2.h", "argon2"}, {"blake3.h", "blake3"},

@@ -303,6 +303,8 @@ type namedMethod struct {
 	rule  sourceRule
 	token bool // It is a use when the file has a library for login tokens.
 	used  bool // It is a use without one.
+	each  bool // It is a method with a shared key at such a place. It stays a name, and each place is shown.
+	apart bool // It is outside of a call, as in ALGORITHM = "RS256".
 }
 
 // A nameBracket is what an open bracket belongs to.
@@ -513,24 +515,90 @@ var nameParts = func() (parts [][]byte) {
 	return parts
 }()
 
+// sharedConstant is like jwtConstant for a method with a shared key, as in
+// jwt.SigningMethodHS256, SignatureAlgorithm.HS256 or SecurityAlgorithms.HmacSha256.
+func sharedConstant(owner, name string) (sourceRule, bool) {
+	if !jwtOwners[owner] {
+		return sourceRule{}, false
+	}
+	size := strings.TrimPrefix(name, "SigningMethod")
+	for _, before := range [...]string{"HMAC_SHA", "HmacSha", "HS"} { // AlgorithmIdentifiers.HMAC_SHA256
+		if rest, found := strings.CutPrefix(size, before); found {
+			if rest = strings.TrimSuffix(rest, "Signature"); rest == "256" || rest == "384" || rest == "512" {
+				return listed("HMAC-SHA-"+rest, "mac"), true
+			}
+		}
+	}
+	return sourceRule{}, false
+}
+
 // namedMethods reads the names in a source file. The findings of the other
 // rules are given, so that no line shows one method twice. The uses come
 // first, and then each other name once.
 func namedMethods(ctx context.Context, content []byte, language string, known []engine.Observation, limit int) (uses, names []engine.Observation) {
+	found, library := readNames(ctx, content, language, limit)
+	return finishNames(ctx, content, language, found, library, known)
+}
+
+// namedMethodsAnd does the same, and then it reads the file with its constants
+// in the places that use them, as in jwt.encode(claims, key, algorithm=ALGORITHM).
+// When the constant counts where it gets its value, such a call only names it.
+func namedMethodsAnd(ctx context.Context, content, values []byte, language string, known []engine.Observation, limit int) (uses, names []engine.Observation) {
+	found, library := readNames(ctx, content, language, limit)
+	uses, names = finishNames(ctx, content, language, found, library, known)
+	if len(found) == 0 || ctx.Err() != nil || bytes.Equal(content, values) {
+		return uses, names
+	}
+	counted := map[string]bool{}
+	for _, item := range found {
+		counted[item.text] = counted[item.text] || item.token && library && item.apart
+	}
+	type place struct {
+		line      int
+		algorithm string
+	}
+	seen := map[place]bool{}
+	for _, item := range slices.Concat(uses, names) {
+		seen[place{item.Line, item.Algorithm}] = true
+	}
+	later, library := readNames(ctx, values, language, limit)
+	var twice []namedMethod // They count at the constant.
+	later = slices.DeleteFunc(later, func(item namedMethod) bool {
+		if item.token && library && counted[item.text] {
+			item.token, item.each = false, true
+			twice = append(twice, item)
+			return true
+		}
+		return !item.used && !item.token && !item.each
+	})
+	first := slices.Concat(known, uses)
+	more, again := finishNames(ctx, values, language, later, library, first)
+	_, called := finishNames(ctx, values, language, twice, library, slices.Concat(first, more))
+	for _, item := range more {
+		if !seen[place{item.Line, item.Algorithm}] {
+			uses = append(uses, item)
+		}
+	}
+	for _, item := range slices.Concat(again, called) {
+		if !seen[place{item.Line, item.Algorithm}] {
+			names = append(names, item)
+		}
+	}
+	return uses, names
+}
+
+func readNames(ctx context.Context, content []byte, language string, limit int) (found []namedMethod, library bool) {
 	if !slices.ContainsFunc(nameParts, func(part []byte) bool { return bytes.Contains(content, part) }) {
-		return nil, nil // Most files, and quicker than reading them again.
+		return nil, false // Most files, and quicker than reading them again.
 	}
 	masked, starts := sourceMask(ctx, content, language)
 	if ctx.Err() != nil || masked == nil {
-		return nil, nil
+		return nil, false
 	}
-	source := language
 	if language == "javascript" {
 		language = "typescript"
 	}
 	c := sourceCursor{text: masked, code: starts, language: language, optional: language == "typescript", work: &parseWork{ctx: ctx}, long: map[int]int{}}
-	var found []namedMethod
-	library := false
 	open := []nameBracket{{}}
 	more, opens := 0, 0
 	last, lastWhole, before := "", "", ""
@@ -545,7 +613,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			if measured := sourceWork(ctx); measured != nil {
 				measured.searches += uint(len(masked))
 			}
-			return finishNames(ctx, content, source, found, library, known)
+			return found, library
 		case wordToken:
 			name, end, _ := c.dotted(token)
 			switch {
@@ -579,7 +647,9 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 				} else if rule, is := jwtConstant(owner, end); is {
 					here.maps = here.maps || here.arms && here.pattern
 					use := !here.only() && !c.compares(previous, last)
-					found = append(found, namedMethod{start: token.start, text: end, rule: rule, token: use})
+					found = append(found, namedMethod{start: token.start, text: end, rule: rule, token: use, apart: here.call == ""})
+				} else if rule, is := sharedConstant(owner, end); is && !here.only() && !c.compares(previous, last) {
+					found = append(found, namedMethod{start: token.start, text: end, rule: rule, token: true, apart: here.call == ""})
 				} else if parameter, bits := sshKeyCurve(owner, end); here.makes && parameter != "" && len(found) != 0 && found[len(found)-1].rule.algorithm == "ECC" {
 					found[len(found)-1].rule.parameter, found[len(found)-1].rule.bits = parameter, bits
 				} else if rule, is := postQuantumMethod(end); is && language == "go" && owner == "mldsa" {
@@ -633,11 +703,15 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 			if signature := appendXMLSignature(found, token.start, text); here.signs && len(signature) != len(found) {
 				found = signature
 			} else if rule, is := plainName(text); is {
-				use := false
-				if method, jwt := jwtMethod(text); jwt && !choice && !declares && (!here.types || here.given) {
-					use = (here.call != "" && !here.web || methodKey(here.key)) &&
+				use, each := false, false
+				if method, jwt := jwtMethod(text); !choice && !declares && (!here.types || here.given) {
+					use = (here.call != "" && !here.web || jwt && methodKey(here.key)) &&
 						!here.only() && !c.compares(previous, last)
-					rule = method
+					if _, shared := sharedConstant("jwt", text); !jwt {
+						use, each = false, use && shared
+					} else {
+						rule = method
+					}
 					switch {
 					case jwtMakes[here.call]:
 						rule = rule.making()
@@ -646,7 +720,7 @@ func namedMethods(ctx context.Context, content []byte, language string, known []
 					}
 				}
 				here.maps = here.maps || here.arms && here.pattern
-				found = append(found, namedMethod{start: token.start, text: text, rule: rule, token: use})
+				found = append(found, namedMethod{start: token.start, text: text, rule: rule, token: use, each: each, apart: here.call == ""})
 			}
 			last, previous = text, token
 			continue
@@ -829,10 +903,12 @@ func finishNames(ctx context.Context, content []byte, language string, found []n
 	}
 	for _, item := range found {
 		line, text := 1+sort.SearchInts(breaks, item.start), strings.ToLower(item.text)
-		if item.used || item.token && library || once[text] || lines[line] || seen[method{line, item.rule.algorithm}] {
+		if item.used || item.token && library || once[text] && !(item.each && library) || lines[line] && !item.each || seen[method{line, item.rule.algorithm}] {
 			continue
 		}
-		once[text] = true
+		if once[text] = true; item.each {
+			seen[method{line, item.rule.algorithm}] = true
+		}
 		named := item.rule.observation(language, line)
 		named.Kind, named.Confidence, named.Result, named.Reason = engine.Named, "POSSIBLE", engine.Unknown, engine.NamedReason
 		names = append(names, named)

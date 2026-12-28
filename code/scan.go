@@ -779,7 +779,8 @@ func (s *scanner) scanScript(content []byte, limit int) ([]engine.Observation, b
 func (s *scanner) withNames(content, values []byte, language string, observations, inventory, curves []engine.Observation, findingsLeft int) (found, listed, named []engine.Observation, overflow bool) {
 	before := slices.Concat(observations, inventory)
 	more := tlsSettings(s.ctx, values, language, before, s.options.MaxFindings)
-	all, names := namedMethods(s.ctx, content, language, observations, s.options.MaxFindings)
+	all, names := namedMethodsAnd(s.ctx, content, values, language, observations, s.options.MaxFindings)
+	names, all = withoutListed(names, inventory), withoutListed(all, inventory)
 	keys, read := cloudKeys(s.ctx, values, language, slices.Concat(before, more, all), s.options.MaxFindings)
 	settings, listedSettings, namedSettings := splitInventory(append(more, keys...))
 	uses, listedNames, _ := splitInventory(all) // The list takes no room from the findings.
@@ -863,6 +864,16 @@ func withoutOpen(inventory, uses []engine.Observation) []engine.Observation {
 		}
 	}
 	return slices.DeleteFunc(inventory, func(item engine.Observation) bool { return item.Algorithm == "" && seen[use{item.Line, item.Purpose}] })
+}
+
+// withoutListed leaves out what the list has on the same line already. Findings
+// that count stay.
+func withoutListed(found, inventory []engine.Observation) []engine.Observation {
+	return slices.DeleteFunc(found, func(item engine.Observation) bool {
+		return (item.Kind == engine.Inventory || item.Kind == engine.Named) && item.Algorithm != "" && slices.ContainsFunc(inventory, func(other engine.Observation) bool {
+			return other.Line == item.Line && other.Algorithm == item.Algorithm
+		})
+	})
 }
 
 // withoutSame leaves out a name that a finding on the line says already, or

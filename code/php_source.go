@@ -457,6 +457,8 @@ func phpToken(name string) []sourceRule {
 		return []sourceRule{cCurveSigns.curved("secp256k1")}
 	case "EdDSA":
 		return []sourceRule{cEdSigns}
+	case "HS256", "HS384", "HS512":
+		return []sourceRule{listed("HMAC-SHA-"+name[2:], "mac")}
 	}
 	return nil
 }
