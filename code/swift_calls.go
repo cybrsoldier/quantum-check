@@ -4,6 +4,8 @@ package code
 
 import (
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -105,22 +107,27 @@ func (r *swiftReader) has(library string) bool {
 		return r.imports["JWTKit"] || r.imports["JWT"]
 	case "CryptoKit":
 		return r.imports["CryptoKit"] || r.imports["Crypto"] || r.imports["CryptoExtras"] || r.imports["_CryptoExtras"]
+	case "NIOSSL":
+		return r.imports["NIOSSL"] || r.imports["Vapor"]
 	case "Sodium":
 		return r.imports["Sodium"] || r.imports["Clibsodium"]
 	}
 	return r.imports[library]
 }
 
-// own says if the file has a type of that name itself.
-func (r *swiftReader) own(path string) bool {
-	first, _, _ := strings.Cut(path, ".")
-	return r.defined[first] || r.class != "" && r.defined[within(r.class, first)]
+// own says if the file has a type of that name itself, which the place sees.
+func (r *swiftReader) own(kind chainValue) (own bool) {
+	first, _, _ := strings.Cut(kind.text, ".")
+	if !kind.outside && first != "" {
+		r.places(first, func(key string) bool { own = r.defined[key]; return own })
+	}
+	return own
 }
 
 // typeObject gives what is known of a value from its type. Another type gives
 // nothing, but the path of a name is kept for .self.
 func (r *swiftReader) typeObject(kind chainValue) chainValue {
-	if kind.sort != pathValue || r.own(kind.text) {
+	if kind.sort != pathValue || r.own(kind) {
 		return chainValue{}
 	}
 	if key, known := swiftKeyType(kind.text); known {
@@ -131,13 +138,58 @@ func (r *swiftReader) typeObject(kind chainValue) chainValue {
 	}
 	switch kind.text {
 	case "SecKey":
-		return madeObject("key", sourceRule{}, kind.start)
+		return secKey(sourceRule{}, kind.start)
 	case "SymmetricKey", "SharedSecret":
 		return madeObject("secret", sourceRule{}, kind.start)
 	case "JWTSigners", "JWTKeyCollection", "JWTSigner", "JWTVerifier":
 		return madeObject("tokens", sourceRule{}, kind.start)
 	}
 	return chainValue{}
+}
+
+// secKey is a key of Apple's Security library, whose type does not say the kind.
+func secKey(rule sourceRule, start int) chainValue {
+	key := madeObject("key", rule, start)
+	key.text = "SecKey"
+	return key
+}
+
+// swiftHashTypes are the types of a hash in CryptoKit.
+var swiftHashTypes = wordSet("SHA256 SHA384 SHA512 SHA3_256 SHA3_384 SHA3_512 Insecure.MD5 Insecure.SHA1")
+
+// hashType shows a hash that is given on as a type, as in sum(Insecure.MD5.self).
+func (r *swiftReader) hashType(value chainValue) {
+	if value.sort == pathValue && swiftHashTypes[value.text] && r.has("CryptoKit") && !r.own(value) {
+		rule, _, _ := hashOf(value.last())
+		r.add(value.start, rule)
+	}
+}
+
+// without takes out what hashType shows, when the call that gets the hash shows
+// what it is for.
+func (r *swiftReader) without(value chainValue) {
+	if value.sort == pathValue && swiftHashTypes[value.text] {
+		rule, _, _ := hashOf(value.last())
+		r.remove(value.start, rule)
+	}
+}
+
+// pathValue is something in a type of a library that is used without a call.
+func (r *swiftReader) pathValue(on chainValue, name string) (chainValue, bool) {
+	next := r.peek()
+	if r.own(on) || next.sign("(") && !next.spaced {
+		return chainValue{}, false
+	}
+	switch {
+	case on.text == "NWParameters.tls":
+		r.add(on.start, connectsTLS)
+	case name == "hash" && swiftHashTypes[strings.TrimSuffix(on.text, ".hash")]: // map(SHA256.hash)
+		on.text = strings.TrimSuffix(on.text, ".hash")
+		r.hashType(on)
+	default:
+		return chainValue{}, false
+	}
+	return chainValue{start: on.start}, true
 }
 
 // swiftHash reads the hash that a value stands for: SHA256.self, .sha256 or
@@ -222,18 +274,78 @@ func (r *swiftReader) makes(rule sourceRule, purpose string, start int) chainVal
 func (r *swiftReader) call(on chainValue, name string, list []chainArgument, start int) chainValue {
 	switch on.sort {
 	case pathValue:
-		if r.own(on.text) || name != "init" && r.defined[on.text] {
+		if r.own(on) {
+			if name == "init" { // Maker(bits: 4096)
+				for _, one := range list {
+					if one.name != "" {
+						r.keep(r.collected.outer, on.text+"."+one.name, one.value)
+					}
+				}
+			}
+			r.called++
+			kind := false
+			if r.places(on.text, func(key string) bool { kind = r.defined[key]; return kind }); !kind { // A.shared.key.signature(for: d)
+				return r.anyCall(chainValue{text: on.last(), start: on.start}, name, list, start)
+			}
 			return r.result(on.text+"."+name, start)
 		}
 		return r.classCall(on, name, list, on.start)
 	case objectValue:
 		return r.objectCall(on, name, list, start)
+	case listValue:
+		if value, known := r.listCall(on, name, list, start); known {
+			return value
+		}
 	case unknownValue:
 		if on.text == "self" {
 			return r.ownCall(name, list, start)
 		}
 	}
 	return r.anyCall(on, name, list, start)
+}
+
+// Methods of a list that change it.
+var swiftListChanges = wordSet("updateValue merge append insert remove removeAll removeFirst removeLast removeValue popFirst popLast reverse sort shuffle swapAt " +
+	"replaceSubrange formUnion formIntersection subtract")
+
+// listCall is a call on a list, or on a list of pairs.
+func (r *swiftReader) listCall(on chainValue, name string, list []chainArgument, start int) (chainValue, bool) {
+	made := chainValue{start: start}
+	switch name {
+	case "updateValue":
+		if key, given := argumentAt(list, -1, "forKey"); given && key.last() != "" && len(list) == 2 {
+			made = r.with(on, chainArgument{key.last(), list[0].value})
+		}
+	case "append":
+		if len(list) == 1 && list[0].name == "" {
+			made = r.with(on, chainArgument{value: list[0].value})
+		}
+	case "merge", "merging":
+		if len(list) == 0 || list[0].value.sort != listValue {
+			break
+		}
+		pairs := slices.Clone(list[0].value.items)
+		for i, one := range pairs { // The closure chooses one of two with the same name.
+			for _, before := range on.items {
+				if before.name == one.name {
+					pairs[i].value = r.joined(before.value, one.value)
+				}
+			}
+		}
+		made = r.with(on, pairs...)
+	case "first", "last", "randomElement":
+		made = r.eachOf(on)
+		made.start = start
+	case "map", "filter", "compactMap", "forEach", "sorted", "reversed":
+	default:
+		if !swiftListChanges[name] {
+			return made, false
+		}
+	}
+	if swiftListChanges[name] && on.variable != nil {
+		r.put(on.variable, made)
+	}
+	return made, true
 }
 
 // result is what a function of the file gives.
@@ -277,18 +389,22 @@ func (r *swiftReader) classCall(on chainValue, name string, list []chainArgument
 	case path == "TLSConfiguration" && (strings.HasPrefix(name, "make") || name == "forClient" || name == "forServer"):
 		r.pairs(list)
 		r.add(start, connectsTLS)
-	case path == "NWProtocolTLS.Options" && name == "init", path == "NWParameters" && name == "init" && len(list) != 0 && list[0].name == "tls":
+	case path == "NWProtocolTLS.Options" && name == "init", path == "NWParameters" && name == "init" && len(list) != 0 && list[0].name == "tls" && list[0].value.sort != nilValue:
 		r.add(start, connectsTLS)
+	case (path == "NWConnection" || path == "NWListener" || path == "NWConnectionGroup") && name == "init":
+		if using, _ := argumentAt(list, -1, "using"); using.sort == memberValue && using.text == "tls" {
+			r.add(start, connectsTLS)
+		}
 	case path == "NIOSSLCertificate" && (name == "init" || name == "fromPEMFile" || name == "fromPEMBytes") && r.has("NIOSSL"):
 		r.add(start, byKey(engine.KeyLoading))
 	case path == "NIOSSLPrivateKey" && name == "init" && r.has("NIOSSL"):
 		return r.makes(sourceRule{}, engine.KeyLoading, start)
-	case path == "Certificate" && name == "init" && r.has("X509"):
+	case (path == "Certificate" || path == "CertificateSigningRequest") && name == "init" && r.has("X509"):
 		if len(list) < 3 { // Certificate(pemEncoded: text)
 			r.add(start, byKey(engine.KeyLoading))
 			break
 		}
-		key, _ := argumentAt(list, -1, "issuerPrivateKey")
+		key, _ := argumentAt(list, -1, "issuerPrivateKey", "privateKey")
 		if method, given := argumentAt(list, -1, "signatureAlgorithm"); given && key.rule.algorithm == "" {
 			if rule, known := swiftCertificateMethod(method.last()); known {
 				r.add(start, rule)
@@ -338,7 +454,9 @@ func (r *swiftReader) keyCall(key swiftKey, name string, list []chainArgument, s
 		switch one.name {
 		case "compactRepresentable", "accessControl", "authenticationContext", "format":
 		case "keySize", "unsafeKeySize":
-			if key.rule.bits = one.value.number(); one.value.sort != numberValue {
+			if key.rule.bits = one.value.number(); one.value.class == "size" { // KeySize(bitCount: 3072)
+				key.rule.bits = one.value.rule.bits
+			} else if one.value.sort != numberValue {
 				key.rule.bits = keySize(strings.TrimPrefix(one.value.last(), "bits"))
 			}
 		default:
@@ -377,7 +495,7 @@ func (r *swiftReader) cryptoKit(on chainValue, name string, list []chainArgument
 			}
 			return secret, true
 		}
-	case "SymmetricKeySize":
+	case "SymmetricKeySize", "_RSA.Signing.KeySize", "_RSA.Encryption.KeySize", "_RSA.BlindSigning.KeySize":
 		if length, _ := argumentAt(list, -1, "bitCount"); name == "init" {
 			return madeObject("size", sourceRule{bits: length.number()}, start), true
 		}
@@ -404,6 +522,7 @@ func (r *swiftReader) cryptoKit(on chainValue, name string, list []chainArgument
 	case "KDF.Insecure.PBKDF2":
 		hash, _ := argumentAt(list, -1, "using")
 		if hashed, _ := swiftHash(hash); name == "deriveKey" {
+			r.without(hash)
 			r.derives("PBKDF2", hashed, start)
 			return madeObject("secret", sourceRule{}, start), true
 		}
@@ -591,6 +710,10 @@ func (r *swiftReader) objectCall(on chainValue, name string, list []chainArgumen
 		}
 	case "tokens":
 		return r.tokensCall(on, name, list, start)
+	case "sodium":
+		if rule, known := swiftSodium[on.text+"."+name]; known {
+			r.add(start, rule)
+		}
 	}
 	return chainValue{start: start}
 }
@@ -619,6 +742,11 @@ func (r *swiftReader) keyUse(on chainValue, name string, list []chainArgument, s
 	if rule.algorithm == "RSA" {
 		padding, given := argumentAt(list, -1, "padding", "variant")
 		rule.padding = swiftPadding(padding.last(), given, purpose, r.has("CryptoSwift"))
+		if name := padding.last(); purpose == "signature" && strings.Contains(name, "_") { // .message_pkcs1v15_SHA1
+			if old := oldHash(name[strings.LastIndexByte(name, '_')+1:]); old != "" {
+				r.add(start, atRisk(old, "", "signature", jsLegacyHash))
+			}
+		}
 	}
 	r.add(start, rule)
 	switch name {
@@ -646,11 +774,15 @@ func swiftPadding(name string, given bool, purpose string, older bool) string {
 // anyCall is a call on something that this file does not explain.
 func (r *swiftReader) anyCall(on chainValue, name string, list []chainArgument, start int) chainValue {
 	nothing := chainValue{start: start}
-	if r.has("Sodium") {
-		if rule, known := swiftSodium[on.text+"."+name]; known {
-			r.add(start, rule)
-			return nothing
+	labels := ""
+	for _, one := range list {
+		if one.name == "" {
+			one.name = "_"
 		}
+		labels += one.name + ":"
+	}
+	if whole := name + "(" + labels + ")"; r.written[whole] && r.method != name && !strings.HasSuffix(r.method, "."+name) {
+		return nothing // A method that the file has itself.
 	}
 	switch name {
 	case "sharedSecretFromKeyAgreement":
@@ -659,6 +791,7 @@ func (r *swiftReader) anyCall(on chainValue, name string, list []chainArgument, 
 	case "hkdfDerivedSymmetricKey", "x963DerivedSymmetricKey":
 		hash, _ := argumentAt(list, -1, "using")
 		hashed, _ := swiftHash(hash)
+		r.without(hash)
 		r.derives(map[string]string{"hkdfDerivedSymmetricKey": "HKDF", "x963DerivedSymmetricKey": "X9.63 KDF"}[name], hashed, start)
 		return madeObject("secret", sourceRule{}, start)
 	case "signature", "isValidSignature":
@@ -669,7 +802,7 @@ func (r *swiftReader) anyCall(on chainValue, name string, list []chainArgument, 
 	}
 	if r.has("CryptoSwift") {
 		switch {
-		case swiftHashCalls[name] && !(r.methods[name] != nil):
+		case swiftHashCalls[name]:
 			if name == "sha3" {
 				variant, _ := argumentAt(list, 0)
 				if hash, known := swiftHash(chainValue{sort: memberValue, text: name, items: []chainArgument{{value: variant}}}); known {
@@ -753,6 +886,16 @@ var swiftSodium = func() map[string]sourceRule {
 	return calls
 }()
 
+// swiftSodiumParts are the parts of the class Sodium, as in sodium.box.
+var swiftSodiumParts = func() map[string]bool {
+	parts := map[string]bool{}
+	for name := range swiftSodium {
+		part, _, _ := strings.Cut(name, ".")
+		parts[part] = true
+	}
+	return parts
+}()
+
 // rsaText is a call of SwiftyRSA or BlueRSA on a text, as in
 // clear.encrypted(with: publicKey, padding: .OAEP).
 func (r *swiftReader) rsaText(name string, list []chainArgument, start int) (chainValue, bool) {
@@ -790,22 +933,28 @@ func (r *swiftReader) rsaText(name string, list []chainArgument, start int) (cha
 // ownCall is a call of a function without anything before it: one of the file,
 // or one of Apple's older libraries.
 func (r *swiftReader) ownCall(name string, list []chainArgument, start int) chainValue {
-	for class := r.class; ; {
-		key := strings.TrimPrefix(within(class, name), ".")
-		if r.methods[key] != nil || r.types[key+"()"] != nil {
-			return r.result(key, start)
+	if r.written[name] {
+		r.called++ // It can set a property.
+	}
+	made, own := chainValue{}, false
+	r.places(name, func(key string) bool {
+		if own = r.methods[key] != nil || r.types[key+"()"] != nil; own {
+			made = r.result(key, start)
 		}
-		if class == "" {
-			break
-		}
-		class = class[:max(0, strings.LastIndexByte(class, '.'))]
+		return own
+	})
+	if own {
+		return made
+	}
+	if r.itself.sort == objectValue && !r.written[name] { // In an extension of a type of a library.
+		return r.objectCall(r.itself, name, list, start)
 	}
 	switch {
 	case strings.HasPrefix(name, "Sec"):
 		return r.security(name, list, start)
 	case strings.HasPrefix(name, "sec_protocol_options_") || strings.HasPrefix(name, "SSL"):
 		if place := swiftTLSCalls[name]; place != noPlace && len(list) > 1 {
-			r.setting(place, name, "", swiftVersions(list[1].value), strings.Contains(name, "append"))
+			r.setting(place, name, "", r.versions(list[1].value), strings.Contains(name, "append"))
 			return chainValue{start: start}
 		}
 		if name == "SSLCreateContext" {
@@ -845,22 +994,30 @@ func (r *swiftReader) oldLibrary(name string, list []chainArgument, start int) {
 		method, _ := argumentAt(list, 2)
 		size, _ := argumentAt(list, 6)
 		for _, rule := range r.appleCipher(method, size) {
-			if text := strings.ToLower(strings.TrimPrefix(mode.last(), "kCCMode")); rule.algorithm == "AES" && mode.last() != "" {
+			text := strings.ToLower(strings.TrimPrefix(mode.last(), "kCCMode"))
+			if mode.sort == numberValue {
+				text = map[string]string{"1": "ecb", "2": "cbc", "3": "cfb", "4": "ctr", "7": "ofb"}[text]
+			}
+			if rule.algorithm == "AES" && text != "" {
 				rule.mode = text
 			}
 			r.add(start, rule)
 		}
 		return
-	case "CCCrypt", "CCCryptorCreate":
+	case "CCCrypt", "CCCryptorCreate", "CCCryptorCreateFromData":
 		method, _ := argumentAt(list, 1)
 		options, _ := argumentAt(list, 2)
 		size, _ := argumentAt(list, 4)
 		mode, known := "cbc", true
-		for _, one := range flatValues(options, 0) {
-			if one.last() == "" {
+		for _, one := range r.flatValues(options) {
+			number, failed := strconv.ParseInt(one.last(), 0, 32)
+			switch {
+			case one.last() == "":
 				known = false
-			} else if strings.Contains(one.last(), "ECB") {
+			case strings.Contains(one.last(), "ECB"), failed == nil && number&2 != 0: // kCCOptionECBMode is 2.
 				mode = "ecb"
+			case failed != nil && one.last() != "kCCOptionPKCS7Padding" && one.sort != pathValue:
+				known = false
 			}
 		}
 		for _, rule := range r.appleCipher(method, size) {
@@ -901,20 +1058,32 @@ func (r *swiftReader) importsC(library string) bool {
 }
 
 // flatValues are the parts of kCCOptionPKCS7Padding | kCCOptionECBMode.
-func flatValues(value chainValue, depth int) []chainValue {
-	if value.sort != listValue || depth > 4 {
+func (r *swiftReader) flatValues(value chainValue) []chainValue {
+	if value.sort != listValue {
 		return []chainValue{value}
+	}
+	if r.copies += value.size; r.copies > mostCopies {
+		return []chainValue{{start: value.start}}
 	}
 	var all []chainValue
 	for _, one := range value.items {
-		all = append(all, flatValues(one.value, depth+1)...)
+		if all = append(all, one.value); one.value.sort == listValue {
+			all = append(all[:len(all)-1], r.flatValues(one.value)...)
+		}
 	}
 	return all
 }
 
+// The numbers of the methods of CommonCrypto.
+var appleCiphers = map[string]string{"0": "kCCAlgorithmAES", "1": "kCCAlgorithmDES", "2": "kCCAlgorithm3DES", "3": "kCCAlgorithmCAST", "4": "kCCAlgorithmRC4",
+	"5": "kCCAlgorithmRC2", "6": "kCCAlgorithmBlowfish"}
+
 // appleCipher reads a name such as kCCAlgorithmAES128, where the 128 is the size
 // of a block, and the length of a key.
 func (r *swiftReader) appleCipher(method, size chainValue) []sourceRule {
+	if name := appleCiphers[method.last()]; name != "" && method.sort == numberValue {
+		method.text = name
+	}
 	if method.last() == "" {
 		return []sourceRule{chosen("encryption")}
 	}
@@ -936,21 +1105,21 @@ func (r *swiftReader) security(name string, list []chainArgument, start int) cha
 	}
 	switch name {
 	case "SecKeyCreateRandomKey":
-		return r.makes(attributesOf(at(0)), "key_generation", start)
+		return secKey(r.makes(attributesOf(at(0)), "key_generation", start).rule, start)
 	case "SecKeyGeneratePair":
 		key := r.makes(attributesOf(at(0)), "key_generation", start)
 		for _, one := range []chainValue{at(1), at(2)} {
 			if one.variable != nil {
-				one.variable.value = key
+				r.put(one.variable, secKey(key.rule, start))
 			}
 		}
 	case "SecKeyCreateWithData":
-		return r.makes(attributesOf(at(1)), engine.KeyLoading, start)
+		return secKey(r.makes(attributesOf(at(1)), engine.KeyLoading, start).rule, start)
 	case "SecKeyCopyPublicKey":
 		if at(0).class == "key" {
 			return at(0)
 		}
-		return madeObject("key", sourceRule{}, start)
+		return secKey(sourceRule{}, start)
 	case "SecKeyCreateSignature", "SecKeyVerifySignature", "SecKeyCreateEncryptedData", "SecKeyCreateDecryptedData":
 		purpose := "signature"
 		if strings.HasSuffix(name, "Data") {
@@ -971,12 +1140,16 @@ func (r *swiftReader) security(name string, list []chainArgument, start int) cha
 	case "SecCertificateCreateWithData", "SecPKCS12Import", "SecItemImport":
 		r.add(start, byKey(engine.KeyLoading))
 	case "SecCertificateCopyKey", "SecTrustCopyKey", "SecTrustCopyPublicKey", "SecCertificateCopyPublicKey":
-		return madeObject("key", sourceRule{}, start)
+		return secKey(sourceRule{}, start)
 	case "SecTrustEvaluateWithError", "SecTrustEvaluate", "SecTrustEvaluateAsyncWithError", "SecTrustEvaluateAsync":
 		r.add(start, byKey("signature"))
 	case "SecItemCopyMatching", "SecItemAdd": // The key in the keychain, when the question says its kind.
-		if one := at(1); one.variable != nil && elementOf(at(0), chainValue{sort: textValue, text: "kSecAttrKeyType"}).last() != "" {
-			one.variable.value = madeObject("key", attributesOf(at(0)), start)
+		if one := at(1); one.variable != nil {
+			found := chainValue{}
+			if elementOf(at(0), chainValue{sort: textValue, text: "kSecAttrKeyType"}).last() != "" {
+				found = secKey(attributesOf(at(0)), start)
+			}
+			r.put(one.variable, found)
 		}
 	}
 	return nothing
@@ -1013,7 +1186,8 @@ func swiftCurve(bits int) sourceRule {
 // swiftMethods is the name of a SecKeyAlgorithm in both of its forms, without
 // its start: rsaSignatureMessagePKCS1v15SHA256 and
 // kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA256.
-var swiftMethods = regexp.MustCompile(`^(?:kSecKeyAlgorithm)?(?i:(rsaSignature|rsaEncryption|ecdsaSignature|eciesEncryption|ecdhKeyExchange)(raw|pss)?)([A-Za-z0-9]*)$`)
+var swiftMethods = regexp.MustCompile(`^(kSecKeyAlgorithm(?:RSASignature|RSAEncryption|ECDSASignature|ECIESEncryption|ECDHKeyExchange)|rsaSignature|rsaEncryption|` +
+	`ecdsaSignature|eciesEncryption|ecdhKeyExchange)(Raw|PKCS1|RFC4754|(?:(?:Digest|Message)(?:PKCS1v15|PSS|X962|RFC4754)|OAEP|Standard|Cofactor)[A-Za-z0-9]*)$`)
 
 // swiftMethod reads such a name.
 func swiftMethod(name string) (rule sourceRule, hash string, known bool) {
@@ -1021,7 +1195,7 @@ func swiftMethod(name string) (rule sourceRule, hash string, known bool) {
 	if parts == nil {
 		return sourceRule{}, "", false
 	}
-	switch strings.ToLower(parts[1]) {
+	switch strings.ToLower(strings.TrimPrefix(parts[1], "kSecKeyAlgorithm")) {
 	case "rsasignature":
 		rule = cRSASigns
 	case "rsaencryption":
@@ -1031,7 +1205,7 @@ func swiftMethod(name string) (rule sourceRule, hash string, known bool) {
 	default:
 		rule = cCurveAgrees
 	}
-	rest := parts[2] + parts[3]
+	rest := parts[2]
 	if rule.algorithm == "RSA" {
 		switch {
 		case strings.Contains(rest, "PSS"):
@@ -1051,7 +1225,7 @@ func swiftMethod(name string) (rule sourceRule, hash string, known bool) {
 // keyMethod is a use of a SecKey with a method.
 func (r *swiftReader) keyMethod(key, method chainValue, purpose string, start int) {
 	shown := false
-	for _, one := range flatValues(method, 0) {
+	for _, one := range r.flatValues(method) {
 		rule, hash, known := swiftMethod(one.last())
 		if !known {
 			continue
@@ -1105,13 +1279,16 @@ var swiftSettings = tlsPlaces(map[tlsPlace]string{
 	groupList:      "curves",
 })
 
-// swiftVersions writes the names of Apple as others do: .tlsProtocol12 is
+// versions writes the names of Apple as others do: .tlsProtocol12 is
 // TLSv12, kSSLProtocol3 is SSLv3, and a suite without its first part gets it.
-func swiftVersions(value chainValue) chainValue {
+func (r *swiftReader) versions(value chainValue) chainValue {
 	if value.sort == listValue {
+		if r.copies += value.size; r.copies > mostCopies {
+			return chainValue{start: value.start}
+		}
 		items := make([]chainArgument, 0, len(value.items))
 		for _, one := range value.items {
-			items = append(items, chainArgument{one.name, swiftVersions(one.value)})
+			items = append(items, chainArgument{one.name, r.versions(one.value)})
 		}
 		value.items = items
 		return value
@@ -1141,17 +1318,14 @@ func (r *swiftReader) gets(on chainValue, name string, value chainValue, adds bo
 	if place == noPlace || on.sort == unknownValue && on.text == "" || (name == "curves" || name == "cipherSuites") && !r.has("NIOSSL") {
 		return
 	}
-	r.setting(place, name, on.last(), swiftVersions(value), adds)
+	r.setting(place, name, on.last(), r.versions(value), adds)
 }
-
-// pair is key: value in a list.
-func (r *swiftReader) pair(chainArgument, int) {}
 
 // pairs are the named values of a call that can be settings for TLS.
 func (r *swiftReader) pairs(list []chainArgument) {
 	for _, one := range list {
 		if place := swiftSettings[one.name]; place != noPlace {
-			r.setting(place, one.name, "", swiftVersions(one.value), false)
+			r.setting(place, one.name, "", r.versions(one.value), false)
 		}
 	}
 }
@@ -1176,9 +1350,17 @@ func (r *swiftReader) memberCall(value chainValue) chainValue {
 			return made
 		}
 	}
-	if value.text == "init" {
+	switch value.text {
+	case "init":
+		return chainValue{start: value.start}
+	case "makeClientConfiguration", "makeServerConfiguration", "makePreSharedKeyConfiguration", "makeServerConfigurationWithMTLS":
+		if r.has("NIOSSL") {
+			r.pairs(value.items)
+			r.add(value.start, connectsTLS)
+		}
 		return chainValue{start: value.start}
 	}
+	value.size = len(value.items)
 	return value
 }
 

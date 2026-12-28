@@ -14,7 +14,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
-var updateForms = flag.Bool("update", false, "write what the files in testdata/forms give, to read it before a commit")
+var updateForms = flag.Bool("update", false, "write what the files in testdata/forms and testdata/examples give, to read it before a commit")
 
 // The files in testdata/forms use keys and methods in many ways. What each line
 // gives is in expected.txt beside them. A line with + counts, one with ~ is only

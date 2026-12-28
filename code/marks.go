@@ -120,8 +120,8 @@ func fileContext(name string) string {
 			return "test"
 		}
 	case ".swift":
-		if strings.HasSuffix(stem, "tests") || strings.HasSuffix(strings.TrimSuffix(base, path.Ext(base)), "Test") {
-			return "test" // As in VaultTests.swift.
+		if name := strings.TrimSuffix(base, path.Ext(base)); strings.HasSuffix(name, "Tests") || strings.HasSuffix(name, "Test") || stem == "tests" {
+			return "test" // As in VaultTests.swift, but not Contests.swift.
 		}
 	}
 	return ""

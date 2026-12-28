@@ -232,7 +232,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		run.Limitations = append(run.Limitations, programLimits...)
 	}
 	run.Limitations = append(run.Limitations,
-		"Selected source patterns in JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, Go, C, C++, PHP and Solidity, selected key and TLS settings in Terraform, Kubernetes, Helm, Traefik and Envoy files, and supported text manifests only.",
+		"Selected source patterns in JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, Go, C, C++, PHP, Ruby, Swift and Solidity, selected key and TLS settings in Terraform, Kubernetes, Helm, Traefik and Envoy files, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
 		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",

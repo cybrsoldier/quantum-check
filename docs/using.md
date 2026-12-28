@@ -209,8 +209,8 @@ The tool reads files that end in `.swift`. It knows CryptoKit and swift-crypto, 
 It follows a key through constants, properties, `if let`, `guard let` and closures of the same file. The method also comes from the type that you wrote:
 
 ```swift
-final class Receipts {
-    private let key: P256.Signing.PrivateKey
+struct Receipts {
+    let key: P256.Signing.PrivateKey
 
     func sign(_ text: Data) throws -> Data {
         try key.signature(for: text).rawRepresentation

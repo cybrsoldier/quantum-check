@@ -32,6 +32,8 @@ gem 'bcrypt', '~> 3.1', '>= 3.1.7', require: false
 gem("rbnacl") # gem "ed25519"
 gem "openssl", git: "https://example.com/openssl"
 gem "ed25519", "= 1.3.0", group: :test
+gem "sshkey", "3.0.0", :group => :development
+gem "scrypt", :require => false, :group => [:production, :test]
 group :development, :test do
   gem "net-ssh", platforms: :ruby
   gem "x25519" if RUBY_VERSION > "3"
@@ -41,7 +43,7 @@ group :production do
 end
 gem name, "1.0"
 `, "gem_manifest|jwt|~> 2.7|declared gem_manifest|bcrypt|~> 3.1, >= 3.1.7|declared gem_manifest|rbnacl||declared gem_manifest|openssl||declared " +
-			"gem_manifest|ed25519|1.3.0|declared_development gem_manifest|net-ssh||declared_development gem_manifest|x25519||declared_development gem_manifest|lockbox|1.3.0|declared"},
+			"gem_manifest|ed25519|1.3.0|declared_development gem_manifest|sshkey|3.0.0|declared_development gem_manifest|scrypt||declared gem_manifest|net-ssh||declared_development gem_manifest|x25519||declared_development gem_manifest|lockbox|1.3.0|declared"},
 		{"acme.gemspec", `Gem::Specification.new do |spec|
   spec.name = "acme"
   spec.add_dependency "jwt", ">= 2.2", "< 4"

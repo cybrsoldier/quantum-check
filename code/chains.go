@@ -7,6 +7,7 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -19,8 +20,13 @@ import (
 // each part of a chain gives, and keeps that for the variables, the constants
 // and the methods of the file.
 //
-// Each file is read twice. The first time only collects what is kept, since a
-// method can use what a later line sets. The second time gives the findings.
+// Each file is read several times. All but the last time only collect what is
+// kept, since a method can use what a later line sets, and what is kept can come
+// from something else that is kept. The last time gives the findings.
+//
+// A value is only known while nothing else can be true. After a part that may
+// not run, only that stays known which holds with it and without it. A part that
+// can run at any time, such as a function in a function, counts for all places.
 
 // A chainKind is a kind of token.
 type chainKind byte
@@ -78,6 +84,8 @@ type chainValue struct {
 	class    string     // What an object can do.
 	items    []chainArgument
 	types    []chainValue // In Swift, the types in <...>.
+	size     int          // How many values are in it, with those of the lists in it.
+	outside  bool         // A path with the name of its library, so it is none of the file.
 	start    int
 	variable *chainVariable // Where it is kept.
 }
@@ -91,7 +99,30 @@ type chainArgument struct {
 
 type chainVariable struct {
 	value   chainValue
-	several bool // Places that say nothing about each other give it more than one.
+	kind    chainValue // What its type says. That stays true whatever its value is.
+	field   string     // Its name in the fields, if it is kept for the whole file too.
+	kept    bool       // It is one of the fields, where the order of the places says nothing.
+	empty   bool       // Nothing is in it yet.
+	changes bool       // It had another value before.
+	shared  bool       // A function in this one uses it, which can run at any time.
+	name    variableName
+	chainPlace
+	logged int            // The part that has noted a change of it.
+	called int            // How many methods of the file were called when it got its value.
+	twin   *chainVariable // In Ruby, one that got the same list from it.
+}
+
+// A chainPlace says which part a place is in, by numbers.
+type chainPlace struct {
+	function int // One that can run at any time.
+	block    int // One that a call gets. In Ruby it mostly runs at once.
+	loop     int
+}
+
+// A variableName tells variables of the same name apart by their place.
+type variableName struct {
+	start int
+	name  string
 }
 
 // A chainChange is a value that a variable had before.
@@ -101,12 +132,82 @@ type chainChange struct {
 	had      bool
 }
 
+// A chainMark is a part that may not run, and where its changes start.
+type chainMark struct{ at, part int }
+
+// A chainSet is a value that a variable gets in a loop.
+type chainSet struct {
+	at    int
+	name  variableName
+	value chainValue
+}
+
+// keptValues are those that count for the whole file.
+type keptValues struct {
+	fields  map[string]*chainVariable // Constants, properties and variables of objects.
+	methods map[string]*chainVariable // What a method of the file gives.
+	types   map[string]*chainVariable // In Swift, what the type of a property or of a result says.
+	outer   map[string]*chainVariable // What a property gets from outside of its class, by its name alone or after a dot.
+	fixed   map[string]bool           // Properties that nothing else can set.
+	written map[string]bool           // Methods and functions that the file has itself.
+	bases   map[string]string         // The class that a class comes from.
+	mixed   map[variableName]chainValue
+	sets    []chainSet
+}
+
+func newKeptValues() keptValues {
+	return keptValues{
+		fields: map[string]*chainVariable{}, methods: map[string]*chainVariable{}, types: map[string]*chainVariable{}, outer: map[string]*chainVariable{},
+		fixed: map[string]bool{}, written: map[string]bool{}, bases: map[string]string{}, mixed: map[variableName]chainValue{},
+	}
+}
+
+// knows counts how much is known.
+func (k keptValues) knows() int {
+	count := 0
+	for _, names := range []map[string]*chainVariable{k.fields, k.methods, k.types} {
+		for _, one := range names {
+			count += one.value.knows()
+		}
+	}
+	return count
+}
+
+func (v chainValue) knows() int {
+	if v.sort == unknownValue {
+		return 0
+	}
+	count := 1
+	for _, known := range []bool{v.rule.algorithm != "", v.rule.parameter != "", v.rule.bits != 0} {
+		if known {
+			count++
+		}
+	}
+	for _, one := range v.items {
+		if one.value.sort != unknownValue {
+			count++
+		}
+	}
+	return count
+}
+
 // eitherOne is the class of a list with the two values of a ? b : c.
 const eitherOne = "either"
 
+// here comes before the name of a property in the scope of a function that sets
+// it.
+const here = "here "
+
+// otherPairs is the name of the pairs in a list that the file does not show, as
+// after options.merge(a: 1).
+const otherPairs = "**"
+
 const (
-	deepestChain  = 100 // How deep expressions in each other are followed at once.
-	longestValues = 256 // This many values of one list are kept.
+	deepestChain  = 100     // How deep expressions in each other are followed at once.
+	longestValues = 256     // This many values of one list are kept.
+	largestList   = 1000    // A list with more values, also in its lists, is not followed.
+	mostCopies    = 1 << 18 // This many values of lists are copied in one file.
+	mostReadings  = 5       // How often a file is read at most.
 )
 
 // A chainPart waits because it is too deep inside of others.
@@ -130,15 +231,21 @@ type chainReader struct {
 	tokens   []chainToken
 	at, end  int
 	depth    int
-	quiet    bool // The first time.
+	quiet    bool // Not yet the last time.
+	late     bool // In a part that has waited, when the names around it have their last value.
 	scopes   []chainScope
 	changed  []chainChange
-	marks    []int // Where the changes start of each part around this place that may not run.
-	later    []chainPart
-	class    string                    // The class that this place is in.
-	fields   map[string]*chainVariable // Constants, properties and variables of objects.
-	methods  map[string]*chainVariable // What a method of the file gives.
-	defined  map[string]bool           // Names of classes that the file has itself.
+	marks    []chainMark
+	whole    bool // Statements are read one after the other, and not inside of another one.
+	parts    int  // To number the parts, functions and loops.
+	chainPlace
+	called  int // How many methods of the file were called so far.
+	copies  int
+	later   []chainPart
+	class   string          // The class that this place is in.
+	defined map[string]bool // Names of classes that the file has itself.
+	keptValues
+	collected keptValues // What this time collects, for the next one.
 
 	limit    int
 	breaks   []int
@@ -159,9 +266,47 @@ func newChainReader(ctx context.Context, content []byte, language string, limit 
 	work := &parseWork{ctx: ctx}
 	return chainReader{
 		work: work, language: language, source: string(content), limit: limit, known: map[lineRule]bool{},
-		fields: map[string]*chainVariable{}, methods: map[string]*chainVariable{}, defined: map[string]bool{},
+		defined: map[string]bool{},
 		tls: &tlsReader{method: language, content: content, limit: limit, known: map[tlsFinding]bool{}, at: map[tlsFinding]int{},
 			added: map[[2]string]bool{}, sourceCursor: sourceCursor{language: language, work: work}},
+	}
+}
+
+// readAll reads the tokens of a file, and calls ready before each time.
+func (r *chainReader) readAll(tokens []chainToken, ready func(), read, deeper func()) {
+	r.collected = newKeptValues()
+	for number, last := 1, false; r.work.more(); number++ {
+		r.keptValues, r.collected = r.collected, newKeptValues()
+		r.quiet, r.late, r.class, r.depth, r.copies, r.called = !last, false, "", 0, 0, 0
+		r.scopes, r.changed, r.marks, r.whole, r.chainPlace = nil, nil, nil, true, chainPlace{}
+		r.tokens, r.at, r.end = tokens, 0, len(tokens)
+		ready()
+		r.open(true)
+		read()
+		r.deeper(deeper)
+		if last {
+			return
+		}
+		r.fromOutside()
+		slices.SortStableFunc(r.collected.sets, func(a, b chainSet) int { return a.at - b.at })
+		last = number > 1 && r.collected.knows() == r.knows() || number == mostReadings-1
+	}
+}
+
+// fromOutside adds what properties get from outside of their class.
+func (r *chainReader) fromOutside() {
+	if len(r.collected.outer) == 0 {
+		return
+	}
+	for key, known := range r.collected.fields {
+		if r.collected.fixed[key] {
+			continue
+		}
+		for _, name := range []string{key, key[max(0, strings.LastIndexByte(key, '.')):]} { // Maker.bits and .bits
+			if set := r.collected.outer[name]; set != nil {
+				known.value = r.joined(known.value, set.value)
+			}
+		}
 	}
 }
 
@@ -241,10 +386,33 @@ func (r *chainReader) deeper(read func()) {
 	for len(r.later) != 0 && r.work.more() {
 		part := r.later[len(r.later)-1]
 		r.later = r.later[:len(r.later)-1]
-		r.tokens, r.scopes, r.class, r.depth, r.marks, r.changed = part.tokens, part.scopes, part.class, 0, nil, nil
-		r.end = len(r.tokens)
+		r.tokens, r.scopes, r.class, r.depth, r.marks, r.changed, r.whole = part.tokens, part.scopes, part.class, 0, nil, nil, true
+		r.chainPlace, r.late, r.end = r.newFunction(), true, len(r.tokens)
 		r.within(part.from, part.to, read)
 	}
+}
+
+func (r *chainReader) newFunction() chainPlace {
+	number := r.number()
+	return chainPlace{function: number, block: number}
+}
+
+// apart reads a part that can run at any time, such as a function.
+func (r *chainReader) apart(read func()) {
+	marks, whole, place, changed := r.marks, r.whole, r.chainPlace, len(r.changed)
+	r.marks, r.whole, r.chainPlace = nil, true, r.newFunction()
+	read()
+	r.marks, r.whole, r.chainPlace, r.changed = marks, whole, place, r.changed[:min(changed, len(r.changed))]
+}
+
+// one reads one statement.
+func (r *chainReader) one(read func() chainValue) chainValue {
+	mark, whole := len(r.changed), r.whole
+	r.whole = false
+	value := read()
+	r.whole = whole
+	r.settle(mark)
+	return value
 }
 
 func (r *chainReader) open(closed bool) {
@@ -266,10 +434,27 @@ func (r *chainReader) variable(name string) *chainVariable {
 	return nil
 }
 
+// number gives a new number for a part, a function or a loop.
+func (r *chainReader) number() int {
+	r.parts++
+	return r.parts
+}
+
+// place is where the last word that was read starts.
+func (r *chainReader) place() int {
+	if r.at > 0 && r.at <= len(r.tokens) {
+		return r.tokens[r.at-1].start
+	}
+	return 0
+}
+
 // declare makes a new name in the scope of this place.
 func (r *chainReader) declare(name string, value chainValue) *chainVariable {
 	value.variable = nil
-	made := &chainVariable{value: value}
+	made := &chainVariable{value: value, name: variableName{r.place(), name}, chainPlace: r.chainPlace, called: r.called}
+	if mixed, found := r.mixed[made.name]; found && value.sort != unknownValue {
+		made.value = r.joined(value, mixed)
+	}
 	r.scopes[len(r.scopes)-1].names[name] = made
 	return made
 }
@@ -279,67 +464,345 @@ func (r *chainReader) set(name string, value chainValue) {
 	known := r.variable(name)
 	if known == nil {
 		known = r.declare(name, chainValue{})
-		r.changed = append(r.changed, chainChange{variable: known})
-	} else {
-		r.changed = append(r.changed, chainChange{known, known.value, true})
+		known.empty = true
 	}
-	value.variable = nil
-	known.value = value
+	r.put(known, value)
 }
 
-// keep gives a name for the whole file a value. One that gets two different
-// values has none, since the order of the places says nothing.
+// put gives a variable another value. When a function in this one sets it too,
+// or uses it, only what all its values have in common is known.
+func (r *chainReader) put(known *chainVariable, value chainValue) {
+	value.variable = nil
+	if known.kept {
+		r.setField(known.field, value)
+		return
+	}
+	if known.function != r.function || known.shared {
+		if known.empty {
+			known.shared = true
+		} else if r.quiet {
+			before, found := r.collected.mixed[known.name]
+			if !found {
+				before = known.value
+			}
+			r.collected.mixed[known.name] = r.joined(before, value)
+		}
+	}
+	if r.quiet && known.loop != r.loop {
+		r.collected.sets = append(r.collected.sets, chainSet{r.place(), known.name, value})
+	}
+	if mixed, found := r.mixed[known.name]; found {
+		value = r.joined(value, mixed)
+	}
+	if known.field != "" {
+		r.keep(r.collected.fields, known.field, value)
+	}
+	r.note(known, value)
+}
+
+// setField gives a property a value. Up to the end of this function, that is what it
+// has, if no other method of the file can have changed it.
+func (r *chainReader) setField(field string, value chainValue) {
+	r.keep(r.collected.fields, field, value)
+	name := here + field
+	known := r.variable(name)
+	switch before := r.fields[field]; {
+	case known == nil:
+		known = r.declare(name, r.holds(before))
+		known.empty = before == nil
+	case known.called != r.called:
+		known.value = chainValue{}
+	}
+	r.put(known, value)
+}
+
+// fieldAt finds what a property has at this place.
+func (r *chainReader) fieldAt(field string) *chainVariable {
+	if known := r.variable(here + field); known != nil && known.called == r.called && known.value.sort != unknownValue {
+		return known
+	}
+	return r.fields[field]
+}
+
+// note keeps the value before, and gives the new one.
+func (r *chainReader) note(known *chainVariable, value chainValue) {
+	r.changed = append(r.changed, chainChange{known, known.value, !known.empty})
+	known.changes, known.empty, known.called = known.changes || !known.empty, false, r.called
+	if known.value = value; value.sort == unknownValue {
+		known.value = known.kind
+	}
+}
+
+// holds is what a variable has at this place, as far as it is known.
+func (r *chainReader) holds(known *chainVariable) chainValue {
+	if known == nil {
+		return chainValue{}
+	}
+	if known.block != r.block && !known.kept {
+		if known.shared = true; r.late && known.changes {
+			return known.kind
+		}
+	}
+	return known.value
+}
+
+// again reads a part that can run several times, up to the given place. What it
+// sets can be there when it starts.
+func (r *chainReader) again(to int, read func()) {
+	from := r.peek().start
+	loop := r.loop
+	r.loop = r.number()
+	first := sort.Search(len(r.sets), func(i int) bool { return r.sets[i].at >= from })
+	for _, one := range r.sets[first:] {
+		if one.at >= to || !r.work.more() {
+			break
+		}
+		if known := r.variable(one.name.name); known != nil && known.name == one.name && !known.empty {
+			r.note(known, r.joined(known.value, one.value))
+		}
+	}
+	read()
+	r.loop = loop
+}
+
+// ends is where the part ends that a bracket or a word starts.
+func (r *chainReader) ends(open chainToken) int {
+	if open.pair > 0 && open.pair < len(r.tokens) {
+		return r.tokens[open.pair].start
+	}
+	return len(r.source)
+}
+
+// keep gives a name for the whole file a value. When it gets several, only what
+// they have in common is known, since the order of the places says nothing.
 func (r *chainReader) keep(names map[string]*chainVariable, name string, value chainValue) {
 	if !r.quiet {
 		return
 	}
 	value.variable = nil
-	known := names[name]
-	switch {
-	case known == nil:
-		names[name] = &chainVariable{value: value}
-	case value.sort == nilValue: // It is only made empty.
-	case known.value.sort == nilValue:
-		known.value = value
-	case known.several || !known.value.same(value):
-		known.value, known.several = chainValue{}, true
+	if known := names[name]; known != nil {
+		known.value = r.joined(known.value, value)
+		return
 	}
+	names[name] = &chainVariable{value: value, kept: true, field: name}
 }
 
 // same says if two values are known and are the same.
 func (v chainValue) same(other chainValue) bool {
-	return v.sort == other.sort && v.sort != unknownValue && v.text == other.text && v.class == other.class && v.rule == other.rule &&
-		len(v.items) == 0 && len(other.items) == 0
-}
-
-// maybe reads a part that may not run. What it changes is not known after it.
-func (r *chainReader) maybe(read func()) {
-	mark := len(r.changed)
-	r.marks = append(r.marks, mark)
-	read()
-	r.marks = r.marks[:len(r.marks)-1]
-	r.leave(mark)
-}
-
-// turn is for a word such as else: what the part before it changed is not
-// known in the next one.
-func (r *chainReader) turn() {
-	if len(r.marks) != 0 {
-		r.leave(r.marks[len(r.marks)-1])
+	if v.sort != other.sort || v.sort == unknownValue || v.text != other.text || v.class != other.class || v.rule != other.rule || v.size != other.size ||
+		len(v.items) != len(other.items) || len(v.types) != len(other.types) {
+		return false
 	}
-}
-
-// leave forgets the values that changed since then, unless they were not there
-// before or are the same.
-func (r *chainReader) leave(mark int) {
-	for _, change := range r.changed[min(mark, len(r.changed)):] {
-		if change.had && !change.before.same(change.variable.value) {
-			change.variable.value = chainValue{}
+	if len(v.items) != 0 && &v.items[0] == &other.items[0] {
+		return true
+	}
+	for i, one := range v.items {
+		if one.name != other.items[i].name || !one.value.same(other.items[i].value) {
+			return false
 		}
 	}
-	if len(r.marks) == 0 {
+	for i, one := range v.types {
+		if !one.same(other.types[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// joined is what stays known of a value that can be one or the other. Nothing at
+// all, as in key = nil, is no value that a call could use.
+func (r *chainReader) joined(one, other chainValue) chainValue {
+	switch {
+	case one.sort == nilValue:
+		return other
+	case other.sort == nilValue || one.same(other):
+		return one
+	case one.sort != other.sort || one.class != other.class:
+	case one.sort == numberValue: // Still a number.
+		return chainValue{sort: numberValue, start: one.start}
+	case one.sort == objectValue:
+		if one.rule.bits != other.rule.bits {
+			one.rule.bits, other.rule.bits = 0, 0
+		}
+		if one.rule.parameter != other.rule.parameter {
+			one.rule.parameter, other.rule.parameter = "", ""
+		}
+		if one.rule == other.rule && one.text == other.text {
+			return one
+		}
+		if one.class == "key" { // Still a key.
+			return madeObject("key", sourceRule{}, one.start)
+		}
+	case one.sort == listValue && one.class == "":
+		return r.joinedLists(one, other)
+	}
+	return chainValue{}
+}
+
+// joinedLists gives the pairs that both lists have. The value of the others is
+// not known.
+func (r *chainReader) joinedLists(one, other chainValue) chainValue {
+	alike := func(a, b chainArgument) bool { return a.name == b.name }
+	if slices.EqualFunc(one.items, other.items, alike) {
+		items := make([]chainArgument, len(one.items))
+		for i, item := range one.items {
+			items[i] = chainArgument{item.name, r.joined(item.value, other.items[i].value)}
+		}
+		return r.copied(one.start, items)
+	}
+	values := make(map[string]chainValue, len(other.items))
+	for _, item := range other.items {
+		if item.name == "" {
+			return chainValue{}
+		}
+		values[item.name] = item.value
+	}
+	items := make([]chainArgument, 0, len(one.items))
+	for _, item := range one.items {
+		if item.name == "" {
+			return chainValue{}
+		}
+		value, found := values[item.name]
+		if delete(values, item.name); found {
+			value = r.joined(item.value, value)
+		}
+		items = append(items, chainArgument{item.name, value})
+	}
+	for _, item := range other.items {
+		if _, found := values[item.name]; found {
+			items = append(items, chainArgument{name: item.name})
+		}
+	}
+	return r.copied(one.start, items)
+}
+
+// listOf makes a list. One that is very large is not followed.
+func listOf(start int, items []chainArgument) chainValue {
+	value := chainValue{sort: listValue, start: start, items: items, size: len(items)}
+	for _, one := range items {
+		value.size += one.value.size
+	}
+	if value.size > largestList {
+		return chainValue{start: start}
+	}
+	return value
+}
+
+// copied is listOf for values that the file does not write out here, so there
+// can be many more of them than the file is long.
+func (r *chainReader) copied(start int, items []chainArgument) chainValue {
+	if r.copies += len(items); r.copies > mostCopies {
+		return chainValue{start: start}
+	}
+	return listOf(start, items)
+}
+
+// eachOf is what is known of each value in a list.
+func (r *chainReader) eachOf(list chainValue) chainValue {
+	if list.sort != listValue || list.class != "" || len(list.items) == 0 {
+		return chainValue{}
+	}
+	value := list.items[0].value
+	for _, one := range list.items {
+		if value = r.joined(value, one.value); one.name != "" {
+			return chainValue{}
+		}
+	}
+	return value
+}
+
+// with is a list with some pairs, in place of those that have the same name.
+func (r *chainReader) with(list chainValue, pairs ...chainArgument) chainValue {
+	items := slices.Clone(list.items)
+	places := map[string]int{}
+	if len(pairs) > 1 {
+		for i, one := range items {
+			places[one.name] = i
+		}
+	}
+	for _, one := range pairs {
+		one.value.variable = nil
+		at, found := places[one.name]
+		if len(pairs) == 1 {
+			at = slices.IndexFunc(items, func(item chainArgument) bool { return item.name == one.name })
+			found = at >= 0
+		}
+		switch {
+		case one.name == otherPairs: // Any of the pairs before it can be another one.
+			for i := range items {
+				if items[i].name != "" {
+					items[i].value = chainValue{}
+				}
+			}
+			if !found {
+				places[one.name] = len(items)
+				items = append(items, one)
+			}
+		case found && one.name != "":
+			items[at] = one
+		case len(items) >= longestValues:
+			return chainValue{start: list.start}
+		default:
+			places[one.name] = len(items)
+			items = append(items, one)
+		}
+	}
+	return r.copied(list.start, items)
+}
+
+// maybe reads a part that may not run. After it, only that is known which is
+// true with it and without it.
+func (r *chainReader) maybe(read func()) {
+	depth, mark, whole := len(r.marks), len(r.changed), r.whole
+	r.marks = append(r.marks, chainMark{mark, r.number()})
+	r.whole = true
+	read()
+	last := r.marks[depth].at
+	r.marks, r.whole = r.marks[:depth], whole
+	if r.leave(last); depth == 0 {
 		r.changed = r.changed[:min(mark, len(r.changed))]
 	}
+}
+
+// turn is for a word such as else, where another part starts in place of the one
+// before it.
+func (r *chainReader) turn() {
+	if len(r.marks) != 0 {
+		top := &r.marks[len(r.marks)-1]
+		r.leave(top.at)
+		top.at, top.part = len(r.changed), r.number()
+	}
+}
+
+// leave joins the values that changed since then with those before.
+func (r *chainReader) leave(mark int) {
+	for _, change := range r.changed[min(mark, len(r.changed)):] {
+		if known := change.variable; change.had {
+			if known.value = r.joined(change.before, known.value); known.value.sort == unknownValue {
+				known.value = known.kind
+			}
+		}
+	}
+}
+
+// settle is for the end of a statement. Of the changes since then, those are
+// enough that a part around it has not noted yet.
+func (r *chainReader) settle(mark int) {
+	if !r.whole || mark >= len(r.changed) {
+		return
+	}
+	kept := r.changed[:mark]
+	if len(r.marks) != 0 {
+		part := r.marks[len(r.marks)-1].part
+		for _, change := range r.changed[mark:] {
+			if change.variable.logged != part {
+				change.variable.logged = part
+				kept = append(kept, change)
+			}
+		}
+	}
+	clear(r.changed[len(kept):])
+	r.changed = kept
 }
 
 // add keeps what a call shows. A line has each finding once.
@@ -396,6 +859,56 @@ func (r *chainReader) named(start int, text string) {
 	}
 }
 
+// calculated is what a sign gives between two numbers, or between two texts.
+func calculated(one chainValue, sign string, other chainValue) chainValue {
+	if one.sort == textValue && other.sort == textValue && sign == "+" && len(one.text)+len(other.text) <= longestName {
+		return chainValue{sort: textValue, text: one.text + other.text, start: one.start}
+	}
+	if one.sort != numberValue && other.sort != numberValue || one.sort != numberValue && one.sort != unknownValue || other.sort != numberValue && other.sort != unknownValue {
+		return chainValue{start: one.start}
+	}
+	made := chainValue{sort: numberValue, start: one.start}
+	a, failed := strconv.ParseInt(strings.ReplaceAll(one.text, "_", ""), 0, 32)
+	b, wrong := strconv.ParseInt(strings.ReplaceAll(other.text, "_", ""), 0, 32)
+	if one.sort != other.sort || failed != nil || wrong != nil {
+		return made
+	}
+	result := int64(-1)
+	switch {
+	case sign == "+":
+		result = a + b
+	case sign == "-":
+		result = a - b
+	case sign == "*":
+		result = a * b
+	case sign == "/" && b > 0:
+		result = a / b
+	case sign == "<<" && a >= 0 && a < 1<<20 && b >= 0 && b < 32:
+		result = a << b
+	case sign == "**" && a == 2 && b >= 0 && b < 32:
+		result = 1 << b
+	}
+	if result >= 0 {
+		made.text = strconv.FormatInt(result, 10)
+	}
+	return made
+}
+
+// either is what is known of a value that can be one or the other, with its kind
+// when only that is known.
+func (r *chainReader) either(one, other chainValue) chainValue {
+	both := r.joined(one, other)
+	if both.sort != unknownValue {
+		return both
+	}
+	for _, value := range []chainValue{one, other} {
+		if value.sort == numberValue {
+			return chainValue{sort: numberValue, start: one.start}
+		}
+	}
+	return chainValue{text: one.text, start: one.start}
+}
+
 // setting judges a setting for TLS. adds says that it only adds to another.
 func (r *chainReader) setting(place tlsPlace, key, owner string, value chainValue, adds bool) {
 	if r.quiet || place == noPlace {
@@ -409,7 +922,9 @@ func (r *chainReader) setting(place tlsPlace, key, owner string, value chainValu
 func tlsValuesOf(value chainValue, depth int) []tlsValue {
 	one := tlsValue{text: value.text, quoted: value.sort == textValue && !value.symbol, start: value.start}
 	switch value.sort {
-	case textValue, numberValue, memberValue:
+	case textValue, memberValue:
+	case numberValue:
+		one.unclear = value.text == "" // It is a number, but not known which.
 	case pathValue:
 		parts := strings.Split(value.text, ".")
 		if one.text = parts[len(parts)-1]; len(parts) > 1 {
@@ -459,7 +974,8 @@ func (r *chainReader) finish(ctx context.Context) ([]engine.Observation, bool, s
 	return append(found, inventory...), r.overflow, ""
 }
 
-// argumentAt gives the value of an argument by its place or one of its names.
+// argumentAt gives the value of an argument by its place or one of its names. One
+// that can be among pairs that the file does not show counts as given.
 func argumentAt(list []chainArgument, place int, names ...string) (chainValue, bool) {
 	number := 0
 	for _, one := range list {
@@ -472,7 +988,7 @@ func argumentAt(list []chainArgument, place int, names ...string) (chainValue, b
 			return one.value, true
 		}
 	}
-	return chainValue{}, false
+	return chainValue{}, len(names) != 0 && slices.ContainsFunc(list, func(one chainArgument) bool { return one.name == otherPairs })
 }
 
 // last is the last part of a path, or the text itself.

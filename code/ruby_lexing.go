@@ -171,7 +171,7 @@ func (l *rubyLexer) read(inText bool) bool {
 			l.symbol()
 		case c == '?' && !l.value() && l.oneLetter():
 		case c == '%' && l.starts() && l.percent():
-		case c == '/' && l.starts() && l.pattern():
+		case c == '/' && !l.last().sign(".") && l.starts() && l.pattern():
 		case c == '<' && l.starts() && l.longText():
 		default:
 			if inText && c == '}' && braces == 0 {
@@ -345,7 +345,7 @@ func (l *rubyLexer) symbol() {
 }
 
 // Signs that are the name of a method, as in :<<. Longer ones come first.
-var rubyOperators = strings.Fields("[]= <=> === [] ** == =~ != !~ << >> <= >= +@ -@ ! + - * / % < > ~ ^ & |")
+var rubyOperators = strings.Fields("[]= <=> === [] ** == =~ != !~ << >> <= >= +@ -@ ! + - * / % < > ~ ^ & | `")
 
 // oneLetter reads ?a, which is a text.
 func (l *rubyLexer) oneLetter() bool {
@@ -525,7 +525,7 @@ func (l *rubyLexer) pattern() bool {
 		return false
 	}
 	if last := &l.tokens[len(l.tokens)-1]; last.kind != signChain && last.start == start {
-		last.kind, last.plain, last.text = textChain, false, ""
+		last.kind, last.plain = textChain, false
 		l.flags(true)
 	}
 	return true
@@ -609,7 +609,8 @@ func (l *rubyLexer) textOfLines(one rubyWaiting) {
 			break
 		}
 		plain = false
-		if l.at += at + 2; at > 0 && l.text[l.at-3] == '\\' {
+		before := l.text[l.at : l.at+at]
+		if l.at += at + 2; (len(before)-len(strings.TrimRight(before, "\\")))%2 == 1 { // \#{a} is a text.
 			continue
 		}
 		comments := len(l.comments)

@@ -118,6 +118,10 @@ func (l *swiftLexer) read(inText bool) bool {
 				}
 			}
 			l.add(numberChain, l.text[start:l.at], start)
+		case c == ':' && l.letter(1) == ':': // CryptoKit::P256, which is as CryptoKit.P256.
+			l.at += 2
+			l.add(signChain, ".", start)
+		case c == '/' && l.pattern():
 		default:
 			switch {
 			case c == '(':
@@ -132,6 +136,39 @@ func (l *swiftLexer) read(inText bool) bool {
 		}
 	}
 	return !inText
+}
+
+// pattern reads /a(b)/, which can only be where a value starts.
+func (l *swiftLexer) pattern() bool {
+	if len(l.tokens) == 0 || l.letter(1) <= ' ' {
+		return false
+	}
+	switch last := l.tokens[len(l.tokens)-1]; {
+	case last.kind == wordChain && last.text == "return":
+	case last.kind != signChain || !strings.Contains("( [ { , = : ? & | ! ;", last.text):
+		return false
+	}
+	start := l.at
+	for at, class := l.at+1, false; at < l.end && at-start < 4096; at++ {
+		switch c := l.text[at]; {
+		case c == '\n' || c == '\r':
+			return false
+		case c == '\\':
+			at++
+		case c == '[':
+			class = true
+		case c == ']':
+			class = false
+		case c == '/' && !class:
+			if l.text[at-1] == ' ' {
+				return false
+			}
+			l.at = at + 1
+			l.add(textChain, l.text[start+1:at], start)
+			return true
+		}
+	}
+	return false
 }
 
 func (l *swiftLexer) sign() {

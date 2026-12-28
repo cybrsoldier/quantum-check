@@ -1,0 +1,1387 @@
+=== two values ternary
+key = legacy ? OpenSSL::PKey::RSA.new(1024) : OpenSSL::PKey::RSA.new(4096) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
+key.sign("SHA256", data) #=> RSA pkcs1v15 signature!
+alg = prod? ? "RS256" : "HS256" #=> (RSA pkcs1v15 signature), (HMAC-SHA-256 mac)
+JWT.encode(payload, key, alg) #=> signature
+
+=== ivar in methods, two classes same file
+class A
+  def initialize; @key = OpenSSL::PKey::RSA.new(2048); end #=> RSA 2048 key_generation!
+  def s(d) = @key.sign("SHA256", d) #=> RSA 2048 pkcs1v15 signature!
+end
+class B
+  def initialize; @key = OpenSSL::PKey::EC.generate("prime256v1"); end #=> ECC P-256 key_generation!
+  def s(d) = @key.sign("SHA256", d) #=> ECC P-256 signature!
+end
+
+=== ivar two methods
+class A
+  def rsa; @key = OpenSSL::PKey::RSA.new(2048); end #=> RSA 2048 key_generation!
+  def ec; @key = OpenSSL::PKey::EC.generate("prime256v1"); end #=> ECC P-256 key_generation!
+  def s(d) = @key.sign("SHA256", d) #=> signature
+end
+
+=== reassigned in same method
+def go
+  key = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+  key = OpenSSL::PKey::EC.generate("prime256v1") #=> ECC P-256 key_generation!
+  key.sign("SHA256", "d") #=> ECC P-256 signature!
+end
+
+=== case assign
+key = case kind
+      when :rsa then OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+      when :ec then OpenSSL::PKey::EC.generate("prime256v1") #=> ECC P-256 key_generation!
+      end
+key.sign("SHA256", d) #=> signature
+
+=== if assign
+key = if rsa
+        OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+      else
+        OpenSSL::PKey::EC.generate("prime256v1") #=> ECC P-256 key_generation!
+      end
+key.sign("SHA256", d) #=> signature
+
+=== method two returns
+def key
+  return OpenSSL::PKey::EC.generate("prime256v1") if ec? #=> ECC P-256 key_generation!
+  OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+end
+key.sign("SHA256", d) #=> signature
+
+=== method if value
+def key
+  if ec?
+    OpenSSL::PKey::EC.generate("prime256v1") #=> ECC P-256 key_generation!
+  else
+    OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+  end
+end
+key.sign("SHA256", d) #=> signature
+
+=== method modifier if
+def alg
+  "HS256" if x #=> (HMAC-SHA-256 mac)
+end
+JWT.encode(p, k, alg) #=> HMAC-SHA-256 mac
+
+=== default param
+def tok(alg = "RS256") #=> (RSA pkcs1v15 signature)
+  JWT.encode(p, k, alg) #=> signature
+end
+tok("ES256") #=> (ECC P-256 signature)
+
+=== kw default param
+def tok(p, alg: "RS256") #=> (RSA pkcs1v15 signature)
+  JWT.encode(p, k, alg) #=> signature
+end
+
+=== or-default
+alg = ENV["ALG"] || "RS256" #=> (RSA pkcs1v15 signature)
+JWT.encode(p, k, alg) #=> signature
+JWT.encode(p, k, ENV.fetch("ALG", "RS256")) #=> signature
+JWT.encode(p, k, options[:alg] || "HS256") #=> signature
+
+=== or-assign after value
+alg = params[:alg]
+alg ||= "RS256" #=> (RSA pkcs1v15 signature)
+JWT.encode(p, k, alg) #=> signature
+
+=== loop reassign
+bits = 1024
+while bits < 4096
+  OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+  bits = 2048
+end
+
+=== loop reassign block
+bits = 1024
+3.times do
+  OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+  bits *= 2
+end
+
+=== each sizes
+[1024, 2048, 4096].each do |bits|
+  OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+end
+%w[RS256 ES256].each { |a| JWT.encode(p, k, a) } #=> signature
+
+=== tap
+key = OpenSSL::PKey::RSA.new.tap { |k| k.n = 1 }
+key.sign("SHA256", d) #=> RSA pkcs1v15 signature!
+
+=== begin rescue
+begin
+  key = OpenSSL::PKey::RSA.new(pem) #=> RSA key_loading!
+rescue OpenSSL::PKey::RSAError
+  key = OpenSSL::PKey::EC.new(pem) #=> ECC key_loading!
+end
+key.sign("SHA256", d) #=> signature
+
+=== begin rescue value
+key = begin
+  OpenSSL::PKey::RSA.new(pem) #=> RSA key_loading!
+rescue OpenSSL::PKey::RSAError
+  OpenSSL::PKey::EC.new(pem) #=> ECC key_loading!
+end
+key.sign("SHA256", d) #=> signature
+
+=== rescue modifier
+key = OpenSSL::PKey::RSA.new(pem) rescue OpenSSL::PKey::EC.new(pem) #=> RSA key_loading!, ECC key_loading!
+key.sign("SHA256", d) #=> signature
+
+=== backtick symbol swallows
+allow(x).to receive(:`).and_raise("no")
+Digest::MD5.hexdigest(a) #=> MD5 unknown
+key = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+y = `ls`
+Digest::SHA1.hexdigest(a) #=> SHA-1 unknown
+
+=== def obj.%
+def fmt.%(x)
+  Digest::MD5.hexdigest(x) #=> MD5 unknown
+end
+Digest::SHA1.hexdigest(a) # 100%(done) #=> SHA-1 unknown
+
+=== call .%
+a = fmt.%(x)
+Digest::MD5.hexdigest(a) #=> MD5 unknown
+b = 4./(2)
+Digest::SHA1.hexdigest(b) #=> SHA-1 unknown
+c = 4./(2)
+
+=== def backtick
+def `(cmd)
+  Digest::MD5.hexdigest(cmd) #=> MD5 unknown
+end
+
+=== heredocs
+a = foo(<<~A, <<-'B', Digest::MD5.hexdigest(x)) #=> MD5 unknown
+  one #{Digest::SHA1.hexdigest(y)} #=> SHA-1 unknown
+A
+  two #{Digest::SHA1.hexdigest(y)}
+  B
+OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+
+=== heredoc method
+sql = <<~SQL.squish
+  select md5(x) -- Digest::MD5.new
+SQL
+Digest::MD5.hexdigest(sql) #=> MD5 unknown
+
+=== shift not heredoc
+class Foo
+  def go(list)
+    list <<FOO
+    x = 1 <<2
+    list << Digest::MD5.hexdigest("a") #=> MD5 unknown
+  end
+end
+
+=== heredoc with # and escapes
+puts <<~"X Y"
+  \#{Digest::MD5.hexdigest(z)}
+  \\#{Digest::SHA1.hexdigest(z)} #=> SHA-1 unknown
+X Y
+
+=== regex or divide
+a = b / c
+Digest::MD5.hexdigest(a) # / x #=> MD5 unknown
+d = x.size/2
+e = foo /Digest::MD5.new/
+f = [1, /it's "/, 2]
+Digest::SHA1.hexdigest(f) #=> SHA-1 unknown
+g = "a".gsub /"/, "'"
+Digest::MD5.hexdigest(g) #=> MD5 unknown
+
+=== percent
+x = 10 % 3
+y = %|Digest::MD5.new|
+z = "%d" % [1]
+w = %Q{a #{Digest::MD5.hexdigest("}")} b} #=> MD5 unknown
+v = %w(RS256 #{x}) + %i[a b] #=> (RSA pkcs1v15 signature)
+puts "%s" %x
+Digest::SHA1.hexdigest(a) #=> SHA-1 unknown
+
+=== char literals
+a = ?" + ?' + ?#
+b = x ?1:2
+c = x ? "a" : 'b'
+d = c==?/ ? 1 : 2
+Digest::MD5.hexdigest(c) #=> MD5 unknown
+
+=== nested strings
+puts "a #{h["k"]} #{x ? "y" : 'z'} #{"#{Digest::MD5.hexdigest('a')}"}" #=> MD5 unknown
+puts 'a #{Digest::MD5.hexdigest(1)}'
+
+=== __END__ in heredoc
+a = <<~X
+__END__
+X
+Digest::MD5.hexdigest(a) #=> MD5 unknown
+
+=== begin/end embedded
+  =begin
+x = 1
+Digest::MD5.hexdigest(a) #=> MD5 unknown
+
+=== gvars
+$" ; $' ; $/ ; $` ; $;
+Digest::MD5.hexdigest($~[1]) #=> MD5 unknown
+
+=== label with quote & ternary
+h = { "a b": Digest::MD5.hexdigest(x), 'c': 1 } #=> MD5 unknown
+z = a ? b : Digest::SHA1.hexdigest(y) #=> SHA-1 unknown
+z = a ? "b": Digest::SHA1.hexdigest(y) #=> SHA-1 unknown
+z = a ?b : Digest::SHA1.hexdigest(y) #=> SHA-1 unknown
+
+=== one-line pattern matching
+case {alg: "RS256"} #=> (RSA pkcs1v15 signature)
+in {alg: String => a} if a == "RS256"
+  JWT.encode(p, k, a) #=> signature
+end
+result => {alg:}
+JWT.encode(p,k,alg) #=> signature
+
+=== numbered & it
+["a"].map { Digest::MD5.hexdigest(_1) } #=> MD5 unknown
+["a"].map { Digest::MD5.hexdigest(it) } #=> MD5 unknown
+["a"].map(&Digest::MD5.method(:hexdigest))
+
+=== end-less, while do
+while line = gets do
+  Digest::MD5.hexdigest(line) #=> MD5 unknown
+end
+until x; Digest::SHA1.hexdigest(1); end #=> SHA-1 unknown
+
+=== keywords as methods
+foo.class.new
+foo.end
+x.if(1)
+obj.begin
+def class_for; self.class; end
+def end; 1; end
+def if(a) = a
+Digest::MD5.hexdigest(x) #=> MD5 unknown
+class K
+ def key = @key ||= OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+end
+
+=== comments with quotes
+# it's
+x = 1 # don't "
+Digest::MD5.hexdigest(x) #=> MD5 unknown
+
+=== if in interpolation first
+x = "#{if a
+  Digest::MD5.hexdigest("1") #=> MD5 unknown
+else
+  File.join('$(b)', C["X"] + D['E'])
+end}"
+Digest::SHA1.hexdigest(x) #=> SHA-1 unknown
+
+=== own class JWT
+class JWT
+  def self.encode(p, k, a = "HS256"); end #=> (HMAC-SHA-256 mac)
+end
+JWT.encode(p, k, "RS256") #=> (RSA pkcs1v15 signature)
+
+=== own Digest class
+class Digest
+  def self.hexdigest(x); end
+end
+module Shop
+  class Cipher
+    def initialize(x); end
+  end
+  class Digest
+    class MD5; def self.hexdigest(x) = x; end
+  end
+  def self.go = Digest::MD5.hexdigest("a") #=> MD5 unknown
+end
+Cipher.new("aes-128-cbc")
+Digest.new("sha1")
+
+=== own module Digest in Rails app
+module Reports
+  module Digest
+    SHA1 = "x"
+  end
+  Digest.new(user).deliver
+  Digest.new("weekly").deliver_later
+end
+
+=== ActionView digest mailer
+class DigestMailer; end
+Digest.new(user, :weekly)
+Digest.new.perform
+Digest.create(x)
+
+=== Struct named
+Key = Struct.new(:rsa, :size)
+RSA = Struct.new(:n)
+RSA.new(2048)
+OpenSSL::PKey::RSA = 1
+
+=== method with same name in other class returns
+class A
+  def key = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+end
+class B
+  def go = key.sign("SHA256", d) #=> signature
+end
+
+=== inherited/module method not known
+class A
+  def go = other.key.sign("SHA256", d) #=> signature
+  def key = OpenSSL::PKey::EC.generate("prime256v1") #=> ECC P-256 key_generation!
+  def go2 = self.key.sign("SHA256", d) #=> ECC P-256 signature!
+end
+
+=== attr_reader
+class A
+  attr_reader :key
+  def initialize(k = OpenSSL::PKey::RSA.new(2048)); @key = k; end #=> RSA 2048 key_generation!
+  def go(d) = key.sign("SHA256", d) #=> signature
+end
+
+=== attr_reader with ivar
+class A
+  attr_reader :key
+  def initialize; @key = OpenSSL::PKey::RSA.new(2048); end #=> RSA 2048 key_generation!
+  def go(d) = key.sign("SHA256", d) #=> RSA 2048 pkcs1v15 signature!
+end
+
+=== define_method
+class A
+  %i[a b].each { |n| define_method(n) { |d| Digest::MD5.hexdigest(d) } } #=> MD5 unknown
+  define_method(:key) { OpenSSL::PKey::RSA.new(2048) } #=> RSA 2048 key_generation!
+end
+
+=== Struct class block
+K = Struct.new(:key) do
+  def go(d) = key.sign("SHA256", d) #=> signature
+end
+
+=== redefine method two times
+def alg = "RS256" #=> (RSA pkcs1v15 signature)
+def alg = "ES256" #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> signature
+
+=== subclass override
+class A
+  ALG = "RS256" #=> (RSA pkcs1v15 signature)
+  def alg = "RS256"
+  def go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!
+  def go2 = JWT.encode(p, k, self.class::ALG) #=> signature
+  def go3 = JWT.encode(p, k, ALG) #=> RSA pkcs1v15 signature!
+end
+class B < A
+  def alg = "ES256" #=> (ECC P-256 signature)
+  ALG = "ES256"
+  def go = JWT.encode(p, k, ALG) #=> ECC P-256 signature!
+end
+
+=== constants inherited
+class A
+  ALG = "RS256" #=> (RSA pkcs1v15 signature)
+end
+class B < A
+  def go = JWT.encode(p, k, ALG) #=> signature
+end
+
+=== pkey new forms
+OpenSSL::PKey::RSA.new 2048 #=> RSA 2048 key_generation!
+OpenSSL::PKey::RSA.new(2048, 65537) #=> RSA 2048 key_generation!
+OpenSSL::PKey::RSA.new(File.read("k.pem"), ENV["PASS"]) #=> RSA key_loading!
+OpenSSL::PKey::RSA.new(ENV["RSA_KEY_SIZE"].to_i) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(ENV["PRIVATE_KEY"]) #=> RSA key_loading!
+OpenSSL::PKey::RSA.new(key_data) #=> RSA key_loading!
+OpenSSL::PKey::RSA.new(options[:bits]) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(options[:key_size] || 2048) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(Integer(bits)) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(2 * 1024) #=> RSA 2048 key_generation!
+OpenSSL::PKey::RSA.new(1 << 11) #=> RSA 2048 key_generation!
+OpenSSL::PKey::RSA.new "2048".to_i #=> RSA 2048 key_generation!
+OpenSSL::PKey::RSA.new(key_length_from_file) #=> RSA key_generation!
+OpenSSL::PKey::RSA.generate(bits) #=> RSA key_generation!
+OpenSSL::PKey::RSA.generate(key_strength) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(private_key_group) #=> RSA key_loading!
+OpenSSL::PKey::RSA::new(4096) #=> RSA 4096 key_generation!
+::OpenSSL::PKey::RSA.new(4096) #=> RSA 4096 key_generation!
+OpenSSL::PKey::RSA.new(rsa_key_file.read(size)) #=> RSA key_loading!
+OpenSSL::PKey::RSA.new(Base64.decode64(k)) #=> RSA key_loading!
+OpenSSL::PKey::RSA.new(pem_bits) #=> RSA key_generation!
+
+=== ec forms
+OpenSSL::PKey::EC.new("prime256v1").generate_key #=> ECC P-256 unknown!, ECC P-256 key_generation!
+OpenSSL::PKey::EC.new("prime256v1").generate_key! #=> ECC P-256 unknown!, ECC P-256 key_generation!
+ec = OpenSSL::PKey::EC.new("secp521r1") #=> ECC P-521 unknown!
+ec.generate_key #=> ECC P-521 key_generation!
+ec.dh_compute_key(pub) #=> ECC P-521 key_establishment!
+OpenSSL::PKey::EC.new(File.read("ec.pem")) #=> ECC key_loading!
+OpenSSL::PKey::EC.new(curve_name) #=> ECC unknown!
+OpenSSL::PKey::EC.new(CURVES.fetch(alg)) #=> ECC key_loading!
+OpenSSL::PKey::EC.generate(curve) #=> ECC key_generation!
+OpenSSL::PKey::EC.new
+OpenSSL::PKey::EC.builtin_curves
+g = OpenSSL::PKey::EC::Group.new("secp256k1") #=> (ECC secp256k1 unknown)
+pt = OpenSSL::PKey::EC::Point.new(g, bn)
+g.generator.mul(k)
+OpenSSL::PKey::EC.new(OpenSSL::PKey::EC::Group.new("P-384")) #=> ECC P-384 unknown!, (ECC P-384 unknown)
+OpenSSL::PKey::EC.new("brainpoolP256r1") #=> ECC brainpoolP256r1 unknown!
+OpenSSL::PKey::EC.new("sect233k1") #=> ECC sect233k1 unknown!
+OpenSSL::PKey::EC.new("wap-wsg-idm-ecid-wtls7") #=> ECC wap-wsg-idm-ecid-wtls7 unknown!
+
+=== dh dsa
+dh = OpenSSL::PKey::DH.new(2048) #=> DH 2048 key_establishment!
+dh.generate_key! #=> DH 2048 key_establishment!
+dh.compute_key(o) #=> DH 2048 key_establishment!
+OpenSSL::PKey::DH.generate(1024, 2) #=> DH 1024 key_establishment!
+OpenSSL::PKey::DH.new(File.read("dh.pem")) #=> DH key_loading!
+OpenSSL::PKey.generate_key(dh) #=> DH 2048 key_establishment!
+OpenSSL::PKey.generate_parameters("DH", "dh_paramgen_prime_len" => 2048) #=> DH 2048 key_establishment!
+OpenSSL::PKey.generate_parameters("EC", "ec_paramgen_curve" => "secp384r1") #=> ECC P-384 key_generation!
+params = OpenSSL::PKey.generate_parameters("DSA", dsa_paramgen_bits: 1024) #=> DSA 1024 key_generation!
+OpenSSL::PKey.generate_key(params) #=> DSA 1024 key_generation!
+OpenSSL::PKey::DSA.new(File.read("dsa.pem")).syssign(d) #=> DSA key_loading!, DSA signature!
+OpenSSL::PKey::DSA.generate(2048).sign("SHA1", d) #=> DSA 2048 key_generation!, DSA 2048 signature!, SHA-1 signature!
+
+=== pkey generic
+pk = OpenSSL::PKey.generate_key("RSA", { "rsa_keygen_bits" => 4096 }) #=> RSA 4096 key_generation!
+pk.sign("SHA256", d) #=> RSA 4096 pkcs1v15 signature!
+pk.sign("SHA256", d, { rsa_padding_mode: "pss", rsa_pss_saltlen: 32 }) #=> RSA 4096 other signature!
+pk.sign("SHA256", d, rsa_padding_mode: "pss") #=> RSA 4096 other signature!
+pk.verify("SHA256", s, d, { "rsa_padding_mode" => "pss" }) #=> RSA 4096 other signature!
+pk.verify("SHA256", s, d, rsa_padding_mode: "pss") #=> RSA 4096 other signature!
+pk.encrypt(d, { rsa_padding_mode: "oaep", rsa_oaep_md: "sha256" }) #=> RSA 4096 unknown!
+pk.encrypt(d) #=> RSA 4096 unknown!
+pk.decrypt(d) #=> RSA 4096 unknown!
+pk.sign_raw("SHA256", d) #=> RSA 4096 pkcs1v15 signature!
+pk.sign_pss("SHA256", d, salt_length: :max, mgf1_hash: "SHA256") #=> RSA 4096 other signature!
+pk.public_encrypt(d) #=> RSA 4096 pkcs1v15 unknown!
+pk.public_encrypt(d, OpenSSL::PKey::RSA::PKCS1_OAEP_PADDING) #=> RSA 4096 oaep unknown!
+pk.public_encrypt(d, OpenSSL::PKey::RSA::NO_PADDING) #=> RSA 4096 unknown!
+pk.private_encrypt(d) #=> RSA 4096 pkcs1v15 unknown!
+pk.public_key.verify("SHA256", s, d) #=> RSA 4096 pkcs1v15 signature!
+pk.derive(o) #=> RSA 4096 key_establishment!
+OpenSSL::PKey.generate_key("RSA-PSS", rsa_keygen_bits: 2048) #=> RSA rsa-pss key_generation!
+OpenSSL::PKey.generate_key("X448") #=> ECC x448 key_generation
+OpenSSL::PKey.generate_key("ed448") #=> ECC ed448 key_generation!
+OpenSSL::PKey.generate_key("ML-KEM-768").encapsulate #=> ML-KEM 768 key_generation, ML-KEM 768 key_establishment
+OpenSSL::PKey.generate_key("X25519MLKEM768") #=> ML-KEM 768 key_generation
+OpenSSL::PKey.generate_key("SLH-DSA-SHA2-128s") #=> SLH-DSA SHA2-128s key_generation
+
+=== verify/sign chained
+pub = OpenSSL::X509::Certificate.new(pem).public_key #=> key_loading
+pub.verify(OpenSSL::Digest::SHA1.new, s, d) #=> SHA-1 unknown, signature
+OpenSSL::PKey::RSA.new(pem).public_key.to_pem #=> RSA key_loading!
+key.sign(OpenSSL::Digest::SHA256.new, d) #=> signature, SHA-256 hash
+key.sign(OpenSSL::Digest.new("SHA1"), d) #=> SHA-1 unknown, signature
+key.verify("sha512", s, d) #=> signature
+@pkey.private_decrypt(Base64.decode64(d)) #=> RSA pkcs1v15 unknown!
+rsa.public_encrypt(x, 4) #=> RSA unknown!
+rsa.public_encrypt(x, OpenSSL::PKey::RSA::PKCS1_OAEP_PADDING) #=> RSA oaep unknown!
+
+=== keys and signatures by name
+OpenSSL::PKey.generate_key("X448") #=> ECC x448 key_generation!
+OpenSSL::PKey.generate_key("X25519") #=> X25519 key_generation!
+OpenSSL::PKey.generate_key("X448").derive(p) #=> ECC x448 key_generation!, ECC x448 key_establishment!
+key.sign("SHA1", d) #=> signature, SHA-1 signature!
+key.sign("MD5", d) #=> signature, MD5 signature!
+cert.sign(key, "SHA1") #=> SHA-1 signature!, signature
+cert.sign(key, OpenSSL::Digest.new("SHA1")) #=> SHA-1 unknown, signature
+cert.sign(key, OpenSSL::Digest::SHA1.new) #=> SHA-1 unknown, signature
+cert.sign key, OpenSSL::Digest::SHA256.new #=> SHA-256 hash, signature
+c = OpenSSL::X509::Certificate.new
+c.sign(key, "SHA1") #=> SHA-1 signature!, signature
+c.sign(key, OpenSSL::Digest::SHA256.new) #=> SHA-256 hash, signature
+req = OpenSSL::X509::Request.new
+req.sign(key, "SHA1") #=> SHA-1 signature!, signature
+
+=== ciphers
+c = OpenSSL::Cipher.new("AES-256-CBC") #=> AES 256 cbc encryption
+c = OpenSSL::Cipher.new("aes256") #=> AES 256 encryption
+c = OpenSSL::Cipher.new("AES256") #=> AES 256 encryption
+c = OpenSSL::Cipher.new("aes-128-ecb") #=> AES 128 ecb encryption
+c = OpenSSL::Cipher.new("des") #=> DES unknown
+c = OpenSSL::Cipher.new("des3") #=> 3DES unknown
+c = OpenSSL::Cipher.new("des-ede3") #=> 3DES unknown
+c = OpenSSL::Cipher.new("DES-EDE3-CBC") #=> 3DES unknown
+c = OpenSSL::Cipher.new("DES-CBC") #=> DES unknown
+c = OpenSSL::Cipher.new("bf-cbc") #=> Blowfish cbc unknown
+c = OpenSSL::Cipher.new("BF") #=> Blowfish unknown
+c = OpenSSL::Cipher.new("RC4") #=> RC4 unknown
+c = OpenSSL::Cipher.new("rc2-40-cbc") #=> RC2 cbc unknown
+c = OpenSSL::Cipher.new("id-aes256-GCM") #=> AES 256 gcm encryption
+c = OpenSSL::Cipher.new("aes-128-xts") #=> AES 128 encryption
+c = OpenSSL::Cipher.new("chacha20") #=> ChaCha20 encryption
+c = OpenSSL::Cipher.new("ChaCha20-Poly1305") #=> ChaCha20-Poly1305 encryption
+c = OpenSSL::Cipher.new("camellia-256-cbc") #=> Camellia 256 cbc encryption
+c = OpenSSL::Cipher.new("cast5-cbc") #=> CAST5 cbc unknown
+c = OpenSSL::Cipher.new("seed-cbc") #=> SEED cbc unknown
+c = OpenSSL::Cipher.new("aes-256-gcm-siv") #=> AES 256 encryption
+c = OpenSSL::Cipher.new("aes-256-wrap") #=> AES 256 key_wrap
+c = OpenSSL::Cipher.new("sm4-cbc") #=> SM4 cbc encryption
+c = OpenSSL::Cipher.new("aes-%d-%s" % [256, "gcm"]) #=> encryption
+c = OpenSSL::Cipher.new("aes-" + "256-gcm") #=> AES 256 gcm encryption
+c = OpenSSL::Cipher.new("aes-256-cbc".upcase) #=> AES 256 cbc encryption
+c = OpenSSL::Cipher.new(ALG) #=> encryption
+c = OpenSSL::Cipher.new(:aes_256_gcm.to_s) #=> AES 256 gcm encryption
+
+=== cipher classes
+OpenSSL::Cipher::AES.new(256, "CBC") #=> AES 256 cbc encryption
+OpenSSL::Cipher::AES.new("256-CBC") #=> AES 256 cbc encryption
+OpenSSL::Cipher::AES.new("256", "CBC") #=> AES 256 cbc encryption
+OpenSSL::Cipher::AES128.new("GCM") #=> AES 128 gcm encryption
+OpenSSL::Cipher::AES128.new #=> AES 128 encryption
+OpenSSL::Cipher::AES.new(bits, :CBC) #=> AES cbc encryption
+OpenSSL::Cipher::DES.new(:CBC) #=> DES unknown
+OpenSSL::Cipher::DES.new("EDE3", "CBC") #=> 3DES unknown
+OpenSSL::Cipher::BF.new #=> Blowfish cbc unknown
+OpenSSL::Cipher::RC4.new #=> RC4 unknown
+OpenSSL::Cipher::AES256.new(:ECB) #=> AES 256 ecb encryption
+
+=== digests
+Digest::SHA2.new #=> SHA-256 hash
+Digest::SHA2.new(384) #=> SHA-384 hash
+Digest::SHA2.new(512).hexdigest("x") #=> SHA-512 hash
+Digest::SHA2.hexdigest("x") #=> SHA-256 hash
+Digest::SHA2.new(bitlen) #=> SHA-2 hash
+Digest::RMD160.hexdigest("x") #=> RIPEMD-160 hash
+Digest::SHA512.base64digest("x") #=> SHA-512 hash
+Digest::SHA256.digest("x").unpack1("H*") #=> SHA-256 hash
+Digest::MD5.file(f).hexdigest #=> MD5 unknown
+Digest::SHA1.base64digest(x) #=> SHA-1 unknown
+Digest::MD5.new << "a" << "b" #=> MD5 unknown
+OpenSSL::Digest::MD5.hexdigest("x") #=> MD5 unknown
+OpenSSL::Digest::SHA256.new #=> SHA-256 hash
+OpenSSL::Digest.digest("SHA256", x) #=> SHA-256 hash
+OpenSSL::Digest.new("RSA-SHA1") #=> hash
+OpenSSL::Digest.new("sha512-256") #=> SHA-512/256 hash
+OpenSSL::Digest.new("SHA3-256") #=> SHA3-256 hash
+OpenSSL::Digest.new("BLAKE2b512") #=> BLAKE2b hash
+OpenSSL::Digest.new("SM3") #=> SM3 hash
+OpenSSL::Digest.new("MD4") #=> MD4 unknown
+OpenSSL::Digest.new("RIPEMD160") #=> RIPEMD-160 hash
+OpenSSL::Digest.new("whirlpool") #=> Whirlpool hash
+OpenSSL::Digest::Digest.new("sha1") #=> SHA-1 unknown
+Digest::SHA3.hexdigest("x") #=> SHA3-512 hash
+Digest::SHA3.new(256) #=> SHA3-256 hash
+Digest(:MD5).hexdigest("x") #=> MD5 unknown
+Digest::MD5 #=> MD5 unknown
+klass = Digest::SHA1 #=> SHA-1 unknown
+klass.hexdigest("x") #=> SHA-1 unknown
+klass.new.update(a) #=> SHA-1 unknown
+"abc".crypt("ab")
+Zlib.crc32("x")
+SecureRandom.hex(16)
+OpenSSL::Random.random_bytes(16)
+
+=== digest constants
+DIGEST = OpenSSL::Digest::SHA1 #=> SHA-1 unknown
+OpenSSL::HMAC.digest(DIGEST.new, key, data) #=> SHA-1 mac!
+OpenSSL::HMAC.digest(DIGEST, key, data) #=> SHA-1 mac!
+ALGOS = { md5: Digest::MD5, sha: Digest::SHA256 }.freeze #=> MD5 unknown, SHA-256 hash
+ALGOS[:md5].hexdigest("x") #=> MD5 unknown
+ALGOS.fetch(:sha).new #=> SHA-256 hash
+ALGOS.each { |k, v| v.hexdigest("x") }
+OpenSSL::Digest.const_get("SHA256").new
+Digest.const_get(:SHA1).new
+Digest::MD5.instance.digest
+
+=== hmac
+OpenSSL::HMAC.hexdigest("SHA256", k, d) #=> HMAC-SHA-256 mac
+OpenSSL::HMAC.hexdigest("sha1", k, d) #=> SHA-1 mac!
+OpenSSL::HMAC.hexdigest(OpenSSL::Digest::SHA1.new, k, d) #=> SHA-1 mac!
+OpenSSL::HMAC.new(k, "SHA512") << d #=> HMAC-SHA-512 mac
+OpenSSL::HMAC.new(k, OpenSSL::Digest.new("sha1")) #=> SHA-1 mac!
+OpenSSL::HMAC.new(k, OpenSSL::Digest::MD5.new).update(d).hexdigest #=> MD5 mac!
+OpenSSL::HMAC.base64digest("md5", k, d) #=> MD5 mac!
+OpenSSL::HMAC.digest(OpenSSL::Digest.new("md5"), k, d) #=> MD5 mac!
+digest = OpenSSL::Digest.new("sha1") #=> SHA-1 unknown
+hmac = OpenSSL::HMAC.hexdigest(digest, k, d) #=> SHA-1 mac!
+Digest::HMAC.hexdigest(d, k, Digest::SHA1) #=> SHA-1 unknown
+OpenSSL::HMAC.hexdigest(algo.to_s, k, d) #=> HMAC mac
+OpenSSL::HMAC.hexdigest("SHA#{bits}", k, d) #=> HMAC mac
+
+=== kdf
+OpenSSL::PKCS5.pbkdf2_hmac(p, s, 1000, 32, "sha256") #=> PBKDF2 key_derivation
+OpenSSL::PKCS5.pbkdf2_hmac(p, s, 1000, 32, OpenSSL::Digest::SHA1.new) #=> SHA-1 key_derivation!
+OpenSSL::PKCS5.pbkdf2_hmac(p, s, 1000, c.key_len + c.iv_len, digest) #=> PBKDF2 key_derivation
+OpenSSL::KDF.pbkdf2_hmac(p, salt: s, iterations: 1, length: 32, hash: "sha1") #=> SHA-1 key_derivation!
+OpenSSL::KDF.pbkdf2_hmac(p, salt: s, iterations: 1, length: 32, hash: OpenSSL::Digest.new("SHA512")) #=> PBKDF2 key_derivation
+OpenSSL::KDF.hkdf(p, salt: s, info: "", length: 32, hash: "SHA256") #=> HKDF key_derivation
+c.pkcs5_keyivgen(pass, salt, 1, "md5") #=> MD5 key_derivation!
+c.pkcs5_keyivgen(pass) #=> MD5 key_derivation!
+
+=== SHA3 with var
+Digest::SHA3.new(bits) #=> SHA-3 hash
+Digest::SHA3.new(size) #=> SHA-3 hash
+Digest::SHA2.new(params[:bits] || 256) #=> SHA-2 hash
+
+=== old digest digest
+OpenSSL::HMAC.digest(OpenSSL::Digest::Digest.new('sha1'), key, str) #=> SHA-1 mac!
+digest = OpenSSL::Digest::Digest.new('sha256') #=> SHA-256 hash
+OpenSSL::HMAC.hexdigest(digest, key, str) #=> HMAC-SHA-256 mac
+
+=== a class from a list of pairs
+KINDS = { rsa: OpenSSL::PKey::RSA, md5: Digest::MD5 }.freeze #=> MD5 unknown
+
+
+KINDS[:rsa].new(2048) #=> RSA 2048 key_generation!
+KINDS.fetch(:md5).hexdigest("x") #=> MD5 unknown
+
+=== digest classes only compared
+case d
+when OpenSSL::Digest::SHA1 then raise "no"
+when Digest::MD5 then raise "no"
+end
+raise if d.is_a?(OpenSSL::Digest::SHA1)
+expect(x).to be_a(Digest::MD5)
+d == Digest::MD5
+class MyMd5 < Digest::MD5; end #=> MD5 unknown
+rescue_from Digest::MD5 #=> MD5 unknown
+
+=== jwt
+JWT.encode(payload, key, "RS256") #=> RSA pkcs1v15 signature!
+JWT.encode(payload, key, algorithm = "RS256") #=> RSA pkcs1v15 signature!
+JWT.encode({ data: 1 }, OpenSSL::PKey::RSA.new(2048), "RS256", { typ: "JWT" }) #=> RSA 2048 key_generation!, RSA pkcs1v15 signature!
+JWT.encode payload, ENV["S"], "HS256" #=> HMAC-SHA-256 mac
+JWT.encode(payload, key, "none")
+JWT.encode(payload, key, "ED25519") #=> Ed25519 signature!
+JWT.encode(payload, key, "EdDSA") #=> ECC signature!
+JWT.encode(payload, key, "ES256K") #=> ECC secp256k1 signature!
+JWT.encode(payload, key, "ML-DSA-65") #=> ML-DSA 65 signature
+JWT.encode(payload, key, "PS512") #=> RSA other signature!
+JWT.encode(payload, key, :RS256) #=> RSA pkcs1v15 signature!
+JWT.encode(payload, key, key.alg) #=> signature
+JWT.encode(payload, key, JWT_ALG) #=> signature
+
+=== jwt decode
+JWT.decode(t, key, true, { algorithm: "RS256" }) #=> RSA pkcs1v15 signature!
+JWT.decode(t, key, true, algorithm: "RS256") #=> RSA pkcs1v15 signature!
+JWT.decode(t, key, true, algorithms: ["RS256", "ES256"]) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
+JWT.decode(t, key, true, { "algorithm" => "RS256" }) #=> RSA pkcs1v15 signature!
+JWT.decode(t, nil, true, algorithms: ["RS256"], jwks: jwks) #=> RSA pkcs1v15 signature!
+JWT.decode(t, nil, true, { algorithms: ["RS256"], jwks: loader }) { |h| k } #=> RSA pkcs1v15 signature!
+JWT.decode(t, key) #=> HMAC-SHA-256 mac
+JWT.decode(t, key, true) #=> HMAC-SHA-256 mac
+JWT.decode(t, key, false)
+JWT.decode(t, nil, false)
+JWT.decode(t, key, verify) #=> HMAC-SHA-256 mac
+JWT.decode(t, key, !Rails.env.test?, algorithm: "RS256") #=> RSA pkcs1v15 signature!
+JWT.decode(t, key, true, algorithm: alg) #=> signature
+JWT.decode(t, key, true, **opts) #=> signature
+JWT.decode(t, key, true, opts.merge(algorithm: "RS256")) #=> RSA pkcs1v15 signature!
+JWT.decode(t, key, true, { iss: "x", verify_iss: true }) #=> HMAC-SHA-256 mac
+JWT.decode(t, nil, true, jwks: jwks) #=> HMAC-SHA-256 mac
+JWT.decode(t) { |header| find(header["kid"]) } #=> HMAC-SHA-256 mac
+
+=== jwt opts variables
+opts = { algorithm: "RS256", iss: "me" } #=> (RSA pkcs1v15 signature)
+JWT.decode(t, key, true, opts) #=> RSA pkcs1v15 signature!
+OPTS = { algorithms: %w[RS256 RS512] }.freeze #=> (RSA pkcs1v15 signature)
+JWT.decode(t, key, true, OPTS) #=> RSA pkcs1v15 signature!
+JWT.decode(t, key, true, OPTS.merge(aud: "x")) #=> RSA pkcs1v15 signature!
+JWT.decode(t, key, true, { algorithm: "RS256" }.merge(x)) #=> signature
+
+=== jwt error class/other uses
+rescue JWT::DecodeError => e
+JWT::VerificationError
+JWT.configuration.decode.algorithms = ["RS256"] #=> (RSA pkcs1v15 signature)
+JWT.configure { |c| c.jwk.kid_generator = ::JWT::JWK::Thumbprint }
+JWT::JWK.new(OpenSSL::PKey::RSA.new(2048), kid: "a") #=> RSA 2048 key_generation!
+JWT::JWK::Set.new(x)
+JWT::JWK.import(x) #=> key_loading
+JWT.register(x)
+
+=== json-jwt
+JSON::JWT.new(c).sign(key).to_s #=> signature
+JSON::JWT.new(c).sign(key, :ES256) #=> ECC P-256 signature!
+JSON::JWT.new(c).sign(OpenSSL::PKey::RSA.new(2048)) #=> RSA 2048 key_generation!, RSA 2048 signature!
+JSON::JWT.new(c).sign("secret", :HS256) #=> HMAC-SHA-256 mac
+JSON::JWT.new(c).sign(key, :none)
+JSON::JWT.decode(t, :skip_verification)
+JSON::JWT.decode(t, key, :RS256) #=> RSA pkcs1v15 signature!
+JSON::JWT.decode(t, key, [:RS256, :ES256]) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
+j = JSON::JWT.decode(t, :skip_verification)
+j.verify!(key)
+JSON::JWK.new(key)
+JSON::JWT.new(c).encrypt(pub) #=> RSA pkcs1v15 unknown!, AES 128 cbc encryption, HMAC-SHA-256 mac
+JSON::JWT.new(c).encrypt(pub, :dir, :A128GCM) #=> AES 128 gcm encryption
+JSON::JWT.new(c).encrypt(pub, :"RSA-OAEP-256") #=> RSA oaep unknown!, AES 128 cbc encryption, HMAC-SHA-256 mac
+JSON::JWS.new(x)
+JSON::JWE.new("x")
+JSON::JWT.decode(t, priv, "RSA-OAEP", "A256GCM") #=> RSA oaep unknown!
+
+=== net http
+http = Net::HTTP.new(uri.host, uri.port)
+http.use_ssl = (uri.scheme == "https") #=> TLS key_establishment
+http.use_ssl = uri.scheme == "https" #=> TLS key_establishment
+http.use_ssl = true if uri.scheme == "https" #=> TLS key_establishment
+http.ssl_version = :TLSv1_2 #=> TLS 1.2 protocol_configuration!
+http.ssl_version = "TLSv1" #=> legacy TLS 1.0 protocol_configuration!
+http.min_version = OpenSSL::SSL::TLS1_2_VERSION #=> TLS 1.2 protocol_configuration
+http.min_version = :TLS1_2 #=> TLS 1.2 protocol_configuration
+http.max_version = :TLS1_2 #=> TLS 1.2 protocol_configuration!
+http.max_version = :TLS1_3 #=> TLS 1.3 protocol_configuration
+http.ciphers = ["AES128-SHA", "DES-CBC3-SHA"] #=> RSA key_establishment!, 3DES protocol_configuration!, AES 128 encryption
+http.ciphers = "HIGH:!aNULL"
+http.ciphers = "RC4-SHA" #=> RC4 protocol_configuration!, RSA key_establishment!
+http.verify_mode = OpenSSL::SSL::VERIFY_NONE
+http.min_version = OpenSSL::SSL::TLS1_1_VERSION #=> legacy TLS 1.1 protocol_configuration!
+http.ssl_version = :SSLv23
+http.ssl_version = :TLS
+http.ssl_version = "SSLv3" #=> legacy TLS SSL 3.0 protocol_configuration!
+http.use_ssl = false
+
+=== net http start
+Net::HTTP.start(h, 443, use_ssl: true) { |x| x.get("/") } #=> TLS key_establishment
+Net::HTTP.start(h, 443, use_ssl: uri.scheme == "https", ssl_version: :TLSv1_2) #=> TLS 1.2 protocol_configuration!, TLS key_establishment
+Net::HTTP.start(h, 443, :use_ssl => true, :verify_mode => OpenSSL::SSL::VERIFY_NONE) #=> TLS key_establishment
+Net::HTTP.start(h, 443, use_ssl: false)
+Net::HTTP.get(URI("https://a.b"))
+
+=== context
+ctx = OpenSSL::SSL::SSLContext.new #=> TLS key_establishment
+ctx.ssl_version = :TLSv1_2_client #=> TLS 1.2 protocol_configuration!
+ctx.ssl_version = :SSLv23_client
+ctx.min_version = :TLS1 #=> legacy TLS 1.0 protocol_configuration!
+ctx.max_version = nil
+ctx.set_params(ssl_version: :TLSv1_1) #=> legacy TLS 1.1 protocol_configuration!
+ctx.set_params(min_version: OpenSSL::SSL::TLS1_VERSION, max_version: OpenSSL::SSL::TLS1_2_VERSION) #=> legacy TLS 1.0 protocol_configuration!, TLS 1.2 protocol_configuration!
+ctx.min_version = ctx.max_version = OpenSSL::SSL::TLS1_2_VERSION #=> TLS 1.2 protocol_configuration!
+ctx.ecdh_curves = "prime256v1" #=> ECC P-256 key_establishment!
+ctx.ecdh_curves = "X25519:P-256:P-384" #=> X25519 key_establishment!, ECC P-256 key_establishment!, ECC P-384 key_establishment!
+ctx.groups = "X25519MLKEM768:X25519" #=> X25519MLKEM768 key_establishment, (X25519 key_establishment)
+ctx.ciphersuites = "TLS_AES_128_GCM_SHA256" #=> AES 128 gcm encryption, SHA-256 hash
+ctx.ciphers = %w[ECDHE-RSA-AES128-GCM-SHA256 AES256-SHA] #=> RSA key_establishment!, AES 128 gcm encryption, SHA-256 hash, AES 256 encryption
+ctx.ciphers = [["ECDHE-RSA-AES128-GCM-SHA256", "TLSv1.2", 128, 128]] #=> AES 128 gcm encryption, SHA-256 hash
+ctx.tmp_dh = OpenSSL::PKey::DH.new(1024) #=> DH 1024 key_establishment!
+ctx.tmp_dh_callback = ->(*) { OpenSSL::PKey::DH.new(1024) } #=> DH 1024 key_establishment!
+
+=== options
+ctx = OpenSSL::SSL::SSLContext.new #=> TLS key_establishment
+ctx.options = OpenSSL::SSL::OP_ALL | OpenSSL::SSL::OP_NO_SSLv2 | OpenSSL::SSL::OP_NO_SSLv3
+ctx.options |= OpenSSL::SSL::OP_NO_TLSv1_3 #=> TLS 1.2 protocol_configuration!
+ctx.options &= ~OpenSSL::SSL::OP_NO_TLSv1_3
+ctx.options = ctx.options | OpenSSL::SSL::OP_NO_TLSv1_3 #=> TLS 1.2 protocol_configuration!
+
+=== context new
+OpenSSL::SSL::SSLContext.new("TLSv1_2") #=> TLS 1.2 protocol_configuration!, TLS key_establishment
+OpenSSL::SSL::SSLContext.new(:TLSv1) #=> legacy TLS 1.0 protocol_configuration!, TLS key_establishment
+OpenSSL::SSL::SSLContext.new("SSLv3") #=> legacy TLS SSL 3.0 protocol_configuration!, TLS key_establishment
+OpenSSL::SSL::SSLContext.new(ver) #=> TLS key_establishment
+OpenSSL::SSL::SSLContext.new.tap { |c| c.min_version = :TLS1_1 } #=> legacy TLS 1.1 protocol_configuration!, TLS key_establishment
+OpenSSL::SSL::SSLContext.new.set_params(verify_mode: 1) #=> TLS key_establishment
+OpenSSL::SSL::SSLContext::DEFAULT_PARAMS[:ssl_version] = "TLSv1_2" #=> TLS 1.2 protocol_configuration!
+OpenSSL::SSL::SSLContext::DEFAULT_PARAMS[:ciphers] = "RC4-SHA" #=> RC4 protocol_configuration!, RSA key_establishment!
+OpenSSL::SSL::SSLContext::DEFAULT_PARAMS.merge!(ssl_version: "TLSv1", ciphers: "x") #=> legacy TLS 1.0 protocol_configuration!
+OpenSSL::SSL::SSLServer.new(tcp, ctx) #=> TLS key_establishment
+
+=== faraday & co
+Faraday.new(url: u, ssl: { version: :TLSv1_2, verify: false }) #=> TLS 1.2 protocol_configuration!
+Faraday.new(url: u, ssl: { min_version: :TLS1_2, max_version: :TLS1_2 }) #=> TLS 1.2 protocol_configuration!
+Faraday.new(u) { |f| f.ssl.version = :TLSv1_2 } #=> TLS 1.2 protocol_configuration!
+Faraday.new(u) { |f| f.ssl[:version] = :TLSv1_2 } #=> TLS 1.2 protocol_configuration!
+conn.ssl.min_version = :TLS1_1 #=> legacy TLS 1.1 protocol_configuration!
+HTTParty.get(u, ssl_version: :TLSv1_2) #=> TLS 1.2 protocol_configuration!
+HTTParty.get(u, ciphers: "RC4-SHA") #=> RC4 protocol_configuration!, RSA key_establishment!
+RestClient::Resource.new(u, ssl_version: "TLSv1", ssl_ciphers: "x") #=> legacy TLS 1.0 protocol_configuration!
+RestClient::Request.execute(method: :get, url: u, ssl_version: :SSLv23)
+Excon.new(u, ssl_version: :TLSv1_2) #=> TLS 1.2 protocol_configuration!
+Excon.defaults[:ssl_version] = "TLSv1" #=> legacy TLS 1.0 protocol_configuration!
+Excon.new(u, ssl_min_version: OpenSSL::SSL::TLS1_2_VERSION, ssl_max_version: :TLS1_2) #=> TLS 1.2 protocol_configuration!
+Typhoeus.get(u, sslversion: :tlsv1_2) #=> TLS 1.2 protocol_configuration
+Savon.client(wsdl: w, ssl_version: :TLSv1_2) #=> TLS 1.2 protocol_configuration!
+Mail.defaults { delivery_method :smtp, { openssl_verify_mode: "none", ssl: true, tls: true } }
+HTTPClient.new.ssl_config.ssl_version = :TLSv1_2 #=> TLS 1.2 protocol_configuration!
+HTTP.get(u, ssl_context: ctx)
+Redis.new(url: u, ssl_params: { min_version: :TLS1_2, ciphers: "AES" }) #=> TLS 1.2 protocol_configuration, AES encryption
+Mysql2::Client.new(ssl_mode: :required, tls_version: "TLSv1.2") #=> TLS 1.2 protocol_configuration!
+PG.connect(sslmode: "require", ssl_min_protocol_version: "TLSv1")
+Puma::DSL.ssl_bind "0.0.0.0", "9292", { key: k, cert: c, ssl_cipher_filter: "x", no_tlsv1: true }
+Net::SMTP.new(h).enable_tls(ctx)
+Curl::Easy.new { |c| c.ssl_version = Curl::CURL_SSLVERSION_TLSv1_2 } #=> TLS 1.2 protocol_configuration!
+Net::LDAP.new(encryption: { method: :simple_tls, tls_options: { ssl_version: "TLSv1_1" } }) #=> legacy TLS 1.1 protocol_configuration!
+
+=== ssh
+Net::SSH.start(h, u, kex: ["diffie-hellman-group1-sha1"], host_key: "ssh-rsa", encryption: ["3des-cbc"], hmac: "hmac-md5") #=> SSH key_establishment
+Net::SSH.start(h, u) do |ssh| ssh.exec!("x") end #=> SSH key_establishment
+Net::SCP.start(h, u) { |s| s.upload!(a, b) } #=> SSH key_establishment
+Net::SCP.download!(h, u, r, l) #=> SSH key_establishment
+Net::SSH::KeyFactory.load_private_key(p)
+Net::SSH::Proxy::Command.new("x")
+Net::SSH::Test
+SSHKit::Backend::Netssh.configure { |s| s.ssh_options = {} }
+SSHKey.generate #=> RSA key_generation!
+SSHKey.generate(type: "DSA", bits: 1024) #=> DSA key_generation!
+SSHKey.generate(type: "ECDSA", bits: 256) #=> ECC key_generation!
+SSHKey.generate(type: "ED25519") #=> Ed25519 key_generation!
+SSHKey.new(File.read(k)).ssh_public_key #=> key_loading
+
+=== config size
+OpenSSL::PKey::RSA.new(config.key_size) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(Settings.rsa.bits) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(self.key_size) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(@key_size) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(key_size) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(@options.fetch(:bits, 2048)) #=> RSA key_generation!
+OpenSSL::PKey::EC.new(key.group.curve_name) #=> ECC unknown!
+OpenSSL::PKey::EC.new(config.curve) #=> ECC unknown!
+OpenSSL::PKey::EC.new(@curve) #=> ECC unknown!
+OpenSSL::PKey::EC.new(CURVE) #=> ECC unknown!
+
+=== memo with setter
+class Signer
+  attr_accessor :x
+  def initialize(alg = nil)
+    @alg = alg
+  end
+  def alg
+    @alg ||= "RS256" #=> (RSA pkcs1v15 signature)
+  end
+  def go = JWT.encode(p, k, alg) #=> signature
+end
+
+=== memo with its own setter
+class Digester
+  def klass = @klass ||= OpenSSL::Digest::MD5 #=> MD5 unknown
+  def klass=(k)
+    @klass = k
+  end
+  def go(x) = klass.hexdigest(x)
+end
+
+=== memo with accessor
+class Digester
+  attr_writer :alg
+  def alg
+    @alg ||= "RS256" #=> (RSA pkcs1v15 signature)
+  end
+  def go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!
+end
+
+=== ivar with accessor
+class Tok
+  attr_accessor :alg
+  def initialize; @alg = "RS256"; end #=> (RSA pkcs1v15 signature)
+  def go = JWT.encode(p, k, @alg) #=> RSA pkcs1v15 signature!
+end
+
+=== ivar with conditional before
+class Tok
+  def initialize(o)
+    @alg = "RS256" #=> (RSA pkcs1v15 signature)
+    @alg = o[:alg] if o[:alg]
+  end
+  def go = JWT.encode(p, k, @alg) #=> signature
+end
+
+=== ivar local conditional
+def go(o)
+  alg = "RS256" #=> (RSA pkcs1v15 signature)
+  alg = o[:alg] if o[:alg]
+  JWT.encode(p, k, alg) #=> signature
+end
+
+=== ivar local unless
+def go(o)
+  alg = "RS256" #=> (RSA pkcs1v15 signature)
+  unless o.nil?
+    alg = o.fetch(:alg)
+  end
+  JWT.encode(p, k, alg) #=> signature
+end
+
+=== assign in condition
+if (alg = o[:alg])
+  JWT.encode(p, k, alg) #=> signature
+end
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+o.each { |x| alg = x }
+JWT.encode(p, k, alg) #=> signature
+
+=== and-assign
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+o && alg = "ES256" #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> signature
+
+=== and-assign2
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+o and alg = "ES256" #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> signature
+
+=== and-assign3
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+(alg = "ES256") if o #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> signature
+
+=== ternary assign
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+o ? alg = "ES256" : nil #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> signature
+
+=== and-assign with &&=
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+alg &&= "ES256" #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> ECC P-256 signature!
+
+=== replace, concat, gsub!
+alg = +"RS256" #=> (RSA pkcs1v15 signature)
+alg.replace("ES256") #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> signature
+bits = "aes-128"
+bits << "-cbc"
+OpenSSL::Cipher.new(bits) #=> encryption
+
+=== gsub and concat
+name = "aes-128-cbc"
+name.sub!("128", "256")
+OpenSSL::Cipher.new(name) #=> encryption
+
+=== swap/multi
+a, b = "RS256", "ES256" #=> (RSA pkcs1v15 signature), (ECC P-256 signature)
+JWT.encode(p, k, a) #=> RSA pkcs1v15 signature!
+c = d = "RS256"
+JWT.encode(p, k, c) #=> RSA pkcs1v15 signature!
+JWT.encode(p, k, d) #=> RSA pkcs1v15 signature!
+x, = "RS256", 1
+JWT.encode(p, k, x) #=> RSA pkcs1v15 signature!
+
+=== splat multiple
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+alg, key = pick(o)
+JWT.encode(p, k, alg) #=> signature
+
+=== block param shadow, for
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+for alg in %w[ES256 PS256] #=> (ECC P-256 signature), (RSA other signature)
+  JWT.encode(p, k, alg) #=> signature
+end
+JWT.encode(p, k, alg) #=> signature
+
+=== rescue => var
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+begin
+  go
+rescue => alg
+end
+JWT.encode(p, k, alg) #=> signature
+
+=== named captures and op-assign
+alg = "RS"
+alg += "256"
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+if /(?<alg>ES\d+)/ =~ x
+  JWT.encode(p, k, alg) #=> signature
+end
+
+=== retry loop
+key = OpenSSL::PKey::EC.new("prime256v1") #=> ECC P-256 unknown!
+loop do
+  key.sign("SHA256", d) #=> signature
+  key = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+end
+
+=== hash updates
+h = { algorithm: "RS256" } #=> (RSA pkcs1v15 signature)
+h[:algorithm] = o[:alg]
+JWT.decode(t, k, true, h) #=> signature
+h2 = { algorithm: "RS256" }
+h2[:algorithm] = "ES256" if o #=> (ECC P-256 signature)
+JWT.decode(t, k, true, h2) #=> signature
+h3 = { algorithm: "RS256" }
+h3.merge!(algorithm: "ES256")
+JWT.decode(t, k, true, h3) #=> ECC P-256 signature!
+h4 = { algorithm: "RS256" }
+h4.delete(:algorithm); h4.store(:algorithm, "ES256")
+JWT.decode(t, k, true, h4) #=> signature
+h5 = { algorithm: "RS256" }
+h5.update(o)
+JWT.decode(t, k, true, h5) #=> signature
+h6 = { algorithm: "RS256" }.merge(o)
+JWT.decode(t, k, true, h6) #=> signature
+h7 = { algorithm: "RS256", **o }
+JWT.decode(t, k, true, h7) #=> signature
+
+=== override by key
+h = { algorithm: "RS256" } #=> (RSA pkcs1v15 signature)
+h[:algorithm] = "ES256" #=> (ECC P-256 signature)
+JWT.decode(t, k, true, h) #=> ECC P-256 signature!
+
+=== merge override
+DEFAULTS = { algorithm: "RS256", iss: "me" }.freeze #=> (RSA pkcs1v15 signature)
+JWT.decode(t, k, true, DEFAULTS.merge(algorithm: "ES256")) #=> ECC P-256 signature!
+JWT.decode(t, k, true, { **DEFAULTS, algorithm: "ES256" }) #=> ECC P-256 signature!
+JWT.decode(t, k, true, **DEFAULTS, algorithm: "ES256") #=> ECC P-256 signature!
+
+=== merge override with pkey
+OPTS = { rsa_keygen_bits: 1024 }
+OpenSSL::PKey.generate_key("RSA", OPTS.merge(rsa_keygen_bits: 4096)) #=> RSA 4096 key_generation!
+
+=== dup hash alias
+a = { algorithm: "RS256" } #=> (RSA pkcs1v15 signature)
+b = a
+b[:algorithm] = "ES256" #=> (ECC P-256 signature)
+JWT.decode(t, k, true, a) #=> ECC P-256 signature!
+
+=== multi assign definite
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+alg, k = "ES256", key2 #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> ECC P-256 signature!
+
+=== multi assign keys
+key = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+key, cert = load_ec
+key.sign("SHA256", d) #=> signature
+
+=== multi assign ivar
+class A
+  def initialize; @key = OpenSSL::PKey::RSA.new(2048); end #=> RSA 2048 key_generation!
+  def reload; @key, @cert = load_ec; end
+  def go = @key.sign("SHA256", d) #=> signature
+end
+
+=== multi assign with brackets
+(alg, x), y = foo
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+*alg, x = foo
+JWT.encode(p, k, alg) #=> signature
+
+=== other object sets
+class A
+  attr_accessor :alg
+  def initialize; self.alg = "RS256"; end #=> (RSA pkcs1v15 signature)
+  def go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!
+end
+
+=== class level ivar / cvar
+class A
+  @@alg = "RS256" #=> (RSA pkcs1v15 signature)
+  @alg = "ES256" #=> (ECC P-256 signature)
+  class << self
+    attr_accessor :alg
+    def go = JWT.encode(p, k, @alg) #=> ECC P-256 signature!
+    def go2 = JWT.encode(p, k, @@alg) #=> RSA pkcs1v15 signature!
+  end
+  def go4 = JWT.encode(p, k, @@alg) #=> RSA pkcs1v15 signature!
+end
+
+=== case/in value return
+def bits_for(l)
+  case l
+  when 1 then 1024
+  else 2048
+  end
+end
+OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA key_generation!
+
+=== method early return with guard
+def alg_for(x)
+  return "ES256" if x #=> (ECC P-256 signature)
+  "RS256" #=> (RSA pkcs1v15 signature)
+end
+JWT.encode(p, k, alg_for(1)) #=> signature
+
+=== method return via yield/break
+def m
+  x = "RS256" #=> (RSA pkcs1v15 signature)
+  x = yield(x) if block_given?
+  x
+end
+JWT.encode(p, k, m { |a| "ES256" }) #=> signature
+
+=== method redefine in singleton vs instance
+class A
+  def self.alg = "RS256" #=> (RSA pkcs1v15 signature)
+  def alg = "ES256" #=> (ECC P-256 signature)
+  def go = JWT.encode(p, k, alg) #=> signature
+  def self.go = JWT.encode(p, k, alg) #=> signature
+end
+
+=== method in module + ivar class
+module Conf
+  def self.key = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+end
+Conf.key.sign("SHA256", d) #=> RSA 2048 pkcs1v15 signature!
+
+=== method ensure value
+def alg
+  "RS256" #=> (RSA pkcs1v15 signature)
+ensure
+  log("x")
+end
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!
+def key
+  OpenSSL::PKey::RSA.new(pem) #=> RSA key_loading!
+rescue OpenSSL::PKey::RSAError
+  OpenSSL::PKey::EC.new(pem) #=> ECC key_loading!
+end
+key.sign("SHA256", d) #=> signature
+def key2
+  OpenSSL::PKey::RSA.new(pem) #=> RSA key_loading!
+ensure
+  OpenSSL::PKey::EC.new(pem) #=> ECC key_loading!
+end
+key2.sign("SHA256", d) #=> RSA pkcs1v15 signature!
+def key3
+  OpenSSL::PKey::RSA.new(pem) #=> RSA key_loading!
+rescue StandardError
+  nil
+end
+key3.sign("SHA256", d) #=> RSA pkcs1v15 signature!
+
+=== ciphers var not TLS
+ciphers = ["aes-256-gcm", "des3"]
+ciphers.each { |c| OpenSSL::Cipher.new(c) } #=> encryption
+ciphers = %w[rc4 des-cbc]
+SUPPORTED = { ciphers: ["DES-CBC3-SHA"] } #=> 3DES protocol_configuration!, RSA key_establishment!
+opts[:ciphers] = "caesar"
+self.ciphers = [:vigenere, :rot13]
+
+=== versions
+app.min_version = "1.0"
+app.max_version = "1.2"
+requires(min_version: "1.0", max_version: "1.2")
+gem_opts = { min_version: "1.1", max_version: "1.1" }
+ios(min_version: "10.0", max_version: "12.0")
+config.ssl_version = "1.2"
+plugin.tls_version = "3.1"
+self.max_version = 2
+max_version = "TLSv1.2" #=> TLS 1.2 protocol_configuration!
+compat = { max_version: "1.2.3" }
+client.min_version = "1.0"
+
+=== groups
+user.groups = "P-256"
+user.groups = ["admins", "X25519"]
+Rspec.describe(groups: ["secp256k1"])
+Sidekiq.groups = %w[a b]
+gem_group.groups = %i[development test]
+
+=== options 2
+foo.options = { ssl: true }
+foo.options |= FLAG
+foo.options = [:NO_TLSv1_3]
+foo.options = "no_tlsv1_3"
+
+=== ssl & tls labels
+config.ssl_options = { redirect: { exclude: ->(r) { r.path =~ /health/ } }, hsts: true }
+config.force_ssl = true
+mysql(ssl: true, tls: nil)
+connect(ssl: { version: "1.2" })
+connect(tls: { version: 3 })
+release(tls: { version: "1.0" })
+describe "tls", ssl: { version: :any } do end
+
+=== encrypts etc
+encrypts :ssn #=> AES 256 gcm encryption
+encrypts :email, deterministic: true #=> AES 256 gcm encryption
+encrypts "x"
+attr_encrypted :ssn, key: k, algorithm: "aes-256-cbc" #=> AES 256 cbc encryption
+attr_encrypted :ssn, key: k, algorithm: "des3" #=> 3DES unknown
+attr_encrypted :ssn, key: k #=> AES 256 gcm encryption
+attr_encrypted "ssn", key: k
+has_encrypted :email, :phone #=> AES 256 gcm encryption
+has_encrypted :email, algorithm: "hybrid" #=> X25519 key_establishment!
+lockbox_encrypts :email
+has_secure_password validations: false #=> bcrypt key_derivation
+has_secure_password :recovery_password #=> bcrypt key_derivation
+has_secure_token
+devise :database_authenticatable
+blind_index :email
+
+=== Digest models
+Digest.new(date: Date.today)
+Digest.new.save
+Digest.where(x: 1)
+digest = Digest.create!(a: 1)
+Digest.digest(x)
+Digest.hexdigest("SHA1", x)
+Digest::Daily.new(user)
+Digest::Weekly.hexdigest(x)
+Notification::Digest.new(u)
+
+=== sign verify things
+Stripe::Webhook.construct_event(p, s, k)
+Twilio::Security::RequestValidator.new(t).validate(u, p, s)
+webhook.verify(payload, headers)
+webhook.verify("sha256", body) #=> signature
+doc.sign(user, date)
+doc.sign("SHA256", date) #=> signature
+expect(signer).to receive(:sign).with("SHA256", data)
+allow(OpenSSL::PKey::RSA).to receive(:new).and_return(key)
+allow(OpenSSL::PKey::RSA).to receive(:new).with(2048)
+expect(Digest::MD5).to receive(:hexdigest)
+allow(JWT).to receive(:decode).and_return([{}, {}])
+
+=== Cipher own
+class Cipher < ApplicationRecord; end
+Cipher.new("aes-128-cbc")
+Crypto::Cipher.new("aes-128-cbc")
+Vault::OpenSSL::Cipher.new("rc4")
+MyGem::JWT.encode(p, k, "RS256") #=> (RSA pkcs1v15 signature)
+Warden::JWTAuth::UserEncoder.new.call(u, :u, nil)
+Knock::AuthToken.new(payload: {})
+
+=== ipv4 / names
+key.sign_in(user)
+"RS256 is " + "good"
+puts "RSA"
+kind = "rsa"
+name = "ed25519"
+ENV["RSA"]
+SHA1 = "x"
+method(:md5)
+md5 "abc"
+sha256 "abc"
+sha1 = Digest.sha1("x")
+
+=== docs example
+def key
+  @key ||= OpenSSL::PKey::RSA.new(File.read(path)) #=> RSA key_loading!
+end
+
+signature = key.sign("SHA256", text) #=> RSA pkcs1v15 signature!
+
+=== include leaks into other class
+class B
+  include OpenSSL
+end
+class C
+  def go = Digest.new("weekly")
+end
+
+=== alias consts
+RSA = OpenSSL::PKey::RSA
+Dig = Digest::SHA256 #=> SHA-256 hash
+RSA.new(1024) #=> RSA 1024 key_generation!
+Dig.hexdigest("x") #=> SHA-256 hash
+
+=== RbNaCl & ed25519 & bcrypt
+box = RbNaCl::SimpleBox.from_secret_key(k) #=> XSalsa20-Poly1305 encryption
+b = RbNaCl::Box.new(pub, priv) #=> X25519 key_establishment!
+sk = RbNaCl::SigningKey.generate #=> Ed25519 key_generation!
+sig = sk.sign(m) #=> Ed25519 signature!
+sk.verify_key.verify(sig, m) #=> Ed25519 signature!
+RbNaCl::Hash.blake2b(m, key: k) #=> BLAKE2b hash
+RbNaCl::HMAC::SHA512256.new(k).auth(m) #=> HMAC-SHA-512 mac
+RbNaCl::PasswordHash.argon2id(p, s, 1, 2, 3) #=> Argon2 key_derivation
+BCrypt::Password.create(p, cost: 12) #=> bcrypt key_derivation
+Ed25519::SigningKey.new(seed).sign(m) #=> Ed25519 key_loading!, Ed25519 signature!
+X25519::Scalar.new(b).public_key #=> X25519 key_loading!
+
+=== misc
+OpenSSL::X509::Certificate.new(File.read(x)).verify(ca_key) #=> key_loading, signature
+OpenSSL::PKCS12.create("p", "n", key, cert)
+p12 = OpenSSL::PKCS12.new(File.binread(f), pw) #=> key_loading
+p12.key.sign("SHA256", d) #=> signature
+p12.certificate.public_key.verify("SHA256", s, d) #=> signature
+OpenSSL::PKCS7.encrypt([cert], d, OpenSSL::Cipher.new("DES-EDE3-CBC")) #=> 3DES unknown, unknown
+OpenSSL::PKCS7.new(x).verify(c, s) #=> signature
+key.export(OpenSSL::Cipher.new("aes-256-cbc"), pw) #=> AES 256 cbc encryption
+
+=== Rails
+config.active_record.encryption.hash_digest_class = OpenSSL::Digest::SHA1 #=> SHA-1 unknown
+ActiveSupport::MessageEncryptor.new(k) #=> AES encryption
+ActiveSupport::MessageEncryptor.new(k, cipher: "aes-256-cbc", digest: "SHA1") #=> AES 256 cbc encryption
+ActiveSupport::MessageVerifier.new(k) #=> SHA-1 mac!
+ActiveSupport::MessageVerifier.new(k, digest: "SHA256") #=> HMAC-SHA-256 mac
+ActiveSupport::KeyGenerator.new(k, iterations: 1).generate_key(s, 32) #=> PBKDF2 key_derivation
+
+=== and-assign sizes and op
+bits = 1024
+bits = 4096 unless legacy
+OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+big and bits = 1024
+OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+
+=== options third place
+key = OpenSSL::PKey::RSA.new(4096) #=> RSA 4096 key_generation!
+key.sign("SHA256", d, rsa_padding_mode: "pss") #=> RSA 4096 other signature!
+key.verify("SHA256", s, d, rsa_padding_mode: "pss") #=> RSA 4096 other signature!
+
+=== class held in a list, line
+KINDS = { rsa: OpenSSL::PKey::RSA }.freeze
+
+def make(kind)
+  KINDS[:rsa].new(2048) #=> RSA 2048 key_generation!
+end
+
+=== curb
+curl.ssl_version = Curl::CURL_SSLVERSION_TLSv1_2 #=> TLS 1.2 protocol_configuration!
+
+=== case value
+def bits_for(l)
+  case l
+  when 1 then 1024
+  else 2048
+  end
+end
+OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA key_generation!
+x = case l
+    when 1 then 1024
+    else 2048
+    end
+OpenSSL::PKey::RSA.new(x) #=> RSA key_generation!
+
+=== if value
+def bits_for(l)
+  if l
+    1024
+  else
+    2048
+  end
+end
+OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA key_generation!
+
+=== one value
+def bits_for(l)
+  1024
+end
+OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA 1024 key_generation!
+def size(l) = l ? 1024 : 2048
+OpenSSL::PKey::RSA.new(size(1)) #=> RSA key_generation!
+
+=== texts changed in place
+name = "aes-128-cbc"
+name.sub!("128", "256")
+OpenSSL::Cipher.new(name) #=> encryption
+alg = "RS256" #=> (RSA pkcs1v15 signature)
+alg.replace("ES256") #=> (ECC P-256 signature)
+JWT.encode(p, k, alg) #=> signature
+alg = "RS256"
+if /(?<alg>ES\d+)/ =~ x
+  JWT.encode(p, k, alg) #=> signature
+end
+
+=== twins
+a = { algorithm: "RS256" } #=> (RSA pkcs1v15 signature)
+b = a
+b[:algorithm] = "ES256" #=> (ECC P-256 signature)
+JWT.decode(t, k, true, a) #=> ECC P-256 signature!
+c = { algorithm: "RS256" }
+d = c.dup
+d[:algorithm] = "ES256"
+JWT.decode(t, k, true, c) #=> RSA pkcs1v15 signature!
+JWT.decode(t, k, true, d) #=> ECC P-256 signature!
+e = { algorithm: "RS256" }
+f = e
+e = { algorithm: "PS256" } #=> (RSA other signature)
+f[:algorithm] = "ES256"
+JWT.decode(t, k, true, e) #=> RSA other signature!
+JWT.decode(t, k, true, f) #=> ECC P-256 signature!
+
+=== divide by name
+b = 4./(2)
+Digest::SHA1.hexdigest(b) #=> SHA-1 unknown
+c = 4./(2)
+puts <<~X
+  \#{Digest::MD5.hexdigest(z)}
+  \\#{Digest::SHA1.hexdigest(z)} #=> SHA-1 unknown
+X

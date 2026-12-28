@@ -105,6 +105,9 @@ func (list rubyList) scan(ctx context.Context, raw []byte, limit int) ([]engine.
 				at = len(tokens)
 			case token.kind == textChain && token.plain && tokens[at-1].kind != labelChain && !tokens[at-1].sign("=>"):
 				versions = append(versions, strings.TrimSpace(strings.TrimPrefix(token.text, "= ")))
+			case token.kind == symbolChain && tokens[at-1].sign(",") && at+1 < len(tokens) && tokens[at+1].sign("=>") && (token.text == "group" || token.text == "groups"):
+				at++ // The older :group => :development.
+				fallthrough
 			case token.kind == labelChain && (token.text == "group" || token.text == "groups"):
 				if _, only := developmentGroup(tokens, at+1); only {
 					relation = "declared_development"

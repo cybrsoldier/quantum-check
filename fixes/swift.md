@@ -1,6 +1,6 @@
 # Swift: post quantum key exchange in TLS, and X-Wing for your own data
 
-**Needs:** in an app, iOS 26, iPadOS 26, macOS 26 or visionOS 26. On a server, version 2.37.1 or newer of `swift-nio-ssl`. For your own data on Linux, version 4.3.1 or newer of `swift-crypto`.
+**Needs:** in an app, iOS 26, iPadOS 26, macOS 26 or visionOS 26. X-Wing is in watchOS 26 and tvOS 26 as well. On a server, version 2.37.1 or newer of `swift-nio-ssl`. For your own data on Linux, version 4.3.1 or newer of `swift-crypto`.
 
 ## Change
 

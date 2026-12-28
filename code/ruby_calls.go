@@ -59,7 +59,7 @@ var rubyCalls = func() map[string]rubyCall {
 	add("OpenSSL.PKCS7", "sign", byKey("signature"), "")
 	add("OpenSSL.PKCS7", "encrypt", byKey("unknown"), "")
 	add("OpenSSL.PKCS7", "new read_smime", sourceRule{}, "message")
-	add("OpenSSL.SSL.SSLContext", "new", connectsTLS, "")
+	add("OpenSSL.SSL.SSLContext", "new", connectsTLS, "context")
 	add("OpenSSL.PKCS5", "pbkdf2_hmac_sha1", atRisk("SHA-1", "", "key_derivation", jsLegacyHash), "")
 	add("OpenSSL.KDF", "scrypt", derives("scrypt"), "")
 
@@ -131,7 +131,15 @@ var rubyAlone = map[string]sourceRule{
 }
 
 // rubyKeeps are methods that leave a text, or a value, as it is.
-var rubyKeeps = wordSet("freeze to_s to_sym to_str dup clone strip chomp itself presence to_i to_a compact uniq flatten")
+var rubyKeeps = wordSet("freeze to_s to_sym to_str dup clone strip chomp itself presence to_a to_h compact uniq flatten with_indifferent_access symbolize_keys " +
+	"deep_dup stringify_keys")
+
+// rubyChecks are methods that only look which class something is.
+var rubyChecks = wordSet("is_a? kind_of? instance_of? eql? equal? instance_of be_a be_an be_kind_of be_an_instance_of be_instance_of expect allow describe eq be " +
+	"raise_error include? respond_to? assert_kind_of assert_instance_of")
+
+// rubyWaits are calls that keep their block, which can run at any time.
+var rubyWaits = wordSet("lambda proc define_method at_exit")
 
 // rubySettings are the names of settings for TLS: in OpenSSL::SSL::SSLContext,
 // Net::HTTP, Faraday, HTTParty, Excon, RestClient, Savon, Puma and others.
@@ -167,6 +175,8 @@ func rubyHash(path string) (sourceRule, bool) {
 	switch name {
 	case "SHA2":
 		return listed("SHA-256", "hash"), true
+	case "Digest", "Instance", "Base", "Class":
+		return sourceRule{}, false
 	case "SHA3":
 		return listed("SHA3-512", "hash"), true
 	case "RMD160":
@@ -236,6 +246,11 @@ func (r *rubyReader) shows(path string, start int, rule sourceRule) {
 
 // call is value.name(list).
 func (r *rubyReader) call(on chainValue, name string, list []chainArgument, start int) chainValue {
+	if rubyChecks[name] {
+		for _, one := range list {
+			r.without(one.value)
+		}
+	}
 	switch name {
 	case "tap":
 		r.yields = on
@@ -249,8 +264,14 @@ func (r *rubyReader) call(on chainValue, name string, list []chainArgument, star
 		return r.classCall(on.text, name, list, on.start)
 	case objectValue:
 		return r.objectCall(on, name, list, start)
-	case textValue, numberValue, listValue:
+	case textValue, numberValue:
 		switch {
+		case name == "to_i":
+			return asNumber(on)
+		case strings.HasSuffix(name, "!") || rubyListChanges[name]: // alg.sub!("RS", "ES")
+			if on.variable != nil {
+				r.put(on.variable, chainValue{})
+			}
 		case rubyKeeps[name]:
 			return on
 		case on.sort == textValue && name == "upcase":
@@ -259,21 +280,13 @@ func (r *rubyReader) call(on chainValue, name string, list []chainArgument, star
 		case on.sort == textValue && name == "downcase":
 			on.text = strings.ToLower(on.text)
 			return on
-		case on.sort == listValue && (name == "fetch" || name == "[]") && len(list) != 0:
-			return elementOf(on, list[0].value)
-		case on.sort == listValue && name == "first" && len(on.items) != 0:
-			return on.items[0].value
-		case on.sort == listValue && name == "merge":
-			for _, one := range list {
-				if one.name != "" {
-					on.items = append(slices.Clip(on.items), one)
-				} else {
-					on.items = append(slices.Clip(on.items), one.value.items...)
-				}
-			}
-			return on
 		}
-		return chainValue{}
+		return chainValue{start: start}
+	case listValue:
+		if value, known := r.listCall(on, name, list, start); known || !hasPair(on, otherPairs) {
+			return value
+		}
+		on = chainValue{start: on.start}
 	case unknownValue:
 		if on.text == "self" && on.class == "" {
 			return r.ownCall(name, list, start)
@@ -282,9 +295,146 @@ func (r *rubyReader) call(on chainValue, name string, list []chainArgument, star
 	return r.anyCall(on, name, list, start)
 }
 
+// asNumber is a value that is made a number.
+func asNumber(value chainValue) chainValue {
+	if value.sort != numberValue && (value.sort != textValue || keySize(value.text) == 0) {
+		value.text = ""
+	}
+	return chainValue{sort: numberValue, text: value.text, start: value.start}
+}
+
+// Methods of a list that change it.
+var rubyListChanges = wordSet("delete delete_at delete_if reject! select! filter! keep_if clear replace concat unshift prepend insert pop shift map! collect! " +
+	"transform_values! transform_keys! slice! compact! uniq! sort! reverse! shuffle! fill append push merge! update store deep_merge! reverse_merge! with_defaults!")
+
+// listCall is a call on a list, or on a list of pairs.
+func (r *rubyReader) listCall(on chainValue, name string, list []chainArgument, start int) (chainValue, bool) {
+	made, known := chainValue{start: start}, true
+	switch name {
+	case "fetch", "dig":
+		if len(list) == 0 || name == "dig" && len(list) != 1 {
+			return made, true
+		}
+		key := list[0].value
+		if made = elementOf(on, key); made.sort == unknownValue && len(list) > 1 && !hasPair(on, key.last()) {
+			if made = list[1].value; hasPair(on, otherPairs) {
+				made = r.either(chainValue{}, made)
+			}
+		}
+		made.start = start
+		return made, true
+	case "first", "last", "sample", "each", "each_value", "map", "flat_map", "find", "detect":
+		if made = r.eachOf(on); strings.HasPrefix(name, "each") || name == "map" || name == "flat_map" {
+			r.yields = made
+			made = chainValue{}
+		} else if len(on.items) != 0 && len(list) == 0 && name == "first" && on.items[0].name == "" {
+			made = on.items[0].value
+		} else if len(list) != 0 {
+			made = chainValue{}
+		}
+		made.start = start
+		return made, true
+	case "join":
+		return joinedText(on, list, on.start), true
+	case "merge", "deep_merge", "merge!", "deep_merge!", "update":
+		made = r.with(on, pairsOf(list)...)
+	case "store":
+		made = chainValue{start: start}
+		if len(list) == 2 && list[0].value.last() != "" {
+			made = r.with(on, chainArgument{name: list[0].value.last(), value: list[1].value})
+		}
+	case "reverse_merge", "with_defaults", "reverse_merge!", "with_defaults!":
+		made = r.with(listOf(start, nil), append(pairsOf(list), on.items...)...)
+	case "push", "append":
+		pushed := make([]chainArgument, 0, len(list))
+		for _, one := range list {
+			pushed = append(pushed, chainArgument{value: one.value})
+		}
+		made = r.with(on, pushed...)
+	default:
+		if rubyKeeps[name] {
+			if name != "freeze" && name != "itself" && name != "presence" {
+				on.variable = nil // Another list with the same values.
+			}
+			return on, true
+		}
+		known = false
+	}
+	if rubyListChanges[name] && on.variable != nil {
+		r.change(on.variable, made)
+	}
+	return made, known
+}
+
+// joinedText is the text of the values in a list, as in %w[a b].join(":").
+func joinedText(on chainValue, list []chainArgument, start int) chainValue {
+	between := ""
+	if len(list) != 0 {
+		if between = list[0].value.text; list[0].value.sort != textValue {
+			return chainValue{start: start}
+		}
+	}
+	var text strings.Builder
+	for i, one := range on.items {
+		if one.name != "" || one.value.sort != textValue && one.value.sort != numberValue || one.value.text == "" || text.Len() > 1<<14 {
+			return chainValue{start: start}
+		}
+		if i != 0 {
+			text.WriteString(between)
+		}
+		text.WriteString(one.value.text)
+	}
+	return chainValue{sort: textValue, text: text.String(), start: start}
+}
+
+// pairsOf are the pairs that a call gets, also those in a list. Pairs that the
+// file does not show can have any name.
+func pairsOf(list []chainArgument) (pairs []chainArgument) {
+	for _, one := range list {
+		switch {
+		case one.name != "":
+			pairs = append(pairs, one)
+		case one.value.sort == listValue:
+			pairs = append(pairs, one.value.items...)
+		default:
+			pairs = append(pairs, chainArgument{name: otherPairs})
+		}
+	}
+	return pairs
+}
+
 // anyCall is a call on something that this file does not explain.
 func (r *rubyReader) anyCall(on chainValue, name string, list []chainArgument, start int) chainValue {
 	switch name {
+	case "to_i":
+		return chainValue{sort: numberValue, start: start}
+	case "to_s", "to_sym", "to_str", "freeze", "strip", "dup", "presence":
+		return on
+	case "fetch", "dig": // options.fetch(:bits, 2048)
+		if len(list) != 0 {
+			key := chainValue{text: list[0].value.last(), start: start}
+			if len(list) == 2 && name == "fetch" {
+				key = r.either(key, list[1].value)
+			}
+			return key
+		}
+	case "merge", "deep_merge", "merge!", "deep_merge!", "update", "reverse_merge", "with_defaults", "reverse_merge!":
+		pairs := pairsOf(list)
+		if len(pairs) == 0 || !slices.ContainsFunc(pairs, func(one chainArgument) bool { return one.name != otherPairs && one.name != "" }) {
+			break
+		}
+		made := listOf(start, []chainArgument{{name: otherPairs}})
+		if strings.HasPrefix(name, "reverse") || name == "with_defaults" {
+			for i := range pairs { // Only when the others do not have them.
+				pairs[i].value = chainValue{}
+			}
+		}
+		if made = r.with(made, pairs...); on.variable != nil && (strings.HasSuffix(name, "!") || name == "update") {
+			r.put(on.variable, made)
+		}
+		return made
+	case "pkcs5_keyivgen":
+		r.keyFromPassword(list, start)
 	case "sign_pss", "verify_pss":
 		r.add(start, cRSASigns.padded(paddingPSS))
 	case "public_encrypt", "private_decrypt":
@@ -301,21 +451,59 @@ func (r *rubyReader) anyCall(on chainValue, name string, list []chainArgument, s
 		}
 		if _, known := digestOf(list[0].value); known { // key.sign(digest, data)
 			r.add(start, cKeySigns)
+			r.signsWith(list[0].value, start)
 		} else if _, known = digestOf(list[1].value); known && list[0].value.sort != textValue { // certificate.sign(key, digest)
 			r.objectCall(chainValue{class: "certificate"}, name, list, start)
 		}
 	}
-	return chainValue{}
+	if name == "self" {
+		name = ""
+	}
+	return chainValue{text: name, start: start}
+}
+
+// signsWith shows the hash of a signature when it is an old one and only its
+// name says it. An object has a finding of its own.
+func (r *rubyReader) signsWith(digest chainValue, start int) {
+	if name, known := digestOf(digest); known && digest.sort == textValue && oldHash(name) != "" {
+		r.add(start, atRisk(name, "", "signature", jsLegacyHash))
+	}
+}
+
+// keyFromPassword is cipher.pkcs5_keyivgen(password, salt, 2048, "md5"), where
+// MD5 is used when nothing is said.
+func (r *rubyReader) keyFromPassword(list []chainArgument, start int) {
+	digest, given := argumentAt(list, 3)
+	if !given {
+		digest = chainValue{sort: textValue, text: "MD5"}
+	}
+	r.without(digest)
+	if name, known := digestOf(digest); known && oldHash(name) != "" {
+		r.add(start, atRisk(name, "", "key_derivation", jsLegacyHash))
+	}
 }
 
 // ownCall is a call of a method without anything before it.
 func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chainValue {
+	if r.written[name] {
+		r.called++ // It can set a property.
+	}
 	if known := r.methods[r.class+"#"+name]; known != nil {
 		value := known.value
 		value.start = start
 		return value
 	}
+	if rubyChecks[name] {
+		for _, one := range list {
+			r.without(one.value)
+		}
+	}
+	r.waits = rubyWaits[name]
 	switch name {
+	case "raise", "fail", "exit", "abort", "throw": // Nothing comes after it.
+		return chainValue{sort: nilValue, start: start}
+	case "attr_reader", "attr_accessor", "attr_writer":
+		r.accessors(name, list)
 	case "include", "extend":
 		for _, one := range list {
 			if one.value.sort == pathValue && rubyIncluded[one.value.text] && !slices.Contains(r.included, one.value.text) {
@@ -325,6 +513,14 @@ func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chain
 	case "lambda", "proc", "private", "public", "protected", "module_function", "private_class_method":
 	default:
 		if rule, known := rubyAlone[name]; known && (name == "has_secure_password" || len(list) != 0 && list[0].value.symbol) {
+			if method, given := argumentAt(list, -1, "algorithm"); given && name == "has_encrypted" {
+				rule = lockboxMethod(method, rule)
+			} else if given && name == "attr_encrypted" {
+				rule = chosen("encryption")
+				if rules := cipherShown(method.last()); len(rules) == 1 {
+					rule = rules[0]
+				}
+			}
 			r.add(start, rule)
 			break
 		}
@@ -335,13 +531,54 @@ func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chain
 	return chainValue{text: name, start: start}
 }
 
+// accessors is attr_reader :key, which gives a property a method.
+func (r *rubyReader) accessors(kind string, list []chainArgument) {
+	for _, one := range list {
+		name := one.value.last()
+		if name == "" || one.value.sort != textValue {
+			continue
+		}
+		field := r.class + "@" + name
+		if known := r.fields[field]; known != nil && kind != "attr_writer" {
+			r.keep(r.collected.methods, r.class+"#"+name, known.value)
+		}
+		if set := r.outer["="+name]; set != nil && kind != "attr_reader" {
+			r.keep(r.collected.fields, field, set.value)
+		}
+	}
+}
+
+// lockboxMethod is the method of the gem lockbox for a name such as :hybrid.
+func lockboxMethod(name chainValue, usual sourceRule) sourceRule {
+	switch name.last() {
+	case "aes-gcm":
+		return usual
+	case "xchacha20":
+		return listed("XChaCha20-Poly1305", "encryption")
+	case "xsalsa20":
+		return listed("XSalsa20-Poly1305", "encryption")
+	case "hybrid":
+		return cX25519Agrees
+	}
+	return chosen("encryption")
+}
+
+// rubyContext says if a name is one for the settings of TLS.
+func rubyContext(name string) bool { return hasWord(name, "ctx", "context", "ssl", "tls") }
+
 // gets is value.name = other. Without a value before it, it is a variable.
 func (r *rubyReader) gets(on chainValue, name string, value chainValue, adds bool, start int) {
 	owner := on.last()
-	if on.sort == unknownValue || on.sort == objectValue {
+	if on.sort == unknownValue || on.sort == objectValue || on.sort == listValue {
 		owner = on.text
 	}
+	if on.sort == unknownValue && on.text != "" { // self.key = value, or the property of another object.
+		r.keep(r.collected.outer, "="+name, value)
+	}
 	switch {
+	case name == "groups" && on.class != "context" && !rubyContext(owner): // As in user.groups.
+	case name == "version" && (owner == "ssl" || owner == "tls"): // conn.ssl.version = :TLSv1_2
+		r.setting(versionList, owner, "", value, adds)
 	case name == "use_ssl":
 		if value.sort != nilValue && value.text != "false" {
 			r.add(start, connectsTLS)
@@ -397,8 +634,12 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 				return madeObject("group", rule, start)
 			}
 		}
-	case "OpenSSL.Digest", "Digest":
+	case "OpenSSL.Digest", "OpenSSL.Digest.Digest":
 		if name == "new" || name == "()" || name == "digest" || name == "hexdigest" || name == "base64digest" {
+			return r.namedHash(first, start)
+		}
+	case "Digest":
+		if name == "()" { // Digest(:MD5)
 			return r.namedHash(first, start)
 		}
 	case "OpenSSL":
@@ -431,7 +672,6 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 		}
 	case "OpenSSL.X509.Store", "OpenSSL.SSL.SSLSocket":
 		return chainValue{sort: objectValue, class: "store", start: start}
-	case "OpenSSL.X509.ExtensionFactory", "OpenSSL.X509.Name":
 	case "ActiveSupport.MessageEncryptor":
 		if name == "new" {
 			cipher, given := argumentAt(list, -1, "cipher")
@@ -488,10 +728,11 @@ func (r *rubyReader) known(path, name string, known rubyCall, list []chainArgume
 			r.setting(versionList, "SSLContext", "", chainValue{sort: listValue, items: list}, false)
 		}
 	case "ActiveSupport.MessageVerifier":
-		if digest, given := argumentAt(list, -1, "digest"); given {
-			if hash, found := digestOf(digest); found {
-				rule, _ = macOf(hash)
-			}
+		if digest, given := argumentAt(list, -1, "digest"); !given {
+			rule, _ = macOf("SHA1") // What Rails takes when nothing is said.
+		} else if hash, found := digestOf(digest); found {
+			r.without(digest)
+			rule, _ = macOf(hash)
 		}
 	case "ActiveSupport.KeyGenerator":
 		digest, _ := argumentAt(list, -1, "hash_digest_class")
@@ -499,14 +740,7 @@ func (r *rubyReader) known(path, name string, known rubyCall, list []chainArgume
 		return chainValue{}
 	case "Lockbox":
 		if method, given := argumentAt(list, -1, "algorithm"); given {
-			switch method.last() {
-			case "xchacha20":
-				rule = listed("XChaCha20-Poly1305", "encryption")
-			case "xsalsa20":
-				rule = listed("XSalsa20-Poly1305", "encryption")
-			case "hybrid":
-				rule = cX25519Agrees
-			}
+			rule = lockboxMethod(method, rule)
 		}
 	}
 	r.shows(path, start, rule)
@@ -524,8 +758,10 @@ func (r *rubyReader) hash(path, name string, rule sourceRule, list []chainArgume
 		return chainValue{}
 	}
 	if size, given := argumentAt(list, 0); given && name == "new" && (path == "Digest.SHA2" || path == "Digest.SHA3") {
-		if sized, _, known := hashOf(map[string]string{"Digest.SHA2": "SHA", "Digest.SHA3": "SHA3-"}[path] + size.last()); known {
+		if sized, _, known := hashOf(map[string]string{"Digest.SHA2": "SHA", "Digest.SHA3": "SHA3-"}[path] + size.last()); known && size.last() != "" {
 			rule = sized
+		} else {
+			rule = listed(map[string]string{"Digest.SHA2": "SHA-2", "Digest.SHA3": "SHA-3"}[path], "hash")
 		}
 	}
 	r.add(start, rule)
@@ -567,6 +803,9 @@ func (r *rubyReader) cipher(value chainValue, start int) chainValue {
 func rubyPadded(rule sourceRule, list []chainArgument) sourceRule {
 	padding, given := argumentAt(list, 1)
 	name := padding.last()
+	if options, known := paddingOption(list); known {
+		name, given = options, true
+	}
 	switch {
 	case !given, name == "PKCS1_PADDING", name == "pkcs1":
 		return rule.padded(paddingPKCS1)
@@ -574,6 +813,17 @@ func rubyPadded(rule sourceRule, list []chainArgument) sourceRule {
 		return rule.padded(paddingOAEP)
 	}
 	return rule
+}
+
+// paddingOption reads rsa_padding_mode: "pss". It is empty when the file does not
+// show which one it is.
+func paddingOption(list []chainArgument) (name string, given bool) {
+	for _, one := range slices.Concat(list, givenPairs(list)) {
+		if one.name == "rsa_padding_mode" {
+			return strings.ToLower(one.value.last()), true
+		}
+	}
+	return "", hasPair(chainValue{items: slices.Concat(list, givenPairs(list))}, otherPairs)
 }
 
 // Names of a variable that holds the size of a key, or of one with a curve.
@@ -747,14 +997,21 @@ func (r *rubyReader) objectCall(on chainValue, name string, list []chainArgument
 			}
 			rule = rubyPadded(rule.sizedAs(on.rule.bits), list)
 		case rule.algorithm == "RSA" && purpose == "signature":
-			rule = rule.padded(paddingPKCS1)
-			if options, given := argumentAt(list, 3); given || len(givenPairs(list)) != 0 {
-				if padding := elementOf(options, chainValue{sort: textValue, text: "rsa_padding_mode"}); padding.text == "pss" {
-					rule = rule.padded(paddingPSS)
-				}
+			padding, given := paddingOption(list)
+			if options, more := argumentAt(list, map[bool]int{true: 3, false: 2}[strings.HasPrefix(name, "verify")]); more && options.sort != listValue && options.sort != nilValue {
+				padding, given = "", true // The file does not show what is in it.
+			}
+			switch {
+			case padding == "pss":
+				rule = rule.padded(paddingPSS)
+			case !given || padding == "pkcs1":
+				rule = rule.padded(paddingPKCS1)
 			}
 		}
 		r.shows("", start, rule)
+		if purpose == "signature" && len(list) > 1 {
+			r.signsWith(list[0].value, start)
+		}
 		if purpose == "key_generation" {
 			return on
 		}
@@ -767,6 +1024,9 @@ func (r *rubyReader) objectCall(on chainValue, name string, list []chainArgument
 				r.add(start, rule)
 			} else {
 				r.add(start, first.rule.forUse("signature"))
+			}
+			if digest, given := argumentAt(list, 1); given {
+				r.signsWith(digest, start)
 			}
 		}
 	case "bundle":
@@ -792,6 +1052,10 @@ func (r *rubyReader) objectCall(on chainValue, name string, list []chainArgument
 	case "argon2":
 		if name == "create" || name == "hash" {
 			r.add(start, on.rule)
+		}
+	case "cipher":
+		if name == "pkcs5_keyivgen" {
+			r.keyFromPassword(list, start)
 		}
 	case "digest":
 		if rubyKeeps[name] || name == "update" || name == "<<" || name == "reset" || name == "file" {
@@ -831,6 +1095,10 @@ func (r *rubyReader) tokenCall(path, name string, list []chainArgument, start in
 		if !given || key.text == "skip_verification" {
 			return chainValue{}
 		}
+		if method, known := argumentAt(list, 2); known && method.sort != nilValue { // JSON::JWT.decode(text, key, :RS256)
+			r.tokenMethods(path, method, start)
+			return chainValue{}
+		}
 		r.shows(path, start, byKey("signature"))
 	case "JWT.JWK.new", "JWT.JWK.import", "JWT.JWK.create_from":
 		key, _ := argumentAt(list, 0)
@@ -866,9 +1134,15 @@ func (r *rubyReader) tokenMethods(path string, value chainValue, start int) {
 			r.shows(path, start, chosen("signature"))
 			continue
 		}
-		rules, _ := joseMethod(one.value.text)
-		if rule, known := tokenMethod(one.value.text); known {
-			rules = []sourceRule{rule}
+		rules, known := joseMethod(one.value.text)
+		if rule, found := tokenMethod(one.value.text); found {
+			rules, known = []sourceRule{rule}, true
+		}
+		if strings.EqualFold(one.value.text, "ED25519") { // Its name in older versions of the gem jwt.
+			rules, known = []sourceRule{cEdSigns}, true
+		}
+		if !known {
+			rules = []sourceRule{otherName("signature")}
 		}
 		for _, rule := range rules {
 			r.shows(path, start, rule)

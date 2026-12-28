@@ -29,7 +29,7 @@ Then look for these in your code, because they turn the method off:
 
 The other side must know the method too. This protects what someone records today and wants to read later. The certificate stays as it is. When the other side does not know the new method, the connection normally still works, with the old key exchange. A few old servers and firewalls fail because the first message is larger, so test the ones that you depend on.
 
-**Login tokens and signatures.** Is your RSA or elliptic curve key there to sign? Then see `quantum-check fix signatures`. The gem `jwt` knows `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`, with OpenSSL 3.5 or newer and version 3.0 or newer of the gem `openssl`. Everyone who checks your tokens must know the method first.
+**Login tokens and signatures.** Is your RSA or elliptic curve key there to sign? Then see `quantum-check fix signatures`. From version 3.5.0, the gem `jwt` knows `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`, with OpenSSL 3.5 or newer and version 3.0 or newer of the gem `openssl`. Everyone who checks your tokens must know the method first.
 
 **Your own data.** From version 4.1 on, the gem `openssl` can use ML-KEM. `gem list openssl` shows your version:
 
@@ -84,7 +84,7 @@ Read on 28 December 2026.
 - [Ruby: PKey, with encapsulate and decapsulate](https://docs.ruby-lang.org/en/master/OpenSSL/PKey/PKey.html)
 - [The gem openssl: changes in each version](https://github.com/ruby/openssl/blob/master/History.md)
 - [Ruby: Net::HTTP](https://docs.ruby-lang.org/en/master/Net/HTTP.html)
-- [The gem jwt: its methods](https://github.com/jwt/ruby-jwt/blob/main/README.md)
+- [The gem jwt: its methods](https://github.com/jwt/ruby-jwt/blob/main/README.md) and [its changes in each version](https://github.com/jwt/ruby-jwt/blob/main/CHANGELOG.md)
 - [Ruby: official images](https://github.com/docker-library/docs/blob/master/ruby/README.md)
 - [Kamal: its proxy](https://kamal-deploy.org/docs/configuration/proxy/)
 - [OpenSSL 3.5: what is new](https://github.com/openssl/openssl/blob/openssl-3.5/NEWS.md)

@@ -324,10 +324,12 @@ var cCalls = func() map[string]cCall {
 	add("ibmi", "Qc3CreateKeyContext", cKeyReads, "", 0)
 
 	add("apple", "CC_MD5 CC_MD5_Init", hashRule("MD5"), "", 0)
+	add("apple", "CC_MD4 CC_MD4_Init", hashRule("MD4"), "", 0)
+	add("apple", "CC_MD2 CC_MD2_Init", hashRule("MD2"), "", 0)
 	add("apple", "CC_SHA1 CC_SHA1_Init", hashRule("SHA-1"), "", 0)
 	add("apple", "CCHmac", cMAC, "hash", 0)
 	add("apple", "CCHmacInit", cMAC, "hash", 1)
-	add("apple", "CCCrypt CCCryptorCreate", cFromArguments, "applecipher", 1)
+	add("apple", "CCCrypt CCCryptorCreate CCCryptorCreateFromData", cFromArguments, "applecipher", 1)
 	addCInventory(calls)
 	return calls
 }()

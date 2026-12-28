@@ -203,6 +203,43 @@ func TestSwiftTakesNoLongTime(t *testing.T) {
 	}
 }
 
+// Lists that hold each other grow fast, so a small file could take minutes.
+func TestListsThatGrow(t *testing.T) {
+	const apple = "import CommonCrypto\nimport Security\nimport NIOSSL\n"
+	uses := "CCCrypt(0, 0, x, k, 16, nil, d, 1, &o, 1, &n)\n_ = SecKeyCreateSignature(key, x, d, nil)\nconf.curves = x\nconf.minimumTLSVersion = x\n"
+	for name, source := range map[string]string{
+		"itself":     apple + "var x = [1, 2]\n" + strings.Repeat("x = [x, x]\n", 40) + uses,
+		"with names": apple + "var x = [\"a\": 1]\n" + strings.Repeat("x = [\"a\": x, \"b\": x]\n", 40) + uses,
+		"sum":        apple + "var x = [1, 2]\n" + strings.Repeat("x = x + x\n", 40) + uses,
+		"text":       apple + "var x = \"ab\"\n" + strings.Repeat("x = x + x\n", 40) + uses,
+		"many":       apple + "let a = [" + strings.Repeat("1, ", 900) + "]\nlet b = [" + strings.Repeat("a, ", 900) + "]\nlet c = [" + strings.Repeat("b, ", 900) + "]\nlet x = [" + strings.Repeat("c, ", 900) + "]\n" + strings.Repeat(uses, 50),
+		"append":     apple + "var x = [1, 2]\n" + strings.Repeat("x.append(x)\n", 40) + uses,
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if _, _, gap := swiftSource(ctx)([]byte(source), 1000); gap != "" {
+			t.Errorf("Swift, %s: %s", name, gap)
+		}
+		cancel()
+	}
+	uses = "OpenSSL::PKey.generate_key('RSA', x)\nctx.min_version = x\nctx.ciphers = x\nJWT.decode(t, k, true, x)\nOpenSSL::Cipher.new(x)\n"
+	for name, source := range map[string]string{
+		"itself":     "x = [1, 2]\n" + strings.Repeat("x = [x, x]\n", 40) + uses,
+		"with names": "x = { a: 1 }\n" + strings.Repeat("x = { a: x, b: x }\n", 40) + uses,
+		"merge":      "x = { a: 1 }\n" + strings.Repeat("x = x.merge(b: x)\n", 40) + uses,
+		"sum":        "x = [1, 2]\n" + strings.Repeat("x = x + x\n", 40) + uses,
+		"text":       "x = 'ab'\n" + strings.Repeat("x = x + x\n", 40) + uses,
+		"many":       "a = [" + strings.Repeat("1, ", 900) + "]\nb = [" + strings.Repeat("a, ", 900) + "]\nc = [" + strings.Repeat("b, ", 900) + "]\nx = [" + strings.Repeat("c, ", 900) + "]\n" + strings.Repeat(uses, 50),
+		"both names": "x = [1]\ny = x\n" + strings.Repeat("y << x\nx << y\n", 40) + uses,
+		"cases":      "x = case a\n" + strings.Repeat("when 1 then { algorithm: 'RS256' }\n", 8000) + "end\n" + uses,
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if _, _, gap := rubySource(ctx)([]byte(source), 1000); gap != "" {
+			t.Errorf("Ruby, %s: %s", name, gap)
+		}
+		cancel()
+	}
+}
+
 func TestSwiftComments(t *testing.T) {
 	source := []byte("let a = \"// no\" // one\n/* two /* three */ */\nlet b = \"\\(c /* four */)\" // five\nlet d = #\"/* no */\"#\n")
 	spans, done := commentSpans(context.Background(), source, "swift", nil)
@@ -213,7 +250,7 @@ func TestSwiftComments(t *testing.T) {
 	if want := "// one|/* two /* three */ */|/* four */|// five"; !done || strings.Join(got, "|") != want {
 		t.Errorf("%q", got)
 	}
-	for name, want := range map[string]string{"App/Vault.swift": "", "AppTests/Vault.swift": "test", "App/VaultTests.swift": "test", "App/LoadTest.swift": "test", "App/Contest.swift": "", "Pods/CryptoSwift/AES.swift": "vendored", "Tests/AppTests/A.swift": "test"} {
+	for name, want := range map[string]string{"App/Vault.swift": "", "AppTests/Vault.swift": "test", "App/VaultTests.swift": "test", "App/LoadTest.swift": "test", "App/Contest.swift": "", "App/Contests.swift": "", "App/Protests.swift": "", "App/Tests.swift": "test", "Pods/CryptoSwift/AES.swift": "vendored", "Tests/AppTests/A.swift": "test"} {
 		if got := fileContext(name); got != want {
 			t.Errorf("%s is %q, want %q", name, got, want)
 		}
