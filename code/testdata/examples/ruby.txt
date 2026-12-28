@@ -1385,3 +1385,26 @@ puts <<~X
   \#{Digest::MD5.hexdigest(z)}
   \\#{Digest::SHA1.hexdigest(z)} #=> SHA-1 unknown
 X
+
+=== a short name for a part of a library
+require "openssl"
+TLS = ::OpenSSL::SSL
+class Keys
+  KEYS = OpenSSL::PKey
+  HASHES = OpenSSL::Digest
+  def make
+    context = TLS::SSLContext.new #=> TLS key_establishment
+    context.min_version = TLS::TLS1_VERSION #=> legacy TLS 1.0 protocol_configuration!
+    key = KEYS::RSA.new(2048) #=> RSA 2048 key_generation!
+    kinds = OpenSSL::PKey
+    other = kinds::EC.generate("prime256v1") #=> ECC P-256 key_generation!
+    HASHES::MD5.hexdigest("a") #=> MD5 unknown
+  end
+end
+
+=== a short name for something else
+require "openssl"
+module Mine
+  KEYS = Other::Store
+  def self.make = KEYS::RSA.new(2048)
+end

@@ -21,6 +21,7 @@ const (
 // headers that wolfSSL has for OpenSSL offer the names of OpenSSL.
 var cHeaders = []struct{ header, library string }{
 	{"openssl/", "openssl"}, {"wolfssl/openssl/", "openssl"},
+	{"cnioboringssl.h", "openssl"}, {"cnioboringssl_", "openssl"}, {"ccryptoboringssl.h", "openssl"}, {"ccryptoboringssl_", "openssl"}, // The copies of BoringSSL in Swift packages.
 	{"wolfssl/wolfcrypt/", "wolfcrypt"},
 	{"mbedtls/", "mbedtls"}, {"psa/", "mbedtls"},
 	{"sodium.h", "sodium"}, {"sodium/", "sodium"},
@@ -44,6 +45,7 @@ func cLibrary(header string) string {
 	for _, known := range cHeaders {
 		if strings.HasSuffix(known.header, ".h") && header == known.header ||
 			strings.HasSuffix(known.header, "/") && strings.HasPrefix(header, known.header) ||
+			strings.HasSuffix(known.header, "_") && strings.HasPrefix(header, known.header) ||
 			known.library == "ibmi" && strings.HasSuffix(header, "/qc3cci") {
 			return known.library
 		}
@@ -145,8 +147,8 @@ var cCalls = func() map[string]cCall {
 	openssl("DH_get_1024_160", diffieHellman(1024), "", 0)
 	openssl("DH_get_2048_224 DH_get_2048_256", diffieHellman(2048), "", 0)
 	openssl("DH_new_by_nid", diffieHellman(0), "group", 0)
-	openssl("EC_KEY_new_by_curve_name", cCurveKnown, "curve", 0)
-	openssl("EC_KEY_new_by_curve_name_ex", cCurveKnown, "curve", 2)
+	openssl("EC_KEY_new_by_curve_name EC_GROUP_new_by_curve_name", cCurveKnown, "curve", 0)
+	openssl("EC_KEY_new_by_curve_name_ex EC_GROUP_new_by_curve_name_ex", cCurveKnown, "curve", 2)
 	openssl("EC_KEY_generate_key", cCurveKey, "", 0)
 	openssl("EVP_EC_gen", cCurveKey, "curve", 0)
 	openssl("EVP_PKEY_CTX_set_ec_paramgen_curve_nid", cCurveKnown, "curve", 1)

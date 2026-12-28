@@ -26,6 +26,8 @@ func TestOpenSSLInC(t *testing.T) {
 			[]string{"3 RSA unknown at_risk", "4 RSA unknown at_risk"}},
 		{"curves", "#include <openssl/ec.h>\nvoid f(void) {\n  EC_KEY *k = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);\n  EC_KEY_generate_key(k);\n  ECDSA_sign(0, d, 32, s, &l, k);\n  ECDH_compute_key(o, 32, p, k, NULL);\n}\n",
 			[]string{"3 ECC P-256 unknown at_risk", "4 ECC key_generation at_risk", "5 ECC signature at_risk", "6 ECC key_establishment at_risk"}},
+		{"BoringSSL in a Swift package", "#include <CNIOBoringSSL.h>\n#include <CNIOBoringSSL_ec.h>\nvoid f(void) {\n  EC_GROUP *g = EC_GROUP_new_by_curve_name(NID_secp224r1);\n  ECDH_compute_key(o, 28, p, k, NULL);\n}\n",
+			[]string{"4 ECC P-224 unknown at_risk", "5 ECC key_establishment at_risk"}},
 		{"keys by name", evp + "void f(void) {\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"RSA\", (size_t)2048);\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"EC\", \"P-384\");\n  a = EVP_PKEY_Q_keygen(NULL, NULL, \"X25519\");\n}\n",
 			[]string{"3 RSA 2048 key_generation at_risk", "4 ECC P-384 key_generation at_risk", "5 X25519 key_generation at_risk"}},
 		{"contexts", evp + "void f(int id) {\n  EVP_PKEY_CTX_new_id(EVP_PKEY_ED25519, NULL);\n  EVP_PKEY_CTX_new_from_name(NULL, \"DH\", NULL);\n  EVP_PKEY_CTX_new_id(id, NULL);\n  EVP_PKEY_CTX_new_id(EVP_PKEY_HMAC, NULL);\n  EVP_PKEY_CTX_set_rsa_keygen_bits(c, 3072);\n}\n",

@@ -928,7 +928,7 @@ func (r *rubyReader) constant(token chainToken) chainValue {
 		value.start = token.start
 		return value
 	}
-	value := chainValue{sort: pathValue, text: r.whole(path), start: token.start}
+	value := chainValue{sort: pathValue, text: r.whole(r.longName(path)), start: token.start}
 	if next.sign("(") && !next.spaced { // String(name)
 		list := r.given()
 		if len(list) == 1 && (path == "String" || path == "Integer" || path == "Array") {
@@ -962,6 +962,20 @@ func (r *rubyReader) constantValue(path string) (chainValue, bool) {
 	}
 }
 
+// longName gives OpenSSL::SSL::SSLContext for TLS::SSLContext, after
+// TLS = OpenSSL::SSL.
+func (r *rubyReader) longName(path string) string {
+	for end := strings.LastIndexByte(path, '.'); end > 0; end = strings.LastIndexByte(path[:end], '.') {
+		if value, found := r.constantValue(path[:end]); found {
+			if value.sort == pathValue && value.text != path[:end] {
+				return value.text + path[end:]
+			}
+			return path
+		}
+	}
+	return path
+}
+
 // whole gives the name of a library with its first part, after include OpenSSL.
 func (r *rubyReader) whole(path string) string {
 	for _, library := range r.included {
@@ -990,6 +1004,10 @@ func (r *rubyReader) calls(value chainValue) chainValue {
 				return chainValue{}
 			}
 			r.at++
+			if value.sort == pathValue && token.sign("::") && name.kind == wordChain && name.text[0] >= 'A' && name.text[0] <= 'Z' && !r.peek().sign("(") {
+				value = chainValue{sort: pathValue, text: within(value.text, name.text), start: value.start} // keys::RSA, after keys = OpenSSL::PKey.
+				continue
+			}
 			value = r.member(value, name)
 		case token.sign("[") && !token.spaced && !token.breaks:
 			value = r.element(value)
