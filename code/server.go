@@ -13,7 +13,7 @@ import (
 
 func namedServerSettings(name string) bool {
 	switch strings.ToLower(path.Base(name)) {
-	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf":
+	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg":
 		return true
 	}
 	if !strings.EqualFold(path.Ext(name), ".conf") {
@@ -118,6 +118,8 @@ func settingsOf(directive string) string {
 	switch {
 	case strings.HasPrefix(key, "ssl_"):
 		return "nginx"
+	case strings.HasPrefix(key, "ssl-"): // HAProxy, which has no guide yet.
+		return ""
 	case strings.HasPrefix(key, "ssl"):
 		return "apache"
 	}
@@ -157,12 +159,16 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 		return protocolFindings(work, value, true), true
 	case "ssl_protocols", "minprotocol", "maxprotocol":
 		return protocolFindings(work, value, false), true
-	case "ssl_ciphers", "sslciphersuite", "cipherstring", "ciphersuites":
+	case "ssl_ciphers", "sslciphersuite", "cipherstring", "ciphersuites", "ssl-default-bind-ciphers", "ssl-default-server-ciphers":
 		return cipherFindings(openSSLRisks(work, value)), true
 	case "kexalgorithms", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "pubkeyacceptedkeytypes", "hostbasedacceptedalgorithms", "casignaturealgorithms":
 		return sshFindings(work, value, "keys"), true
 	case "ciphers", "macs":
 		return sshFindings(work, value, key), true
+	case "ssl-default-bind-options", "ssl-default-server-options", "bind", "server", "default-server", "server-template":
+		// NGINX has a server too, so only a line with a TLS setting is known.
+		found := haproxyFindings(work, value)
+		return found, len(found) != 0
 	case "ssl_ecdh_curve", "groups", "curves", "sslopensslconfcmd":
 		// Only a post quantum group is a finding. Other groups say nothing new.
 		found := groupFindings(work, value)
@@ -170,6 +176,26 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	default:
 		return nil, false
 	}
+}
+
+// haproxyFindings reads the TLS settings of an HAProxy line. They can stand
+// anywhere in it, each with its value in the next word.
+func haproxyFindings(work *parseWork, value string) []serverFinding {
+	var found []serverFinding
+	setting := ""
+	for word := range strings.FieldsSeq(value) {
+		if !work.more() {
+			break
+		}
+		switch setting {
+		case "ssl-min-ver":
+			found = append(found, protocolFindings(work, word, false)...)
+		case "ciphers":
+			found = append(found, cipherFindings(openSSLRisks(work, word))...)
+		}
+		setting = word
+	}
+	return found
 }
 
 func settingValues(work *parseWork, value string) func(func(string) bool) {
