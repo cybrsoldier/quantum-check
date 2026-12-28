@@ -86,6 +86,7 @@ func TestWebCrypto(t *testing.T) {
 		{"old hash", "crypto.subtle.digest('SHA-1', data);\ncrypto.subtle.digest('SHA-256', data);\n", []string{"1 SHA-1 unknown", "2 SHA-256 hash"}},
 		{"new method", "crypto.subtle.generateKey({ name: 'ML-KEM-768' }, true, ['encapsulateKey']);\n", []string{"1 ML-KEM 768 key_generation"}},
 		{"AES", "crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);\n", []string{"1 AES key_generation"}},
+		{"a constant", "const NAME = 'RSASSA-PKCS1-v1_5';\ncrypto.subtle.sign(NAME, key, data);\ncrypto.subtle.sign(other, key, data);\n", []string{"2 RSA signature", "1 named RSA signature", "3 signature"}},
 		{"another object", "keys.generateKey({ name: 'ECDSA' });\n", nil},
 	}
 	checkNames(t, "a.js", cases)

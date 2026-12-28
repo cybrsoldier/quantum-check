@@ -574,6 +574,7 @@ func namedMethodsAnd(ctx context.Context, content, values []byte, language strin
 	first := slices.Concat(known, uses)
 	more, again := finishNames(ctx, values, language, later, library, first)
 	_, called := finishNames(ctx, values, language, twice, library, slices.Concat(first, more))
+	uses = withoutOpen(uses, more) // With the constant in its place, the call names its method.
 	for _, item := range more {
 		if !seen[place{item.Line, item.Algorithm}] {
 			uses = append(uses, item)

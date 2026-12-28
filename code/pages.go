@@ -4,6 +4,7 @@ package code
 
 import (
 	"bytes"
+	"context"
 	"regexp"
 	"strings"
 )
@@ -13,15 +14,39 @@ import (
 // of PHP. Each line of code stays on its line. The file itself is never changed.
 
 // pageCode gives the code of a page, or any other file as it is.
-func pageCode(name string, content []byte) []byte {
+func pageCode(ctx context.Context, name string, content []byte) []byte {
 	name = strings.ToLower(name)
 	switch {
 	case scriptPage(name):
-		return scriptsOf(content)
+		return scriptsOf(&parseWork{ctx: ctx}, content)
 	case strings.HasSuffix(name, ".blade.php"):
-		return bladeAsPHP(content)
+		return bladeAsPHP(&parseWork{ctx: ctx}, content)
 	}
 	return content
+}
+
+// nextSigns finds signs in a page, one after the other. It keeps where the next
+// one of each kind is, so that a page is not looked through again for a sign
+// that is far away or that it does not have.
+type nextSigns struct {
+	page []byte
+	next map[string]int
+}
+
+// after is where this sign stands next, counted from the start of the page, or
+// -1. Later calls ask from a later place.
+func (n *nextSigns) after(sign string, from int) int {
+	at, known := n.next[sign]
+	if !known || at >= 0 && at < from {
+		if at = bytes.Index(n.page[from:], []byte(sign)); at >= 0 {
+			at += from
+		}
+		if n.next == nil {
+			n.next = map[string]int{}
+		}
+		n.next[sign] = at
+	}
+	return at
 }
 
 func scriptPage(name string) bool {
@@ -35,28 +60,36 @@ var (
 
 // scriptsOf keeps what stands between <script> and </script>. Blanks take the
 // place of the rest.
-func scriptsOf(content []byte) []byte {
+func scriptsOf(work *parseWork, content []byte) []byte {
 	out := make([]byte, len(content))
 	for i, c := range content {
 		if out[i] = ' '; c == '\n' || c == '\r' {
 			out[i] = c
 		}
 	}
-	for at := 0; ; {
-		comment := bytes.Index(content[at:], []byte("<!--"))
-		opens := scriptOpens.FindIndex(content[at:])
-		if opens == nil {
-			return out
+	signs := nextSigns{page: content}
+	opens, closes := -1, 0 // Where the next <script> starts and ends.
+	for at := 0; work.more(); {
+		if opens < at {
+			next := scriptOpens.FindIndex(content[at:])
+			if next == nil {
+				return out
+			}
+			opens, closes = at+next[0], at+next[1]
 		}
-		if comment >= 0 && comment < opens[0] {
-			end := bytes.Index(content[at+comment:], []byte("-->"))
+		if comment := signs.after("<!--", at); comment >= 0 && comment < opens {
+			end := signs.after("-->", comment)
 			if end < 0 {
 				return out
 			}
-			at += comment + end + len("-->")
+			at = end + len("-->")
 			continue
 		}
-		from, to := at+opens[1], len(content)
+		if content[closes-2] == '/' { // <script src="./keys.ts" /> has its code in the other file.
+			at = closes
+			continue
+		}
+		from, to := closes, len(content)
 		at = to
 		if ends := scriptEnds.FindIndex(content[from:]); ends != nil {
 			to, at = from+ends[0], from+ends[1]
@@ -69,11 +102,12 @@ func scriptsOf(content []byte) []byte {
 			return out
 		}
 	}
+	return out
 }
 
 // bladeAsPHP writes {{ md5($name) }}, {!! $html !!}, @php ... @endphp and the
 // brackets of a directive such as @if (...) as code of PHP.
-func bladeAsPHP(content []byte) []byte {
+func bladeAsPHP(work *parseWork, content []byte) []byte {
 	var out bytes.Buffer
 	out.Grow(len(content) + len(content)/16)
 	lines := func(text []byte) { // What is left out still takes its lines.
@@ -88,25 +122,44 @@ func bladeAsPHP(content []byte) []byte {
 		out.Write(bytes.ReplaceAll(text, []byte("?>"), []byte("  ")))
 		out.WriteString("?>")
 	}
-	for at := 0; at < len(content); {
+	signs := nextSigns{page: content}
+	raw := -1   // Where @verbatim ends, when at is in it. Only PHP itself runs there.
+	inVain := 0 // Bytes that were read for a bracket that nothing closes.
+	for at := 0; at < len(content) && work.more(); {
 		rest := content[at:]
+		if at == raw {
+			at, raw = at+len("@endverbatim"), -1
+			continue
+		}
 		switch {
 		case bytes.HasPrefix(rest, []byte("<?php")) || bytes.HasPrefix(rest, []byte("<?=")):
-			end := bytes.Index(rest, []byte("?>"))
+			end := signs.after("?>", at)
 			if end < 0 {
 				out.Write(rest)
 				return out.Bytes()
 			}
-			out.Write(rest[:end+2])
-			at += end + 2
+			out.Write(content[at : end+2])
+			if at = end + 2; at > raw {
+				raw = -1
+			}
+			continue
+		case raw >= 0:
+			lines(rest[:1])
+			at++
 			continue
 		case bytes.HasPrefix(rest, []byte("{{--")):
-			end := bytes.Index(rest, []byte("--}}"))
+			end := signs.after("--}}", at)
 			if end < 0 {
-				end = len(rest) - 4
+				end = len(content) - 4
 			}
-			lines(rest[:end+4])
-			at += end + 4
+			if comment := content[at : end+4]; hasMarker(comment) { // quantum-check: ignore
+				out.WriteString("<?php /*")
+				out.Write(bytes.ReplaceAll(bytes.TrimSuffix(comment[4:], []byte("--}}")), []byte("*/"), []byte("  ")))
+				out.WriteString("*/ ?>")
+			} else {
+				lines(comment)
+			}
+			at = end + 4
 			continue
 		case bytes.HasPrefix(rest, []byte("@{{")) || bytes.HasPrefix(rest, []byte("@{!!")): // They are for a script in the page.
 			out.WriteString("   ")
@@ -119,9 +172,9 @@ func bladeAsPHP(content []byte) []byte {
 			} else if len(rest) > 2 && rest[2] == '{' { // {{{ $name }}}
 				opens, closes = 3, "}}}"
 			}
-			if end := bytes.Index(rest[opens:], []byte(closes)); end >= 0 {
-				code(rest[opens : opens+end])
-				at += opens + end + len(closes)
+			if end := signs.after(closes, at+opens); end >= 0 {
+				code(content[at+opens : end])
+				at = end + len(closes)
 				continue
 			}
 		case rest[0] == '@' && (at == 0 || !sourceWord(content[at-1]) && content[at-1] != '@'):
@@ -134,25 +187,28 @@ func bladeAsPHP(content []byte) []byte {
 			called := name != "" && open < len(rest) && rest[open] == '('
 			switch {
 			case name == "verbatim":
-				if ends := bytes.Index(rest, []byte("@endverbatim")); ends >= 0 {
-					lines(rest[:ends])
-					at += ends + len("@endverbatim")
+				if raw = signs.after("@endverbatim", at); raw >= 0 {
+					at += end
 					continue
 				}
 			case name == "php" && !called:
-				if ends := bytes.Index(rest, []byte("@endphp")); ends >= 0 {
+				if ends := signs.after("@endphp", at); ends >= 0 {
 					out.WriteString("<?php ")
-					out.Write(bytes.ReplaceAll(rest[end:ends], []byte("?>"), []byte("  ")))
+					out.Write(bytes.ReplaceAll(content[at+end:ends], []byte("?>"), []byte("  ")))
 					out.WriteString("?>")
-					at += ends + len("@endphp")
+					at = ends + len("@endphp")
 					continue
 				}
 			case called:
-				if size := bracketSize(rest[open:]); size != 0 {
+				// After megabytes of brackets that nothing closes, less is read for each.
+				most := max(bladeBrackets>>(inVain/(64*bladeBrackets)), 256)
+				size := bracketSize(rest[open:min(len(rest), open+most)])
+				if size != 0 {
 					code(rest[open : open+size])
 					at += open + size
 					continue
 				}
+				inVain += min(len(rest)-open, most)
 			}
 		}
 		out.WriteByte(content[at])
@@ -166,7 +222,7 @@ const bladeBrackets = 1 << 16 // Bytes that are read for the end of one bracket.
 // bracketSize gives how long the text up to the closing bracket is, or zero.
 func bracketSize(text []byte) int {
 	depth, quote := 0, byte(0)
-	for i := 0; i < min(len(text), bladeBrackets); i++ {
+	for i := 0; i < len(text); i++ {
 		switch c := text[i]; {
 		case quote != 0 && c == '\\':
 			i++

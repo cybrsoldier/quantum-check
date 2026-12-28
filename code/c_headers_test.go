@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -44,6 +45,10 @@ func TestLibraryFromAHeaderOfTheProject(t *testing.T) {
 		{"headers that include each other", "a.c", "one.h", map[string]string{"one.h": "#include \"two.h\"\n", "two.h": "#include \"one.h\"\n"}, cue},
 		{"another library", "a.c", "common.h", map[string]string{"common.h": "#include <gcrypt.h>\n"}, cue},
 		{"in a comment", "a.c", "common.h", map[string]string{"common.h": "// #include <openssl/rsa.h>\n"}, cue},
+		{"in a longer comment", "a.c", "common.h", map[string]string{"common.h": "/*\n#include <openssl/rsa.h>\n*/\n"}, cue},
+		{"switched off", "a.c", "common.h", map[string]string{"common.h": "#if 0\n#include <openssl/rsa.h>\n#else\n#include <stdio.h>\n#endif\n"}, cue},
+		{"not switched off", "a.c", "common.h", map[string]string{"common.h": "#if 0\n#include <stdio.h>\n#else\n  #include <openssl/rsa.h> // for keys\n#endif\n"}, made},
+		{"in a circle", "a.c", "one.h", map[string]string{"one.h": "#include \"two.h\"\n", "two.h": "#include \"three.h\"\n#include \"one.h\"\n", "three.h": "#include \"one.h\"\n#include \"four.h\"\n", "four.h": "#include <openssl/rsa.h>\n"}, made},
 		{"a helper that is not here", "a.c", "base/openssl_help.h", nil, made},
 		{"outside of the folder", "a.c", "../common.h", nil, cue},
 	} {
@@ -83,6 +88,47 @@ func TestHeadersAreCountedOnce(t *testing.T) {
 	}
 }
 
+// Every header of a circle brings the same, whichever file asks first.
+func TestHeadersInACircle(t *testing.T) {
+	files := map[string]string{"one.h": "#include \"two.h\"\n", "two.h": "#include \"three.h\"\n#include <openssl/rsa.h>\n", "three.h": "#include \"one.h\"\n#include \"last.h\"\n", "last.h": "#include <stdio.h>\n"}
+	want := []string{}
+	for i, header := range []string{"three", "one", "two"} {
+		files[fmt.Sprintf("%d.c", i)] = "#include \"" + header + ".h\"\nint f(void) { return RSA_generate_key_ex(k, 2048, e, NULL); }\n"
+		want = append(want, fmt.Sprintf("%d.c:2 RSA 2048 key_generation at_risk", i))
+	}
+	files["9.c"] = "#include \"last.h\"\nint f(void) { return RSA_generate_key_ex(k, 2048, e, NULL); }\n"
+	if got := shownIn(t, files); !slices.Equal(got, append(want, "9.c:2 RSA unknown unknown")) {
+		t.Errorf("%q", got)
+	}
+}
+
+// Headers are followed however many there are, and those that are not in the
+// project cost next to nothing.
+func TestManyHeaders(t *testing.T) {
+	const call = "int f(void) { return RSA_generate_key_ex(k, 2048, e, NULL); }\n"
+	files := map[string]string{"a.c": "#include \"h0.h\"\n" + call, "h1000.h": "#include <openssl/rsa.h>\n"}
+	for i := range 1000 {
+		files[fmt.Sprintf("h%d.h", i)] = fmt.Sprintf("#include \"h%d.h\"\n", i+1)
+	}
+	if got := shownIn(t, files); !slices.Equal(got, []string{"a.c:2 RSA 2048 key_generation at_risk"}) {
+		t.Errorf("a long way: %q", got)
+	}
+
+	var missing strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&missing, "#include \"lib/x%d.h\"\n", i)
+	}
+	files = map[string]string{}
+	for i := range 300 {
+		files[fmt.Sprintf("src/mod%d/part%d/a/b/c/d/e/x.cpp", i, i)] = missing.String() + call
+	}
+	started := time.Now()
+	run := scanFiles(t, files, Defaults())
+	if took := time.Since(started); len(run.Observations) != 300 || took > 20*time.Second { // It took minutes when each path was tried.
+		t.Errorf("%d findings in %v", len(run.Observations), took)
+	}
+}
+
 func TestNamesInANamespaceWithoutAName(t *testing.T) {
 	for text, want := range map[string]string{
 		"namespace {\nconstexpr auto kName = \"ARGON2ID\";\n}\nvoid f() { EVP_KDF_fetch(nullptr, kName, nullptr); }\n":                      "a.cc:5 Argon2id key_derivation unknown",
@@ -105,14 +151,30 @@ func TestQt(t *testing.T) {
 		{"objects", hash + "void f() {\n  QCryptographicHash a(QCryptographicHash::Md5);\n  QCryptographicHash b{QCryptographicHash::Sha256};\n  auto c = new QCryptographicHash(QCryptographicHash::Sha3_512);\n}\n",
 			[]string{"3 MD5 unknown unknown", "4 SHA-256 hash unknown", "5 SHA3-512 hash unknown"}},
 		{"in the list of a constructor", hash + "A::A() : hash_(QCryptographicHash::Blake2b_512) {}\n", []string{"2 BLAKE2b hash unknown"}},
+		{"the long name", hash + "auto a = QCryptographicHash::hash(d, QCryptographicHash::Algorithm::Md5);\n", []string{"2 MD5 unknown unknown"}},
+		{"only shown", hash + "void f() {\n  box->addItem(\"SHA-256\", QCryptographicHash::Sha256);\n  socket.write(QCryptographicHash::Sha256);\n}\n", nil},
 		{"a MAC", mac + "void f() {\n  QMessageAuthenticationCode::hash(m, k, QCryptographicHash::Sha256);\n  QMessageAuthenticationCode a(QCryptographicHash::Sha1, k);\n}\n",
 			[]string{"4 SHA-1 mac at_risk", "3 HMAC-SHA-256 mac unknown"}},
 		{"a key from a password", "#include <QPasswordDigestor>\nvoid f() { QPasswordDigestor::deriveKeyPbkdf2(QCryptographicHash::Sha1, p, s, 1000, 32); }\n", []string{"2 PBKDF2 key_derivation unknown"}},
 		{"keys", "#include <QSslKey>\nvoid f() {\n  QSslKey a(pem, QSsl::Rsa);\n  QSslKey b(&file, QSsl::Ec, QSsl::Pem);\n}\n", []string{"3 RSA key_loading at_risk", "4 ECC key_loading at_risk"}},
 		{"TLS", "#include <QtNetwork/QSslSocket>\nvoid f() {\n  socket->connectToHostEncrypted(host, 443);\n  s.startServerEncryption();\n}\n", []string{"3 TLS key_establishment unknown", "4 TLS key_establishment unknown"}},
+		{"a function of the project", "#include <QtNetwork/QSslSocket>\nvoid Client::connectToHostEncrypted(const QString &host) { open(host); }\nvoid f() { if (a.connectToHostEncrypted(host)) { b(); } }\n", []string{"3 TLS key_establishment unknown"}},
 		{"only a name", hash + "int f(QCryptographicHash::Algorithm a) {\n  if (a == QCryptographicHash::Sha1) return 1;\n  switch (a) { case QCryptographicHash::Md5: return 2; }\n  return QCryptographicHash::hashLength(QCryptographicHash::Sha1);\n}\n", nil},
 		{"without its header", "#include <string>\nvoid f() { QCryptographicHash::hash(d, QCryptographicHash::Sha1); socket->connectToHostEncrypted(h, 1); }\n", nil},
 	})
+}
+
+// A hash that is an argument of any other function is only a name.
+func TestNamesInQt(t *testing.T) {
+	run := scanFiles(t, map[string]string{"a.cpp": "#include <QCryptographicHash>\nvoid f(QComboBox *box) { box->addItem(\"MD5\", QCryptographicHash::Md5); }\nvoid g() { QCOMPARE(file.algorithm(), QCryptographicHash::Sha1); }\n"}, Defaults())
+	if len(run.Observations) != 2 {
+		t.Fatalf("%+v", run.Observations)
+	}
+	for _, item := range run.Observations {
+		if item.Kind != engine.Named || item.Result != engine.Unknown {
+			t.Errorf("%+v", item)
+		}
+	}
 }
 
 func TestTLSInC(t *testing.T) {

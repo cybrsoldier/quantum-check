@@ -340,7 +340,11 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 				}
 			}
 			marks[line+1] = mark
-			if len(bytes.TrimSpace(code[lines[line][0]:lines[line][1]])) == 0 {
+			alone := bytes.TrimSpace(code[lines[line][0]:lines[line][1]])
+			if language == "php" { // <?php /* quantum-check: ignore */ ?> has only a comment too.
+				alone = bytes.TrimSpace(bytes.TrimSuffix(bytes.TrimPrefix(alone, []byte("<?php")), []byte("?>")))
+			}
+			if len(alone) == 0 {
 				marks[line+2] = mark
 			}
 		}

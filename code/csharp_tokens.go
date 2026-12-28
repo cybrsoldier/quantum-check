@@ -249,6 +249,7 @@ var csharpExtensions = map[string]sourceRule{
 	// It makes a key with RSA.Create(2048), or reads the one of the last time.
 	"AddDeveloperSigningCredential": atRisk("RSA", "", "key_generation", jsKeyGeneration).sizedAs(2048),
 	"Export":                        byArgument, // Of a certificate with its key.
+	"ExportPkcs12":                  byArgument,
 	"AddTokenProvider":              byArgument,
 	"AddDefaultTokenProviders":      chosen("encryption"),
 }
@@ -266,7 +267,7 @@ func (s *boundSource) namedAlone(name, end string, attribute bool, last string) 
 		return attribute || name != end || startsCall(last)
 	}
 	switch end {
-	case "Export":
+	case "Export", "ExportPkcs12":
 		return attribute || name != end
 	case "AuthenticatedEncryptorConfiguration":
 		return last == "new"
@@ -321,7 +322,7 @@ func (s *boundSource) aloneMethods(call sourceCall) ([]sourceRule, bool) {
 	if !known || s.language != "csharp" || slices.ContainsFunc(s.resolve(call.name), func(path string) bool { return s.more.calls[path].source != "" }) {
 		return nil, false
 	}
-	if end != "AuthenticatedEncryptorConfiguration" && (owner == "this" || owner == "base" || s.isDeclaration(call)) {
+	if end != "AuthenticatedEncryptorConfiguration" && (owner == "this" || owner == "base" || s.isDeclaration(call) || owner == "" && s.typeBefore(call.begin)) {
 		return nil, true
 	}
 	switch end {
@@ -339,6 +340,8 @@ func (s *boundSource) aloneMethods(call sourceCall) ([]sourceRule, bool) {
 		return s.signingCredential(call), true
 	case "Export":
 		return s.exported(call), true
+	case "ExportPkcs12":
+		return s.exportedWith(call), true
 	case "AddTokenProvider":
 		return s.tokenProvider(call), true
 	}

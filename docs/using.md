@@ -176,7 +176,7 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, Qt, CommonCrypto on a Mac, or the cryptography calls of Windows. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out.
+A call in C or C++ counts when the file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, Qt, CommonCrypto on a Mac, or the cryptography calls of Windows. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. A header that is not there counts for OpenSSL when `openssl` is in its name, such as `"base/openssl_help.h"`. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out, also in such a header.
 
 In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, the tokens of `firebase/php-jwt`, the mail of Symfony and the signed addresses of Amazon. A call on a variable, such as `$rsa->sign($text)`, is mostly not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
@@ -498,7 +498,7 @@ Write this in a comment on the line, or on its own line just above it:
 key = rsa.generate_private_key(65537, 2048)  # quantum-check: ignore: only signs test data
 ```
 
-The words after the second colon are your reason, and the report shows them. The mark works in the comments of every language the tool reads, in server settings, and in Terraform and Kubernetes files. A mark inside a string does not count.
+The words after the second colon are your reason, and the report shows them. The mark works in the comments of every language the tool reads, in the `{{-- --}}` of Blade, in server settings, and in Terraform and Kubernetes files. A mark inside a string does not count.
 
 A mark can have an end date. After that day (UTC) the finding counts again, and the report says that the mark has ended:
 

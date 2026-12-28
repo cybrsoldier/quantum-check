@@ -60,11 +60,15 @@ func formatPrefix(word []byte) bool {
 
 // placeEnd is where the bracket closes that opened right before from.
 func (s *boundSource) placeEnd(from, end int) int {
+	if s.language == "typescript" {
+		if at, closed := placeCloses(s.work, s.text[:end], from, 0); closed {
+			return at
+		}
+		return end
+	}
 	depth := 1
 	for i := from; i < end && s.work.more(); i++ {
 		switch s.text[i] {
-		case '`':
-			i = templateEnd(s.work, s.text[:end], i) - 1
 		case '\'', '"':
 			i = literalEnd(s.work, s.text[:end], i, 1, false) - 1
 		case '{':
@@ -79,18 +83,24 @@ func (s *boundSource) placeEnd(from, end int) int {
 }
 
 func (s *boundSource) callsBetween(from, to int) {
-	_, starts := sourceMaskComments(s.work.ctx, s.text[from:to], s.language, func(int, int) {})
+	masked, starts := sourceMaskComments(s.work.ctx, s.text[from:to], s.language, func(int, int) {})
 	if starts == nil {
 		return
 	}
 	if !s.opened {
-		s.code, s.opened = slices.Clone(s.code), true // Other readers use the same mask.
+		s.text, s.code, s.opened = bytes.Clone(s.text), slices.Clone(s.code), true // Other readers use the same mask.
 	}
+	// Without its comments and regular expressions, where a quote is no string.
+	copy(s.text[from:to], masked)
 	copy(s.code[from:to], starts)
 	s.inTexts++
-	defer func() { s.inTexts-- }()
+	work := parseWork{ctx: s.work.ctx, p256: s.work.p256} // What has no end in here says nothing about the file.
+	defer func() {
+		s.inTexts--
+		s.work.steps += work.steps
+	}()
 	c := s.sourceCursor
-	c.text, c.pos, c.depth, c.peeked = s.text[:to], from, 1, false
+	c.text, c.pos, c.depth, c.peeked, c.work, c.long = s.text[:to], from, 1, false, &work, map[int]int{}
 	last, before := sourceToken{}, ""
 	for {
 		token := c.next()

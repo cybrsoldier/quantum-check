@@ -246,7 +246,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
 	s.project = newProjectIndex()
 	s.crates, s.counted = newCrateModules(s.moduleFile), map[string]int64{}
-	s.includes = newCIncludes(s.moduleFile)
+	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames)
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
 	if options.OnlyFiles != nil {
@@ -957,7 +957,7 @@ func (s *scanner) readFile(name string, limit int64, settings, siteDirectory boo
 	if protected {
 		return content, protectedSettingsGap
 	}
-	return pageCode(name, content), ""
+	return pageCode(s.ctx, name, content), ""
 }
 
 // readWhole reads a file of a known size in one step. io.ReadAll begins with

@@ -683,10 +683,10 @@ func (s *boundSource) collectC() {
 			}
 			if call, found := s.qtValue(name, previous.kind, around); found {
 				s.calls = append(s.calls, call)
-			} else if called && (member || name != end) && qtTLS[end] {
+			} else if called && (member || name != end) && qtTLS[end] && !s.isDeclaration(sourceCall{arguments: s.peek().end}) {
 				s.calls = append(s.calls, sourceCall{start: token.start, name: qtCall + "tls"})
 			}
-			named = cCaller{token.start, name, last}
+			named = cCaller{token.start, name, last, len(callers) == 0 && (previous.kind == ':' || previous.kind == ',')}
 			call, known := cCalls[word]
 			switch {
 			case cOpens[word]:
@@ -750,9 +750,7 @@ func (s *boundSource) cPreprocessor(token sourceToken) bool {
 			if s.text[end-1] == '"' {
 				s.headers[ownHeader] = true
 			}
-			if len(s.ownHeaders) < cHeadersRead {
-				s.ownHeaders = append(s.ownHeaders, header)
-			}
+			s.ownHeaders = append(s.ownHeaders, header)
 		}
 	case "define":
 		from, end = cWord(s.text, to)

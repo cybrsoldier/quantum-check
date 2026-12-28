@@ -18,6 +18,8 @@ func TestCertificatePartsInCSharp(t *testing.T) {
 		{"files with a key", certificates + "class A { void F() {\n a = cert.Export(X509ContentType.Pfx, password);\n b = Load().Export(X509ContentType.Pkcs12, password);\n c = list.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pkcs12, password); } }\n",
 			[]string{"4 encryption unknown", "5 encryption unknown", "6 encryption unknown"}},
 		{"other files", certificates + "class A { void F() { a = cert.Export(X509ContentType.Cert); b = cert.Export(X509ContentType.Pfx); c = report.Export(Format.Pfx, name); d = report.Export(kind, name); Export(X509ContentType.Pfx, x); } }\n", nil},
+		{"a file with a chosen method", certificates + "class A { void F() {\n a = cert.ExportPkcs12(Pkcs12ExportPbeParameters.Pkcs12TripleDesSha1, password);\n b = cert.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);\n c = cert.ExportPkcs12(new PbeParameters(PbeEncryptionAlgorithm.Aes128Cbc, HashAlgorithmName.SHA256, 1), password);\n d = cert.ExportPkcs12(chosen, password); e = cert.ExportPkcs12(a); } }\n",
+			[]string{"4 3DES unknown unknown", "5 AES 256 encryption unknown", "5 PBKDF2 key_derivation unknown", "6 AES 128 encryption unknown", "6 PBKDF2 key_derivation unknown", "7 encryption unknown"}},
 		{"a key with a password", certificates + "class A { void F() {\n a = new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 600000);\n b = new PbeParameters(PbeEncryptionAlgorithm.TripleDes3KeyPkcs12, HashAlgorithmName.SHA1, 2000);\n c = new PbeParameters(kind, hash, n); } }\n",
 			[]string{"5 3DES unknown unknown", "4 AES 256 encryption unknown", "4 PBKDF2 key_derivation unknown", "6 encryption unknown"}},
 	})
@@ -30,6 +32,7 @@ func TestFunctionsOfWindowsInCSharp(t *testing.T) {
 		{"in the class that declares it", "class A {\n [DllImport(\"crypt32.dll\")]\n private static extern bool CryptProtectData(ref Blob a, ref Blob b);\n [LibraryImport(\"wintrust.dll\")] internal static partial int WinVerifyTrust(IntPtr a, ref Guid b);\n bool F() {\n  return CryptProtectData(ref a, ref b);\n }\n}\n",
 			[]string{"6 encryption unknown"}},
 		{"a method of its own", "class A {\n bool CryptProtectData(byte[] a) { return true; }\n bool WinVerifyTrust(string a) => true;\n}\n", nil},
+		{"only declared", "interface A {\n byte[] CryptProtectData(byte[] a);\n Task<byte[]> CryptUnprotectMemory(byte[] a);\n unsafe BOOL* CryptSignHash(int a);\n}\ndelegate byte[] CryptSignMessage(byte[] a);\nclass B { Func<int> a = () => CryptProtectMemory(b, 1, 2); }\n", []string{"7 encryption unknown"}},
 		{"other functions", "class A { void F() { NativeMethods.CertCloseStore(a, 0); NativeMethods.CryptReleaseContext(a, 0); } }\n", nil},
 	})
 	checkBound(t, "input.c", []boundCase{

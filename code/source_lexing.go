@@ -165,17 +165,12 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 			if i == start {
 				return nil, nil
 			}
-			switch string(content[start:i]) {
-			case "return", "throw", "case", "yield", "await", "void", "typeof", "delete", "in", "of", "instanceof":
-				expression = true
-			default:
-				expression = false
-			}
+			expression = valueAfterWord(content[start:i])
 			continue
 		default:
 			starts[i] = true
 			if !strings.ContainsRune(" \t\r\n", rune(ch)) {
-				expression = strings.ContainsRune("=([{,:;!~?&|+-*%^<>/", rune(ch))
+				expression = valueAfterSign(content, i, expression)
 			}
 			i++
 			continue
@@ -195,6 +190,29 @@ func sourceMaskComments(ctx context.Context, content []byte, language string, co
 	return masked, starts
 }
 
+// valueAfterWord says if a value comes after this word of a script, where a / can
+// start a regular expression.
+func valueAfterWord(word []byte) bool {
+	switch string(word) {
+	case "return", "throw", "case", "yield", "await", "void", "typeof", "delete", "in", "of", "instanceof":
+		return true
+	}
+	return false
+}
+
+// valueAfterSign says the same for a sign. before is what was true ahead of it:
+// after a value, size! / 2 and done++ / 2 are divisions.
+func valueAfterSign(s []byte, at int, before bool) bool {
+	switch c := s[at]; {
+	case c == '!' && !before && at > 0 && strings.IndexByte(" \t\r\n", s[at-1]) < 0:
+		return false
+	case (c == '+' || c == '-') && at > 0 && s[at-1] == c:
+		return false
+	default:
+		return strings.IndexByte("=([{,:;!~?&|+-*%^<>/", c) >= 0
+	}
+}
+
 // privateName says if the # at this place starts a name such as this.#key.
 func privateName(content []byte, at int) bool {
 	return content[at] == '#' && at+1 < len(content) && sourceWord(content[at+1]) && (content[at+1] < '0' || content[at+1] > '9') && (at == 0 || !sourceWord(content[at-1]))
@@ -209,8 +227,14 @@ type parseWork struct {
 	ctx     context.Context
 	steps   uint
 	stopped bool
-	plain   bool // A text in ` had no clear end, so its ${ } count for nothing from there on.
 	p256    bool // List server settings that name P-256 too.
+
+	// A text in ` that starts before this place had no clear end. Its ${ } and
+	// those of later texts count for nothing. Zero is no such text.
+	plain int
+	// From where to where on a line a ', a " and a / stand that nothing ends, so
+	// that a long line is not looked through again for each of them.
+	open [3][2]int
 }
 
 func (w *parseWork) more() bool {
@@ -258,11 +282,11 @@ const textLevels = 8
 // templateEnd is where a text in ` ends. It can hold code in ${ }, and that
 // code can hold such a text again: `${md5(`${name}:${realm}`)}:${nonce}`.
 func templateEnd(work *parseWork, s []byte, start int) int {
-	if !work.plain {
+	if work.plain == 0 || start+1 < work.plain {
 		if end, closed := templateCloses(work, s, start, 0); closed {
 			return end
 		}
-		work.plain = true // So a file is not looked through again from each later text.
+		work.plain = start + 1 // So a file is not looked through again from each later text.
 	}
 	return literalEnd(work, s, start, 1, true)
 }
@@ -295,7 +319,9 @@ func placeCloses(work *parseWork, s []byte, from, level int) (int, bool) {
 		c := s[i]
 		switch {
 		case c == '\'' || c == '"':
-			i = literalEnd(work, s, i, 1, false) - 1
+			if end, closed := endsOnLine(work, s, i); closed { // Else it is text of JSX, as in <b>don't</b>.
+				i = end - 1
+			}
 			expression = false
 		case c == '`':
 			end, closed := templateCloses(work, s, i, level+1)
@@ -305,23 +331,60 @@ func placeCloses(work *parseWork, s []byte, from, level int) (int, bool) {
 			i, expression = end-1, false
 		case bytes.HasPrefix(s[i:], []byte("/*")):
 			i = blockCommentEnd(work, s, i+2, false) - 1
-		case bytes.HasPrefix(s[i:], []byte("//")):
+		case bytes.HasPrefix(s[i:], []byte("//")) && s[i-1] != ':': // An address in JSX is text too.
 			i = sourceLineEnd(work, s, i) - 1
-		case c == '/' && expression:
-			i = regexpEnd(work, s, i) - 1
-			expression = false
+		case c == '/' && expression && s[i-1] != '<': // </b> is the end of an element.
+			end, closed := endsOnLine(work, s, i)
+			if closed {
+				i = end - 1
+			}
+			expression = !closed // Else it is a division.
 		case c == '}':
 			if depth--; depth == 0 {
 				return i, true
 			}
 			expression = false
-		case c == '{':
-			depth++
-			expression = true
+		case sourceWord(c):
+			start := i
+			for i+1 < len(s) && sourceWord(s[i+1]) && work.more() {
+				i++
+			}
+			expression = valueAfterWord(s[start : i+1])
 		case c != ' ' && c != '\t' && c != '\r' && c != '\n':
-			expression = strings.IndexByte("=([,:;!~?&|+-*%^<>/", c) >= 0
+			if c == '{' {
+				depth++
+			}
+			expression = valueAfterSign(s, i, expression)
 		}
 	}
+	return 0, false
+}
+
+// endsOnLine is where a string in ' or " or a regular expression ends that
+// starts here. It gives false when nothing ends it on this line.
+func endsOnLine(work *parseWork, s []byte, start int) (int, bool) {
+	sign := s[start]
+	open := &work.open[strings.IndexByte(`'"/`, sign)]
+	if open[0] <= start && start < open[1] {
+		return 0, false
+	}
+	list := false // In [ ] of a regular expression, where a / ends nothing.
+	i := start + 1
+	for ; i < len(s) && s[i] != '\r' && s[i] != '\n' && work.more(); i++ {
+		switch c := s[i]; {
+		case c == '\\' && i+1 < len(s) && s[i+1] != '\r' && s[i+1] != '\n':
+			i++
+		case sign == '/' && (c == '[' || c == ']'):
+			list = c == '['
+		case c == sign && !list:
+			i++
+			for sign == '/' && i < len(s) && s[i] >= 'a' && s[i] <= 'z' && work.more() {
+				i++
+			}
+			return i, true
+		}
+	}
+	*open = [2]int{start, i}
 	return 0, false
 }
 

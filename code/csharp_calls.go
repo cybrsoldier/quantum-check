@@ -3,6 +3,7 @@
 package code
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 
@@ -38,6 +39,28 @@ const (
 // startsCall says if a function without a name before it is called here, and
 // not declared, as in static extern bool CryptProtectData(...).
 func startsCall(last string) bool { return last == "" || usedAfter[last] }
+
+// typeBefore says if a type stands before the name at this place, which then
+// starts a method, as in byte[] CryptProtectData(byte[] data); of an interface.
+func (s *boundSource) typeBefore(at int) bool {
+	text := bytes.TrimRight(s.text[max(0, at-100):at], " \t\r\n")
+	return bytes.HasSuffix(text, []byte("]")) || bytes.HasSuffix(text, []byte("*")) ||
+		bytes.HasSuffix(text, []byte(">")) && !bytes.HasSuffix(text, []byte("=>"))
+}
+
+// exportedWith reads certificate.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password).
+func (s *boundSource) exportedWith(call sourceCall) []sourceRule {
+	arguments := s.callArguments(call.arguments, true)
+	switch {
+	case len(arguments) < 2:
+		return nil
+	case arguments[0].plain && arguments[0].dotted && strings.Contains(s.argumentText(call), "Pkcs12ExportPbeParameters."):
+		return protectedKey(arguments[0].text)
+	case strings.Contains(s.argumentText(call), "PbeParameters("):
+		return nil // new PbeParameters(...) is found by itself.
+	}
+	return []sourceRule{chosen("encryption")}
+}
 
 // exported reads Export(X509ContentType.Pkcs12, password) of a certificate.
 // .NET chooses how it protects the key.

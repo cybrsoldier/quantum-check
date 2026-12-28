@@ -44,7 +44,7 @@ $c = createPresignedRequest($command);
 class A {
   void a(JSch jsch) throws Exception {
     Session one = jsch.getSession(user, host, 22);
-    HttpSession two = request.getSession(true);
+    HttpSession two = request.getSession(true); Object three = sessions.getSession(request, false);
   }
 }
 `, []string{"4 SSH key_establishment unknown"}},

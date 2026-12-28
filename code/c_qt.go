@@ -36,15 +36,18 @@ type cCaller struct {
 	start int
 	name  string // As in QCryptographicHash.hash.
 	typed string // The word before it: the type in QCryptographicHash hash(...).
+	first bool   // It can be a member that a constructor sets, as in A() : hash_(...).
 }
 
 // qtValue gives the call that a value of Qt is an argument of.
 func (s *boundSource) qtValue(name string, previous byte, around cCaller) (sourceCall, bool) {
 	owner, value, _ := strings.Cut(name, ".")
+	value = strings.TrimPrefix(value, "Algorithm.") // QCryptographicHash::Algorithm::Md5
 	if owner != "QCryptographicHash" && owner != "QSsl" || strings.IndexByte("(,{", previous) < 0 || around.name == "" {
 		return sourceCall{}, false
 	}
-	if next := s.peek().kind; next != ',' && next != ')' && next != '}' {
+	next := s.peek().kind
+	if next != ',' && next != ')' && next != '}' {
 		return sourceCall{}, false // QCryptographicHash::Sha1 : QCryptographicHash::Sha256
 	}
 	class, function, _ := strings.Cut(around.name, ".")
@@ -60,8 +63,10 @@ func (s *boundSource) qtValue(name string, previous byte, around cCaller) (sourc
 		return sourceCall{start: around.start, name: qtCall + "mac " + value}, true
 	case class == "QPasswordDigestor":
 		return sourceCall{start: around.start, name: qtCall + "derives " + value}, true
+	case class == "QCryptographicHash" || around.typed == "QCryptographicHash" || around.first && previous != ',' && next != ',':
+		return sourceCall{start: around.start, name: qtCall + "hash " + value}, true
 	}
-	return sourceCall{start: around.start, name: qtCall + "hash " + value}, true
+	return sourceCall{start: around.start, name: qtCall + "named " + value}, true // box->addItem("MD5", QCryptographicHash::Md5)
 }
 
 func qtRules(call string) []sourceRule {
@@ -84,6 +89,11 @@ func qtRules(call string) []sourceRule {
 	}
 	newer := newerHash(value)
 	switch {
+	case purpose == "named":
+		if hash == "" {
+			return nil // The name of a method of today says nothing by itself.
+		}
+		return []sourceRule{{algorithm: hash, purpose: "hash", result: engine.Unknown, reason: engine.NamedReason}}
 	case hash != "" && purpose == "mac":
 		return []sourceRule{atRisk(hash, "", "mac", jsLegacyHash)}
 	case hash != "":
