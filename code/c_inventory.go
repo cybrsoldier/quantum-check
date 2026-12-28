@@ -169,6 +169,8 @@ func addCInventory(calls map[string]cCall) {
 		byKey("signature"), "", 0)
 	gnutls("gnutls_x509_privkey_import gnutls_x509_privkey_import2 gnutls_x509_crt_import", byKey(engine.KeyLoading), "", 0)
 
+	addNettle(add)
+
 	for _, kind := range []string{"i", "d", "id"} {
 		name := "argon2" + kind
 		add("argon2", name+"_hash_raw "+name+"_hash_encoded "+name+"_verify "+name+"_ctx", derives("Argon2"+kind), "", 0)
@@ -188,6 +190,93 @@ func addCInventory(calls map[string]cCall) {
 	add("windows", windowsSigns, byKey("signature"), "", 0)
 	add("windows", "PFXImportCertStore", byKey(engine.KeyLoading), "", 0)
 	add("windows", "PFXExportCertStoreEx", chosen("encryption"), "", 0)
+}
+
+// addNettle adds the functions of Nettle and of its part Hogweed. Its headers
+// give each one a second name that starts with nettle_. The names are those of
+// the headers of version 4.0, and a few that only version 3 has.
+func addNettle(add func(library, names string, rule sourceRule, read string, place int)) {
+	nettle := func(names string, rule sourceRule, read string, place int) {
+		for _, name := range strings.Fields(names) {
+			add("nettle", name+" nettle_"+name, rule, read, place)
+		}
+	}
+	reads := func(kind string) sourceRule { return cKey(kind, engine.KeyLoading)[0] }
+	nettle("ed25519_sha512_public_key", reads("ED25519"), "", 0)
+	nettle("ed25519_sha512_sign ed25519_sha512_verify", cEdSigns, "", 0)
+	nettle("ed448_shake256_public_key", reads("ED448"), "", 0)
+	nettle("ed448_shake256_sign ed448_shake256_verify", cEd448Signs, "", 0)
+	nettle("curve25519_mul curve25519_mul_g", cX25519Agrees, "", 0)
+	nettle("curve448_mul curve448_mul_g", cX448Agrees, "", 0)
+	nettle("ecdsa_generate_keypair", cCurveKey, "", 0)
+	nettle("ecdsa_sign ecdsa_verify ecc_ecdsa_sign ecc_ecdsa_verify", cCurveSigns, "", 0)
+	nettle("gostdsa_sign gostdsa_verify ecc_gostdsa_sign ecc_gostdsa_verify", cCurveSigns, "", 0) // The GOST signature is on a curve too.
+	nettle("gostdsa_vko", cCurveAgrees, "", 0)
+	nettle("rsa_generate_keypair", cRSAKey, "size", 6)
+	nettle("rsa_keypair_from_der rsa_keypair_from_sexp", reads("RSA"), "", 0)
+	nettle("rsa_pkcs1_sign rsa_pkcs1_sign_tr rsa_pkcs1_verify", cRSASigns.padded(paddingPKCS1), "", 0)
+	for _, hash := range []string{"md5", "sha1", "sha256", "sha512"} {
+		for _, verb := range []string{"sign", "sign_tr", "verify", "sign_digest", "sign_digest_tr", "verify_digest"} {
+			nettle("rsa_"+hash+"_"+verb, cRSASigns.padded(paddingPKCS1), map[string]string{"md5": "with MD5", "sha1": "with SHA-1"}[hash], 0)
+		}
+	}
+	for _, hash := range []string{"sha256", "sha384", "sha512"} {
+		nettle("rsa_pss_"+hash+"_sign_digest_tr rsa_pss_"+hash+"_verify_digest", cRSASigns.padded(paddingPSS), "", 0)
+		nettle("rsa_oaep_"+hash+"_encrypt rsa_oaep_"+hash+"_decrypt", cRSAEncrypts.padded(paddingOAEP), "", 0)
+	}
+	nettle("rsa_encrypt rsa_decrypt rsa_decrypt_tr rsa_sec_decrypt", cRSAEncrypts.padded(paddingPKCS1), "", 0)
+	nettle("dsa_generate_params dsa_generate_keypair", cDSAKey, "", 0)
+	nettle("dsa_sign dsa_verify", cDSASigns, "", 0)
+	for _, family := range []string{"sha2", "shake"} {
+		for _, kind := range []string{"s", "f"} {
+			trees, name := newMethod("SLH-DSA", strings.ToUpper(family)+"-128"+kind, "signature"), "slh_dsa_"+family+"_128"+kind
+			nettle(name+"_generate_keypair "+name+"_root", trees.making(), "", 0)
+			nettle(name+"_sign "+name+"_verify", trees, "", 0)
+		}
+	}
+
+	nettle("md2_init", hashRule("MD2"), "", 0)
+	nettle("md4_init", hashRule("MD4"), "", 0)
+	nettle("md5_init", hashRule("MD5"), "", 0)
+	nettle("sha1_init", hashRule("SHA-1"), "", 0)
+	nettle("hmac_md5_set_key", atRisk("MD5", "", "mac", jsLegacyHash), "", 0)
+	nettle("hmac_sha1_set_key", atRisk("SHA-1", "", "mac", jsLegacyHash), "", 0)
+	for _, size := range []string{"224", "256", "384", "512"} {
+		nettle("sha"+size+"_init", listed("SHA-"+size, "hash"), "", 0)
+		nettle("sha3_"+size+"_init", listed("SHA3-"+size, "hash"), "", 0) // Until version 3.
+		nettle("hmac_sha"+size+"_set_key", listed("HMAC-SHA-"+size, "mac"), "", 0)
+	}
+	nettle("sha512_224_init", listed("SHA-512/224", "hash"), "", 0)
+	nettle("sha512_256_init", listed("SHA-512/256", "hash"), "", 0)
+	nettle("ripemd160_init", listed("RIPEMD-160", "hash"), "", 0)
+	nettle("sm3_init", listed("SM3", "hash"), "", 0)
+	nettle("poly1305_aes_set_key", listed("Poly1305", "mac"), "", 0)
+	nettle("cmac_aes128_set_key cmac_aes256_set_key", listed("CMAC", "mac"), "", 0)
+
+	aes, camellia := listed("AES", "encryption"), listed("Camellia", "encryption")
+	for size, bits := range map[string]int{"128": 128, "192": 192, "256": 256} {
+		nettle("aes"+size+"_set_encrypt_key aes"+size+"_set_decrypt_key", aes.sizedAs(bits), "", 0)
+		nettle("camellia"+size+"_set_encrypt_key camellia"+size+"_set_decrypt_key", camellia.sizedAs(bits), "", 0)
+		nettle("gcm_aes"+size+"_set_key", aes.sizedAs(bits).in("gcm"), "", 0)
+		nettle("ccm_aes"+size+"_set_key", aes.sizedAs(bits).in("ccm"), "", 0)
+		nettle("aes"+size+"_keywrap aes"+size+"_keyunwrap", listed("AES", "key_wrap").sizedAs(bits), "", 0)
+	}
+	add("nettle", "nettle_camellia_set_encrypt_key nettle_camellia_set_decrypt_key", camellia, "", 0) // What a program has for the ones above.
+	nettle("gcm_aes_set_key", aes.in("gcm"), "", 0)
+	nettle("aes_set_encrypt_key aes_set_decrypt_key", aes, "", 0) // Until version 3.
+	nettle("chacha_poly1305_set_key", listed("ChaCha20-Poly1305", "encryption"), "", 0)
+	nettle("chacha_set_key", listed("ChaCha20", "encryption"), "", 0)
+	nettle("salsa20_set_key salsa20_128_set_key salsa20_256_set_key", listed("Salsa20", "encryption"), "", 0)
+	nettle("twofish_set_key twofish128_set_key twofish192_set_key twofish256_set_key", listed("Twofish", "encryption"), "", 0)
+	nettle("serpent_set_key serpent128_set_key serpent192_set_key serpent256_set_key", listed("Serpent", "encryption"), "", 0)
+	for names, name := range map[string]string{
+		"des_set_key": "DES", "des3_set_key": "3DES", "arcfour_set_key arcfour128_set_key": "RC4", "blowfish_set_key blowfish128_set_key": "Blowfish",
+		"cast5_set_key cast128_set_key": "CAST5", "arctwo_set_key arctwo40_set_key arctwo64_set_key arctwo128_set_key": "RC2",
+	} {
+		nettle(names, weakCipher(name), "", 0)
+	}
+	nettle("pbkdf2 pbkdf2_hmac_sha1 pbkdf2_hmac_sha256 pbkdf2_hmac_sha384 pbkdf2_hmac_sha512", listed("PBKDF2", "key_derivation"), "", 0)
+	nettle("hkdf_extract hkdf_expand", listed("HKDF", "key_derivation"), "", 0)
 }
 
 // sodiumListed are the functions of libsodium for a full inventory, without

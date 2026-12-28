@@ -856,7 +856,11 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 		}
 		finish := func(overflow bool, gap string) ([]engine.Observation, bool, string) {
 			if bound && usesNewAgreement(found) {
-				besideNewMethod(found)
+				if syntax == "rust" {
+					besideInRust(ctx, content, found)
+				} else {
+					besideNewMethod(found)
+				}
 			}
 			return append(found, inventory...), overflow, gap
 		}

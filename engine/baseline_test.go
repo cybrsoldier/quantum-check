@@ -60,6 +60,42 @@ func TestGone(t *testing.T) {
 
 // What was not read is not gone, and what the earlier check did not read can be
 // old. Either report can hide the names that the other one shows.
+// The same line can be in a test and in the product of one file.
+func TestBaselineOfTests(t *testing.T) {
+	line := func(context string) Observation { return Observation{MatchKey: "a", Result: AtRisk, Context: context} }
+	for name, tc := range map[string]struct {
+		before, after, counted []string
+		fresh, gone            int
+	}{
+		"one more in the product":         {[]string{"test"}, []string{"", "test"}, nil, 1, 0},
+		"it moved to the product":         {[]string{"test"}, []string{""}, nil, 1, 0},
+		"it moved to a test":              {[]string{""}, []string{"test"}, nil, 0, 0},
+		"both stay":                       {[]string{"", "test"}, []string{"test", ""}, nil, 0, 0},
+		"only the test stays":             {[]string{"", "test"}, []string{"test"}, nil, 0, 1},
+		"tests count, so nothing changed": {[]string{"test"}, []string{""}, []string{"test"}, 0, 0},
+	} {
+		var before []Observation
+		for _, context := range tc.before {
+			before = append(before, line(context))
+		}
+		run := NewRun("code", "synthetic", "test")
+		for _, context := range tc.after {
+			run.Add(line(context))
+		}
+		run.Counted = tc.counted
+		run.CompareWith(BaselineOf(before, Coverage{}))
+		fresh := 0
+		for _, item := range run.Observations {
+			if run.Gates(item) {
+				fresh++
+			}
+		}
+		if fresh != tc.fresh || len(run.Gone) != tc.gone {
+			t.Errorf("%s: %d new, %d gone", name, fresh, len(run.Gone))
+		}
+	}
+}
+
 func TestUnreadPlaces(t *testing.T) {
 	const folder, file = "directory depth budget exceeded", "metadata file is unavailable or exceeds the read budget"
 	for _, tc := range []struct {

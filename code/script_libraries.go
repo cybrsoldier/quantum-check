@@ -50,7 +50,25 @@ func addScriptLibraries(add func(place, names string, rule sourceRule)) {
 
 	// The keys of web push are for the curve P-256 alone.
 	add("module:web-push.", "generateVAPIDKeys", atRisk("ECC", "", "key_generation", jsKeyGeneration).curved("p-256"))
-	add("module:web-push.", "setVapidDetails", atRisk("ECC", "", "signature", classicalSignature).curved("p-256"))
+	add("module:web-push.", "setVapidDetails getVapidHeaders", atRisk("ECC", "", "signature", classicalSignature).curved("p-256"))
+	add("module:web-push.", "sendNotification generateRequestDetails encrypt", sourceRule{})
+
+	// Codes for a second login step. All of them take SHA-1 when nothing is said.
+	add("module:otpauth.", "TOTP HOTP TOTP.generate TOTP.validate HOTP.generate HOTP.validate", sourceRule{})
+	add("module:otplib.", "generate generateSync verify verifySync", sourceRule{})
+	add("module:speakeasy.", "totp totp.verify totp.verifyDelta hotp hotp.verify hotp.verifyDelta", sourceRule{})
+	for _, name := range []string{"authenticator", "totp", "hotp"} { // Until version 12, with settings of their own.
+		add("module:otplib."+name+".", "generate check checkDelta verify", sourceRule{})
+		add("module:@otplib/preset-default."+name+".", "generate check checkDelta verify", sourceRule{})
+	}
+
+	// The system says how Electron encrypts, and Node.js which TLS it offers.
+	for _, electron := range []string{"module:electron.", "module:electron/main."} {
+		add(electron+"safeStorage.", "encryptString decryptString encryptStringAsync decryptStringAsync", chosen("encryption"))
+	}
+	for _, node := range []string{"module:", "module:node:"} {
+		add(node, "tls.connect tls.createServer tls.createSecureContext tls.TLSSocket https.createServer https.Server http2.createSecureServer", connectsTLS)
+	}
 
 	const forge = "module:node-forge."
 	add(forge, "pki.certificateFromPem pki.certificateFromAsn1 pki.certificationRequestFromPem pki.certificationRequestFromAsn1 "+
@@ -115,6 +133,15 @@ func (s *boundSource) libraryArguments(path string, call sourceCall, arguments [
 		return []sourceRule{atRisk("ECC", "", "key_generation", jsKeyGeneration).curved(name)}
 	}
 	switch path {
+	case "module:web-push.sendNotification", "module:web-push.generateRequestDetails", "module:web-push.encrypt":
+		var rules []sourceRule
+		if given := s.callArguments(call.arguments, true); len(given) > 1 && given[1].text != "null" && given[1].text != "undefined" { // Without a message there is nothing to encrypt.
+			rules = append(rules, cCurveAgrees.curved("p-256"), listed("AES", "encryption").in("gcm").sizedAs(128))
+		}
+		if s.callSays(call, "vapidDetails") {
+			rules = append(rules, cCurveSigns.curved("p-256"))
+		}
+		return rules
 	case "module:node-forge.pki.rsa.generateKeyPair", "module:node-forge.rsa.generateKeyPair":
 		bits := keySize(s.optionAt(call, 0, "bits", false))
 		if bits == 0 && first && arguments[0].plain {

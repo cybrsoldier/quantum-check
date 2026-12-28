@@ -3,6 +3,7 @@
 package code
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +17,8 @@ import (
 
 // rubyParts are in each file that can have a finding.
 var rubyParts = byteParts("OpenSSL PKey SSLContext Digest JWT JWE RbNaCl BCrypt SCrypt Argon2 Ed25519 X25519 SSH SFTP SCP Fernet ECDSA Lockbox Sigv4 " +
-	"Message message_verifier KeyGenerator has_secure_password has_encrypted attr_encrypted encrypts ssl tls ciphers _version SSLVersion SSLCiphers")
+	"Message message_verifier KeyGenerator has_secure_password has_encrypted attr_encrypted encrypts ssl tls ciphers _version SSLVersion SSLCiphers " +
+	"WebPush Webpush HexaPDF signed_id find_signed cookies")
 
 func byteParts(names string) (parts [][]byte) {
 	for _, name := range strings.Fields(names) {
@@ -80,6 +82,13 @@ var rubyCalls = func() map[string]rubyCall {
 	add("OpenSSL.SSL.SSLServer", "new", connectsTLS, "")
 	add("ActiveSupport.MessageVerifier", "new", listed("HMAC", "mac"), "")
 	add("ActiveSupport.KeyGenerator", "new", derives("PBKDF2"), "")
+
+	// Messages for browsers, in the gem web-push and the older webpush. Its keys
+	// are for the curve P-256 alone.
+	add("WebPush Webpush", "generate_key", cCurveKey.curved("p-256"), "")
+	add("WebPush.VapidKey Webpush.VapidKey", "new", cCurveKey.curved("p-256"), "")
+	add("WebPush.VapidKey Webpush.VapidKey", "from_keys from_pem", cCurveSigns.curved("p-256").loading(), "")
+	add("HexaPDF.Document", "new open", sourceRule{}, "pdf")
 
 	// The gems ed25519 and x25519.
 	add("Ed25519.SigningKey", "generate", cEdKey, "key")
@@ -471,6 +480,7 @@ func pairsOf(list []chainArgument) (pairs []chainArgument) {
 
 // anyCall is a call on something that this file does not explain.
 func (r *rubyReader) anyCall(on chainValue, name string, list []chainArgument, start int) chainValue {
+	r.rails(on.text, name, list, start)
 	switch name {
 	case "to_i":
 		return chainValue{sort: numberValue, start: start}
@@ -521,6 +531,10 @@ func (r *rubyReader) anyCall(on chainValue, name string, list []chainArgument, s
 	case "dh_compute_key":
 		r.add(start, cCurveAgrees)
 	case "sign", "verify":
+		if names := (chainValue{items: list}); name == "sign" && hasPair(names, "certificate") && hasPair(names, "key") {
+			r.signsPDF(list, start)
+			break
+		}
 		if len(list) < 2 {
 			break
 		}
@@ -592,6 +606,7 @@ func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chain
 		}
 	}
 	r.waits = rubyWaits[name]
+	r.rails("", name, list, start)
 	switch name {
 	case "raise", "fail", "exit", "abort", "throw": // Nothing comes after it.
 		return chainValue{sort: nilValue, start: start}
@@ -771,7 +786,7 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 	case "OpenSSL.PKey.EC.Group":
 		if curve := first.last(); name == "new" && first.sort == textValue {
 			rule := usedOn(strings.ToLower(curve))
-			if rule.bits != 0 || strings.HasPrefix(strings.ToLower(curve), "secp") {
+			if curveText(curve) {
 				rule.result, rule.reason = engine.Unknown, engine.NamedReason
 				r.add(start, rule)
 				return madeObject("group", rule, start)
@@ -836,7 +851,18 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 			}
 			r.shows(path, start, rule)
 		}
+	case "WebPush", "Webpush", "WebPush.Encryption", "Webpush.Encryption":
+		_, message := argumentAt(list, -1, "message", otherPairs)
+		_, signed := argumentAt(list, -1, "vapid")
+		if name == "encrypt" || name == "payload_send" && message { // The key of the browser is on P-256.
+			r.shows(path, start, cCurveAgrees.curved("p-256"))
+			r.shows(path, start, listed("AES", "encryption").in("gcm").sizedAs(128))
+		}
+		if name == "payload_send" && signed {
+			r.shows(path, start, cCurveSigns.curved("p-256"))
+		}
 	default:
+		r.rails(path, name, list, start)
 		if kind, found := strings.CutPrefix(path, "OpenSSL.Cipher."); found && name == "new" { // AES.new(256, :CBC) and AES256.new(:CBC)
 			parts := []string{kind}
 			for _, one := range list {
@@ -855,6 +881,49 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 		return chainValue{start: start}
 	}
 	return chainValue{text: name, start: start} // As in Settings.key_size.
+}
+
+// rails shows what Rails signs and encrypts for records and cookies, as in
+// User.find_signed(id, purpose: :reset) and cookies.encrypted[:user]. The files
+// of Active Storage have a signature whose hash is set in another place, as
+// signed cookies do.
+func (r *rubyReader) rails(owner, name string, list []chainArgument, start int) {
+	signs := listed("HMAC-SHA-256", "mac")
+	if hasWord(owner, "blob", "activestorage", "attach", "avatar", "file", "document", "image", "photo", "picture", "logo", "upload", "video") {
+		signs = listed("HMAC", "mac")
+	}
+	switch name {
+	case "find_signed", "find_signed!":
+		if len(list) != 0 {
+			r.add(start, signs)
+		}
+	case "signed_id":
+		if _, given := argumentAt(list, -1, "purpose", "expires_in", "expires_at"); given {
+			r.add(start, signs)
+		}
+	case "generate", "verify", "verified":
+		if owner == "signed_id_verifier" {
+			r.add(start, signs)
+		}
+	case "encrypted", "signed":
+		if len(list) != 0 || owner != "cookies" && owner != "permanent" && owner != "cookie_jar" {
+			break
+		}
+		if name == "encrypted" {
+			r.add(start, listed("AES", "encryption").in("gcm").sizedAs(256))
+		} else {
+			r.add(start, listed("HMAC", "mac"))
+		}
+	}
+}
+
+// signsPDF is document.sign(file, certificate: one, key: other) of HexaPDF.
+func (r *rubyReader) signsPDF(list []chainArgument, start int) {
+	if key, _ := argumentAt(list, -1, "key"); key.class == "key" && key.rule.algorithm != "" {
+		r.add(start, key.rule.forUse("signature"))
+		return
+	}
+	r.add(start, byKey("signature"))
 }
 
 // known is a call from the table. Its arguments can say more.
@@ -978,6 +1047,12 @@ func sizeName(name string) bool {
 }
 func curveName(name string) bool { return hasWord(name, "curve", "group") && !textName(name) }
 
+// curveText says if a text is the name of a curve. Any other text can be a key,
+// and no part of it may get into a report.
+func curveText(text string) bool { return curveTexts.MatchString(text) }
+
+var curveTexts = regexp.MustCompile(`(?i)^(?:(?:sec[pt]|prime)[0-9]{3}[krv][0-9]|c2[pt]nb[0-9]{3}[vw][0-9]|brainpoolp[0-9]{3}[rt]1|wap-wsg-idm-ecid-wtls[0-9]{1,2}|oakley-ec2n-[34]|sm2|[pkb]-[0-9]{3}|p[0-9]{3}|ed25519|ed448|x25519|x448)$`)
+
 // textName is for a name such as group_key_pem.
 func textName(name string) bool { return strings.HasSuffix(strings.ToLower(name), "_pem") }
 
@@ -1016,12 +1091,11 @@ func (r *rubyReader) keyCall(path, name string, list []chainArgument, start int)
 			key.parameter, key.bits = first.rule.parameter, first.rule.bits
 			r.add(start, key)
 		case kind == "EC" && first.sort == textValue:
-			curve := usedOn(strings.ToLower(first.text))
-			if curve.parameter == "" || strings.ContainsAny(first.text, " \n") {
+			if !curveText(first.text) { // It is the text of a key.
 				r.add(start, key.forUse(engine.KeyLoading))
 				break
 			}
-			key = curve
+			key = usedOn(strings.ToLower(first.text))
 			r.add(start, key)
 		case kind == "EC" && first.class == "key" && first.rule.algorithm != "":
 			key = first.rule
@@ -1035,7 +1109,7 @@ func (r *rubyReader) keyCall(path, name string, list []chainArgument, start int)
 		}
 	case "generate", "generate_key":
 		if key.bits = first.number(); kind == "EC" {
-			if key = cCurveKnown; first.sort == textValue {
+			if key = cCurveKnown; first.sort == textValue && curveText(first.text) {
 				key = usedOn(strings.ToLower(first.text))
 			} else if first.class == "group" {
 				key.parameter, key.bits = first.rule.parameter, first.rule.bits
@@ -1076,7 +1150,9 @@ func (r *rubyReader) genericKey(name string, first chainValue, list []chainArgum
 					rule.bits = keySize(one.value.text)
 				}
 			case "ec_paramgen_curve":
-				rule = usedOn(strings.ToLower(one.value.last()))
+				if rule = cCurveKnown; curveText(one.value.last()) {
+					rule = usedOn(strings.ToLower(one.value.last()))
+				}
 			}
 		}
 		if engine.NewMethod(rule.algorithm) {
@@ -1211,6 +1287,10 @@ func (r *rubyReader) objectCall(on chainValue, name string, list []chainArgument
 	case "argon2":
 		if name == "create" || name == "hash" {
 			r.add(start, on.rule)
+		}
+	case "pdf":
+		if name == "sign" {
+			r.signsPDF(list, start)
 		}
 	case "cipher":
 		if name == "pkcs5_keyivgen" {

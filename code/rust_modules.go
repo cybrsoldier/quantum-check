@@ -25,14 +25,22 @@ type crateModules struct {
 	names map[string]map[string][]string   // By module file: the names that stand for crates.
 	found map[string]bool                  // By module file: if it is there.
 
-	list    func(folder string) []string   // The names of the files in a folder.
-	modules map[string]map[string]bool     // By module file: its modules in other files, and if only a test has them.
-	users   map[string]map[string][]string // By folder: which files have a module without a test.
-	tests   map[string]bool                // By file: if it is there only for tests.
+	ctx       context.Context
+	own       func(name string) ([]byte, bool) // The same, also for a file that the ignore file names.
+	list      func(folder string) []string     // The names of the Rust files in a folder.
+	listed    map[string][]string              // By folder: these names.
+	modules   map[string]*rustBrings           // By file: the files that it brings.
+	users     map[string]map[string][]string   // By folder: which files have a module without a test.
+	paths     map[string][]string              // By the end of a path: which files use such a file by its path.
+	testPaths map[string]bool                  // By file: if a test uses it by its path.
+	tests     map[string]bool                  // By file: if it is there only for tests.
 }
 
-func newCrateModules(read func(string) ([]byte, bool), list func(string) []string) *crateModules {
-	return &crateModules{read: read, list: list, tests: map[string]bool{}, users: map[string]map[string][]string{}, names: map[string]map[string][]string{}, found: map[string]bool{}, modules: map[string]map[string]bool{}}
+func newCrateModules(ctx context.Context, read, own func(string) ([]byte, bool), list func(string) []string) *crateModules {
+	return &crateModules{
+		read: read, names: map[string]map[string][]string{}, found: map[string]bool{},
+		ctx: ctx, own: own, list: list, listed: map[string][]string{}, modules: map[string]*rustBrings{}, users: map[string]map[string][]string{}, paths: map[string][]string{}, testPaths: map[string]bool{}, tests: map[string]bool{},
+	}
 }
 
 // rustFileKey holds the path of the Rust file that is read.
@@ -139,7 +147,6 @@ func (m *crateModules) facts(name string) map[string][]string {
 	if m.found[name] = ok; !ok {
 		return found
 	}
-	m.modules[name] = rustModulesIn(content)
 	for _, match := range crateAlias.FindAllSubmatch(content, -1) {
 		found[string(match[2])] = append(found[string(match[2])], string(match[1]))
 	}

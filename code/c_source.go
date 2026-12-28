@@ -31,7 +31,7 @@ var cHeaders = []struct{ header, library string }{
 	{"bcrypt.h", "windows"}, {"ncrypt.h", "windows"}, {"wincrypt.h", "windows"}, {"windows.h", "windows"},
 	{"dpapi.h", "windows"}, {"wintrust.h", "windows"}, {"softpub.h", "windows"}, {"cryptuiapi.h", "windows"},
 	{"commoncrypto/", "apple"},
-	{"gcrypt.h", "gcrypt"}, {"gnutls/", "gnutls"},
+	{"gcrypt.h", "gcrypt"}, {"gnutls/", "gnutls"}, {"nettle/", "nettle"},
 	{"argon2.h", "argon2"}, {"blake3.h", "blake3"},
 	{"wolfssl/ssl.h", "wolfssl"},
 	{"qc3cci.h", "ibmi"},                               // The cryptographic services of IBM i.
@@ -249,6 +249,20 @@ var cCalls = func() map[string]cCall {
 	wolf("wc_curve25519_shared_secret wc_curve25519_shared_secret_ex", cX25519Agrees, "", 0)
 	wolf("wc_curve448_make_key", cX448Key, "", 0)
 	wolf("wc_curve448_shared_secret wc_curve448_shared_secret_ex", cX448Agrees, "", 0)
+	loads := func(kind string) sourceRule { return cKey(kind, engine.KeyLoading)[0] }
+	wolf("wc_ed25519_make_public wc_ed25519_import_public wc_ed25519_import_public_ex wc_ed25519_import_private_only "+
+		"wc_ed25519_import_private_key wc_ed25519_import_private_key_ex wc_Ed25519PrivateKeyDecode wc_Ed25519PublicKeyDecode", loads("ED25519"), "", 0)
+	wolf("wc_ed448_make_public wc_ed448_import_public wc_ed448_import_public_ex wc_ed448_import_private_only "+
+		"wc_ed448_import_private_key wc_ed448_import_private_key_ex wc_Ed448PrivateKeyDecode wc_Ed448PublicKeyDecode", loads("ED448"), "", 0)
+	wolf("wc_curve25519_make_pub wc_curve25519_make_pub_blind wc_curve25519_import_private wc_curve25519_import_private_ex "+
+		"wc_curve25519_import_private_raw wc_curve25519_import_private_raw_ex wc_curve25519_import_public wc_curve25519_import_public_ex", loads("X25519"), "", 0)
+	wolf("wc_curve448_make_pub wc_curve448_import_private wc_curve448_import_private_ex "+
+		"wc_curve448_import_private_raw wc_curve448_import_private_raw_ex wc_curve448_import_public wc_curve448_import_public_ex", loads("X448"), "", 0)
+	wolf("wc_curve25519_make_priv", cX25519Key, "", 0)
+	wolf("wc_ecc_make_pub wc_ecc_make_pub_ex wc_ecc_import_x963 wc_ecc_import_private_key", loads("EC"), "", 0)
+	wolf("wc_ecc_import_x963_ex", loads("EC"), "curve", 3)
+	wolf("wc_ecc_import_raw wc_ecc_import_raw_ex wc_ecc_import_unsigned", loads("EC"), "curve", 4)
+	wolf("wc_ecc_import_private_key_ex", loads("EC"), "curve", 5)
 	wolf("wc_DhGenerateParams", diffieHellman(0), "size", 1)
 	wolf("wc_DhGenerateKeyPair wc_DhGeneratePublic wc_DhAgree wc_DhAgree_ct", diffieHellman(0), "", 0)
 	wolf("wc_MakeDsaKey", cDSAKey, "", 0)
@@ -886,7 +900,8 @@ func (s *boundSource) innerPSA(value sourceArgument) sourceArgument {
 func (s *boundSource) cCue(call sourceCall) string {
 	known := cCalls[call.name]
 	if !s.headers[ownHeader] || s.included(call.name, known.library) || s.hidden[call.name] ||
-		!strings.Contains(call.name, "_") && known.library != "windows" || oldHash(known.rule.algorithm) != "" {
+		!strings.Contains(call.name, "_") && known.library != "windows" || oldHash(known.rule.algorithm) != "" ||
+		known.library == "nettle" && !strings.HasPrefix(call.name, "nettle_") { // A project can have its own ecdsa_sign.
 		return ""
 	}
 	for _, rule := range s.cShown(call, known) {
@@ -933,6 +948,9 @@ func (known cCall) rules(function string, arguments []sourceArgument) []sourceRu
 	}
 	if rule.open() {
 		computed[0] = rule
+	}
+	if hash, found := strings.CutPrefix(known.read, "with "); found { // The name of the function says it.
+		return []sourceRule{rule, atRisk(hash, "", rule.purpose, jsLegacyHash)}
 	}
 	switch known.read {
 	case "size":

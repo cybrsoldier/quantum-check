@@ -8,6 +8,7 @@ import (
 	"math"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -32,17 +33,29 @@ func rustTests(ctx context.Context, content []byte) []lineRange {
 	if !bytes.Contains(content, []byte("test")) {
 		return nil
 	}
+	code, parts := rustTestParts(ctx, content)
+	if len(parts) == 1 && parts[0] == [2]int{0, math.MaxInt} {
+		return []lineRange{{1, math.MaxInt}}
+	}
+	return linesOf(content, code, parts)
+}
+
+// rustTestParts gives the same as places in the code, which is the file
+// without its texts and comments. The whole file is from 0 to MaxInt.
+func rustTestParts(ctx context.Context, content []byte) (code []byte, parts [][2]int) {
 	if bytes.HasPrefix(content, []byte(settingsBOM)) {
 		content = append([]byte("   "), content[len(settingsBOM):]...)
 	}
 	masked, starts := sourceMask(ctx, content, "rust") // Both are empty when time ran out.
-	code := bytes.Clone(masked)
+	code = bytes.Clone(masked)
 	for i := range code {
 		if !starts[i] && code[i] != '\r' && code[i] != '\n' {
 			code[i] = ' ' // Part of a text, where a bracket closes nothing.
 		}
 	}
-	var parts [][2]int
+	if !bytes.Contains(content, []byte("test")) {
+		return code, nil
+	}
 	first := true // No code came yet, so #![cfg(test)] is about the whole file.
 	for i := 0; i < len(code); i++ {
 		if code[i] != '#' {
@@ -55,12 +68,12 @@ func rustTests(ctx context.Context, content []byte) []lineRange {
 			first = false
 			continue
 		case end < 0:
-			return linesOf(content, code, parts) // It has no end, so the rest is not clear.
+			return code, parts // It has no end, so the rest is not clear.
 		case !rustTestAttribute(text):
 			i = end - 1
 			continue
 		case inner && first:
-			return []lineRange{{1, math.MaxInt}}
+			return code, [][2]int{{0, math.MaxInt}}
 		case inner:
 			i = end - 1
 			continue
@@ -68,12 +81,12 @@ func rustTests(ctx context.Context, content []byte) []lineRange {
 		first = false
 		stop := rustItemEnd(code, end)
 		if stop < 0 {
-			return linesOf(content, code, parts)
+			return code, parts
 		}
 		parts = append(parts, [2]int{i, stop})
 		i = stop - 1
 	}
-	return linesOf(content, code, parts)
+	return code, parts
 }
 
 func blank(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
@@ -207,6 +220,14 @@ func rustItemEnd(code []byte, i int) int {
 		for i < len(code) && blank(code[i]) {
 			i++
 		}
+		if i < len(code) && code[i] == '$' {
+			end, attributes := macroPartEnd(code, i)
+			if !attributes {
+				return end
+			}
+			i = end
+			continue
+		}
 		if i == len(code) || code[i] != '#' {
 			break
 		}
@@ -218,9 +239,6 @@ func rustItemEnd(code []byte, i int) int {
 			break
 		}
 		i = end
-	}
-	if i < len(code) && code[i] == '$' {
-		return macroPartEnd(code, i)
 	}
 	kind := rustItemKind(code[i:])
 	angles := 0
@@ -243,6 +261,10 @@ func rustItemEnd(code []byte, i int) int {
 			if open == 0 && (kind == rustPart || kind == rustConstant && angles == 0) {
 				return i + 1
 			}
+		case '|':
+			if open == 0 && kind == rustPart {
+				return i // It closes |a, #[cfg(test)] b| { }, and the product has the block.
+			}
 		case '<':
 			if open == 0 {
 				angles++
@@ -262,8 +284,9 @@ func rustItemEnd(code []byte, i int) int {
 
 // macroPartEnd is where a part of a macro such as $item or $($test)* ends. What
 // it stands for can be a whole item, so nothing after it counts as a test,
-// except after attributes such as $(#[$attribute])*.
-func macroPartEnd(code []byte, i int) int {
+// except after attributes such as $(#[$attribute])*. The end is below 0 when
+// there is none.
+func macroPartEnd(code []byte, i int) (end int, attributes bool) {
 	if i++; i < len(code) && code[i] == '(' {
 		start := i + 1
 		for open := 0; i < len(code); i++ {
@@ -276,21 +299,18 @@ func macroPartEnd(code []byte, i int) int {
 			}
 		}
 		if i == len(code) {
-			return -1
+			return -1, false
 		}
-		attributes := bytes.HasPrefix(bytes.TrimSpace(code[start:i]), []byte("#"))
+		attributes = bytes.HasPrefix(bytes.TrimSpace(code[start:i]), []byte("#"))
 		if i++; i < len(code) && strings.IndexByte("*+?", code[i]) >= 0 {
 			i++
 		}
-		if attributes {
-			return rustItemEnd(code, i)
-		}
-		return i
+		return i, attributes
 	}
 	for i < len(code) && sourceWord(code[i]) {
 		i++
 	}
-	return i
+	return i, false
 }
 
 type rustKind int
@@ -312,50 +332,180 @@ func rustItemKind(code []byte) rustKind {
 	case match[2] >= 0:
 		return rustBlock
 	case string(code[match[4]:match[5]]) == "const":
+		if rest := bytes.TrimLeft(code[match[5]:], " \t\r\n"); len(rest) != 0 && rest[0] == '{' {
+			return rustPart // const { } is a block.
+		}
 		return rustConstant
 	}
 	return rustStatement
 }
 
-// moduleOfFile is a line such as mod tests; that puts another file here, with
-// the attributes before it.
+// rustBrings are the ways in which a Rust file brings other files.
+type rustBrings struct {
+	product   map[string]bool // Modules such as mod keys; that the product can have.
+	tests     map[string]bool // Those that only a test has.
+	paths     []string        // The files that the product can have by their name, as in include!("keys.rs").
+	testPaths []string        // Those that only a test has.
+}
+
 var (
-	moduleOfFile = regexp.MustCompile(`(?m)^[ \t]*((?:#\[[^\]\n]*\]\s*(?://[^\n]*\s*)*)*)(?:pub(?:\([^)\n]*\))?[ \t]+)?mod[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*;`)
-	modulePath   = regexp.MustCompile(`#\[[ \t]*path[ \t]*=[ \t]*"([^"\n]*)"`)
-	noAttribute  = regexp.MustCompile(`"[^"\n]*"|//[^\n]*`)
+	moduleOfFile = regexp.MustCompile(`\bmod\s+(?:r#)?([\pL_][\pL\pN_]*)\s*;`)
+	// path = "keys.rs" can also be in cfg_attr, and the text for include! in concat!.
+	fileOfModule = regexp.MustCompile(`(?:\bpath\s*=\s*|\binclude!\s*[({\[][^;]{0,200}?)r?#*"([^"\n]*\.rs)"`)
 )
 
-// rustModulesIn says for each module that a file puts in another file if only
-// a test has it. One with #[path = "keys.rs"] is there under that path.
-func rustModulesIn(content []byte) map[string]bool {
-	found := map[string]bool{}
-	for _, match := range moduleOfFile.FindAllSubmatch(content, -1) {
-		only, marks, name := false, noAttribute.ReplaceAll(match[1], nil), string(match[2])
-		for i := 0; i < len(marks); i++ {
-			if marks[i] != '#' {
-				continue
+// rustModulesIn reads them. What is not clear is something that the product has.
+func rustModulesIn(ctx context.Context, content []byte) *rustBrings {
+	found := &rustBrings{product: map[string]bool{}, tests: map[string]bool{}}
+	if !bytes.Contains(content, []byte("mod")) && !bytes.Contains(content, []byte("include!")) {
+		return found
+	}
+	code, parts := rustTestParts(ctx, content)
+	inTest := func(at int) bool { // The places come in their order.
+		for len(parts) != 0 && parts[0][1] <= at {
+			parts = parts[1:]
+		}
+		return len(parts) != 0 && parts[0][0] <= at
+	}
+	all := parts
+	var marks [][2]int // The attributes of the modules that only a test has.
+	depth, seen := 0, 0
+	for _, match := range moduleOfFile.FindAllSubmatchIndex(code, -1) {
+		from := attributesBefore(code, seen, match[0])
+		for ; seen < match[0]; seen++ {
+			switch code[seen] {
+			case '(', '[', '{':
+				depth++
+			case ')', ']', '}':
+				depth--
 			}
-			if text, end, _ := rustAttribute(marks, i); end > 0 {
-				only, i = only || rustTestAttribute(text), end-1
+		}
+		name := string(code[match[2]:match[3]])
+		if !inTest(match[0]) {
+			found.product[name] = true
+			continue
+		}
+		marks = append(marks, [2]int{from, match[0]})
+		if depth > 0 {
+			continue // Its file is in the folder of the module around it.
+		}
+		if files := fileOfModule.FindAllSubmatch(content[from:match[0]], -1); len(files) != 0 {
+			for _, file := range files {
+				found.testPaths = append(found.testPaths, string(file[1]))
 			}
+		} else if !bytes.Contains(content[from:match[0]], []byte("path")) {
+			found.tests[name] = true
 		}
-		if place := modulePath.FindSubmatch(match[1]); place != nil {
-			name = path.Clean(string(place[1]))
+	}
+	parts = all
+	for _, match := range fileOfModule.FindAllSubmatchIndex(content, -1) {
+		for len(marks) != 0 && marks[0][1] <= match[0] {
+			marks = marks[1:]
 		}
-		if before, known := found[name]; known {
-			only = only && before
+		if match[0] < len(code) && !blank(code[match[0]]) && !inTest(match[0]) && (len(marks) == 0 || match[0] < marks[0][0]) {
+			found.paths = append(found.paths, string(content[match[2]:match[3]]))
 		}
-		found[name] = only
 	}
 	return found
 }
 
+// attributesBefore is where the attributes of an item begin that is here. It
+// looks no further back than from.
+func attributesBefore(code []byte, from, at int) int {
+	back := func(i int) int {
+		for i > from && blank(code[i-1]) {
+			i--
+		}
+		return i
+	}
+	closed := func(i int, start, end byte) int { // Where the bracket that ends before i starts, or i.
+		open := 0
+		for j := i - 1; j >= from; j-- {
+			if code[j] == end {
+				open++
+			} else if code[j] == start {
+				if open--; open == 0 {
+					return j
+				}
+			}
+		}
+		return i
+	}
+	i := back(at)
+	if i > from && code[i-1] == ')' {
+		i = back(closed(i, '(', ')'))
+	}
+	if i-3 >= from && string(code[i-3:i]) == "pub" {
+		i -= 3
+	}
+	for {
+		end := back(i)
+		if end == from || code[end-1] != ']' {
+			return i
+		}
+		start := back(closed(end, '[', ']'))
+		if start == end || start == from || code[start-1] != '#' {
+			return i
+		}
+		i = start - 1
+	}
+}
+
+// see keeps what a file says about others while it is read for its findings.
+func (m *crateModules) see(name string, content []byte, context string) {
+	if context == "test" || context == "example" {
+		m.modules[name] = &rustBrings{} // The product has nothing because of it.
+		return
+	}
+	m.keep(name, rustModulesIn(m.ctx, content))
+}
+
+func (m *crateModules) keep(name string, its *rustBrings) {
+	m.modules[name] = its
+	for _, file := range its.paths {
+		file = path.Clean("/" + strings.ReplaceAll(file, "\\", "/")) // Without .. at the start.
+		m.paths[file] = append(m.paths[file], name)
+	}
+	for _, file := range its.testPaths {
+		m.testPaths[path.Join(path.Dir(name), file)] = true
+	}
+}
+
+// brings gives what a file says about others. It is nil for a file that is
+// there and could not be read, and empty for one that is not there.
+func (m *crateModules) brings(name string) *rustBrings {
+	its, known := m.modules[name]
+	if known {
+		return its
+	}
+	if content, ok := m.own(name); ok {
+		m.keep(name, rustModulesIn(m.ctx, content))
+	} else if slices.Contains(m.files(path.Dir(name)), path.Base(name)) {
+		m.modules[name] = nil
+	} else {
+		m.modules[name] = &rustBrings{}
+	}
+	return m.modules[name]
+}
+
+// files are the names of the Rust files in a folder.
+func (m *crateModules) files(folder string) []string {
+	names, known := m.listed[folder]
+	if !known {
+		names = m.list(folder)
+		m.listed[folder] = names
+	}
+	return names
+}
+
 // onlyInTests says if a file is there only for tests, as src/key/tests.rs is
 // after #[cfg(test)] mod tests; in src/key.rs or src/key/mod.rs. A file that
-// belongs to such a file is one too.
+// belongs to such a file is one too. Ask it when all files were seen, because
+// each of them can use the file by its path.
 func (m *crateModules) onlyInTests(file string) bool {
 	only, known := m.tests[file]
 	if !known {
+		m.tests[file] = false // For two files that name each other.
 		only = m.testsOnly(file)
 		m.tests[file] = only
 	}
@@ -372,15 +522,34 @@ func (m *crateModules) testsOnly(file string) bool {
 	}
 	found := false
 	for _, owner := range moduleFiles(folder) {
-		m.facts(owner)
-		if test, known := m.modules[owner][name]; known {
-			if !test && !m.onlyInTests(owner) {
+		its := m.brings(owner)
+		if its == nil {
+			return false
+		}
+		if its.product[name] {
+			if !m.onlyInTests(owner) {
 				return false
 			}
 			found = true
 		}
+		found = found || its.tests[name]
 	}
-	return found && !m.elsewhere(folder, name) && !m.elsewhere(folder, strings.TrimPrefix(file, folder+"/"))
+	if m.elsewhere(folder, name) || !found && !m.testPaths[file] {
+		return false
+	}
+	for from := "/" + file; from != "/"; { // By any end of its path, as the start is not always clear.
+		for _, user := range m.paths[from] {
+			if user != file && !m.onlyInTests(user) {
+				return false
+			}
+		}
+		_, rest, more := strings.Cut(from[1:], "/")
+		if !more {
+			break
+		}
+		from = "/" + rest
+	}
+	return true
 }
 
 // elsewhere says if another file of the folder has this module without a test.
@@ -390,21 +559,22 @@ func (m *crateModules) elsewhere(folder, name string) bool {
 	users, known := m.users[folder]
 	if !known {
 		users = map[string][]string{}
-		for _, base := range m.list(folder) {
-			other := path.Join(folder, base)
-			m.facts(other)
-			for module, test := range m.modules[other] {
-				if !test {
-					users[module] = append(users[module], strings.TrimSuffix(base, ".rs"))
-				}
+		for _, base := range m.files(folder) {
+			its := m.brings(path.Join(folder, base))
+			if its == nil {
+				users = nil // One of them could not be read.
+				break
+			}
+			for module := range its.product {
+				users[module] = append(users[module], strings.TrimSuffix(base, ".rs"))
 			}
 		}
 		m.users[folder] = users
 	}
+	if users == nil {
+		return true
+	}
 	for _, stem := range users[name] {
-		if strings.HasSuffix(name, ".rs") { // By its path.
-			return true
-		}
 		if stem != "mod" && stem != "lib" && stem != "main" && !m.exists(path.Join(folder, stem, name+".rs")) && !m.exists(path.Join(folder, stem, name, "mod.rs")) {
 			return true // Not one of its own, as keys is in server/keys.rs.
 		}

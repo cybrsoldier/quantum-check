@@ -8,6 +8,42 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
+// rustConnections adds the crates for TLS and for a login with OpenID Connect.
+// The names are those of their own source, 28 December 2026.
+func rustConnections(add func(path, members string, rule sourceRule, read string, place int)) {
+	reads, signs := byKey(engine.KeyLoading), byKey("signature")
+	for _, crate := range []string{"rustls.", "tokio_rustls.rustls."} {
+		for _, side := range []string{"ClientConfig", "ServerConfig", "client.ClientConfig", "server.ServerConfig"} {
+			add(crate+side, "builder builder_with_protocol_versions builder_with_provider builder_with_details", connectsTLS, "", 0)
+		}
+		for _, name := range []string{"ring.default_provider", "aws_lc_rs.default_provider", "default_fips_provider"} {
+			add(crate+"crypto."+name, "", connectsTLS, "", 0)
+		}
+	}
+	add("native_tls.TlsConnector", "new builder", connectsTLS, "", 0)
+	add("native_tls.TlsAcceptor", "new builder", connectsTLS, "", 0)
+	add("native_tls.Identity", "from_pkcs12 from_pkcs8", reads, "", 0)
+	add("native_tls.Certificate", "from_pem from_der stack_from_pem", reads, "", 0)
+	for _, module := range []string{"reqwest.", "reqwest.tls."} {
+		add(module+"Identity", "from_pem from_pkcs8_pem from_pkcs12_der", reads, "", 0)
+		add(module+"Certificate", "from_pem from_der from_pem_bundle", reads, "", 0)
+	}
+
+	const openID = "openidconnect."
+	for _, name := range []string{"IdTokenVerifier", "core.CoreIdTokenVerifier"} {
+		add(openID+name, "new_public_client new_confidential_client", signs, "", 0)
+	}
+	for _, name := range []string{"JsonWebKeySet", "core.CoreJsonWebKeySet"} {
+		add(openID+name, "fetch fetch_async", reads, "", 0)
+	}
+	for _, name := range []string{"ProviderMetadata", "ProviderMetadataWithLogout", "core.CoreProviderMetadata"} { // It reads the keys too.
+		add(openID+name, "discover discover_async", reads, "", 0)
+	}
+	for _, crate := range []string{openID, "oauth2."} {
+		add(crate+"PkceCodeChallenge", "new_random_sha256 new_random_sha256_len from_code_verifier_sha256", listed("SHA-256", "hash"), "", 0)
+	}
+}
+
 // The calls of Rust that are listed for a full inventory, such as
 // Sha256::digest and Aes256Gcm::new, and more crates with keys. The names were
 // compared with docs.rs on 23 December 2026, except those of rust-argon2, md4,
@@ -143,6 +179,7 @@ var rustInventory = func() []rustType {
 	// JSON Web Tokens. Without another name, HS256 is taken.
 	add("jsonwebtoken.Header", "default", listed("HMAC-SHA-256", "mac"), "", 0)
 	add("jsonwebtoken.Validation", "default", listed("HMAC-SHA-256", "mac"), "", 0)
+	rustConnections(add)
 	for _, name := range []string{"EncodingKey", "DecodingKey"} {
 		add("jsonwebtoken."+name, "from_secret from_base64_secret", listed("HMAC", engine.KeyLoading), "", 0)
 	}

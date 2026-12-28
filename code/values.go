@@ -34,7 +34,7 @@ var valueHints = func() map[string][][]byte {
 	hints := map[string][][]byte{}
 	for language, parts := range map[string]string{
 		"go":         "crypto hpke circl xmss lms-go /kms azkeys",
-		"javascript": "crypto jose jwt webtoken nacl elliptic -rsa jsrsasign jsencrypt openpgp argon2 bcrypt forge @noble/ ethers viem web3 secp256k1 tls TLS https' https\" ssh kms KMS keyvault",
+		"javascript": "crypto jose jwt webtoken nacl elliptic -rsa jsrsasign jsencrypt openpgp argon2 bcrypt forge @noble/ ethers viem web3 secp256k1 tls TLS https' https\" http2 ssh kms KMS keyvault otp speakeasy",
 		"python":     "rypt ssl SSL tls TLS hashlib hmac jwt jose rsa. ecdsa oqs nacl ssh passlib argon2 kms keyvault",
 		"java":       "ecurity rypt ssl SSL Tls jwt jose .kms. keyvault",
 		"csharp":     "rypt Ssl Tls Jwt IdentityModel KeyManagement .Kms. KeyVault",

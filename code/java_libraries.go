@@ -16,6 +16,7 @@ const (
 	jjwt            = "io.jsonwebtoken."
 	bouncyKeys      = "org.bouncycastle.crypto.params."
 	springDigest    = springCrypto + "password.MessageDigestPasswordEncoder"
+	javaOneTime     = "com.eatthepath.otp."
 )
 
 // addJavaLibraries adds the classes of well known libraries that are made with
@@ -65,6 +66,13 @@ func addJavaLibraries(made map[string]sourceRule) {
 
 	add(jsch, "JSch", ssh)
 	add("net.schmizz.sshj.", "SSHClient", ssh)
+	add("org.apache.http.conn.ssl.", "SSLContextBuilder", connectsTLS)
+	add("org.apache.http.ssl.", "SSLContextBuilder", connectsTLS)
+	add("org.apache.hc.core5.ssl.", "SSLContextBuilder", connectsTLS)
+	// An address with rights to files of Azure, signed with the key of the account.
+	add("com.azure.storage.", "blob.sas.BlobServiceSasSignatureValues common.sas.AccountSasSignatureValues "+
+		"file.share.sas.ShareServiceSasSignatureValues queue.sas.QueueServiceSasSignatureValues", listed("HMAC-SHA-256", "mac"))
+	add(javaOneTime, "TimeBasedOneTimePasswordGenerator HmacOneTimePasswordGenerator", sourceRule{})
 	addJavaPackages(add)
 }
 
@@ -115,6 +123,15 @@ var javaStatic = func() map[string]sourceRule {
 	add(springCrypto+"encrypt.Encryptors", "stronger delux", listed("AES", "encryption").in("gcm").sizedAs(256))
 	add(springCrypto+"encrypt.Encryptors", "standard text", listed("AES", "encryption").in("cbc").sizedAs(256))
 	add("org.mindrot.jbcrypt.BCrypt", "hashpw checkpw", derives("bcrypt"))
+	const bouncyPasswords = "org.bouncycastle.crypto.generators."
+	add(bouncyPasswords+"OpenBSDBCrypt", "generate checkPassword", derives("bcrypt"))
+	add(bouncyPasswords+"BCrypt", "generate", derives("bcrypt"))
+	add(bouncyPasswords+"SCrypt", "generate", derives("scrypt"))
+	for _, place := range []string{"org.apache.http.ssl.", "org.apache.http.conn.ssl.", "org.apache.hc.core5.ssl."} {
+		add(place+"SSLContexts", "custom createDefault createSystemDefault", connectsTLS)
+	}
+	add("org.apache.http.ssl.SSLContextBuilder", "create", connectsTLS)
+	add("org.apache.hc.core5.ssl.SSLContextBuilder", "create", connectsTLS)
 	add("at.favre.lib.crypto.bcrypt.BCrypt", "withDefaults with verifyer", derives("bcrypt"))
 	add("de.mkammerer.argon2.Argon2Factory", "create createAdvanced", derives("Argon2"))
 
@@ -158,6 +175,21 @@ func (s *boundSource) javaLibraryObject(class string, call sourceCall) []sourceR
 		first = arguments[0]
 	}
 	switch class {
+	case javaOneTime + "TimeBasedOneTimePasswordGenerator", javaOneTime + "HmacOneTimePasswordGenerator":
+		place := 2 // After the time that a code is good for, and its length.
+		if strings.HasPrefix(class, javaOneTime+"Hmac") {
+			place = 1
+		}
+		if len(arguments) <= place {
+			return macWith("sha1")
+		}
+		if name, plain := s.javaText(arguments[place]); plain {
+			return macWith(strings.TrimPrefix(strings.ToUpper(name), "HMAC"))
+		}
+		if _, hash, found := strings.Cut(arguments[place].text, "_ALGORITHM_HMAC_"); found && arguments[place].plain {
+			return macWith(hash)
+		}
+		return []sourceRule{listed("HMAC", "mac")}
 	case springDigest, javaDigestUtils, javaDigestUtils + ".getDigest": // new DigestUtils("SHA-256")
 		name, plain := s.javaText(first)
 		if first.plain && first.dotted {

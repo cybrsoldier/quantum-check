@@ -22,12 +22,17 @@ var javaNamed = map[string]sourceRule{
 	javaCertificates:                            byKey(engine.KeyLoading),
 	javaKeyStore:                                byKey(engine.KeyLoading),
 	javaTLS:                                     connectsTLS,
+	javaKeyManagers:                             connectsTLS,
+	javaTrustManagers:                           connectsTLS,
 }
 
 const (
 	javaCertificates = "java.security.cert.CertificateFactory"
 	javaKeyStore     = "java.security.KeyStore"
 	javaTLS          = "javax.net.ssl.SSLContext"
+
+	javaKeyManagers   = "javax.net.ssl.KeyManagerFactory"
+	javaTrustManagers = "javax.net.ssl.TrustManagerFactory"
 )
 
 // javaMade are the classes that are made with new, by their whole name. An
@@ -197,8 +202,8 @@ func (s *boundSource) javaCall(path string, call sourceCall, arguments []sourceA
 		return s.javaObject(strings.TrimSuffix(path, ".newInstance"), call)
 	}
 	switch owner {
-	case javaCertificates, javaKeyStore:
-		return []sourceRule{javaNamed[owner]} // Its name is the format, "X.509" or "PKCS12".
+	case javaCertificates, javaKeyStore, javaKeyManagers, javaTrustManagers:
+		return []sourceRule{javaNamed[owner]} // Its name is the format, "X.509" or "PKCS12", or "PKIX" for TLS.
 	case javaTLS:
 		if len(arguments) == 0 || arguments[0].quoted && arguments[0].plain {
 			return nil // The name of the version is found where it stands.

@@ -183,33 +183,60 @@ func (g givenLines) has(item Observation) bool {
 	return true
 }
 
+// foundBefore counts the findings of a baseline by their match keys. Those in
+// tests, examples and copied code are apart: a file of Rust can have the same
+// line in a test and in the product, and there it is something new.
+type foundBefore struct{ product, aside map[string]int }
+
+func (f foundBefore) of(aside bool) map[string]int {
+	if aside {
+		return f.aside
+	}
+	return f.product
+}
+
+func (f foundBefore) has(key string, aside bool) bool {
+	return f.product[key] > 0 || aside && f.aside[key] > 0
+}
+
+// take uses up one of them, if there is one for such a finding.
+func (f foundBefore) take(key string, aside bool) bool {
+	if !f.has(key, aside) {
+		return false
+	}
+	if aside && f.aside[key] > 0 {
+		f.aside[key]--
+	} else {
+		f.product[key]--
+	}
+	return true
+}
+
 // CompareWith marks each finding as new or as one that the baseline has. A
 // key that is there twice matches two findings. What the baseline has at risk
 // and this check does not is gone, unless this check did not get to its file.
 // It returns how many findings the baseline has, and how many count as new
 // although the check that made the baseline did not read their file.
 func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
-	left, named := make(map[string]int, len(baseline.found)), map[string]int{}
+	left, named := foundBefore{map[string]int{}, map[string]int{}}, foundBefore{map[string]int{}, map[string]int{}}
+	aside := func(item Observation) bool { return item.Context != "" && !slices.Contains(r.Counted, item.Context) }
 	methods, lines := map[string]string{}, givenLines{}
 	for _, item := range baseline.found {
 		methods[item.MatchKey] = item.Algorithm
 		lines.add(item)
 		if item.Kind == Named {
-			named[item.MatchKey]++ // A name that gets a real use is something new.
+			named.of(aside(item))[item.MatchKey]++ // A name that gets a real use is something new.
 		} else {
-			left[item.MatchKey]++
+			left.of(aside(item))[item.MatchKey]++
 		}
 	}
 	fresh := make([]bool, len(r.Observations))
 	for i, item := range r.Observations {
 		from := left
-		if item.Kind == Named && named[item.MatchKey] > 0 {
+		if item.Kind == Named && named.has(item.MatchKey, aside(item)) {
 			from = named
 		}
-		fresh[i] = item.MatchKey == "" || from[item.MatchKey] == 0
-		if !fresh[i] {
-			from[item.MatchKey]--
-		}
+		fresh[i] = item.MatchKey == "" || !from.take(item.MatchKey, aside(item))
 		if !fresh[i] || item.LineKey != "" {
 			lines.has(item)
 		}
@@ -221,9 +248,7 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 			fresh[i], still[item.MatchKey] = false, item.Algorithm // The line is known, and what its callers gave is not there or not seen.
 		} else if fresh[i] && baseline.older && item.LineKey != "" && methods[item.LineKey] == item.Algorithm {
 			fresh[i] = false // That check did not see what the callers give.
-			if left[item.LineKey] > 0 {
-				left[item.LineKey]--
-			}
+			left.take(item.LineKey, aside(*item))
 		}
 		if !fresh[i] && item.Kind != Inventory { // It is a list, and nothing to compare.
 			known++
@@ -241,9 +266,10 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 		here[cmp.Or(item.LineKey, item.MatchKey)] = r.ListedOnly || r.CallsLeft
 	}
 	for i := len(baseline.found) - 1; i >= 0; i-- { // Of identical lines, the last ones are gone.
-		item, from := baseline.found[i], left
+		item := baseline.found[i]
+		from := left.of(aside(item))
 		if item.Kind == Named {
-			from = named
+			from = named.of(aside(item))
 		}
 		if from[item.MatchKey] == 0 {
 			continue

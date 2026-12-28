@@ -3,7 +3,9 @@
 package code
 
 import (
+	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -127,6 +129,22 @@ func besideNewMethod(items []engine.Observation) {
 			item.Algorithm == "ECC" && item.Purpose == "key_establishment" && item.Parameter != "secp256k1"
 		if item.Result == engine.AtRisk && partner {
 			items[i].Result, items[i].Reason = engine.Unknown, classicalWithNew
+		}
+	}
+}
+
+// besideInRust does the same for a file that can have tests in it. What only a
+// test uses says nothing about the product.
+func besideInRust(ctx context.Context, content []byte, items []engine.Observation) {
+	parts := rustTests(ctx, content)
+	inTest := func(item engine.Observation) bool { return inParts(parts, item.Line) }
+	if usesNewAgreement(slices.DeleteFunc(slices.Clone(items), inTest)) {
+		besideNewMethod(items)
+		return
+	}
+	for i, item := range items {
+		if inTest(item) {
+			besideNewMethod(items[i : i+1])
 		}
 	}
 }

@@ -409,7 +409,8 @@ type onlyMoreKey struct{}
 func moreScript(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool) {
 	for _, hint := range [...]string{"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/", "ethers", "viem", "web3", "secp256k1",
 		"argon2", "sodium", "ssh", "jsonwebtoken", "jsencrypt", "openpgp", "web-push",
-		"md5", "sha1", "js-sha", "sha.js", "hash.js", "hash-wasm", "object-hash", "create-h", "bls", "voprf", "blindrsa", "aws4", "signature-v4", "openid-client", "oauth4webapi", "pkce"} {
+		"md5", "sha1", "js-sha", "sha.js", "hash.js", "hash-wasm", "object-hash", "create-h", "bls", "voprf", "blindrsa", "aws4", "signature-v4", "openid-client", "oauth4webapi", "pkce",
+		"otpauth", "otplib", "speakeasy", "safeStorage", "tls", "https'", "https\"", "http2"} {
 		if bytes.Contains(content, []byte(hint)) {
 			items, overflow, _ := boundedSource(context.WithValue(ctx, onlyMoreKey{}, true), "javascript")(content, limit)
 			return items, overflow

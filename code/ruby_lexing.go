@@ -30,12 +30,18 @@ type rubyLexer struct {
 	indent   int              // How far the code of this line stands to the right,
 	first    int              // and where it starts.
 	gets     string           // The sign after the names that a method or a block gets, when this place is in them.
+	depth    int              // How many blocks are open that an end closes,
+	loop     int              // and the line of a while, until or for, whose do opens nothing more.
+	defined  int              // How many tokens there were after the name and the brackets of a method.
 }
 
 // rubyMethod has the names that got a value in a method. No other method sees
-// them. The method goes from its def to an end that stands as far to the right.
+// them. The method goes from its def to its end.
 type rubyMethod struct {
-	indent int
+	indent int  // How far its line stands to the right,
+	line   int  // and where that line starts.
+	depth  int  // The blocks around it.
+	inside bool // Its code stands further to the right than its def.
 	values map[string]bool
 }
 
@@ -68,6 +74,9 @@ func (l *rubyLexer) startsLine() {
 		l.first++
 	}
 	l.indent = l.first - l.at
+	if last := &l.methods[len(l.methods)-1]; l.indent > last.indent && l.first < l.end && l.text[l.first] != '\n' && l.text[l.first] != '\r' {
+		last.inside = true
+	}
 }
 
 // getsValue notes that a name holds a value from here on.
@@ -75,16 +84,53 @@ func (l *rubyLexer) getsValue(name string) { l.methods[len(l.methods)-1].values[
 
 func (l *rubyLexer) holdsValue(name string) bool { return l.methods[len(l.methods)-1].values[name] }
 
-// inMethod follows where a method starts and ends. One without an end, as in
-// def size = 2048, goes on to the next one.
-func (l *rubyLexer) inMethod(word string, start int) {
+// inMethod follows where a method starts and ends, by the words that open a
+// block. An end that stands under the def of a method closes it in any case,
+// when its code stands further to the right. before says that the word comes
+// after a value, as if in return 1 if ready.
+func (l *rubyLexer) inMethod(word string, start int, before bool) {
 	last := len(l.methods) - 1
-	switch {
-	case word == "def":
-		for ; l.methods[last].indent >= l.indent; last-- {
+	method := &l.methods[last]
+	switch word {
+	case "def":
+		for ; l.methods[last].indent >= l.indent && l.methods[last].line != l.first; last-- {
+			l.depth = l.methods[last].depth
 		}
-		l.methods = append(l.methods[:last+1], rubyMethod{l.indent, map[string]bool{}})
-	case word == "end" && start == l.first && l.methods[last].indent == l.indent:
+		l.methods = append(l.methods[:last+1], rubyMethod{indent: l.indent, line: l.first, depth: l.depth, values: map[string]bool{}})
+		l.depth++
+	case "if", "unless", "while", "until", "for", "case", "begin", "class", "module":
+		if before {
+			return
+		}
+		if word == "while" || word == "until" || word == "for" {
+			l.loop = l.first
+		}
+		l.depth++
+	case "do":
+		if l.loop == l.first {
+			l.loop = -1
+			return
+		}
+		l.depth++
+	case "end":
+		l.depth = max(0, l.depth-1)
+		for ; start == l.first && last > 0 && l.indent < l.methods[last].indent; last-- { // It closes what is around the method.
+			l.depth = max(0, l.methods[last].depth-1)
+			l.methods = l.methods[:last]
+			method = &l.methods[last-1]
+		}
+		under := start == l.first && l.indent == method.indent
+		if last > 0 && (under && method.inside || l.depth <= method.depth && (under || start != l.first)) {
+			l.depth = method.depth
+			l.methods = l.methods[:last]
+		}
+	}
+}
+
+// withoutEnd is for def size = 2048, which has no end.
+func (l *rubyLexer) withoutEnd() {
+	if last := len(l.methods) - 1; last > 0 {
+		l.depth = l.methods[last].depth
 		l.methods = l.methods[:last]
 	}
 }
@@ -239,8 +285,12 @@ func (l *rubyLexer) read(inText bool) bool {
 
 func (l *rubyLexer) sign() {
 	start := l.at
-	if last := l.last(); l.text[start] == '=' && last.kind == wordChain && l.letter(1) != '=' && l.letter(1) != '~' && l.letter(1) != '>' {
-		l.getsValue(last.text)
+	if last := l.last(); l.text[start] == '=' && l.letter(1) != '=' && l.letter(1) != '~' && l.letter(1) != '>' {
+		if !l.breaks && l.defined == len(l.tokens) {
+			l.withoutEnd()
+		} else if last.kind == wordChain {
+			l.getsValue(last.text)
+		}
 	}
 	for _, sign := range rubySigns {
 		if l.sees(sign) {
@@ -251,8 +301,9 @@ func (l *rubyLexer) sign() {
 	}
 	l.at++
 	sign := l.text[start:l.at]
+	closes := l.gets == ")" && sign == ")" // The brackets after the name of a method.
 	switch {
-	case l.gets == sign:
+	case l.gets == sign || l.gets == "\n" && sign == ";":
 		l.gets = ""
 	case sign == "(" && l.last().kind == wordChain && l.definedAt(len(l.tokens)-2):
 		l.gets = ")"
@@ -260,6 +311,9 @@ func (l *rubyLexer) sign() {
 		l.gets = "|"
 	}
 	l.add(signChain, sign, start)
+	if closes {
+		l.defined = len(l.tokens)
+	}
 }
 
 func (l *rubyLexer) lineStarts() bool { return l.at == 0 || l.text[l.at-1] == '\n' }
@@ -286,6 +340,9 @@ func (l *rubyLexer) newLine() {
 	}
 	l.at++
 	l.breaks = true
+	if l.gets == "\n" {
+		l.gets = ""
+	}
 	if len(l.waiting) != 0 {
 		waiting := l.waiting
 		l.waiting = nil
@@ -310,7 +367,21 @@ func (l *rubyLexer) definesName() bool {
 		return false
 	}
 	l.add(wordChain, l.text[start:l.at], start)
+	l.afterName()
 	return true
+}
+
+// afterName is for what comes after the name of a method, which can be names
+// without brackets, as in def sign text, key.
+func (l *rubyLexer) afterName() {
+	l.defined = len(l.tokens)
+	at := l.at
+	for at < l.end && (l.text[at] == ' ' || l.text[at] == '\t') {
+		at++
+	}
+	if at > l.at && at < l.end && (rubyLetter(l.text[at]) || l.text[at] == '*' || l.text[at] == '&') {
+		l.gets = "\n"
+	}
 }
 
 // afterDef says if the name of a method comes, as after def and def self.
@@ -356,11 +427,19 @@ func (l *rubyLexer) word() {
 		l.at++
 		name = l.text[start:l.at]
 	}
+	names := l.afterDef()
+	before := !l.breaks && (l.value() || last.kind == wordChain && rubyLeaves[last.text])
 	l.add(wordChain, name, start)
-	if !member {
-		l.inMethod(name, start)
+	switch {
+	case names && l.letter(0) != '.': // Not the self in def self.sign.
+		l.afterName()
+	case !names && !member:
+		l.inMethod(name, start, before)
 	}
 }
+
+// rubyLeaves are words that need no value, so that an if after them opens no block.
+var rubyLeaves = wordSet("return break next redo retry yield")
 
 func (l *rubyLexer) number() {
 	start := l.at

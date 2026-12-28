@@ -82,6 +82,14 @@ func addPythonNewer(add func(module, names string, rule sourceRule)) {
 	add("", "smtplib.SMTP_SSL imaplib.IMAP4_SSL poplib.POP3_SSL ftplib.FTP_TLS http.client.HTTPSConnection", connectsTLS.wrapping())
 	add("", "smtplib.SMTP imaplib.IMAP4", sourceRule{}) // They have starttls, see startsTLS.
 
+	// Codes for a second login step, messages for browsers and OpenPGP.
+	add("pyotp.", "TOTP HOTP totp.TOTP hotp.HOTP", atRisk("SHA-1", "", "mac", jsLegacyHash))
+	add("pywebpush.", "webpush", sourceRule{})
+	add("pywebpush.", "WebPusher", cCurveAgrees.curved("p-256"))
+	add("gnupg.", "GPG", byKey("unknown"))
+	add("pgpy.", "PGPKey.from_file PGPKey.from_blob", byKey(engine.KeyLoading))
+	add("pgpy.", "PGPKey.new", chosen("key_generation"))
+
 	add("sshtunnel.", "open_tunnel SSHTunnelForwarder", listed("SSH", "key_establishment"))
 	// The server names the hash of a login of this kind.
 	add("", "httpx.DigestAuth httpx2.DigestAuth requests.auth.HTTPDigestAuth aiohttp.DigestAuthMiddleware", chosen("hash"))
@@ -123,8 +131,52 @@ func pythonNewer(path string, arguments []sourceArgument) ([]sourceRule, bool) {
 		return spakeGroup(arguments, 2), true
 	case "spake2.SPAKE2_A.from_serialized", "spake2.SPAKE2_B.from_serialized", "spake2.SPAKE2_Symmetric.from_serialized":
 		return spakeGroup(arguments, 1), true
+	case "pyotp.TOTP", "pyotp.HOTP", "pyotp.totp.TOTP", "pyotp.hotp.HOTP": // TOTP(secret, digits=6, digest=hashlib.sha256)
+		for i, one := range arguments {
+			switch {
+			case one.name == "" && one.text == "" && !one.plain: // *arguments and **options
+				return []sourceRule{listed("HMAC", "mac")}, true
+			case (one.name == "digest" || one.name == "" && i == 2) && one.text != "None":
+				return macWith(one.text), true
+			}
+		}
+	case "pywebpush.webpush": // webpush(browser, data, key)
+		var rules []sourceRule
+		if pythonGiven(arguments, "data", 1) { // Without a message there is nothing to encrypt.
+			rules = append(rules, cCurveAgrees.curved("p-256"), listed("AES", "encryption").in("gcm").sizedAs(128))
+		}
+		if pythonGiven(arguments, "vapid_private_key", 2) {
+			rules = append(rules, cCurveSigns.curved("p-256"))
+		}
+		return rules, true
+	case "pgpy.PGPKey.new": // PGPKey.new(PubKeyAlgorithm.RSAEncryptOrSign, 4096)
+		kind, plain := argument(arguments, "key_algorithm", 0)
+		size, _ := argument(arguments, "key_size", 1)
+		switch {
+		case !plain:
+		case strings.HasPrefix(kind, "RSA"):
+			return []sourceRule{cRSAKey.sizedAs(keySize(size))}, true
+		case kind == "DSA":
+			return []sourceRule{cDSAKey.sizedAs(keySize(size))}, true
+		case kind == "EdDSA":
+			return []sourceRule{cEdKey}, true
+		case kind == "ECDH" && size == "Curve25519":
+			return []sourceRule{cX25519Key}, true
+		case kind == "ECDSA" || kind == "ECDH": // EllipticCurveOID.NIST_P256
+			return []sourceRule{cCurveKey.curved(strings.ToLower(strings.Replace(size, "NIST_P", "P-", 1)))}, true
+		}
 	}
 	return nil, false
+}
+
+// pythonGiven says if a call gets an argument that is not None.
+func pythonGiven(arguments []sourceArgument, name string, place int) bool {
+	for i, one := range arguments {
+		if one.name == name || one.name == "" && i == place {
+			return one.text != "None"
+		}
+	}
+	return false
 }
 
 // spakeGroup is the group in SPAKE2_A(password, params=Params3072). Without

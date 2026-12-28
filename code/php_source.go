@@ -3,6 +3,7 @@
 package code
 
 import (
+	"context"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -16,6 +17,7 @@ type phpState struct {
 	twice      map[string]bool   // Names that stand for more than one class.
 	namespaced bool              // So a class without use belongs to the project.
 	amazon     bool              // It uses the library for Amazon's services.
+	laravel    bool              // It uses a class of Laravel.
 }
 
 const (
@@ -25,6 +27,7 @@ const (
 	phpSigners = "lcobucci.jwt.signer."
 	phpMail    = "symfony.component.mailer.transport.smtp."
 	phpAmazon  = "aws."
+	phpLaravel = "illuminate."
 
 	phpPresigned = "->createPresignedRequest" // On any object.
 )
@@ -39,6 +42,7 @@ const (
 //	token     the method of a JSON Web Token, as in 'RS256'
 //	password  a password hash, as in PASSWORD_ARGON2ID
 //	mode      the mode of a cipher, as in 'gcm'
+//	encrypter a cipher that is AES-128-CBC when it is left out
 var phpCalls = func() map[string]cCall {
 	calls := map[string]cCall{}
 	add := func(library, names string, rule sourceRule, read string, place int) {
@@ -135,6 +139,41 @@ func addPHPInventory(add func(library, names string, rule sourceRule, read strin
 	}
 	add("new "+phpSigners, "Eddsa", cEdSigns, "", 0)
 	add("new "+phpSigners, "Blake2b", listed("BLAKE2b", "mac"), "", 0)
+	addLaravel(add)
+}
+
+// addLaravel adds the passwords, the encryption and the signed addresses of
+// Laravel. The settings of an application can name another method for the first
+// two. This is what they use when nothing is changed.
+func addLaravel(add func(library, names string, rule sourceRule, read string, place int)) {
+	bcrypt := listed("bcrypt", "key_derivation")
+	encrypts := listed("AES", "encryption").in("cbc").sizedAs(256)
+	const facades = phpLaravel + "support.facades."
+	add(facades+"hash.", "make check", bcrypt, "", 0)
+	add(facades+"hash.", "driver", bcrypt, "password", 0)
+	add(facades+"crypt.", "encrypt encryptString decrypt decryptString", encrypts, "", 0)
+	add(facades+"url.", "signedRoute temporarySignedRoute", listed("HMAC-SHA-256", "mac"), "", 0)
+	add("", "hash.make hash.check bcrypt", bcrypt, "", 0) // The short names that it gives them, as in use Hash;
+	add("", "crypt.encryptString crypt.decryptString crypt.encrypt crypt.decrypt encrypt decrypt", encrypts, "", 0)
+	add("", "url.signedRoute url.temporarySignedRoute", listed("HMAC-SHA-256", "mac"), "", 0)
+	add("new "+phpLaravel, "Encryption.Encrypter", cFromArguments, "encrypter", 1)
+	add("new "+phpLaravel, "Hashing.BcryptHasher", bcrypt, "", 0)
+	add("new "+phpLaravel, "Hashing.ArgonHasher", listed("Argon2i", "key_derivation"), "", 0)
+	add("new "+phpLaravel, "Hashing.Argon2IdHasher", listed("Argon2id", "key_derivation"), "", 0)
+}
+
+// phpLaravelShort are short names that others use too. They count only in a file
+// that uses a class of Laravel, and in its pages.
+var phpLaravelShort = wordSet("encrypt decrypt crypt.encrypt crypt.decrypt hash.check")
+
+type bladeKey struct{}
+
+// withPage notes that a file is a page of Laravel.
+func withPage(ctx context.Context, name string) context.Context {
+	if strings.HasSuffix(strings.ToLower(name), ".blade.php") {
+		return context.WithValue(ctx, bladeKey{}, true)
+	}
+	return ctx
 }
 
 // phpAmazonSigns is how requests to Amazon's services are signed.
@@ -149,6 +188,7 @@ var phpArguments = map[string]string{
 	"openssl_public_decrypt": "padding", "openssl_encrypt": "cipher_algo", "openssl_decrypt": "cipher_algo",
 	"openssl_pkey_new": "options",
 	"password_hash":    "algo", "password_needs_rehash": "algo",
+	"new " + phpLaravel + "encryption.encrypter": "cipher", phpLaravel + "support.facades.hash.driver": "driver",
 	phpTokens + "jwt.encode": "alg", phpTokens + "jwt.sign": "alg", "new " + phpTokens + "key": "algorithm",
 }
 
@@ -156,7 +196,7 @@ var phpArguments = map[string]string{
 // that the file has itself and the calls to judge.
 func (s *boundSource) collectPHP() {
 	s.calls, s.hidden, s.closes = nil, map[string]bool{}, map[int]int{}
-	s.php = phpState{classes: map[string]string{}, functions: map[string]string{}, twice: map[string]bool{}}
+	s.php = phpState{classes: map[string]string{}, functions: map[string]string{}, twice: map[string]bool{}, laravel: s.work.ctx.Value(bladeKey{}) != nil}
 	previous, last := sourceToken{kind: ';'}, ""
 	var classes []bool // For each open brace, if it holds a class.
 	class := false
@@ -215,7 +255,7 @@ func (s *boundSource) collectPHP() {
 				s.hidden[phpLower(name)] = true
 			}
 		case made || called:
-			if name = s.phpName(name, previous.kind == '.', made); name != "" {
+			if name = s.phpName(name, previous.kind == '.', made); name != "" && (s.php.laravel || !phpLaravelShort[name]) {
 				call := sourceCall{start: token.start, arguments: -1, name: name}
 				if called {
 					call.arguments = s.peek().end
@@ -327,8 +367,10 @@ func (s *boundSource) phpBind(kind, alias, path string) {
 		return
 	}
 	known := strings.HasPrefix(path, "phpseclib") || strings.HasPrefix(path, "firebase") || strings.HasPrefix(path, "lcobucci") ||
-		strings.HasPrefix(path, phpMail) || strings.HasPrefix(path, phpAmazon)
+		strings.HasPrefix(path, phpMail) || strings.HasPrefix(path, phpAmazon) || strings.HasPrefix(path, phpLaravel) ||
+		alias == "hash" || alias == "crypt" || alias == "url" // Another class with such a name is not the one of Laravel.
 	s.php.amazon = s.php.amazon || strings.HasPrefix(path, phpAmazon)
+	s.php.laravel = s.php.laravel || strings.HasPrefix(path, phpLaravel) || path == "hash" || path == "crypt" || path == "url"
 	if old, found := s.php.classes[alias]; found && old != path {
 		s.php.twice[alias] = true
 	}
@@ -429,12 +471,18 @@ func (s *boundSource) phpArgumentRules(call sourceCall, known cCall, arguments [
 		switch strings.ToLower(text) { // PASSWORD_DEFAULT is bcrypt.
 		case "password_argon2id", "argon2id":
 			rule.algorithm = "Argon2id"
-		case "password_argon2i", "argon2i":
+		case "password_argon2i", "argon2i", "argon":
 			rule.algorithm = "Argon2i"
-		case "password_default", "password_bcrypt", "2y", "1", "null":
+		case "password_default", "password_bcrypt", "bcrypt", "2y", "1", "null":
 		default:
 			return []sourceRule{chosen(rule.purpose)}
 		}
+	case "encrypter":
+		if !given && !named {
+			value = sourceArgument{text: "aes-128-cbc", quoted: true, plain: true}
+		}
+		value.plain = value.plain && value.quoted
+		return cCall{read: "cipher"}.rules("", []sourceArgument{value})
 	default: // hash and cipher
 		value.plain = value.plain && value.quoted // $name, and a constant of the project
 		return known.rules("", append(make([]sourceArgument, known.place), value))

@@ -12,6 +12,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
 - [Check Ruby code](#check-ruby-code)
 - [Check Swift code and apps for iPhone and Mac](#check-swift-code-and-apps-for-iphone-and-mac)
+- [What a library uses when nothing is set](#what-a-library-uses-when-nothing-is-set)
 - [Check code in Vue, Svelte and Blade pages](#check-code-in-vue-svelte-and-blade-pages)
 - [Check Kotlin and Android code](#check-kotlin-and-android-code)
 - [BLS, FROST and other newer methods](#bls-frost-and-other-newer-methods)
@@ -178,15 +179,15 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, Qt, CommonCrypto on a Mac, or the cryptography calls of Windows. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. A header that is not there counts for OpenSSL when `openssl` is in its name, such as `"base/openssl_help.h"`. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out, also in such a header.
+A call in C or C++ counts when the file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, GnuTLS, Nettle, libgcrypt, liboqs, Qt, CommonCrypto on a Mac, or the cryptography calls of Windows. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. A header that is not there counts for OpenSSL when `openssl` is in its name, such as `"base/openssl_help.h"`. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out, also in such a header.
 
-In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, the tokens of `firebase/php-jwt`, the mail of Symfony and the signed addresses of Amazon. A call on a variable, such as `$rsa->sign($text)`, is mostly not read. `openssl_sign` is often `unknown`, because the key decides the method.
+In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, the tokens of `firebase/php-jwt`, the mail of Symfony, the signed addresses of Amazon, and the passwords and encryption of Laravel. A call on a variable, such as `$rsa->sign($text)`, is mostly not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
 
 ## Check Ruby code
 
-The tool reads files that end in `.rb`, `.rake` and `.ru`, and files such as `Rakefile`, `Fastfile` and `Vagrantfile`. It knows the OpenSSL and Digest libraries of Ruby, the gems `jwt`, `json-jwt`, `rbnacl`, `bcrypt`, `ed25519`, `scrypt`, `argon2`, `net-ssh` and others, and what Rails adds, such as `has_secure_password` and `ActiveSupport::MessageEncryptor`.
+The tool reads files that end in `.rb`, `.rake` and `.ru`, and files such as `Rakefile`, `Fastfile` and `Vagrantfile`. It knows the OpenSSL and Digest libraries of Ruby, the gems `jwt`, `json-jwt`, `rbnacl`, `bcrypt`, `ed25519`, `scrypt`, `argon2`, `net-ssh` and others, and what Rails adds, such as `has_secure_password`, `ActiveSupport::MessageEncryptor`, `find_signed` and `cookies.encrypted`.
 
 It follows a key or a cipher from the line that makes it to the later steps in the same file, also in an instance variable such as `@key` and in a method that gives it back:
 
@@ -223,6 +224,19 @@ A `SecKey` that comes from outside has no such type. There the method of the cal
 In an `Info.plist` it reads the lowest TLS version that the app allows for a server (`NSExceptionMinimumTLSVersion`), when the file is in the text form.
 
 The libraries come from `Package.swift`, `Package.resolved`, `Podfile`, `Podfile.lock`, `.podspec` files and the files of Carthage. Swift files in the folders `Pods`, `Carthage`, `.build` and `SourcePackages` are copied libraries. They are listed and do not count.
+
+## What a library uses when nothing is set
+
+Some calls name no method, because the library or a setting in another file decides. The report then shows what the library uses when nothing is changed:
+
+| Call | What the report shows |
+| --- | --- |
+| `Hash::make()` and `bcrypt()` in Laravel | bcrypt |
+| `Crypt::encryptString()` in Laravel | AES with 256 bits, in the mode CBC |
+| `cookies.encrypted` in Rails | AES with 256 bits, in the mode GCM |
+| `new TOTP()` of otpauth and `authenticator.verify()` of otplib in JavaScript, `pyotp.TOTP()` in Python, `new TimeBasedOneTimePasswordGenerator()` in Java and `totp.Validate()` in Go, for the codes of a second login step | HMAC with SHA-1 |
+
+A method that the call itself names is read. If your project sets another one in a settings file, trust your setting. Some apps for login codes know only SHA-1, so check yours before you change it. You can [mark the line](#mark-a-finding-you-have-checked) when you have checked it.
 
 ## Check code in Vue, Svelte and Blade pages
 

@@ -237,6 +237,13 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 		if !ok {
 			return true
 		}
+		if name, is := sel.X.(*ast.SelectorExpr); is { // digest.Canonical.Digester()
+			if rule, known := goDigest(name, sel.Sel.Name, imports); known && len(inventory) <= limit {
+				rule.unsure = hidden[name.X.(*ast.Ident).Name]
+				inventory = append(inventory, rule.observation("go", fset.PositionFor(call.Pos(), false).Line))
+			}
+			return true
+		}
 		pkg, ok := sel.X.(*ast.Ident)
 		if !ok || imports[pkg.Name] == "" {
 			return true
@@ -312,6 +319,12 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			}
 			if sel.Sel.Name == "DHKEM" && len(call.Args) == 1 && goPackage(call.Args[0], imports) == "crypto/ecdh" {
 				return true // DHKEM(ecdh.X25519()) is one finding, with its curve.
+			}
+			if goMayBePlain[path+"."+sel.Sel.Name] && goLastIsNil(call) {
+				return true
+			}
+			if strings.HasSuffix(sel.Sel.Name, "Custom") && slices.Contains(goOneTimePaths, path) {
+				rule = goOneTime(call)
 			}
 			if rule.listed() || rule.reason == engine.NamedReason {
 				rule.unsure = hidden[pkg.Name]

@@ -111,16 +111,17 @@ type scanner struct {
 	probe         *bool          // Only says if a file would be read.
 	unread        map[string]int // Files in languages that no reader knows.
 	system        systemNotes
-	secret        string           // The folder with a sensitive name that is open. Only source code in it is read.
-	secretLeft    bool             // Something in it was left out.
-	java          *javaFollower    // What the Java files say about each other.
-	project       *projectIndex    // What the files in other languages call.
-	unindexed     bool             // There was an error in that.
-	crates        *crateModules    // The names that Rust modules give to crates.
-	includes      *cIncludes       // The libraries that the headers of a C project include.
-	inside        []packedFiles    // The packed files that are open, the innermost last.
-	held          int64            // Bytes of packed files that are open in memory.
-	counted       map[string]int64 // Files read for others, such as Rust modules, by the bytes counted, so no file counts twice.
+	secret        string            // The folder with a sensitive name that is open. Only source code in it is read.
+	secretLeft    bool              // Something in it was left out.
+	java          *javaFollower     // What the Java files say about each other.
+	project       *projectIndex     // What the files in other languages call.
+	unindexed     bool              // There was an error in that.
+	crates        *crateModules     // The names that Rust modules give to crates.
+	rustFiles     map[string]string // The Rust files with findings that are not in a folder for tests, by their locator.
+	includes      *cIncludes        // The libraries that the headers of a C project include.
+	inside        []packedFiles     // The packed files that are open, the innermost last.
+	held          int64             // Bytes of packed files that are open in memory.
+	counted       map[string]int64  // Files read for others, such as Rust modules, by the bytes counted, so no file counts twice.
 }
 
 // gradleKotlin is a build script that is a program in Kotlin.
@@ -245,7 +246,8 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
 	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
 	s.project = newProjectIndex()
-	s.crates, s.counted = newCrateModules(s.moduleFile, s.rustNames), map[string]int64{}
+	s.crates, s.counted = newCrateModules(ctx, s.moduleFile, s.rustOwner, s.rustNames), map[string]int64{}
+	s.rustFiles = map[string]string{}
 	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames)
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
@@ -274,6 +276,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	} else if run.Coverage.Checked == 0 {
 		run.Skip(engine.WholeTree, engine.NothingToCheck)
 	}
+	s.markRustTests()
 	finish := s.followed()
 	s.followCalls()
 	finish()
@@ -615,7 +618,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
 			scan = boundedSource(withCFile(s.ctx, s.includes, name), "c")
 		case ".php":
-			scan = boundedSource(s.ctx, "php")
+			scan = boundedSource(withPage(s.ctx, name), "php")
 		case ".swift":
 			scan = swiftSource(s.ctx)
 		case ".sol":
@@ -755,8 +758,11 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		observations = append(observations, more...)
 	}
 	where := s.facts(name)
-	if language == "rust" && where.context == "" && len(observations)+len(named)+len(inventory) != 0 && s.crates.onlyInTests(name) {
-		where.context = "test"
+	if language == "rust" {
+		s.crates.see(name, content, where.context)
+		if where.context == "" && len(observations)+len(named)+len(inventory) != 0 {
+			s.rustFiles[locator] = name
+		}
 	}
 	where.read(s.ctx, content, settings, append(append(slices.Clip(observations), named...), inventory...))
 	if language == "java" && !settings && reason == "" {
@@ -988,8 +994,17 @@ func readAhead(name string) bool { return path.Ext(name) == ".rs" || cHeaderFile
 // use super::ring_like::signature;, or a header of C. It counts in the byte
 // budget, and a large file is left out.
 func (s *scanner) moduleFile(name string) ([]byte, bool) {
-	if !readAhead(name) || engine.SensitiveName(name) || s.ctx.Err() != nil || s.ignore.match(s.ctx, name).reason != "" {
+	if s.ignore.match(s.ctx, name).reason != "" {
 		return nil, false // A file that the ignore file names is not read for this.
+	}
+	return s.rustOwner(name)
+}
+
+// rustOwner reads such a file also when the ignore file names it, to see which
+// modules it has.
+func (s *scanner) rustOwner(name string) ([]byte, bool) {
+	if !readAhead(name) || engine.SensitiveName(name) || s.ctx.Err() != nil {
+		return nil, false
 	}
 	limit := min(s.options.MaxFileBytes, s.options.MaxTotalBytes-s.readBytes, moduleFileBytes)
 	if limit <= 0 {
@@ -1003,6 +1018,18 @@ func (s *scanner) moduleFile(name string) ([]byte, bool) {
 		s.counted[name] = s.readBytes - before
 	}
 	return content, gap == ""
+}
+
+// markRustTests marks what is in Rust files that only tests have. It comes at
+// the end, when it is known what each file uses.
+func (s *scanner) markRustTests() {
+	for _, found := range [][]engine.Observation{s.run.Observations, s.names, s.inventory} {
+		for i := range found {
+			if name, rust := s.rustFiles[found[i].Locator]; rust && found[i].Context == "" && s.crates.onlyInTests(name) {
+				found[i].Context = "test"
+			}
+		}
+	}
 }
 
 // moduleFileBytes is the most of a module file that is read for its names.

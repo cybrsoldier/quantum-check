@@ -229,7 +229,7 @@ var nativeLibraries = []struct{ start, library, name string }{
 	{"libsodium", "sodium", "libsodium"}, {"liboqs", "oqs", "liboqs"}, {"oqs.", "oqs", "liboqs"},
 	{"bcrypt.dll", "windows", ""}, {"ncrypt.dll", "windows", ""}, {"advapi32.dll", "windows", ""}, {"crypt32.dll", "windows", ""},
 	{"libsystem.", "apple", ""}, {"libcommoncrypto", "apple", ""},
-	{"libgcrypt", "", "libgcrypt"}, {"libgnutls", "", "gnutls"}, {"libnss3", "", "nss"}, {"libnettle", "", "nettle"}, {"libhogweed", "", "nettle"},
+	{"libgcrypt", "", "libgcrypt"}, {"libgnutls", "", "gnutls"}, {"libnss3", "", "nss"}, {"libnettle", "nettle", "nettle"}, {"libhogweed", "nettle", "nettle"},
 	{"libbotan", "", "botan"},
 }
 
@@ -302,6 +302,9 @@ func (p *nativeProgram) calls() []engine.Observation {
 		}
 		if library, _ := nativeLibrary(from); !known || from != "" && library != call.library || from == "" && !there[call.library] {
 			continue
+		}
+		if call.library == "nettle" && !strings.HasPrefix(name, "nettle_") {
+			continue // The other names are only in the headers, so this is a function of the program itself.
 		}
 		rule := call.rule
 		if rule.algorithm == "" { // Its arguments or its key say it, and nobody can look at them here.

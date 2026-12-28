@@ -326,8 +326,8 @@ javascript/parcel/api-server.js,10,setting,ML-KEM 768,right,X25519MLKEM768
 javascript/parcel/api-server.js,10,setting,ECC P-256,right,ECC 256 P-256
 javascript/parcel/api-server.js,18,setting,TLS 1.1,right,legacy TLS 1.1
 javascript/parcel/api-server.js,19,setting,TLS 1.2,right,TLS 1.2
-javascript/parcel/api-server.js,44,call,TLS 1.1;1.2,missed,
-javascript/parcel/api-server.js,53,call,TLS 1.3,missed,
+javascript/parcel/api-server.js,44,call,TLS 1.1;1.2,right,TLS
+javascript/parcel/api-server.js,53,call,TLS 1.3,right,TLS
 javascript/parcel/depot-sync.ts,20,setting,X25519 SHA-256,right,X25519
 javascript/parcel/depot-sync.ts,20,setting,SHA-2 SHA-256,missed,
 javascript/parcel/depot-sync.ts,21,setting,Ed25519,right,Ed25519

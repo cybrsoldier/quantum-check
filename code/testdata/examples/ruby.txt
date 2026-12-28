@@ -2018,3 +2018,94 @@ def d
   o[:bits] = 4096
   OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA 4096 key_generation!
 end
+
+=== records and cookies of Rails
+user = User.find_signed(params[:sid], purpose: :reset) #=> HMAC-SHA-256 mac
+user = current_team.users.find_signed!(params[:sid], purpose: :reset) #=> HMAC-SHA-256 mac
+blob = ActiveStorage::Blob.find_signed(params[:file]) #=> HMAC mac
+id = user.signed_id(purpose: :reset, expires_in: 1.hour) #=> HMAC-SHA-256 mac
+file = form.object.avatar.signed_id
+ApplicationRecord.signed_id_verifier.generate(id, purpose: :sign) #=> HMAC-SHA-256 mac
+User.signed_id_verifier.verified(text, purpose: :sign) #=> HMAC-SHA-256 mac
+known = JSON.parse(cookies.encrypted[:known].presence || "{}") #=> AES 256 gcm encryption
+cookies.permanent.encrypted[:user] = { value: 1 } #=> AES 256 gcm encryption
+cookies.signed[:user] = 1 #=> HMAC mac
+cookies[:user] = 1
+order.signed
+list.encrypted
+
+=== a record that signs for itself
+class Invite < ApplicationRecord
+  def self.of(token) = find_signed(token, purpose: :invite) #=> HMAC-SHA-256 mac
+  def token = signed_id(purpose: :invite) #=> HMAC-SHA-256 mac
+end
+
+=== messages for browsers
+WebPush.payload_send(message: text, endpoint: to, p256dh: key, auth: secret, vapid: { private_key: mine }) #=> ECC P-256 key_establishment!, ECC P-256 signature!, AES 128 gcm encryption
+Webpush.payload_send(endpoint: to)
+Webpush.payload_send(**message) #=> ECC P-256 key_establishment!, ECC P-256 signature!, AES 128 gcm encryption
+key = WebPush.generate_key #=> ECC P-256 key_generation!
+key = WebPush::VapidKey.from_keys(one, two) #=> ECC P-256 key_loading!
+key.curve.check_key
+WebPush::VapidKey.new #=> ECC P-256 key_generation!
+WebPush.logger
+
+=== a signed PDF
+document = HexaPDF::Document.open("a.pdf")
+document.sign("b.pdf", **options) #=> signature
+other.sign(io, certificate: one, key: OpenSSL::PKey::RSA.new(2048)) #=> RSA 2048 key_generation!, RSA 2048 signature!
+other.sign(io, certificate: one, key: key) #=> signature
+other.sign(io, name: "x")
+HexaPDF::Document.new.pages.add
+
+=== a method in one line, and one without an end
+bits = 2048
+def name; 'x'; end
+half = bits /2
+KEY = OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+rest = bits /4
+def size = 1
+one = bits /2
+KEY = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+two = bits /4
+out = []
+def helper() 1 end
+out <<KEY
+OpenSSL::PKey::RSA.new(3072) #=> RSA 3072 key_generation!
+
+=== blocks in a method without spaces before the lines
+def total(bits)
+if bits
+puts 1
+end
+half = bits /2
+OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+return 1 if half
+while half do
+half = nil
+end
+rest = bits /4
+OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
+last = bits /4
+end
+
+=== names that a method gets without brackets
+def sign size, bits
+  half = size /2
+  OpenSSL::PKey::RSA.new(1024) #=> RSA 1024 key_generation!
+  rest = bits /4
+end
+
+=== text of a key in the place of a curve
+OpenSSL::PKey::EC.new("SECRETHEX9f8e7d6c5b4a39281706f5e4d3c2b1a0") #=> ECC key_loading!
+OpenSSL::PKey::EC.generate("SECRETHEX9f8e7d6c5b4a") #=> ECC key_generation!
+OpenSSL::PKey::EC.new("sect571r1") #=> ECC sect571r1 unknown!
+OpenSSL::PKey.generate_key("EC", { "ec_paramgen_curve" => "SECRETHEX9f8e7d6c5b4a" }) #=> ECC key_generation!
+
+=== signatures of other things
+http.use_ssl = true #=> TLS key_establishment
+contract.sign(*args)
+petition.sign(by: 1, **options)
+key.sign("SHA1", data, **options) #=> signature, SHA-1 signature!
+@blob.signed_id(expires_in: 1.hour) #=> HMAC mac
+request.cookie_jar.signed[:a] = 1 #=> HMAC mac

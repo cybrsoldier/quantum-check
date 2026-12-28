@@ -3,6 +3,8 @@
 package code
 
 import (
+	"go/ast"
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -73,6 +75,103 @@ func goLibraries(add func(path, names string, rule sourceRule)) {
 	add("github.com/zeebo/blake3", "New NewKeyed Sum256 Sum512", listed("BLAKE3", "hash"))
 	add("lukechampine.com/blake3", "New Sum256 Sum512", listed("BLAKE3", "hash"))
 	add("github.com/alexedwards/argon2id", "CreateHash ComparePasswordAndHash", listed("Argon2id", "key_derivation"))
+
+	// Images of containers are named by a hash. It is SHA-256 when nothing else
+	// is said, see goDigests.
+	for _, path := range goDigestPaths {
+		add(path, "FromBytes FromString FromReader", listed("SHA-256", "hash"))
+	}
+	add("github.com/opencontainers/image-spec/identity", "ChainID ChainIDs", listed("SHA-256", "hash"))
+	add("github.com/docker/go-connections/tlsconfig", "Client Server ClientDefault ServerDefault", connectsTLS)
+	add("github.com/docker/go-connections/sockets", "NewTCPSocket", connectsTLS)
+	for _, path := range []string{"github.com/coreos/go-systemd/activation", "github.com/coreos/go-systemd/v22/activation"} {
+		add(path, "TLSListeners TLSListenersWithNames", connectsTLS)
+	}
+	add("github.com/hashicorp/memberlist", "NewKeyring", listed("AES", "encryption").in("gcm"))
+
+	// Messages for browsers. Their keys are on P-256 alone.
+	const push = "github.com/SherClockHolmes/webpush-go"
+	add(push, "GenerateVAPIDKeys", cCurveKey.curved("p-256"))
+	add(push, "SendNotification SendNotificationWithContext", cCurveAgrees.curved("p-256"))
+
+	// Codes for a second login step. The calls without options take SHA-1.
+	for _, path := range goOneTimePaths {
+		add(path, "GenerateCode Validate", atRisk("SHA-1", "", "mac", jsLegacyHash))
+		add(path, "GenerateCodeCustom ValidateCustom", listed("HMAC", "mac"))
+		add(path, "Generate", listed("HMAC", "key_generation"))
+	}
+}
+
+var goOneTimePaths = []string{"github.com/pquerna/otp/totp", "github.com/pquerna/otp/hotp"}
+
+// goOneTime is the MAC of totp.ValidateCustom(code, secret, now,
+// totp.ValidateOpts{Algorithm: otp.AlgorithmSHA256}). It is SHA-1 when the
+// options leave it out.
+func goOneTime(call *ast.CallExpr) sourceRule {
+	open := listed("HMAC", "mac")
+	if len(call.Args) == 0 {
+		return open
+	}
+	options, written := call.Args[len(call.Args)-1].(*ast.CompositeLit)
+	if !written {
+		return open
+	}
+	for _, one := range options.Elts {
+		pair, named := one.(*ast.KeyValueExpr)
+		if !named {
+			return open
+		}
+		if key, plain := pair.Key.(*ast.Ident); !plain || key.Name != "Algorithm" {
+			continue
+		}
+		if value, plain := pair.Value.(*ast.SelectorExpr); plain {
+			return macWith(strings.TrimPrefix(value.Sel.Name, "Algorithm"))[0]
+		}
+		return open
+	}
+	return macWith("sha1")[0]
+}
+
+// goDigestPaths are the package that names images of containers, and the
+// older one.
+var goDigestPaths = []string{"github.com/opencontainers/go-digest", "github.com/docker/distribution/digest"}
+
+// goDigests are the hashes in them, as in digest.SHA512.FromBytes(b).
+var goDigests = map[string]sourceRule{
+	"Canonical": listed("SHA-256", "hash"), "SHA256": listed("SHA-256", "hash"), "SHA384": listed("SHA-384", "hash"),
+	"SHA512": listed("SHA-512", "hash"), "BLAKE3": listed("BLAKE3", "hash"),
+}
+
+// goDigest is what a call on one of these hashes shows.
+func goDigest(name *ast.SelectorExpr, method string, imports map[string]string) (sourceRule, bool) {
+	pkg, plain := name.X.(*ast.Ident)
+	if !plain || !slices.Contains(goDigestPaths, imports[pkg.Name]) {
+		return sourceRule{}, false
+	}
+	switch method {
+	case "Digester", "New", "Hash", "FromBytes", "FromString", "FromReader":
+		rule, known := goDigests[name.Sel.Name]
+		return rule, known
+	}
+	return sourceRule{}, false
+}
+
+// goMayBePlain are calls that use TLS only when they get settings for it.
+var goMayBePlain = map[string]bool{
+	"github.com/docker/go-connections/sockets.NewTCPSocket":             true,
+	"github.com/coreos/go-systemd/activation.TLSListeners":              true,
+	"github.com/coreos/go-systemd/activation.TLSListenersWithNames":     true,
+	"github.com/coreos/go-systemd/v22/activation.TLSListeners":          true,
+	"github.com/coreos/go-systemd/v22/activation.TLSListenersWithNames": true,
+}
+
+// goLastIsNil says if the last argument of a call is nil.
+func goLastIsNil(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	last, plain := call.Args[len(call.Args)-1].(*ast.Ident)
+	return plain && last.Name == "nil"
 }
 
 // goPackageName is the name of a package whose folder has another one: a later
@@ -95,6 +194,10 @@ func goPackageName(path string) string {
 		return "miscreant"
 	case "github.com/quic-go/quic-go":
 		return "quic"
+	case "github.com/opencontainers/go-digest":
+		return "digest"
+	case "github.com/SherClockHolmes/webpush-go":
+		return "webpush"
 	}
 	name := path[strings.LastIndexByte(path, '/')+1:]
 	if folder := strings.TrimSuffix(path, "/"+name); goMajor.MatchString(name) {

@@ -37,6 +37,17 @@ func TestSensitiveName(t *testing.T) {
 }
 
 // These got a better name after 0.10.0, and an old baseline still knows them.
+// Names of servers can end with .ru too.
+func TestKeysOfRussianServers(t *testing.T) {
+	for name, want := range map[string]bool{
+		"deploy/id_rsa.example.ru": true, "certs/client-secret.example.ru": true, "secrets/config.ru": false, "secrets/admin.config.ru": false, "secrets/token.rb": false, "app/shop.ru": false,
+	} {
+		if SensitiveName(name) != want {
+			t.Errorf("%s: %t", name, !want)
+		}
+	}
+}
+
 func TestMatchKeyAfterBetterNames(t *testing.T) {
 	for _, pair := range [][2]Observation{
 		{{Source: "go_source", Algorithm: "DES"}, {Source: "go_source", Algorithm: "3DES"}},

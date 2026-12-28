@@ -2,7 +2,11 @@
 
 package code
 
-import "strings"
+import (
+	"bytes"
+	"regexp"
+	"strings"
+)
 
 // addScriptHashes adds packages for hashes, and calls that use one hash or one
 // MAC. The names are those of their own sources, 24 December 2026.
@@ -154,6 +158,76 @@ func addScriptCurves(add func(place, names string, rule sourceRule)) {
 	}
 }
 
+// oneTimeCode is the MAC of a code for a second login step, from an option as
+// in new TOTP({ algorithm: 'SHA256' }).
+func (s *boundSource) oneTimeCode(call sourceCall) []sourceRule {
+	c := s.lookahead(call.arguments)
+	defer func() { s.read += uint(argumentBytes - c.left) }()
+	if c.peek().kind == ')' {
+		return macWith("sha1")
+	}
+	if !c.accept('{') {
+		return []sourceRule{listed("HMAC", "mac")}
+	}
+	for depth, first := 1, true; depth > 0; {
+		token := c.next()
+		starts := first && depth == 1
+		first = token.kind == ',' && depth == 1
+		switch token.kind {
+		case 0:
+			return []sourceRule{listed("HMAC", "mac")}
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case '.':
+			if starts {
+				return []sourceRule{listed("HMAC", "mac")} // { ...options }
+			}
+		case wordToken, stringToken:
+			name, plain := c.literal(token)
+			if token.kind == wordToken {
+				name, plain = c.word(token), true
+			}
+			if !starts || !plain || name != "algorithm" {
+				continue
+			}
+			if c.accept(':') {
+				if name, plain = c.literal(c.next()); plain && (c.peek().kind == ',' || c.peek().kind == '}') {
+					return macWith(name)
+				}
+			}
+			return []sourceRule{listed("HMAC", "mac")}
+		}
+	}
+	return macWith("sha1")
+}
+
+// ownOptions are the ways to give an object of otplib its settings.
+var ownOptions = regexp.MustCompile(`\.\s*(?:options\s*=|(?:clone|create)\s*\()`)
+
+// callSays says if a name is in the arguments of a call, as the name of an
+// option is in { vapidDetails }.
+func (s *boundSource) callSays(call sourceCall, name string) bool {
+	c := s.lookahead(call.arguments)
+	defer func() { s.read += uint(argumentBytes - c.left) }()
+	for depth := 1; depth > 0; {
+		switch token := c.next(); token.kind {
+		case 0:
+			return false
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case wordToken:
+			if c.word(token) == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // oprfSuites are the names in Oprf.Suite and their values.
 var oprfSuites = map[string]string{
 	"P256_SHA256": "p-256", "P384_SHA384": "p-384", "P521_SHA512": "p-521", "RISTRETTO255_SHA512": curveRistretto, "DECAF448_SHAKE256": curveDecaf,
@@ -170,6 +244,18 @@ func (s *boundSource) newerArguments(path string, call sourceCall) []sourceRule 
 		return one
 	}
 	first, second := at(0), at(1)
+	switch library, name, _ := strings.Cut(path, "."); library {
+	case "module:otplib", "module:@otplib/preset-default":
+		if strings.Contains(name, ".") { // authenticator.options = { algorithm: 'sha256' } can be anywhere in the file.
+			if bytes.Contains(s.text, []byte("algorithm")) && ownOptions.Match(s.text) {
+				return []sourceRule{listed("HMAC", "mac")}
+			}
+			return macWith("sha1")
+		}
+		return s.oneTimeCode(call)
+	case "module:otpauth", "module:speakeasy":
+		return s.oneTimeCode(call)
+	}
 	switch path {
 	case "module:object-hash":
 		return s.objectHash(call, arguments)

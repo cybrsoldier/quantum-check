@@ -36,6 +36,32 @@ func TestPHPLibraries(t *testing.T) {
 	})
 }
 
+// A page of Laravel does not say that it is one, only its name does.
+func TestPagesOfLaravel(t *testing.T) {
+	const page = "<a href=\"{{ URL::signedRoute('leave') }}\">{{ Crypt::encrypt($a) }}</a>\n{{ encrypt($b) }}\n"
+	for name, want := range map[string]int{"show.blade.php": 3, "show.php": 0} {
+		if found := scanFiles(t, map[string]string{name: page}, Defaults()).Observations; len(found) != want {
+			t.Errorf("%s: %+v", name, found)
+		}
+	}
+}
+
+func TestLaravel(t *testing.T) {
+	checkBound(t, "input.php", []boundCase{
+		{"passwords and encryption", "<?php\nnamespace App;\nuse Illuminate\\Support\\Facades\\Hash;\nuse Illuminate\\Support\\Facades\\{Crypt, URL};\nif (Hash::check($a, $b)) { $c = Hash::make($a); }\n$d = Crypt::encryptString($a);\n$e = decrypt($d);\n$f = bcrypt('secret');\n$g = URL::signedRoute('leave', ['user' => 1]);\n",
+			[]string{"5 bcrypt key_derivation unknown", "5 bcrypt key_derivation unknown", "6 AES 256 encryption unknown", "7 AES 256 encryption unknown", "8 bcrypt key_derivation unknown", "9 HMAC-SHA-256 mac unknown"}},
+		{"named methods", "<?php\nuse Illuminate\\Encryption\\Encrypter;\nuse Illuminate\\Support\\Facades\\Hash;\n$a = new Encrypter($key, 'AES-256-GCM');\n$b = new Encrypter($key);\n$c = new Encrypter($key, $cipher);\n$d = Hash::driver('argon')->make($p); $e = Hash::driver('argon2id'); $f = Hash::driver($name);\n$g = new \\Illuminate\\Hashing\\Argon2IdHasher();\n",
+			[]string{"4 AES 256 encryption unknown", "5 AES 128 encryption unknown", "7 Argon2i key_derivation unknown", "7 Argon2id key_derivation unknown", "8 Argon2id key_derivation unknown", "6 encryption unknown", "7 key_derivation unknown"}},
+		{"short names", "<?php\nnamespace App;\nuse Hash;\n$a = Hash::make($p); $b = \\Crypt::decryptString($c); $d = Hash::extract($p);\n",
+			[]string{"4 bcrypt key_derivation unknown", "4 AES 256 encryption unknown"}},
+		{"what is not of Laravel", "<?php\nnamespace App;\nuse App\\Tools\\Hash;\n$a = Hash::make($p); $b = Crypt::encryptString($p); $c = encrypt($p); $d = $box->encryptString($p);\nclass Box { function bcrypt($a) {} }\n", nil},
+		{"classes of others", "<?php\nuse Cake\\Utility\\Hash;\nuse Joomla\\Crypt\\Crypt;\nHash::check($config, 'Acl.enabled'); Crypt::encryptString($x);\n", nil},
+		{"a class without a sign of Laravel", "<?php\nApp::uses('Hash', 'Utility');\nHash::check($data, 'Post.id'); Crypt::encrypt($data);\n", nil},
+		{"short names with one", "<?php\nuse Crypt;\n$a = Crypt::encrypt($p); $b = URL::temporarySignedRoute('leave', $end);\n",
+			[]string{"3 AES 256 encryption unknown", "3 HMAC-SHA-256 mac unknown"}},
+	})
+}
+
 func TestWhatIsNoCallInPHP(t *testing.T) {
 	checkBound(t, "input.php", []boundCase{
 		{"a page", "<p>md5($x) it's</p>\n<?= md5($x) ?>\n<p>\"md5($x)</p>\n<?php if ($a): ?> md5(1) <?php endif; // md5(1) ?> md5(1)\n<?php sha1($x);", []string{"2 MD5 unknown unknown", "5 SHA-1 unknown unknown"}},
