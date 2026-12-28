@@ -371,7 +371,7 @@ func shareOf(run *engine.Run, credit bool) shared {
 	case loginMode:
 		unit = "pages"
 	case computerMode:
-		unit = "programs and files"
+		unit = computerUnit
 	case watchMode:
 		if unit = "servers"; run.Watch != nil && run.Watch.Program == "" {
 			unit = "visitors"

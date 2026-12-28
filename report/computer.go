@@ -15,6 +15,10 @@ import (
 
 const computerMode = "computer"
 
+// computerUnit is what the coverage of this check counts. Its headline is about
+// the programs alone, so the two numbers differ.
+const computerUnit = "programs and files with settings or keys"
+
 // computerParts are the parts of the report for a computer.
 var computerParts = map[string]struct{ name, text string }{
 	"weak":    {"Weak today", "These can already be attacked with the computers of today. Change the ones in use soon."},
