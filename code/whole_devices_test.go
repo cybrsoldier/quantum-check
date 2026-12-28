@@ -102,7 +102,7 @@ func TestManyNamesAreQuick(t *testing.T) {
 	for name, text := range map[string]string{"a namespace": names.String(), "a short name": short.String(), "a method": methods} {
 		start := time.Now()
 		found(t, "input.cpp", text)
-		if took := time.Since(start); took > 20*time.Second { // It takes far less than one, also on a slow computer.
+		if took := time.Since(start); took > timeFactor*20*time.Second { // It takes far less than one, also on a slow computer.
 			t.Errorf("%s: %s", name, took)
 		}
 	}

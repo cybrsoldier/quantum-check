@@ -301,7 +301,7 @@ func TestLongFunctionsInC(t *testing.T) {
 	} {
 		started := time.Now()
 		_, _, gap := boundedSource(context.Background(), "c")([]byte(tc.head+strings.Repeat(tc.line, 10000)), 50)
-		if took := time.Since(started); took > 30*time.Second {
+		if took := time.Since(started); took > timeFactor*20*time.Second {
 			t.Errorf("%q took %s", tc.line, took)
 		}
 		if gap != "" {
