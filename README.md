@@ -118,7 +118,7 @@ Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/c
 This is the result for [Pebble Books](examples/pebble-books), a small made up bookshop. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.15.0 · code
+Quantum Check 0.16.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 Found: 3 used in code · 3 in files and settings · 1 for the inventory
 
@@ -176,7 +176,7 @@ There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.15.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.16.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -309,7 +309,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.15.0
+      - uses: cybrsoldier/quantum-check@v0.16.0
 ```
 
 The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that. It can also show only what a pull request adds, or write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)
@@ -498,7 +498,7 @@ These people made Quantum Check better for everyone:
 | Who | What they added |
 | --- | --- |
 | [@omerdeb](https://github.com/omerdeb) | Support for keys made with fastecdsa in Python ([#69](https://github.com/cybrsoldier/quantum-check/pull/69)), and for MD5 made with blueimp-md5 in JavaScript ([#70](https://github.com/cybrsoldier/quantum-check/pull/70)). No more false alarms for a class of your own named `SSLContext` in Java and Kotlin ([#77](https://github.com/cybrsoldier/quantum-check/pull/77)) |
-| [@Nitjsefnie](https://github.com/Nitjsefnie) | The TLS settings of HAProxy in `haproxy.cfg` ([#82](https://github.com/cybrsoldier/quantum-check/pull/82)) |
+| [@Nitjsefnie](https://github.com/Nitjsefnie) | The TLS settings of HAProxy in `haproxy.cfg` ([#82](https://github.com/cybrsoldier/quantum-check/pull/82)), and of PostgreSQL in `postgresql.conf` ([#84](https://github.com/cybrsoldier/quantum-check/pull/84)) |
 
 Would you like to be here too? [Pick a first task](https://github.com/cybrsoldier/quantum-check/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Reports, samples and guides count as much as code.
 
