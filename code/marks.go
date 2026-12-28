@@ -147,7 +147,7 @@ func sourceLanguage(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".js", ".mjs", ".cjs", ".jsx":
 		return "javascript"
-	case ".ts", ".tsx", ".mts", ".cts":
+	case ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
 		return "typescript"
 	case ".py":
 		return "python"

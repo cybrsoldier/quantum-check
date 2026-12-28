@@ -597,7 +597,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = s.scanScript
 		case ".jsx":
 			scan = boundedSource(s.ctx, "javascript")
-		case ".ts", ".tsx", ".mts", ".cts":
+		case ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
 			scan = boundedSource(s.ctx, "typescript")
 		case ".py":
 			scan = boundedSource(s.ctx, "python")
@@ -621,7 +621,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 				return
 			}
 			scan = s.contextParser(scanKubernetesContext(isHelmValues(name)))
-		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock", ".svelte", ".vue":
+		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock":
 			s.run.Skip(s.locator(name), "source or archive type is outside the selected parser scope")
 		default:
 			s.run.Coverage.Excluded++
@@ -948,7 +948,7 @@ func (s *scanner) readFile(name string, limit int64, settings, siteDirectory boo
 	if protected {
 		return content, protectedSettingsGap
 	}
-	return content, ""
+	return pageCode(name, content), ""
 }
 
 // readWhole reads a file of a known size in one step. io.ReadAll begins with
