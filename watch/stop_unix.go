@@ -18,9 +18,14 @@ import (
 // is told to end does not always tell the others.
 type stopper struct {
 	process *os.Process
+	group   bool // It has a group of its own, so no list of programs is needed.
 	lock    sync.Mutex
 	family  []relative
 }
+
+// apart gives a program a group of its own, before it starts. Only one that
+// needs no terminal can have that.
+func apart(command *exec.Cmd) { command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
 func running() []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -33,6 +38,9 @@ func running() []byte {
 
 // look notes what runs now, and keeps what it knew before.
 func (s *stopper) look() {
+	if s.group {
+		return
+	}
 	now := familyOf(s.process.Pid, running())
 	s.lock.Lock()
 	defer s.lock.Unlock()
@@ -48,6 +56,10 @@ func (s *stopper) ask() { s.signal(syscall.SIGINT) }
 func (s *stopper) kill() { s.signal(syscall.SIGKILL) }
 
 func (s *stopper) signal(what syscall.Signal) {
+	if s.group {
+		_ = syscall.Kill(-s.process.Pid, what)
+		return
+	}
 	_ = s.process.Signal(what)
 	for _, one := range s.left() {
 		if one.number != s.process.Pid {
@@ -59,6 +71,12 @@ func (s *stopper) signal(what syscall.Signal) {
 // left are those of the family that still run. One that started another
 // program since then can be gone while the other one runs.
 func (s *stopper) left() []relative {
+	if s.group {
+		if syscall.Kill(-s.process.Pid, 0) == nil {
+			return []relative{{number: s.process.Pid}}
+		}
+		return nil
+	}
 	s.lock.Lock()
 	family := slices.Clone(s.family)
 	s.lock.Unlock()

@@ -46,6 +46,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 	writeSSH(&output, run)
 	writeLogin(&output, run)
 	writeWatch(&output, run)
+	writeComputer(&output, run)
 	server, chains := "", map[string]bool{}
 	for _, entry := range run.TLS {
 		if entry.Server != server {
@@ -134,7 +135,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 				writeGaps(&output, run)
 			}
 		}
-	} else if run.Watch == nil { // The connections of a program are listed with their gaps.
+	} else if run.Watch == nil && run.Computer == nil { // These have their gaps in their own lists.
 		writePlainMail(&output, run)
 		writeGaps(&output, run)
 	}

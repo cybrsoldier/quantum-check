@@ -68,6 +68,29 @@ These belong to `quantum-check merge`:
 | `--csv` | Off | Save one row for each method, library and certificate of each list as a new file for a spreadsheet. |
 | `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML report. |
 
+These belong to `quantum-check computer`. It also takes `--format`, `--cbom`, `--html`, `--picture`, `--audit-pack`, `--no-credit`, `--dates`, `--dates-on`, `--fail-on-dates`, `--fail-on-risk` and `--allow-unknown`:
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--no-start` | Off | Start no program. The report then has only the keys for SSH and the settings. |
+| `--show-paths` | Off | Show the names of the files with public keys and of the known servers, also in an audit pack. |
+| `--program-timeout` | 20 seconds | Time for one program to connect, or to give its settings. Zero selects the default. |
+
+With `--format json`, the result is in `computer`:
+
+| Field | What it says |
+| --- | --- |
+| `system` | `macOS`, `Linux`, `Windows` or the name of another system. |
+| `no_program_started` | It is there with `--no-start`. |
+| `programs` | One entry for each program, with its name in `program`, its `path`, and `protocol`, which is `tls` or `ssh`. |
+| `comes_from`, `homebrew_formula` | `system` or `homebrew`, and its name in Homebrew. They are not there when this check cannot say. |
+| `not_first_in_path` | Another one with the same name is found first. |
+| `guide` | The guide for programs in this language, for `quantum-check fix`. |
+| `offers_post_quantum`, `offered` | Whether the program offers the new key exchange, and all that it offers, in its own order. They are not there when it gave no answer. |
+| `key_establishment_result`, `reason` | `ready`, `at_risk` or `unknown`, and why. |
+| `ssh_keys` | One entry for each kind of key in one `place`, with `count`. `names` is there with `--show-paths`. |
+| `settings_read` | The files with settings that were read. |
+
 These belong to `quantum-check watch`. It also takes `--format`, `--cbom`, `--html`, `--picture`, `--audit-pack`, `--no-credit`, `--dates`, `--dates-on`, `--fail-on-dates`, `--fail-on-risk` and `--allow-unknown`:
 
 | Setting | Default | What it controls |

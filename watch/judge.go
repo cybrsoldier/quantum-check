@@ -263,17 +263,7 @@ func (r *record) result(run *engine.Run, into *engine.WatchObservation) {
 			}
 			continue
 		}
-		purpose, version := "key_establishment", ""
-		if one.algorithm == engine.NoEncryption || one.algorithm == "legacy TLS" || one.algorithm == "TLS" {
-			purpose, version = "protocol_configuration", strings.TrimPrefix(c.Version, "TLS ")
-		}
-		item := engine.Observation{Source: "watched_connection", Kind: "OBSERVED", Confidence: "CONFIRMED", Purpose: purpose,
-			Algorithm: one.algorithm, Parameter: one.parameter, Bits: one.bits, ProtocolVersion: version,
-			Locator: place, Result: c.Result, Reason: c.Reason}
-		if item.ReplaceWith = engine.Replacement(item); one.algorithm == engine.NoEncryption {
-			item.ReplaceWith = "HTTPS with TLS 1.3"
-		}
-		run.Add(item)
+		run.Add(one.finding(place))
 	}
 	run.Coverage.Visited, run.Coverage.Selected = r.total, len(places)
 	for _, whole := range complete {
@@ -281,6 +271,22 @@ func (r *record) result(run *engine.Run, into *engine.WatchObservation) {
 			run.Coverage.Checked++
 		}
 	}
+}
+
+// finding is a connection in the words of the other checks.
+func (s *seen) finding(place string) engine.Observation {
+	c := s.connection
+	purpose, version := "key_establishment", ""
+	if s.algorithm == engine.NoEncryption || s.algorithm == "legacy TLS" || s.algorithm == "TLS" {
+		purpose, version = "protocol_configuration", strings.TrimPrefix(c.Version, "TLS ")
+	}
+	item := engine.Observation{Source: "watched_connection", Kind: "OBSERVED", Confidence: "CONFIRMED", Purpose: purpose,
+		Algorithm: s.algorithm, Parameter: s.parameter, Bits: s.bits, ProtocolVersion: version,
+		Locator: place, Result: c.Result, Reason: c.Reason}
+	if item.ReplaceWith = engine.Replacement(item); s.algorithm == engine.NoEncryption {
+		item.ReplaceWith = "HTTPS with TLS 1.3"
+	}
+	return item
 }
 
 // plainName leaves out what could change the text around a name in a terminal.

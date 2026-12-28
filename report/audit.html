@@ -31,7 +31,7 @@ tr{break-inside:avoid}td .soft{display:block;font-size:14px}
 {{if .Partial}}<p class="partial">{{.Partial}}</p>{{end}}
 {{if .Figures}}<ul class="figures">{{range .Figures}}
 <li class="{{.Kind}}"><span>{{.Name}}</span><b>{{.Count}}</b><div class="bar" style="width:{{.Width}}%"></div></li>{{end}}
-</ul>{{end}}
+</ul>{{end}}{{if .Computer}}{{template "programs" .}}{{end}}
 </div></header>
 <main>
 <nav aria-label="Parts of this report"><ol>
@@ -110,7 +110,7 @@ tr{break-inside:avoid}td .soft{display:block;font-size:14px}
 {{if .Apart}}<h3 class="list">Seen and not counted</h3>
 <ul>{{range .Apart}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <h3 class="list">How far this check can see</h3>
-<p class="soft">It reads what is written in files, or {{if .Watched}}the first messages of connections. It does not see what a program does in another way, and it does not look into the program.{{else}}what a server answers in {{if .Pages}}a few requests{{else}}one connection{{end}}. It does not run your programs, and it does not see hardware, services that you call, or keys that arrive while a program runs. It can miss things in the files that it does read.{{end}} It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
+<p class="soft">{{if .Computer}}It starts the programs that it knows with one fixed command, reads their first message, and reads the settings and the public keys that are named here. It does not see other programs, what a program does with settings of its own, or keys in other places.{{else}}It reads what is written in files, or {{if .Watched}}the first messages of connections. It does not see what a program does in another way, and it does not look into the program.{{else}}what a server answers in {{if .Pages}}a few requests{{else}}one connection{{end}}. It does not run your programs, and it does not see hardware, services that you call, or keys that arrive while a program runs. It can miss things in the files that it does read.{{end}}{{end}} It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
 <ul class="soft">{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
 
 <h2 id="repeat">How to repeat and verify this</h2>

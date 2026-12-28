@@ -1,0 +1,11 @@
+{{define "programs"}}{{if .Urgent}}<p class="partial weak">{{.Urgent}}</p>
+{{end}}{{if .Programs}}<div class="strip" role="img" aria-label="{{.Strip}}">{{range .Programs}}{{$kind := .Kind}}{{range .Programs}}<i class="{{$kind}}"></i>{{end}}{{end}}</div>
+<div class="states">{{range .Programs}}<section><h2><i class="{{.Kind}}"></i>{{.Name}}</h2>
+<ul>{{range .Programs}}<li>{{.Name}}{{if .Note}}<span>{{.Note}}</span>{{end}}</li>{{end}}</ul></section>
+{{end}}</div>{{end}}{{end}}
+{{define "computer"}}{{if .Looked}}<h2>Also looked at</h2>
+{{if .KeysNote}}<p class="soft">{{.KeysNote}}</p>
+{{end}}<dl>{{range .Looked}}<div><dt>{{.Name}}</dt><dd>{{.Text}}{{if .Places}}<br><span class="places">{{range .Places}}<span>{{.}}</span> {{end}}</span>{{end}}</dd></div>{{end}}</dl>
+{{end}}{{if .Programs}}<h2>Each program</h2>
+<dl>{{range .Programs}}{{range .Programs}}<div><dt>{{.Name}}</dt><dd><span class="places"><span>{{.Path}}</span></span><br>{{.Reason}}.{{if .Offers}} It offers: {{.Offers}}.{{end}}</dd></div>{{end}}{{end}}</dl>
+{{end}}{{end}}

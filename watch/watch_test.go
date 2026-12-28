@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +47,32 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	case "wait":
 		time.Sleep(time.Minute)
+	case "offer": // For Ask: the port, and what to do.
+		address, how := "127.0.0.1:"+os.Args[1], os.Args[2]
+		if how == "first silent" {
+			if empty, err := net.Dial("tcp", address); err == nil {
+				empty.Close()
+			}
+		}
+		config := &tls.Config{InsecureSkipVerify: true}
+		if how == "old" {
+			config.CurvePreferences = classical
+		}
+		if conn, err := tls.Dial("tcp", address, config); err == nil && how != "stays" {
+			conn.Close()
+		}
+		if how == "leaves another" {
+			self, _ := os.Executable()
+			other := exec.Command(self)
+			other.Env = append(os.Environ(), "QUANTUM_CHECK_TEST_PROGRAM=wait")
+			if other.Start() == nil {
+				_ = os.WriteFile(os.Args[3], []byte(strconv.Itoa(other.Process.Pid)), 0o600)
+			}
+		}
+		if how == "stays" {
+			time.Sleep(time.Minute)
+		}
+		os.Exit(7)
 	}
 }
 

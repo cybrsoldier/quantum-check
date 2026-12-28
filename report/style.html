@@ -17,7 +17,19 @@ p{margin:0 0 10px;max-width:68ch}
 .figures li{display:grid;grid-template-columns:minmax(0,15em) 3.2em minmax(0,1fr);gap:4px 14px;align-items:center;padding:7px 0}
 .figures b{font-size:25px;line-height:1;text-align:right;font-variant-numeric:tabular-nums}
 .bar{height:14px;background:currentColor;border-radius:2px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.partial.weak{border-color:currentColor}
 .weak{color:var(--weak)}.quantum{color:var(--quantum)}.new{color:var(--new)}.unknown{color:var(--unknown)}
+.strip{display:flex;gap:4px;margin:26px 0 0}
+.strip i{flex:1;height:18px}
+.strip i,.states i{background:currentColor;border:2px solid currentColor;border-radius:3px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.strip .silent,.states .silent{background:none}.later,.silent{color:var(--soft)}
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 28px}
+.states h2{display:flex;align-items:center;gap:8px;font-size:17px;margin:20px 0 7px}
+.states h2 i{flex:none;width:13px;height:13px}
+.states ul{list-style:none;margin:0;padding:0}
+.states li{border-top:1px solid var(--line);margin:0;padding:7px 0;break-inside:avoid}
+.states li span{display:block;font-size:14px;line-height:1.4;color:var(--soft)}
+.line{display:block;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--band);border:1px solid var(--line);border-radius:6px;padding:7px 12px;margin:6px 0;overflow-wrap:anywhere}
 .group{border-top:1px solid var(--line);padding:14px 0;break-inside:avoid-page}
 .group p{margin:4px 0 0}
 .group h3 span{font-weight:400;color:var(--soft)}

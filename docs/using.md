@@ -30,6 +30,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check an SSH server](#check-an-ssh-server)
 - [Check the mail servers of a domain](#check-the-mail-servers-of-a-domain)
 - [Check a login system](#check-a-login-system)
+- [Check this computer](#check-this-computer)
 - [See what your own programs use](#see-what-your-own-programs-use)
 - [Read the certificate chain](#read-the-certificate-chain)
 - [Check for P-256](#check-for-p-256)
@@ -646,6 +647,62 @@ The check reads the two pages that every app reads as well: the settings of the 
 The pages do not show which signature each app gets or still accepts, how access tokens are signed, whether a key is in use, or whether an app has keys of its own at another address. SAML is not checked.
 
 `--fail-on-risk` ends with 1 for nearly every login system today. A key for encryption, a shared secret (HS256) and a method without a key are listed and do not count.
+
+## Check this computer
+
+A server can be ready, and your own `curl` or Python still asks for the old key exchange. This looks at your side, with one command and no settings. It is part of version 0.16.0 and later.
+
+```sh
+quantum-check computer
+```
+
+This is a made-up example:
+
+```text
+2 of 5 checked programs are ready for the new key exchange.
+
+programs · ready
+  openssl · /opt/homebrew/bin/openssl
+  Python · /opt/homebrew/bin/python3
+
+programs · at risk from quantum
+  curl · /usr/bin/curl
+    It does not offer the new key exchange
+    It offers: X25519, P-256, P-384, P-521
+  Python · /usr/bin/python3 · not the first in PATH
+    It does not offer the new key exchange
+    It offers: X25519, P-256, P-384
+  ssh · /usr/bin/ssh
+    It knows the new key exchange and asks for an older one first, so it gets the older one from most servers
+    It offers: ecdh-sha2-nistp256, mlkem768x25519-sha256, and 10 more
+
+keys for SSH
+  own keys: 1 with Ed25519
+  known servers: 5 with Ed25519 · 2 with ECC P-256
+```
+
+At the end, it says what to do first, such as which program to update.
+
+`--html report.html` saves the same as a page to share, and `--picture` as a small picture. Both have one box for each program, in up to four groups: to change now, can wait, without an answer, and ready. A program can wait when another one with the same name comes before it in `PATH`. A report names programs of the computer and files with settings, so share it with people you trust and not in public.
+
+**What it looks at:**
+
+| Part | How |
+| --- | --- |
+| `curl`, `git`, `openssl`, Python, Node.js, PHP, Ruby, Java and .NET | It starts each one that is in a folder of `PATH` with a small fixed command, lets it connect to an address on this computer, and reads what it offers. For Java, it also looks in `JAVA_HOME`, and it starts `keytool`, which comes with Java. A version number alone can mislead: the `curl` of a Mac can be new and still not offer the new key exchange |
+| `ssh` | It asks `ssh -G` for its settings. This connects to nobody. `ssh` then runs the commands in lines with `Match exec` of your settings, as it does each time you use it |
+| Keys for SSH | It reads the files that end with `.pub`, `authorized_keys` and `known_hosts` in the folder `.ssh` of your home folder, and counts the kinds of keys |
+| Settings | It reads the lines about TLS in `openssl.cnf`, the settings of an SSH server on this computer, and the files that they include. A list of groups without the new key exchange is a finding, because it holds back every program that follows it. A file that only an administrator can read is a note |
+
+**What it does not do.** It never opens a private key. It asks nobody on the internet: each program connects only to Quantum Check, in an empty folder that is removed again. It changes none of your files or settings. The report does not have the names of your keys and of the servers that you know, unless you add `--show-paths`.
+
+**What it cannot say.** A program of your own can have TLS settings of its own. For those, use `quantum-check watch`, which comes next. It also has an address for browsers and phones, which are not in this list. Another program that is not in `PATH` is not found.
+
+If you do not want any program to be started, add `--no-start`. Then you get only the keys and the settings.
+
+A program that gives no answer is `unknown`, and the exit code is then 2. `--allow-unknown` gives 0 instead. A computer without any of these programs gets a short report and the exit code 0, unless its settings or keys leave a question open. `--fail-on-risk` gives 1 also for a usual key for SSH, even when every program is ready. AI coding tools cannot use this check through the [MCP server](mcp.md).
+
+**Your keys for SSH** are in the list as `at risk from quantum`, and they can wait. They prove who you are at the moment when you sign in, so a connection that is recorded today does not help an attacker later. From version 10.6 on, OpenSSH has a post quantum key for them, `ssh-mldsa44-ed25519`. It works only where the other side is that new too. A DSA key, or an RSA key below 2048 bits, is `weak today` and cannot wait.
 
 ## See what your own programs use
 

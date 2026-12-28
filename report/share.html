@@ -16,16 +16,16 @@
 {{if .Partial}}<p class="partial">{{.Partial}}</p>{{end}}
 {{if .Figures}}<ul class="figures">{{range .Figures}}
 <li class="{{.Kind}}"><span>{{.Name}}</span><b>{{.Count}}</b><div class="bar" style="width:{{.Width}}%"></div></li>{{end}}
-</ul>{{end}}
+</ul>{{end}}{{if .Computer}}{{template "programs" .}}{{end}}
 </div></header>
 <main>
 {{if .Connections}}<h2>{{if .Watched}}The connections{{else}}What {{if .Mail}}the servers{{else}}the server{{end}} did{{end}}</h2>
 <dl>{{range .Connections}}<div><dt>{{.Name}}</dt><dd>Key exchange: {{.Exchange}}. {{.Result}}.{{if .Certificate}}<br>Certificate: {{.Certificate}}{{if .Ends}}; {{.Ends}}{{end}}.{{end}}</dd></div>{{end}}
 {{if .Newer}}<div><dt>Newer browsers</dt><dd>{{.Newer}}{{with .NewerGuide}}<br>How to find the cause and change it: <a href="{{.Link}}">{{.Name}}</a>.{{end}}</dd></div>{{end}}</dl>{{end}}
 {{if or .Steps .Guides}}<h2>What to do next</h2>
-{{if .Steps}}<ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>{{end}}
+{{if .Steps}}<ol>{{range .Steps}}<li>{{.Text}}{{if .Code}}<code class="line">{{.Code}}</code>{{end}}{{if .More}} <span class="soft">{{.More}}</span>{{end}}</li>{{end}}</ol>{{end}}
 {{if .Guides}}<p class="soft">Guides for the people who make the changes: {{range $i, $one := .Guides}}{{if $i}}, {{end}}<a href="{{$one.Link}}">{{$one.Name}}</a>{{end}}.</p>{{end}}{{end}}
-{{range .Sections}}<h2 class="{{.Kind}}">{{.Name}}</h2>
+{{if .Computer}}{{template "computer" .}}{{end}}{{range .Sections}}<h2 class="{{.Kind}}">{{.Name}}</h2>
 <p class="soft">{{.Text}}</p>
 {{range .Groups}}<div class="group"><h3>{{.Method}}{{if .Use}} <span>· {{.Use}}</span>{{end}}</h3>
 <p class="soft">{{.Why}}.</p>{{if .Replace}}
@@ -42,7 +42,7 @@
 {{if .Gaps}}<p>These parts could not be checked:</p>
 <dl>{{range .Gaps}}<div><dt>{{.Count}} × {{.Reason}}</dt><dd class="places">{{range .Places}}<span>{{.}}</span> {{end}}</dd></div>{{end}}</dl>{{end}}
 <h2>How far this check can see</h2>
-<p class="soft">It reads what is written in files, or {{if .Watched}}the first messages of connections{{else}}what a server answers in {{if .Pages}}a few requests{{else}}one connection{{end}}{{end}}. It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
+<p class="soft">{{if .Computer}}It starts the programs that it knows with one fixed command, reads their first message, and reads the settings and the public keys that are named here. It does not see other programs, what a program does with settings of its own, or keys in other places.{{else}}It reads what is written in files, or {{if .Watched}}the first messages of connections{{else}}what a server answers in {{if .Pages}}a few requests{{else}}one connection{{end}}{{end}}.{{end}} It gives no grade, and it proves neither that a system is secure nor that it is ready.</p>
 <ul class="soft">{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
 {{if .Credit}}<footer>Made with <a href="https://github.com/cybrsoldier/quantum-check">Quantum Check</a>, a free and open source tool from the makers of <a href="https://cybrsoldier.com/quantum/">Cyber Soldier Quantum</a>.</footer>{{end}}
 </main>

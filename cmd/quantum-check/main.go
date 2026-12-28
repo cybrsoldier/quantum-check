@@ -21,6 +21,7 @@ import (
 
 	"github.com/cybrsoldier/quantum-check/cbom"
 	"github.com/cybrsoldier/quantum-check/code"
+	"github.com/cybrsoldier/quantum-check/computer"
 	"github.com/cybrsoldier/quantum-check/container"
 	"github.com/cybrsoldier/quantum-check/engine"
 	"github.com/cybrsoldier/quantum-check/fixes"
@@ -62,7 +63,7 @@ type activeRun struct {
 	worker         atomic.Pointer[code.JavaScriptWorker]
 	cleanupTimeout atomic.Int64
 	publisher      cbom.Publisher
-	watched        atomic.Pointer[func()] // Ends the program that quantum-check watch has started.
+	watched        atomic.Pointer[func()] // Ends the programs that quantum-check watch or computer has started.
 }
 
 func main() {
@@ -143,6 +144,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check ssh --authorized [flags] <server>")
 	fmt.Fprintln(w, "       quantum-check mail --authorized [flags] <domain>")
 	fmt.Fprintln(w, "       quantum-check login-system --authorized [flags] <address>")
+	fmt.Fprintln(w, "       quantum-check computer [flags]")
 	fmt.Fprintln(w, "       quantum-check watch [flags] [-- <program> ...]")
 	fmt.Fprintln(w, "       quantum-check p256 [flags] <folder, certificate file or site> ...")
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
@@ -232,6 +234,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return testRules(ctx, args[1:], stdout, stderr)
 	case "p256":
 		return checkP256(ctx, args[1:], stdout, stderr, executable, active, scanWebsite)
+	case computer.Mode:
+		return checkComputer(ctx, args[1:], stdout, stderr, active)
 	case watch.Mode:
 		return watchConnections(ctx, args[1:], stdout, stderr, active)
 	case "mcp":

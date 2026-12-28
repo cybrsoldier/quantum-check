@@ -86,13 +86,7 @@ func watchConnections(ctx context.Context, args []string, stdout, stderr io.Writ
 		return commandError(stderr, 3, err.Error())
 	}
 
-	// Without this, the program would go on alone when somebody ends this check
-	// or closes the terminal. nohup asks to go on after that.
-	ends := []os.Signal{syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) {
-		ends = append(ends, syscall.SIGHUP)
-	}
-	ctx, stop := signal.NotifyContext(ctx, ends...)
+	ctx, stop := untilEnded(ctx)
 	defer stop()
 	target := "visitors of an address on this computer"
 	if !alone {
@@ -123,10 +117,21 @@ func watchConnections(ctx context.Context, args []string, stdout, stderr io.Writ
 	fmt.Fprintln(stderr) // Between what the program printed and the report.
 	output.compareDates(snapshot)
 	snapshot.EndedAt = time.Now().UTC()
-	return finishWatch(snapshot, &output, stdout, stderr, active)
+	return finishSeen(snapshot, &output, stdout, stderr, active)
 }
 
-func finishWatch(snapshot *engine.Run, output *outputConfig, stdout, stderr io.Writer, active *activeRun) int {
+// untilEnded also ends when somebody ends this check or closes the terminal.
+// Without this, a program that it started would go on alone. nohup asks to go on
+// after that.
+func untilEnded(ctx context.Context) (context.Context, context.CancelFunc) {
+	ends := []os.Signal{syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		ends = append(ends, syscall.SIGHUP)
+	}
+	return signal.NotifyContext(ctx, ends...)
+}
+
+func finishSeen(snapshot *engine.Run, output *outputConfig, stdout, stderr io.Writer, active *activeRun) int {
 	status := 0
 	if output.cbomPath != "" {
 		data, err := cbom.Build(snapshot)

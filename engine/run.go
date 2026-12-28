@@ -411,6 +411,55 @@ const (
 	ChangeBoth    = "both"
 )
 
+// ComputerObservation is what quantum-check computer saw: what the programs on
+// this computer offer, the keys that this person uses with SSH, and the files
+// with settings that were read.
+type ComputerObservation struct {
+	System     string            `json:"system"` // macOS, Linux, Windows or the name that Go has for it
+	NotStarted bool              `json:"no_program_started,omitempty"`
+	Programs   []ComputerProgram `json:"programs"`
+	Keys       []ComputerKeys    `json:"ssh_keys"`
+	Settings   []string          `json:"settings_read"`
+}
+
+// ComputerProgram is one program and what it offered when it was asked.
+type ComputerProgram struct {
+	Name      string   `json:"program"`
+	Path      string   `json:"path"` // With ~ for the home folder.
+	From      string   `json:"comes_from,omitempty"`
+	Formula   string   `json:"homebrew_formula,omitempty"`
+	LaterPath bool     `json:"not_first_in_path,omitempty"` // Another one with this name is found before it.
+	Guide     string   `json:"guide,omitempty"`             // For programs in this language.
+	Protocol  string   `json:"protocol"`                    // tls or ssh
+	OffersNew *bool    `json:"offers_post_quantum,omitempty"`
+	Offered   []string `json:"offered,omitempty"` // In its own order.
+	Result    string   `json:"key_establishment_result"`
+	Reason    string   `json:"reason"`
+}
+
+// Where a program on this computer comes from.
+const (
+	FromSystem   = "system"
+	FromHomebrew = "homebrew"
+)
+
+// ComputerKeys are keys for SSH of the same kind in the same place.
+type ComputerKeys struct {
+	Place     string   `json:"place"`
+	Algorithm string   `json:"algorithm"`
+	Parameter string   `json:"parameter,omitempty"`
+	Bits      int      `json:"key_bits,omitempty"`
+	Count     int      `json:"count"`
+	Names     []string `json:"names,omitempty"` // Only when asked for.
+}
+
+// The places of these keys.
+const (
+	KeysOwn     = "own keys"
+	KeysAllowed = "keys that may sign in here"
+	KeysServers = "known servers"
+)
+
 // How far a login system is with ML-DSA.
 const (
 	LoginOffered    = "offered"     // It is in the list for login tokens, and there is a key for it.
@@ -419,27 +468,28 @@ const (
 )
 
 type Run struct {
-	SchemaVersion  string            `json:"schema_version"`
-	ID             string            `json:"id"`
-	Mode           string            `json:"mode"`
-	Target         string            `json:"target"`
-	Build          string            `json:"build"`
-	Rules          string            `json:"rules"`
-	SourceRevision string            `json:"source_revision,omitempty"`
-	ScopeDigest    string            `json:"scope_digest,omitempty"`
-	StartedAt      time.Time         `json:"started_at"`
-	EndedAt        time.Time         `json:"ended_at"`
-	Budgets        map[string]int64  `json:"budgets"`
-	Profiles       []string          `json:"profiles,omitempty"`
-	Coverage       Coverage          `json:"coverage"`
-	Observations   []Observation     `json:"observations"`
-	Gone           []Gone            `json:"gone,omitempty"` // Set only when a baseline was given.
-	TLS            []TLSObservation  `json:"tls,omitempty"`
-	Newer          *NewerBrowsers    `json:"newer_browsers,omitempty"`
-	SSH            *SSHObservation   `json:"ssh,omitempty"`
-	Login          *LoginObservation `json:"login_system,omitempty"`
-	Watch          *WatchObservation `json:"watch,omitempty"`
-	Limitations    []string          `json:"limitations"`
+	SchemaVersion  string               `json:"schema_version"`
+	ID             string               `json:"id"`
+	Mode           string               `json:"mode"`
+	Target         string               `json:"target"`
+	Build          string               `json:"build"`
+	Rules          string               `json:"rules"`
+	SourceRevision string               `json:"source_revision,omitempty"`
+	ScopeDigest    string               `json:"scope_digest,omitempty"`
+	StartedAt      time.Time            `json:"started_at"`
+	EndedAt        time.Time            `json:"ended_at"`
+	Budgets        map[string]int64     `json:"budgets"`
+	Profiles       []string             `json:"profiles,omitempty"`
+	Coverage       Coverage             `json:"coverage"`
+	Observations   []Observation        `json:"observations"`
+	Gone           []Gone               `json:"gone,omitempty"` // Set only when a baseline was given.
+	TLS            []TLSObservation     `json:"tls,omitempty"`
+	Newer          *NewerBrowsers       `json:"newer_browsers,omitempty"`
+	SSH            *SSHObservation      `json:"ssh,omitempty"`
+	Login          *LoginObservation    `json:"login_system,omitempty"`
+	Watch          *WatchObservation    `json:"watch,omitempty"`
+	Computer       *ComputerObservation `json:"computer,omitempty"`
+	Limitations    []string             `json:"limitations"`
 
 	// OfficialDates is there only when it was asked for, from --dates.
 	OfficialDates *OfficialDates `json:"official_dates,omitempty"`

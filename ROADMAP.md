@@ -10,6 +10,10 @@ Guides that walk through common tasks from start to end, such as checking your f
 
 ## Done
 
+### The programs on your computer
+
+`quantum-check computer` says which programs on your computer already offer the new key exchange, such as `curl`, `git`, Python and `ssh`, and what to update first. It also looks at your keys for SSH and at the settings of OpenSSL. See [Check this computer](docs/using.md#check-this-computer). It is part of version 0.16.0 and later.
+
 ### The connections of your own programs
 
 `quantum-check watch` starts a program of yours and says which key exchange each of its connections gets, and who has to change when it is an old one. Without a program, it gives you an address that says what a phone, a browser or an SSH program offers. See [See what your own programs use](docs/using.md#see-what-your-own-programs-use). It is part of version 0.16.0 and later.

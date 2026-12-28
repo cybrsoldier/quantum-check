@@ -31,11 +31,16 @@ var styleText string
 // the same.
 func Style() string { return styleText }
 
+// What only the report for a computer has.
+//
+//go:embed computer.html
+var computerText string
+
 //go:embed picture.svg
 var pictureText string
 
 var (
-	shareTemplate   = template.Must(template.Must(template.New("report").Parse(shareText)).Parse(styleText))
+	shareTemplate   = template.Must(template.Must(template.New("report").Parse(shareText)).Parse(styleText + computerText))
 	pictureTemplate = template.Must(template.New("picture").Parse(pictureText))
 )
 
@@ -49,14 +54,30 @@ type shared struct {
 	Sections                           []section
 	Dates                              []endDate
 	Official                           *officialPart
-	Steps                              []string
+	Steps                              []step
 	Guides                             []guideLink
 	Checked                            []string
 	Gaps                               []gap
 	Limits                             []string
 	NotCounted                         []string
 	Credit, Mail, Limited, Pages       bool
-	Watched                            bool
+	Watched, Computer                  bool
+	computerPage
+}
+
+// A step can have a line to copy, and more to know about it.
+type step struct{ Text, Code, More string }
+
+func (s step) words() string {
+	return strings.Join(slices.DeleteFunc([]string{s.Text, s.Code, s.More}, func(part string) bool { return part == "" }), " ")
+}
+
+func plainSteps(list []string) []step {
+	var out []step
+	for _, text := range list {
+		out = append(out, step{Text: text})
+	}
+	return out
 }
 
 type figure struct {
@@ -199,7 +220,7 @@ func shareOf(run *engine.Run, credit bool) shared {
 	website, server := len(run.Profiles) != 0 || run.Watch != nil, listsMethods(run.Mode) // Mail counts as a website: both show connections.
 	out := shared{
 		Title: "Cryptography in this code", Scope: "A folder of source code", Date: run.StartedAt.UTC().Format("2 January 2006, 15:04 UTC"),
-		Tool: "Quantum Check " + run.Build, Revision: run.SourceRevision, Limits: run.Limitations, Credit: credit, Mail: run.Mode == "mail", Pages: run.Mode == loginMode, Watched: run.Watch != nil,
+		Tool: "Quantum Check " + run.Build, Revision: run.SourceRevision, Limits: run.Limitations, Credit: credit, Mail: run.Mode == "mail", Pages: run.Mode == loginMode, Watched: run.Watch != nil, Computer: run.Computer != nil,
 	}
 	if run.Mode == "image" {
 		out.Title, out.Scope = "Cryptography in this container image", "The files of a container image"
@@ -293,18 +314,21 @@ func shareOf(run *engine.Run, credit bool) shared {
 		most = max(most, count)
 	}
 	parts := serverParts
-	if run.Mode == loginMode {
+	switch run.Mode {
+	case loginMode:
 		parts = loginParts
+	case computerMode:
+		parts = computerParts
 	}
 	for _, part := range sharedParts {
-		if words, known := parts[part.kind]; known && server {
+		if words, known := parts[part.kind]; known && (server || run.Mode == computerMode) {
 			part.name, part.text = words.name, words.text
 		}
 		width := counts[part.kind] * 100 / most
 		if counts[part.kind] != 0 {
 			width = max(width, 1)
 		}
-		if !website {
+		if !website && run.Computer == nil {
 			out.Figures = append(out.Figures, figure{Name: part.name, Text: part.text, Kind: part.kind, Count: counts[part.kind], Width: width})
 		}
 		if len(groups[part.kind]) != 0 {
@@ -321,13 +345,15 @@ func shareOf(run *engine.Run, credit bool) shared {
 	case "ssh":
 		out.Headline = sshHeadline(run)
 	case loginMode:
-		out.Headline, out.Steps = loginHeadline(run), loginSteps(run)
+		out.Headline, out.Steps = loginHeadline(run), plainSteps(loginSteps(run))
 	case watchMode:
-		out.Headline, out.Steps = watchHeadline(run), watchSteps(run)
+		out.Headline, out.Steps = watchHeadline(run), plainSteps(watchSteps(run))
+	case computerMode:
+		out.Headline, out.Steps, out.computerPage = computerHeadline(run), computerSteps(run, false), computerPageOf(run)
 	}
 	if !website {
-		if !server {
-			out.Steps = nextSteps(run)
+		if !server && run.Mode != computerMode {
+			out.Steps = plainSteps(nextSteps(run))
 		}
 		for _, name := range guides(run) {
 			if fixes.Guide(name) != "" {
@@ -344,6 +370,8 @@ func shareOf(run *engine.Run, credit bool) shared {
 		unit = "servers"
 	case loginMode:
 		unit = "pages"
+	case computerMode:
+		unit = "programs and files"
 	case watchMode:
 		if unit = "servers"; run.Watch != nil && run.Watch.Program == "" {
 			unit = "visitors"
@@ -493,13 +521,22 @@ func (d endDate) words() string {
 // nothing and runs no script.
 func HTML(run *engine.Run, credit bool) ([]byte, error) {
 	var out bytes.Buffer
-	err := shareTemplate.Execute(&out, shareOf(run, credit))
+	page := shareOf(run, credit)
+	if page.Computer {
+		page.Sections = withoutListed(run, page.Sections)
+	}
+	err := shareTemplate.Execute(&out, page)
 	return out.Bytes(), err
 }
+
+const pictureNote = "Counts of what was checked. No grade and no promise."
 
 // Picture gives the counts as a small SVG picture.
 func Picture(run *engine.Run, credit bool) ([]byte, error) {
 	data := shareOf(run, credit)
+	if data.Computer {
+		return computerPicture(data)
+	}
 	if len(data.Figures) == 0 {
 		data.Sections = nil // The picture shows the connections.
 		for _, entry := range data.Connections {
@@ -515,7 +552,7 @@ func Picture(run *engine.Run, credit bool) ([]byte, error) {
 		data.Figures[i].Width = data.Figures[i].Width * 3
 	}
 	if data.Partial == "" {
-		data.Partial = "Counts of what was checked. No grade and no promise."
+		data.Partial = pictureNote
 		if len(data.Connections) != 0 {
 			data.Partial = "One connection of each kind. No grade and no promise."
 			if data.Watched {

@@ -164,6 +164,9 @@ func ReadSSHClient(conn io.ReadWriter) (software string, exchanges []string, err
 // SSHExchange says what the name of a key exchange means.
 func SSHExchange(name string) engine.Observation { return sshExchange(name) }
 
+// SSHKey is the same for the kind of a key.
+func SSHKey(name string) engine.Observation { return sshKey(name) }
+
 // readSSHPacket gives the payload of one packet without encryption, which has
 // at least one byte.
 func readSSHPacket(reader io.Reader) ([]byte, error) {

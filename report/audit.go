@@ -23,7 +23,7 @@ import (
 //go:embed audit.html
 var auditText string
 
-var auditTemplate = template.Must(template.Must(template.New("audit").Parse(auditText)).Parse(styleText))
+var auditTemplate = template.Must(template.Must(template.New("audit").Parse(auditText)).Parse(styleText + computerText))
 
 type auditPage struct {
 	shared
@@ -291,7 +291,9 @@ func workOf(run *engine.Run, refs map[int]string) []work {
 		for _, number := range items {
 			methods = addName(methods, auditWords(all[number]))
 		}
-		if !readsFiles(run.Mode) {
+		if run.Mode == computerMode {
+			text = strings.ReplaceAll(text, "this code", "this computer")
+		} else if !readsFiles(run.Mode) {
 			text = strings.ReplaceAll(text, "this code", "this server")
 		}
 		if run.Mode == loginMode && step.kind == "signature" {
