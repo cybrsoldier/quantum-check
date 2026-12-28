@@ -189,13 +189,13 @@ javascript/school/src/security/secrets.js,24,step,ChaCha20 Poly1305,right,ChaCha
 javascript/school/src/security/secrets.js,29,call,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
 javascript/school/src/security/secrets.js,30,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
 javascript/school/src/security/secrets.js,31,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
-javascript/school/src/security/secrets.js,35,call,HMAC SHA-256,right,HMAC HMAC-SHA-256; HMAC HMAC-SHA-384,some
+javascript/school/src/security/secrets.js,35,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
 javascript/school/src/security/secrets.js,35,call,HMAC SHA-384,right,HMAC HMAC-SHA-384,all
 javascript/school/src/security/secrets.js,35,call,ECC P-384;SHA-384,right,ECC 384 P-384,all
 javascript/school/src/security/secrets.js,36,step,HMAC SHA-256,missed,,
 javascript/school/src/security/secrets.js,36,step,HMAC SHA-384,missed,,
 javascript/school/src/security/secrets.js,36,step,ECC P-384;SHA-384,missed,,
-javascript/school/src/security/secrets.js,40,call,HMAC SHA-256,right,HMAC HMAC-SHA-256; HMAC HMAC-SHA-384,some
+javascript/school/src/security/secrets.js,40,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
 javascript/school/src/security/secrets.js,40,call,HMAC SHA-384,right,HMAC HMAC-SHA-384,all
 javascript/school/src/security/secrets.js,47,setting,TLS 1.2,right,TLS 1.2,all
 javascript/school/src/security/secrets.js,47,setting,TLS 1.3,right,TLS 1.3,all
@@ -225,10 +225,10 @@ javascript/shop/lib/secure.js,38,step,AES 256;GCM,right,AES 256 gcm,all
 javascript/shop/lib/secure.js,38,step,AES 128;GCM,right,AES 128 gcm,all
 javascript/shop/lib/secure.js,42,call,bcrypt,right,bcrypt,all
 javascript/shop/lib/secure.js,46,call,bcrypt,right,bcrypt,all
-javascript/shop/lib/secure.js,50,call,HMAC SHA-256,right,HMAC HMAC-SHA-512,none
-javascript/shop/lib/secure.js,50,call,HMAC SHA-512,missed,,
-javascript/shop/lib/secure.js,54,call,HMAC SHA-256,right,HMAC HMAC-SHA-512,none
-javascript/shop/lib/secure.js,54,call,HMAC SHA-512,missed,,
+javascript/shop/lib/secure.js,50,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+javascript/shop/lib/secure.js,50,call,HMAC SHA-512,right,HMAC HMAC-SHA-512,all
+javascript/shop/lib/secure.js,54,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+javascript/shop/lib/secure.js,54,call,HMAC SHA-512,right,HMAC HMAC-SHA-512,all
 javascript/shop/package.json,12,library,bcrypt,right,bcryptjs,
 javascript/shop/package.json,14,library,JWT,right,jsonwebtoken,
 javascript/shop/test/secure.test.js,21,call,SHA-2 256,right,SHA-256,

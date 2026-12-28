@@ -6,7 +6,7 @@ c/bookshop/ledger_seal.cpp,40,call,SHA-2 SHA-384,right,SHA-384
 c/bookshop/ledger_seal.cpp,55,call,ML-DSA 65,place,?
 c/bookshop/ledger_seal.cpp,57,step,ML-DSA 65,missed,
 c/bookshop/ledger_seal.cpp,60,step,ML-DSA 65,missed,
-c/bookshop/store_client.cpp,24,call,TLS,missed,
+c/bookshop/store_client.cpp,24,call,TLS,right,TLS
 c/bookshop/store_client.cpp,28,setting,TLS 1.2,right,TLS 1.2
 c/bookshop/store_client.cpp,29,setting,ECC,missed,
 c/bookshop/store_client.cpp,29,setting,ChaCha20 Poly1305,right,ChaCha20-Poly1305
@@ -61,13 +61,13 @@ csharp/Clinic/AccessTokens.cs,18,call,RSA,right,RSA
 csharp/Clinic/AccessTokens.cs,19,step,RSA,missed,
 csharp/Clinic/AccessTokens.cs,20,call,RSA PSS;SHA-256,right,RSA
 csharp/Clinic/AccessTokens.cs,23,call,HMAC SHA-256,missed,
-csharp/Clinic/AccessTokens.cs,24,call,HMAC SHA-256,right,HMAC
+csharp/Clinic/AccessTokens.cs,24,call,HMAC SHA-256,right,HMAC; HMAC HMAC-SHA-256
 csharp/Clinic/AccessTokens.cs,30,step,RSA PSS;SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,30,step,HMAC SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,41,step,RSA PSS;SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,41,step,HMAC SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,46,setting,RSA PSS;SHA-256,right,RSA
-csharp/Clinic/AccessTokens.cs,46,setting,HMAC SHA-256,missed,
+csharp/Clinic/AccessTokens.cs,46,setting,HMAC SHA-256,right,HMAC HMAC-SHA-256
 csharp/Clinic/ExportPackage.cs,19,call,,missed,
 csharp/Clinic/ExportPackage.cs,20,call,,right,?
 csharp/Clinic/ExportPackage.cs,23,step,,missed,
@@ -504,8 +504,8 @@ python/bookshop/accounts.py,38,call,bcrypt,right,bcrypt
 python/bookshop/accounts.py,48,call,PBKDF2 SHA-1,right,PBKDF2
 python/bookshop/accounts.py,58,call,MD5,right,MD5
 python/bookshop/partner_api.py,25,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
-python/bookshop/partner_api.py,29,call,HMAC SHA-256,missed,
-python/bookshop/partner_api.py,35,call,RSA SHA-256,missed,
+python/bookshop/partner_api.py,29,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
+python/bookshop/partner_api.py,35,call,RSA SHA-256,right,RSA
 python/bookshop/partner_api.py,37,name,RSA SHA-256,missed,
 python/bookshop/partner_api.py,45,call,HMAC SHA-512,right,HMAC HMAC-SHA-512
 python/clinic/archive_digest.py,12,name,AES GCM,missed,

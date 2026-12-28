@@ -2,7 +2,12 @@
 
 package code
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
 
 func TestCertificatePartsInCSharp(t *testing.T) {
 	const certificates = "using System.Security.Cryptography;\nusing System.Security.Cryptography.X509Certificates;\n"
@@ -59,4 +64,18 @@ func TestMethodsOfTokensAtEachCall(t *testing.T) {
 	checkNames(t, "a.rs", []boundCase{
 		{"once on a line", "use jsonwebtoken::{encode, Algorithm, Header};\nfn f() { let a = encode(&Header::new(Algorithm::HS256), &c, &k); }\n", []string{"2 HMAC-SHA-256 mac"}},
 	})
+}
+
+// The name of an old method stays in the report when the list has it too.
+func TestOldNameBesideTheList(t *testing.T) {
+	const text = "import javax.crypto.spec.SecretKeySpec;\nclass A {\n  Object a = new SecretKeySpec(key, \"HmacSHA1\");\n  Object b = new SecretKeySpec(key, \"HmacSHA256\");\n}\n"
+	options := Defaults()
+	options.ShowPaths = true
+	kinds := map[int]string{}
+	for _, item := range scanFiles(t, map[string]string{"A.java": text}, options).Observations {
+		kinds[item.Line] += item.Algorithm + " " + item.Kind + " "
+	}
+	if !strings.Contains(kinds[3], "HMAC-SHA-1 "+engine.Named) || kinds[4] != "HMAC-SHA-256 "+engine.Inventory+" " {
+		t.Errorf("got %v", kinds)
+	}
 }

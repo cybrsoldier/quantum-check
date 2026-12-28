@@ -867,10 +867,12 @@ func withoutOpen(inventory, uses []engine.Observation) []engine.Observation {
 }
 
 // withoutListed leaves out what the list has on the same line already. Findings
-// that count stay.
+// that count stay, and so do the names of old methods such as HMAC-SHA-1,
+// because the list is not in every report.
 func withoutListed(found, inventory []engine.Observation) []engine.Observation {
 	return slices.DeleteFunc(found, func(item engine.Observation) bool {
-		return (item.Kind == engine.Inventory || item.Kind == engine.Named) && item.Algorithm != "" && slices.ContainsFunc(inventory, func(other engine.Observation) bool {
+		old := strings.HasSuffix(item.Algorithm, "SHA-1") || strings.HasSuffix(item.Algorithm, "MD5")
+		return (item.Kind == engine.Inventory || item.Kind == engine.Named && !old) && item.Algorithm != "" && slices.ContainsFunc(inventory, func(other engine.Observation) bool {
 			return other.Line == item.Line && other.Algorithm == item.Algorithm
 		})
 	})
