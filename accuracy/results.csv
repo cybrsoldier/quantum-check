@@ -651,14 +651,14 @@ settings/game-server/Cargo.toml,19,library,ML-KEM,right,ml-kem
 settings/game-server/Cargo.toml,20,library,TLS,right,rustls
 settings/game-server/Cargo.toml,21,library,SHA-2,missed,
 settings/haproxy/haproxy.cfg,7,setting,DH 2048,missed,
-settings/haproxy/haproxy.cfg,8,setting,TLS 1.0,missed,
+settings/haproxy/haproxy.cfg,8,setting,TLS 1.0,right,legacy TLS 1.0
 settings/haproxy/haproxy.cfg,9,setting,ECC,missed,
 settings/haproxy/haproxy.cfg,9,setting,RSA,missed,
 settings/haproxy/haproxy.cfg,9,setting,AES 128;256;CBC,missed,
 settings/haproxy/haproxy.cfg,9,setting,SHA-1,missed,
 settings/haproxy/haproxy.cfg,9,setting,DH,missed,
-settings/haproxy/haproxy.cfg,9,setting,3DES CBC,missed,
-settings/haproxy/haproxy.cfg,37,setting,TLS 1.2,missed,
+settings/haproxy/haproxy.cfg,9,setting,3DES CBC,right,3DES
+settings/haproxy/haproxy.cfg,37,setting,TLS 1.2,right,TLS 1.2
 settings/haproxy/haproxy.cfg,38,setting,TLS 1.3,missed,
 settings/infra/aws/main.tf,2,setting,ECC P-384,right,ECC 384 P-384
 settings/infra/aws/main.tf,3,setting,ECC P-384,missed,

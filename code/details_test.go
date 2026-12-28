@@ -121,6 +121,7 @@ func TestServerGuides(t *testing.T) {
 		"ssl_protocols TLSv1;": "nginx", "ssl_ciphers RC4;": "nginx", "SSLProtocol TLSv1": "apache", "SSLCipherSuite RC4": "apache",
 		"KexAlgorithms diffie-hellman-group1-sha1": "openssh", "Ciphers 3des-cbc": "openssh", "MACs hmac-sha1": "openssh",
 		"HostKeyAlgorithms ssh-rsa": "openssh", "MinProtocol = TLSv1": "", "CipherString = RC4": "",
+		"ssl-default-bind-options ssl-min-ver TLSv1.0": "", "ssl-default-server-ciphers RC4": "", "bind :443 ssl ssl-min-ver TLSv1.0": "",
 	} {
 		found, _, _ := scanServerSettings([]byte(text), 20)
 		if len(found) == 0 {

@@ -16,11 +16,11 @@ Add `-list` to see each place that was missed and each wrong report.
 | --- | --- | --- | --- | --- | --- |
 | Calls of a library | 306 | 254 (83%) | 21 | 31 | 53 of 76 |
 | Later steps with an object | 164 | 73 (45%) | 5 | 86 | 26 of 44 |
-| Settings | 166 | 89 (54%) | 0 | 77 | 67 of 70 |
+| Settings | 166 | 92 (55%) | 0 | 74 | 69 of 72 |
 | Methods that are only named | 27 | 5 (19%) | 0 | 22 | 1 of 1 |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
-| All | 733 | 469 (64%) | 26 | 238 | 159 of 203 |
+| All | 733 | 472 (64%) | 26 | 235 | 161 of 205 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -36,8 +36,8 @@ Wrong names: 1. False alarms: 0.
 | PHP | 42 | 31 (74%) | 2 | 9 | 9 of 9 | 0 | 0 |
 | Python | 74 | 54 (73%) | 3 | 17 | 11 of 19 | 1 | 0 |
 | Rust | 54 | 38 (70%) | 0 | 16 | 16 of 19 | 0 | 0 |
-| Settings and dependency files | 108 | 39 (36%) | 0 | 69 | 14 of 17 | 0 | 0 |
-| All | 733 | 469 (64%) | 26 | 238 | 159 of 203 | 1 | 0 |
+| Settings and dependency files | 108 | 42 (39%) | 0 | 66 | 16 of 19 | 0 | 0 |
+| All | 733 | 472 (64%) | 26 | 235 | 161 of 205 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
@@ -45,11 +45,11 @@ This is what the inventory of Quantum Check has (`--cbom`). Compare other tools 
 | --- | --- | --- | --- | --- | --- |
 | Calls of a library | 306 | 230 (75%) | 2 | 74 | 52 of 75 |
 | Later steps with an object | 164 | 69 (42%) | 3 | 92 | 25 of 43 |
-| Settings | 166 | 79 (48%) | 0 | 87 | 59 of 62 |
+| Settings | 166 | 82 (49%) | 0 | 84 | 61 of 64 |
 | Methods that are only named | 27 | 1 (4%) | 0 | 26 | none |
 | Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 733 | 419 (57%) | 5 | 309 | 136 of 184 |
+| All | 733 | 422 (58%) | 5 | 306 | 138 of 186 |
 
 Wrong names: 1. False alarms: 0.
 

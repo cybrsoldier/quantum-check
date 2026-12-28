@@ -210,7 +210,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | **Constants and later steps** | A key size or a method in a constant of the same file, and later calls on a key or an object, such as `key.sign()`. [How it works](docs/using.md#constants-and-later-steps) |
 | **Functions of your own** | A size or a method that your code gives to its own function in another file. In Go, JavaScript, TypeScript, Python and C# the report has one finding, with the calls that lead to it. In Java and Kotlin each such call is a finding of its own. [How it works](docs/using.md#functions-of-your-own) |
 | **Keys in a cloud, in code** | Calls that make or use a key in AWS KMS, Google Cloud KMS or Azure Key Vault, in all languages above except Solidity. [How it works](docs/using.md#keys-in-aws-google-cloud-and-azure) |
-| **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files and `sshd_config`. It also sees when a post quantum key exchange is set |
+| **Server settings** | Web, SSH and OpenSSL settings, such as `nginx.conf`, Apache files, `haproxy.cfg` and `sshd_config`. It also sees when a post quantum key exchange is set |
 | **Cloud and Kubernetes** | Keys and TLS settings in Terraform, Kubernetes and Helm files. A value that comes from a variable is `unknown` |
 | **Container images** | The files inside an image that you saved with `docker save`. Nothing in it is run |
 | **Compiled programs** | The calls to known libraries in `.jar`, `.war` and `.class` files, .NET libraries and programs, and Go programs. For programs in C, C++ and Rust, the functions they take from OpenSSL and others, and the libraries they hold. Nothing is run |
@@ -498,6 +498,7 @@ These people made Quantum Check better for everyone:
 | Who | What they added |
 | --- | --- |
 | [@omerdeb](https://github.com/omerdeb) | Support for keys made with fastecdsa in Python ([#69](https://github.com/cybrsoldier/quantum-check/pull/69)), and for MD5 made with blueimp-md5 in JavaScript ([#70](https://github.com/cybrsoldier/quantum-check/pull/70)). No more false alarms for a class of your own named `SSLContext` in Java and Kotlin ([#77](https://github.com/cybrsoldier/quantum-check/pull/77)) |
+| [@Nitjsefnie](https://github.com/Nitjsefnie) | The TLS settings of HAProxy in `haproxy.cfg` ([#82](https://github.com/cybrsoldier/quantum-check/pull/82)) |
 
 Would you like to be here too? [Pick a first task](https://github.com/cybrsoldier/quantum-check/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Reports, samples and guides count as much as code.
 
