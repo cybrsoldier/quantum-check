@@ -13,6 +13,10 @@ type scriptImportName struct{ local, name string }
 // bindModule keeps what names from a module stand for. An empty name is the
 // module itself.
 func (s *boundSource) bindModule(module string, names []scriptImportName) {
+	module = plainModule(module)
+	if strings.HasPrefix(module, "jose/") {
+		module = "jose" // import { SignJWT } from 'jose/jwt/sign'
+	}
 	path := "module:" + module
 	if isNodeCrypto(module) {
 		path = "crypto"
@@ -134,29 +138,67 @@ func (c *sourceCursor) required() (string, bool) {
 	return module, plain && c.accept(')')
 }
 
+// awaited reads await import('module'), or require('module').
+func (c *sourceCursor) awaited() (string, bool) {
+	if !c.acceptWord("await") {
+		return c.required()
+	}
+	if !c.acceptWord("import") || !c.accept('(') {
+		return "", false
+	}
+	module, plain := c.literal(c.next())
+	return module, plain && c.accept(')')
+}
+
 // requiredCall reads the rest of require('crypto').createHash( up to the
-// bracket. The name require then stands for the module.
-func (s *boundSource) requiredCall() (sourceToken, bool) {
+// bracket, and gives the name of the call. The name require then stands for
+// the module, and require:md5 for another package that we know.
+func (s *boundSource) requiredCall() (sourceToken, string, bool) {
 	look := s.sourceCursor
 	if !look.accept('(') {
-		return sourceToken{}, false
+		return sourceToken{}, "", false
 	}
 	module, plain := look.literal(look.next())
-	if !plain || !isNodeCrypto(module) || !look.accept(')') || !look.accept('.') {
-		return sourceToken{}, false
-	}
 	method := look.next()
+	if !plain || method.kind != ')' {
+		return sourceToken{}, "", false
+	}
+	if !isNodeCrypto(module) {
+		module = plainModule(module)
+		name, path := "require:"+strings.ReplaceAll(module, ".", "_"), "module:"+module
+		holds, parts := path, ""
+		for look.accept('.') {
+			if method = look.next(); method.kind != wordToken || len(path) >= longestName {
+				return sourceToken{}, "", false
+			}
+			parts += "." + look.word(method)
+			path = holds + parts
+		}
+		if look.peek().kind != '(' || !scriptKnown(path) {
+			return sourceToken{}, "", false
+		}
+		s.sourceCursor = look
+		if len(s.names[name]) == 0 {
+			s.bind(name, holds)
+		}
+		return method, name + parts, true
+	}
+	if !look.accept('.') {
+		return sourceToken{}, "", false
+	}
+	method = look.next()
 	if method.kind != wordToken || !(nodeCalls[look.word(method)] || scriptKnown("crypto."+look.word(method))) || look.peek().kind != '(' {
-		return sourceToken{}, false
+		return sourceToken{}, "", false
 	}
 	s.sourceCursor = look
 	if len(s.names["require"]) == 0 {
 		s.bind("require", "crypto")
 	}
-	return method, true
+	return method, "require." + s.word(method), true
 }
 
-// scriptConstant reads const a = require('b'), const { a, b: c } = require('d')
+// scriptConstant reads const a = require('b'), const a = await import('b'),
+// const { a, b: c } = require('d'), const a = promisify(b.c)
 // and const { a } = crypto or const { md, pki } = forge, when that name is an
 // imported module or a part of one.
 func (s *boundSource) scriptConstant() bool {
@@ -165,6 +207,13 @@ func (s *boundSource) scriptConstant() bool {
 	switch token := look.next(); token.kind {
 	case wordToken:
 		names = append(names, scriptImportName{local: look.word(token)})
+		if look.accept(':') { // const ECPair: ECPairAPI = ECPairFactory(ecc)
+			if kind := look.next(); kind.kind != wordToken {
+				return false
+			} else {
+				look.dotted(kind)
+			}
+		}
 	case '{':
 		var whole bool
 		if names, whole = look.importNames(nil, false); !whole {
@@ -176,8 +225,16 @@ func (s *boundSource) scriptConstant() bool {
 	if !look.accept('=') {
 		return false
 	}
+	if path, found := look.promised(s); found && len(names) == 1 && names[0].name == "" {
+		if len(s.names[names[0].local]) == 0 {
+			s.partOf(names[0].local)
+		}
+		s.bind(names[0].local, path)
+		s.sourceCursor = look
+		return true
+	}
 	module, plain := "", false
-	if token := look.peek(); token.kind == wordToken && look.word(token) != "require" {
+	if token := look.peek(); token.kind == wordToken && look.word(token) != "require" && look.word(token) != "await" {
 		look.next()
 		bound := s.names[look.word(token)]
 		next := look.peek().kind
@@ -188,7 +245,7 @@ func (s *boundSource) scriptConstant() bool {
 			(next == wordToken || strings.IndexByte("\x00;,)}", next) >= 0)
 	} else {
 		single := token.kind == wordToken && len(names) == 1 && names[0].name == ""
-		module, plain = look.required()
+		module, plain = look.awaited()
 		// const EC = require('elliptic').ec
 		for plain && single && len(names[0].name) < longestName && look.accept('.') {
 			part := look.next()
@@ -206,6 +263,73 @@ func (s *boundSource) scriptConstant() bool {
 	return true
 }
 
+// promised reads promisify(crypto.scrypt) or util.promisify(jwt.sign), and
+// gives the call that it stands for. It moves only when it finds one.
+func (c *sourceCursor) promised(s *boundSource) (string, bool) {
+	look := *c
+	if look.acceptWord("util") && !look.accept('.') || !look.acceptWord("promisify") {
+		return "", false
+	}
+	path, _, _, found := look.promisedCall(s)
+	if !found || strings.IndexByte(".(?[", look.peek().kind) >= 0 {
+		return "", false
+	}
+	*c = look
+	return path, true
+}
+
+// promisedCall reads the call in the brackets of promisify, by its whole path
+// and by its name in the file, and where its last word is.
+func (c *sourceCursor) promisedCall(s *boundSource) (path, name string, method sourceToken, found bool) {
+	if !c.accept('(') {
+		return "", "", method, false
+	}
+	method = c.next()
+	name = c.word(method)
+	if method.kind != wordToken || s.hidden[name] || len(s.names[name]) != 1 {
+		return "", "", method, false
+	}
+	path = s.names[name][0]
+	for c.accept('.') {
+		if method = c.next(); method.kind != wordToken || len(path) >= longestName {
+			return "", "", method, false
+		}
+		path += "." + c.word(method)
+		name += "." + c.word(method)
+	}
+	node, _ := strings.CutPrefix(path, "crypto.")
+	return path, name, method, c.accept(')') && (scriptKnown(path) || nodeCalls[node])
+}
+
+// promisedAt reads promisify(crypto.generateKeyPair)('rsa', options), which
+// makes the call at once. word is the first one of it.
+func (s *boundSource) promisedAt(word string) (method sourceToken, name string, found bool) {
+	look := s.sourceCursor
+	if word == "util" && !(look.accept('.') && look.acceptWord("promisify")) {
+		return method, "", false
+	}
+	_, name, method, found = look.promisedCall(s)
+	if !found || look.peek().kind != '(' {
+		return method, "", false
+	}
+	s.sourceCursor = look
+	return method, name, true
+}
+
+// scriptFactories are calls that give the calls of a package.
+var scriptFactories = map[string]string{
+	"module:ecpair": "module:ecpair", "module:ecpair.ECPairFactory": "module:ecpair", "module:ecpair.default": "module:ecpair",
+	"module:bip32": "module:bip32", "module:bip32.BIP32Factory": "module:bip32", "module:bip32.default": "module:bip32",
+}
+
+// partOf keeps that a name got its value from a part of a package.
+func (s *boundSource) partOf(name string) {
+	if s.parts == nil {
+		s.parts = map[string]bool{}
+	}
+	s.parts[name] = true
+}
+
 // scriptPart reads the rest of const { md, pki } = forge or const pki =
 // forge.pki, after the first name behind the sign. It keeps only parts of the
 // packages that we know, and leaves anything else to the reader.
@@ -218,15 +342,14 @@ func (s *boundSource) scriptPart(look sourceCursor, names []scriptImportName, mo
 		}
 		path += "." + look.word(part)
 	}
-	if next := look.peek().kind; next != wordToken && strings.IndexByte("\x00;,)}", next) < 0 || !scriptLibrary(path) {
+	if made := scriptFactories[path]; made != "" && look.peek().kind == '(' && len(names) == 1 && names[0].name == "" {
+		path = made // const ECPair = ECPairFactory(ecc)
+	} else if next := look.peek().kind; next != wordToken && strings.IndexByte("\x00;,)}", next) < 0 || !scriptLibrary(path) {
 		return false
 	}
 	for _, one := range names {
 		if len(s.names[one.local]) == 0 {
-			if s.parts == nil {
-				s.parts = map[string]bool{}
-			}
-			s.parts[one.local] = true
+			s.partOf(one.local)
 		}
 		if one.name == "" {
 			s.bind(one.local, path)

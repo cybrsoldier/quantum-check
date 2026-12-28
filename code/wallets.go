@@ -118,6 +118,9 @@ func (s *boundSource) accountCall(name, end string) (sourceRule, bool) {
 	if s.loadsForTLS(name, end) {
 		return byKey(engine.KeyLoading), true
 	}
+	if rule, known := s.heldCall(name, end); known {
+		return rule, true
+	}
 	rule, known := accountCalls[s.language][end]
 	if !known || len(name) == len(end) {
 		return sourceRule{}, false

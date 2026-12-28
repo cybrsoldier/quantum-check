@@ -306,6 +306,10 @@ func (p *nativeProgram) calls() []engine.Observation {
 		if call.library == "nettle" && !strings.HasPrefix(name, "nettle_") {
 			continue // The other names are only in the headers, so this is a function of the program itself.
 		}
+		switch call.read {
+		case "variable", "setting", "sexp":
+			continue // Only what is given to it says that there is a method.
+		}
 		rule := call.rule
 		if rule.algorithm == "" { // Its arguments or its key say it, and nobody can look at them here.
 			purpose := rule.purpose

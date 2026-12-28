@@ -3,7 +3,10 @@
 package code
 
 import (
+	"bytes"
+	"regexp"
 	"slices"
+	"sort"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -40,6 +43,7 @@ type looseCalls struct {
 type looseCall struct {
 	rule   sourceRule
 	line   int
+	at     int
 	inside bool // A call inside says it all.
 }
 
@@ -84,7 +88,7 @@ func (l *looseCalls) add(s *boundSource, call sourceCall, rule sourceRule, line,
 		l.full = l.full || !rule.listed()
 		return
 	}
-	l.items = append(l.items, looseCall{rule: rule, line: line})
+	l.items = append(l.items, looseCall{rule: rule, line: line, at: call.begin})
 	if rule.wraps {
 		l.open = append(slices.Clip(lastOf(l.open)), wrapper{len(l.items) - 1, call.begin, s.callEnd(call.arguments)})
 	}
@@ -98,7 +102,7 @@ func (l *looseCalls) inside(call sourceCall, rule sourceRule) (begins []int) {
 	for _, around := range l.open {
 		of := &l.items[around.item]
 		if call.begin < around.end && (of.rule.algorithm == rule.algorithm ||
-			of.rule.open() && (rule.purpose == of.rule.purpose || rule.purpose == "unknown" && !classicalKeys[rule.algorithm])) {
+			of.rule.open() && (rule.purpose == of.rule.purpose || rule.purpose == "mac" && of.rule.purpose == "signature" || rule.purpose == "unknown" && !classicalKeys[rule.algorithm])) {
 			of.inside = true
 			begins = append(begins, around.begin)
 		}
@@ -110,3 +114,111 @@ func (l *looseCalls) inside(call sourceCall, rule sourceRule) (begins []int) {
 }
 
 var classicalKeys = wordSet("RSA ECC DSA DH Ed25519 X25519")
+
+// startsClass matches what comes before the block of a class.
+var startsClass = regexp.MustCompile(`(?:^|[\s)])(?:(?:class|interface|object|enum|record|trait)\s+\w[^;{}]*|object\s*(?::[^;{}]*)?)$`)
+
+// functionsAround gives the lines of the function around each of these places,
+// or none for a place that is in no function. The places are in order.
+func (s *boundSource) functionsAround(held []looseCall, breaks []int) [][2]int {
+	line := func(at int) int { return 1 + sort.SearchInts(breaks, at) }
+	type block struct {
+		begin    int
+		function int   // Where the function around it is in the list, or -1 for a class.
+		holds    []int // The places in it, when it is a function.
+	}
+	around, open, next := make([][2]int, len(held)), []block{}, 0
+	for at := 0; at < len(s.text) && (next < len(held) || len(open) != 0); at++ {
+		for ; next < len(held) && held[next].at <= at; next++ {
+			if last := len(open) - 1; last >= 0 && open[last].function >= 0 {
+				function := &open[open[last].function]
+				function.holds = append(function.holds, next)
+			}
+		}
+		if !s.code[at] {
+			continue
+		}
+		switch s.text[at] {
+		case '{':
+			before, function := s.text[max(0, at-300):at], len(open)
+			if startsClass.Match(before[1+bytes.LastIndexAny(before, ";{}"):]) {
+				function = -1
+			} else if len(open) != 0 && open[len(open)-1].function >= 0 {
+				function = open[len(open)-1].function
+			}
+			open = append(open, block{begin: at, function: function})
+		case '}':
+			if len(open) != 0 {
+				last := open[len(open)-1]
+				for _, i := range last.holds {
+					around[i] = [2]int{line(last.begin), line(at)}
+				}
+				open = open[:len(open)-1]
+			}
+		}
+	}
+	return around
+}
+
+// lineAt gives where a line is in the text.
+func lineAt(breaks []int, line, end int) (int, int) {
+	start := 0
+	if line >= 2 && line-2 < len(breaks) {
+		start = breaks[line-2]
+	}
+	if line >= 1 && line-1 < len(breaks) {
+		end = breaks[line-1]
+	}
+	return min(start, end), end
+}
+
+// keySpec is a key with the name of its method: new RSAPublicKeySpec(n, e).
+var keySpec = regexp.MustCompile(`\bnew\s+\w+KeySpec\s*\(`)
+
+// aloneOnly leaves out each held key that comes with its method: on the same
+// line, or for the usual two steps in the same function, as in
+// spec = new X509EncodedKeySpec(b); KeyFactory.getInstance("RSA").
+func (s *boundSource) aloneOnly(held []looseCall, found []engine.Observation, breaks []int) (alone []looseCall) {
+	const derives, pairs, others = 0, 1, 2
+	same, lines, holds := [3]map[int]bool{{}, {}, {}}, [3][]int{}, map[int]bool{}
+	for _, one := range held {
+		holds[one.line] = true
+	}
+	for _, item := range found {
+		if item.Algorithm == "" || item.Kind == engine.Named || item.Purpose == "hash" {
+			continue
+		}
+		kind := others
+		if item.Purpose == "key_derivation" {
+			kind = derives
+		} else if classicalKeys[item.Algorithm] || item.Reason == newMethodNamed || item.Reason == draftNamed {
+			kind = pairs
+		}
+		same[kind][item.Line] = true
+		start, end := lineAt(breaks, item.Line, len(s.text))
+		if holds[item.Line] || item.Algorithm == "TLS" || keySpec.Match(s.text[start:end]) {
+			continue // It has a key of its own.
+		}
+		lines[kind] = append(lines[kind], item.Line)
+	}
+	for kind := range lines {
+		slices.Sort(lines[kind])
+	}
+	around := s.functionsAround(held, breaks)
+	near := func(i, kind int) bool {
+		first := sort.SearchInts(lines[kind], around[i][0])
+		return same[kind][held[i].line] || around[i][0] != 0 && first < len(lines[kind]) && lines[kind][first] <= around[i][1]
+	}
+	for i, one := range held {
+		switch {
+		case one.rule.purpose == "key_derivation":
+			if near(i, derives) {
+				continue
+			}
+		case near(i, pairs) || one.rule.holds == holdsAny && near(i, others):
+			continue
+		}
+		alone = append(alone, one)
+	}
+	return alone
+}

@@ -83,6 +83,7 @@ func addJavaLibraries(made map[string]sourceRule) {
 		"file.share.sas.ShareServiceSasSignatureValues queue.sas.QueueServiceSasSignatureValues", listed("HMAC-SHA-256", "mac"))
 	add(javaOneTime, "TimeBasedOneTimePasswordGenerator HmacOneTimePasswordGenerator", sourceRule{})
 	addJavaPackages(add)
+	addWholeJavaLibraries(add)
 }
 
 // javaStatic are the calls on a class, by the whole name of the call.
@@ -191,6 +192,7 @@ var javaStatic = func() map[string]sourceRule {
 	add("org.apache.sshd.client.SshClient", "setUpDefaultClient", ssh)
 	add("org.apache.sshd.server.SshServer", "setUpDefaultServer", ssh)
 	addJavaPackageCalls(add)
+	addWholeJavaCalls(add)
 	return calls
 }()
 
@@ -267,9 +269,12 @@ func (s *boundSource) javaLibraryObject(class string, call sourceCall) []sourceR
 		}
 		return []sourceRule{atRisk("ECC", "", "key_generation", jsKeyGeneration)}
 	}
-	return s.javaPackageObject(class, arguments)
+	if rules := s.javaPackageObject(class, arguments); len(rules) != 0 {
+		return rules
+	}
+	return s.javaWholeObject(class, call, arguments)
 }
 
 // javaRoots are the first words of the packages of these libraries, for a class
 // by its whole name.
-var javaRoots = wordSet("org com io at de net dev tech supranational korlibs")
+var javaRoots = wordSet("org com io at de net dev tech supranational korlibs okhttp3 android jdk sun ch")

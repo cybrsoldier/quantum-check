@@ -219,14 +219,17 @@ func primitiveOf(item engine.Observation) string {
 		return "other"
 	case "MD5", "SHA-1", "SHA-224", "SHA-256", "SHA-384", "SHA-512", "SHA-512/224", "SHA-512/256",
 		"SHA3-224", "SHA3-256", "SHA3-384", "SHA3-512", "SHA-3", "BLAKE2b", "BLAKE2s",
-		"MD2", "MD4", "RIPEMD-160", "Keccak", "Keccak-256", "Keccak-512", "BLAKE3", "Whirlpool", "SM3":
+		"MD2", "MD4", "RIPEMD-160", "Keccak", "Keccak-256", "Keccak-512", "BLAKE3", "Whirlpool", "SM3",
+		"BLAKE2", "MDC-2", "Keccak-224", "Keccak-384", "BLAKE-224", "BLAKE-256", "BLAKE-384", "BLAKE-512":
 		if item.Purpose == "key_derivation" {
 			return "kdf"
 		}
 		return "hash"
-	case "SHAKE128", "SHAKE256", "SHAKE":
+	case "SHAKE128", "SHAKE256", "SHAKE", "cSHAKE", "cSHAKE128", "cSHAKE256", "TurboSHAKE128", "TurboSHAKE256", "KangarooTwelve",
+		"TupleHash128", "TupleHash256", "ParallelHash128", "ParallelHash256":
 		return "xof"
-	case "HMAC-SHA-1", "HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512":
+	case "HMAC-SHA-1", "HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512",
+		"HMAC", "CMAC", "GMAC", "KMAC", "KMAC128", "KMAC256", "Poly1305", "SipHash", "CBC-MAC", "XCBC-MAC":
 		return "mac"
 	case "AES", "DES", "DESEDE", "3DES", "RC2", "Blowfish", "CAST5", "IDEA", "SEED",
 		"Twofish", "Camellia", "ARIA", "SM4", "Serpent":
@@ -241,7 +244,8 @@ func primitiveOf(item engine.Observation) string {
 		return "stream-cipher"
 	case "ChaCha20-Poly1305", "XChaCha20-Poly1305", "XSalsa20-Poly1305":
 		return "ae"
-	case "PBKDF2", "HKDF", "Concat KDF", "X9.63 KDF", "KBKDF", "scrypt", "bcrypt", "Argon2id", "Argon2", "Argon2i", "Argon2d":
+	case "PBKDF2", "HKDF", "Concat KDF", "X9.63 KDF", "KBKDF", "scrypt", "bcrypt", "Argon2id", "Argon2", "Argon2i", "Argon2d",
+		"PBKDF1", "PKCS12 KDF", "X9.42 KDF", "SSH KDF", "TLS PRF":
 		return "kdf"
 	case "ML-KEM", "Kyber", "NTRU Prime":
 		return "kem"

@@ -323,7 +323,7 @@ func (s *boundSource) newerArguments(path string, call sourceCall) []sourceRule 
 		}
 		return []sourceRule{usedOn(curve)}
 	}
-	return nil
+	return s.wholeArguments(path, call, arguments)
 }
 
 // macWith is an HMAC with the hash of this name.

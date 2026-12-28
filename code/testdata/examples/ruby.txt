@@ -428,7 +428,7 @@ OpenSSL::PKey::EC.generate(curve) #=> ECC key_generation!
 OpenSSL::PKey::EC.new
 OpenSSL::PKey::EC.builtin_curves
 g = OpenSSL::PKey::EC::Group.new("secp256k1") #=> (ECC secp256k1 unknown)
-pt = OpenSSL::PKey::EC::Point.new(g, bn)
+pt = OpenSSL::PKey::EC::Point.new(g, bn) #=> ECC key_loading!
 g.generator.mul(k)
 OpenSSL::PKey::EC.new(OpenSSL::PKey::EC::Group.new("P-384")) #=> ECC P-384 unknown!, (ECC P-384 unknown)
 OpenSSL::PKey::EC.new("brainpoolP256r1") #=> ECC brainpoolP256r1 unknown!
@@ -603,7 +603,7 @@ OpenSSL::HMAC.base64digest("md5", k, d) #=> MD5 mac!
 OpenSSL::HMAC.digest(OpenSSL::Digest.new("md5"), k, d) #=> MD5 mac!
 digest = OpenSSL::Digest.new("sha1") #=> SHA-1 unknown
 hmac = OpenSSL::HMAC.hexdigest(digest, k, d) #=> SHA-1 mac!
-Digest::HMAC.hexdigest(d, k, Digest::SHA1) #=> SHA-1 unknown
+Digest::HMAC.hexdigest(d, k, Digest::SHA1) #=> SHA-1 mac!
 OpenSSL::HMAC.hexdigest(algo.to_s, k, d) #=> HMAC mac
 OpenSSL::HMAC.hexdigest("SHA#{bits}", k, d) #=> HMAC mac
 
@@ -694,7 +694,7 @@ JWT::VerificationError
 JWT.configuration.decode.algorithms = ["RS256"] #=> (RSA pkcs1v15 signature)
 JWT.configure { |c| c.jwk.kid_generator = ::JWT::JWK::Thumbprint }
 JWT::JWK.new(OpenSSL::PKey::RSA.new(2048), kid: "a") #=> RSA 2048 key_generation!
-JWT::JWK::Set.new(x)
+JWT::JWK::Set.new(x) #=> key_loading
 JWT::JWK.import(x) #=> key_loading
 JWT.register(x)
 
@@ -709,7 +709,7 @@ JSON::JWT.decode(t, key, :RS256) #=> RSA pkcs1v15 signature!
 JSON::JWT.decode(t, key, [:RS256, :ES256]) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 j = JSON::JWT.decode(t, :skip_verification)
 j.verify!(key)
-JSON::JWK.new(key)
+JSON::JWK.new(key) #=> key_loading
 JSON::JWT.new(c).encrypt(pub) #=> RSA pkcs1v15 unknown!, AES 128 cbc encryption, HMAC-SHA-256 mac
 JSON::JWT.new(c).encrypt(pub, :dir, :A128GCM) #=> AES 128 gcm encryption
 JSON::JWT.new(c).encrypt(pub, :"RSA-OAEP-256") #=> RSA oaep unknown!, AES 128 cbc encryption, HMAC-SHA-256 mac
@@ -804,16 +804,16 @@ Redis.new(url: u, ssl_params: { min_version: :TLS1_2, ciphers: "AES" }) #=> TLS 
 Mysql2::Client.new(ssl_mode: :required, tls_version: "TLSv1.2") #=> TLS 1.2 protocol_configuration!
 PG.connect(sslmode: "require", ssl_min_protocol_version: "TLSv1")
 Puma::DSL.ssl_bind "0.0.0.0", "9292", { key: k, cert: c, ssl_cipher_filter: "x", no_tlsv1: true }
-Net::SMTP.new(h).enable_tls(ctx)
+Net::SMTP.new(h).enable_tls(ctx) #=> TLS key_establishment
 Curl::Easy.new { |c| c.ssl_version = Curl::CURL_SSLVERSION_TLSv1_2 } #=> TLS 1.2 protocol_configuration!
-Net::LDAP.new(encryption: { method: :simple_tls, tls_options: { ssl_version: "TLSv1_1" } }) #=> legacy TLS 1.1 protocol_configuration!
+Net::LDAP.new(encryption: { method: :simple_tls, tls_options: { ssl_version: "TLSv1_1" } }) #=> legacy TLS 1.1 protocol_configuration!, TLS key_establishment
 
 === ssh
 Net::SSH.start(h, u, kex: ["diffie-hellman-group1-sha1"], host_key: "ssh-rsa", encryption: ["3des-cbc"], hmac: "hmac-md5") #=> SSH key_establishment
 Net::SSH.start(h, u) do |ssh| ssh.exec!("x") end #=> SSH key_establishment
 Net::SCP.start(h, u) { |s| s.upload!(a, b) } #=> SSH key_establishment
 Net::SCP.download!(h, u, r, l) #=> SSH key_establishment
-Net::SSH::KeyFactory.load_private_key(p)
+Net::SSH::KeyFactory.load_private_key(p) #=> key_loading
 Net::SSH::Proxy::Command.new("x")
 Net::SSH::Test
 SSHKit::Backend::Netssh.configure { |s| s.ssh_options = {} }
@@ -1193,8 +1193,8 @@ lockbox_encrypts :email
 has_secure_password validations: false #=> bcrypt key_derivation
 has_secure_password :recovery_password #=> bcrypt key_derivation
 has_secure_token
-devise :database_authenticatable
-blind_index :email
+devise :database_authenticatable #=> bcrypt key_derivation
+blind_index :email #=> Argon2id key_derivation
 
 === Digest models
 Digest.new(date: Date.today)
@@ -1278,7 +1278,7 @@ X25519::Scalar.new(b).public_key #=> X25519 key_loading!
 
 === misc
 OpenSSL::X509::Certificate.new(File.read(x)).verify(ca_key) #=> key_loading, signature
-OpenSSL::PKCS12.create("p", "n", key, cert)
+OpenSSL::PKCS12.create("p", "n", key, cert) #=> encryption
 p12 = OpenSSL::PKCS12.new(File.binread(f), pw) #=> key_loading
 p12.key.sign("SHA256", d) #=> signature
 p12.certificate.public_key.verify("SHA256", s, d) #=> signature
@@ -1895,7 +1895,7 @@ OpenSSL::PKey::RSA.new(4096) #=> RSA 4096 key_generation!
 
 === TLS of WEBrick and names of Rails
 require "webrick"
-WEBrick::HTTPServer.new(SSLEnable: true, SSLVersion: :TLSv1_1, SSLCiphers: "RC4-SHA") #=> legacy TLS 1.1 protocol_configuration!, RC4 protocol_configuration!, RSA key_establishment!
+WEBrick::HTTPServer.new(SSLEnable: true, SSLVersion: :TLSv1_1, SSLCiphers: "RC4-SHA") #=> legacy TLS 1.1 protocol_configuration!, RC4 protocol_configuration!, RSA key_establishment!, TLS key_establishment
 Rails.application.message_verifier(:reset).generate(id) #=> SHA-1 mac!
 message_verifier(:reset)
 

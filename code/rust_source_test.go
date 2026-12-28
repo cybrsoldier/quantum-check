@@ -45,7 +45,7 @@ func TestRustImportedLibraries(t *testing.T) {
 			[]string{"4 ECC P-521 key_generation at_risk"}},
 		{"dalek", "use ed25519_dalek::SigningKey;\nuse x25519_dalek::{EphemeralSecret, PublicKey};\n" + rng +
 			"let a = SigningKey::generate(&mut csprng);\nlet b = EphemeralSecret::random_from_rng(OsRng);\nlet c = PublicKey::from(&b); }\n",
-			[]string{"4 Ed25519 key_generation at_risk", "5 X25519 key_establishment at_risk"}},
+			[]string{"4 Ed25519 key_generation at_risk", "5 X25519 key_establishment at_risk", "6 X25519 key_establishment at_risk"}},
 		{"OpenSSL", "use openssl::{rsa::Rsa, dh::Dh, dsa::Dsa, pkey::PKey, hash::MessageDigest};\n" + rng +
 			"let a = Rsa::generate(4096)?;\nlet b = Dh::get_1024_160()?;\nlet c = Dsa::generate(2048)?;\nlet d = PKey::generate_x448()?;\nlet e = MessageDigest::md5(); }\n",
 			[]string{"3 RSA 4096 key_generation at_risk", "4 DH 1024 key_establishment at_risk", "5 DSA 2048 key_generation at_risk",

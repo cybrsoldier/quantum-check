@@ -10,6 +10,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
+- [Check Python, JavaScript and TypeScript code](#check-python-javascript-and-typescript-code)
 - [Check Ruby code](#check-ruby-code)
 - [Check Swift code and apps for iPhone and Mac](#check-swift-code-and-apps-for-iphone-and-mac)
 - [What a library uses when nothing is set](#what-a-library-uses-when-nothing-is-set)
@@ -17,6 +18,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check Kotlin and Android code](#check-kotlin-and-android-code)
 - [BLS, FROST and other newer methods](#bls-frost-and-other-newer-methods)
 - [Constants and later steps](#constants-and-later-steps)
+- [When the code chooses the method](#when-the-code-chooses-the-method)
 - [Functions of your own](#functions-of-your-own)
 - [Keys in AWS, Google Cloud and Azure](#keys-in-aws-google-cloud-and-azure)
 - [Settings for TLS in code](#settings-for-tls-in-code)
@@ -179,15 +181,51 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, GnuTLS, Nettle, libgcrypt, liboqs, Qt, CommonCrypto on a Mac, or the cryptography calls of Windows. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. A header that is not there counts for OpenSSL when `openssl` is in its name, such as `"base/openssl_help.h"`. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out, also in such a header.
+A call in C or C++ counts when the file includes a header of its library: OpenSSL, BoringSSL, libsodium, mbedTLS with the PSA functions, wolfSSL and wolfCrypt, GnuTLS, Nettle, libgcrypt, GPGME, Botan, Crypto++, POCO, libssh, libssh2, NSS, liboqs, Qt, the Security library and CommonCrypto of a Mac, the cryptography calls of Windows or those of the Linux kernel. Small libraries such as secp256k1, micro-ecc, BearSSL, Monocypher, TinyCrypt and s2n-tls count too. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. A header that is not there counts for OpenSSL when `openssl` is in its name, such as `"base/openssl_help.h"`. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out, also in such a header.
 
-In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, the tokens of `firebase/php-jwt`, the mail of Symfony, the signed addresses of Amazon, and the passwords and encryption of Laravel. A call on a variable, such as `$rsa->sign($text)`, is mostly not read. `openssl_sign` is often `unknown`, because the key decides the method.
+In C++ the tool reads the classes of Botan and Crypto++, also with `using namespace`, with a short name for a type, and with `make_unique`:
+
+```cpp
+using Signer = CryptoPP::RSASS<CryptoPP::PSS, CryptoPP::SHA256>::Signer; // RSA
+Botan::ECDSA_PrivateKey key(rng, Botan::EC_Group::from_name("secp256r1")); // P-256
+```
+
+Many functions of these libraries take the method as a name, a number or a variable. When the same function says which one it is, the report names it. This also works for a device that keeps the keys (PKCS #11):
+
+```c
+CK_MECHANISM mechanism = {CKM_RSA_PKCS, NULL, 0};
+functions->C_SignInit(session, &mechanism, key); /* RSA */
+```
+
+When the code does not say it, as in `EVP_DigestInit_ex(ctx, md, NULL)` with an `md` that comes from outside, the report lists the call [without a method](#connections-keys-and-certificates-without-a-method). It does not count.
+
+In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, the tokens of `firebase/php-jwt`, the mail of Symfony, the signed addresses of Amazon, and the passwords and encryption of Laravel. It also reads the functions of `mcrypt`, `ssh2` and `gnupg`, connections to `ssl://` and `tls://`, Halite, Defuse, `web-token`, signed XML, passkeys, codes for a second login step, and the helpers of Symfony, Laminas, CakePHP, WordPress and Drupal. A call on a variable, such as `$rsa->sign($text)`, is mostly not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
 
+## Check Python, JavaScript and TypeScript code
+
+The tool knows many common libraries of these languages, and not only their best known calls. A call can name its method in an option or a text, and the report shows it:
+
+```python
+key = JsonWebKey.generate_key("EC", "P-256", is_private=True)  # Authlib
+session = OAuth1Session(client, signature_method="RSA-SHA1", rsa_key=text)
+```
+
+```js
+const passkey = await navigator.credentials.create({
+  publicKey: { pubKeyCredParams: [{ type: 'public-key', alg: -7 }], ...rest } // ECDSA with P-256
+})
+const pair = forge.pki.rsa.createKeyPairGenerationState(2048)
+```
+
+In JavaScript the library can come from `import`, `require` or `await import`, and in Deno from an address such as `npm:jose` or `https://esm.sh/jose`. The objects `Bun`, `Deno` and `navigator` need no import. When your file has a variable, a class or a function with one of these names, its calls are left out. A parameter with such a name is still read as the object.
+
+When a call leaves the method to the library, the report shows [what the library uses](#what-a-library-uses-when-nothing-is-set). When the method comes from a variable that the tool cannot follow, the report lists the call [without a method](#connections-keys-and-certificates-without-a-method). It does not count.
+
 ## Check Ruby code
 
-The tool reads files that end in `.rb`, `.rake` and `.ru`, and files such as `Rakefile`, `Fastfile` and `Vagrantfile`. It knows the OpenSSL and Digest libraries of Ruby, the gems `jwt`, `json-jwt`, `rbnacl`, `bcrypt`, `ed25519`, `scrypt`, `argon2`, `net-ssh` and others, and what Rails adds, such as `has_secure_password`, `ActiveSupport::MessageEncryptor`, `find_signed` and `cookies.encrypted`.
+The tool reads files that end in `.rb`, `.rake` and `.ru`, and files such as `Rakefile`, `Fastfile` and `Vagrantfile`. It knows the OpenSSL and Digest libraries of Ruby, the gems `jwt`, `json-jwt`, `rbnacl`, `bcrypt`, `ed25519`, `scrypt`, `argon2`, `net-ssh` and others, and what Rails adds, such as `has_secure_password`, `ActiveSupport::MessageEncryptor`, `find_signed` and `cookies.encrypted`. It also knows `rotp`, `webauthn`, `jose`, `gpgme`, the logins of Devise, Sorcery and Authlogic, the encrypted columns of Sequel, and TLS for mail, LDAP, FTP and Redis.
 
 It follows a key or a cipher from the line that makes it to the later steps in the same file, also in an instance variable such as `@key` and in a method that gives it back:
 
@@ -205,7 +243,7 @@ The libraries come from `Gemfile`, `gems.rb`, `.gemspec` files, `Gemfile.lock` a
 
 ## Check Swift code and apps for iPhone and Mac
 
-The tool reads files that end in `.swift`. It knows CryptoKit and swift-crypto, the keys, signatures and certificates of Apple's Security library, CommonCrypto, CryptoSwift, the libraries for login tokens (JWTKit, Swift-JWT, JOSESwift), swift-sodium, and the TLS settings of `URLSession`, the Network library and SwiftNIO.
+The tool reads files that end in `.swift`. It knows CryptoKit and swift-crypto, the keys, signatures and certificates of Apple's Security library, CommonCrypto, CryptoSwift, the libraries for login tokens (JWTKit, Swift-JWT, JOSESwift), swift-sodium, and the TLS settings of `URLSession`, the Network library and SwiftNIO. It also knows passkeys, App Attest, encrypted archives, code signatures, and SSH with SwiftNIO and Citadel. The functions of a library in C, such as libsodium or OpenSSL, are read [like C](#check-c-c-and-php-code).
 
 It follows a key through constants, properties, `if let`, `guard let` and closures of the same file. The method also comes from the type that you wrote:
 
@@ -234,12 +272,18 @@ Some calls name no method, because the library or a setting in another file deci
 | `Hash::make()` and `bcrypt()` in Laravel | bcrypt |
 | `Crypt::encryptString()` in Laravel | AES with 256 bits, in the mode CBC |
 | `cookies.encrypted` in Rails | AES with 256 bits, in the mode GCM |
-| `new TOTP()` of otpauth and `authenticator.verify()` of otplib in JavaScript, `pyotp.TOTP()` in Python, `new TimeBasedOneTimePasswordGenerator()` in Java and `totp.Validate()` in Go, for the codes of a second login step | HMAC with SHA-1 |
+| `new TOTP()` of otpauth and `authenticator.verify()` of otplib in JavaScript, `pyotp.TOTP()` in Python, `new TimeBasedOneTimePasswordGenerator()` in Java, `totp.Validate()` in Go, `ROTP::TOTP.new()` in Ruby, `TOTP::create()` of otphp in PHP and `TOTP(secret:)` of SwiftOTP in Swift, for the codes of a second login step | HMAC with SHA-1 |
 | `RNCryptor.encrypt()` in Swift | AES with 256 bits in the mode CBC, HMAC with SHA-256, and SHA-1 for the key that it makes from the password |
 | `Fernet(key)` in Python and Ruby | AES with 128 bits in the mode CBC, and HMAC with SHA-256 |
 | `new SelfSignedCertificate()` of Netty in Java | A new RSA key with 2048 bits |
+| `new HeldCertificate.Builder().build()` of OkHttp in Java and Kotlin | A new key on the curve P-256 |
+| `new Totp(secret)` of Otp.NET in C# | HMAC with SHA-1 |
+| `Signer(key)` of itsdangerous and `SecureCookieSessionInterface()` of Flask in Python, `cookieSession()` and `new Keygrip(keys)` in JavaScript | HMAC with SHA-1 |
+| `OAuth1Session(client)` of requests-oauthlib in Python | HMAC with SHA-1 |
+| `make_password(text)` of Django and `generate_password_hash(text)` of Werkzeug in Python | PBKDF2, and scrypt |
+| `Bun.password.hash(text)` in JavaScript | Argon2id |
 
-A method that the call itself names is read. If your project sets another one in a settings file, trust your setting. Some apps for login codes know only SHA-1, so check yours before you change it. You can [mark the line](#mark-a-finding-you-have-checked) when you have checked it.
+The table goes by the versions of today. An older version of a library can use something else. A method that the call itself names is read. If your project sets another one in a settings file, trust your setting. Some apps for login codes know only SHA-1, so check yours before you change it. You can [mark the line](#mark-a-finding-you-have-checked) when you have checked it.
 
 ## Check code in Vue, Svelte and Blade pages
 
@@ -264,11 +308,13 @@ In Java and in Kotlin it also reads what apps for Android use:
 - **The Android Keystore.** It knows the names in `KeyProperties`. The size or the curve in a `KeyGenParameterSpec` belongs to the key that is made with it, when both are in the same file.
 - **Tink.** It reads which kind of key the code asks for, as in `KeyTemplates.get("ECDSA_P256")` or `PredefinedSignatureParameters.ML_DSA_65`. It does not follow the later calls, such as `aead.encrypt()`.
 - **Stored settings and files.** `EncryptedSharedPreferences` and `EncryptedFile` are in the list for a full inventory.
-- **OkHttp.** The versions of TLS and the ciphers in a `ConnectionSpec`.
+- **OkHttp.** The versions of TLS and the ciphers in a `ConnectionSpec`, and the keys that `HeldCertificate` makes.
+- **Ktor.** Its hashes, `sslConnector`, `generateCertificate`, the login tokens of its server and the keys of its sessions.
+
+Of the libraries that were written for Kotlin, it also knows cryptography-kotlin, KotlinCrypto, Krypto and the libsodium of ionspin.
 
 Some things are not read in Kotlin:
 
-- the hashes of Ktor. Of the other libraries that were written for Kotlin, it knows cryptography-kotlin, KotlinCrypto, Krypto and the libsodium of ionspin
 - libraries in a version catalog, such as `libs.versions.toml`
 - code of a Kotlin app for iPhone that calls the libraries of Apple
 - helper functions of a script, in a file that ends in `.kts`. Its own calls are read

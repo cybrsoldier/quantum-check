@@ -30,14 +30,22 @@ var goTypes = func() map[string]sourceRule {
 	for name := range goConnections {
 		types[name] = sourceRule{source: name} // What it opens is found by its methods.
 	}
+	for name := range goObjects {
+		types[name] = sourceRule{source: name}
+	}
 	return types
 }()
 
-// goOpens is every method that opens a connection with TLS.
+// goOpens is every method that opens a connection with TLS, or is in goObjects.
 var goOpens = func() map[string]bool {
 	names := map[string]bool{}
 	for _, methods := range goConnections {
 		maps.Copy(names, methods)
+	}
+	for _, methods := range goObjects {
+		for name := range methods {
+			names[name] = true
+		}
 	}
 	return names
 }()
@@ -206,13 +214,20 @@ func (g *goSteps) value(of ast.Expr) heldValue {
 		return g.typed(of.Type)
 	case *ast.SelectorExpr:
 		value := g.value(of.X)
-		if of.Sel.Name == "PublicKey" && value.known { // &key.PublicKey
+		if of.Sel.Name == "PublicKey" && value.known && value.rule.source == "" { // &key.PublicKey
 			return value
 		}
 		if field := g.fields[value.of+"."+of.Sel.Name]; value.of != "" && field != nil {
 			return field.typed
 		}
 	case *ast.CallExpr:
+		if name, is := goCalled(of).(*ast.SelectorExpr); is {
+			if pkg, plain := name.X.(*ast.Ident); plain && !g.hidden[pkg.Name] {
+				if of := goGives[g.imports[pkg.Name]+"."+name.Sel.Name]; of != "" {
+					return heldValue{rule: goTypes[of], known: true, fromType: true}
+				}
+			}
+		}
 		if rule, known := g.made[of]; known {
 			return heldValue{rule: rule, known: true}
 		}
@@ -438,7 +453,7 @@ func (g *goSteps) call(call *ast.CallExpr) {
 		g.shown(g.name(on.Name), call, verb)
 	case *ast.SelectorExpr:
 		if on.Sel.Name == "PublicKey" { // key.PublicKey.Verify
-			g.shown(g.value(on.X), call, verb)
+			g.shown(g.value(on), call, verb)
 		} else if of := g.value(on.X).of; of != "" {
 			g.uses = append(g.uses, goFieldUse{of + "." + on.Sel.Name, on.Sel.Name, call, verb})
 		}
@@ -459,6 +474,12 @@ func (g *goSteps) show(value heldValue, call *ast.CallExpr, verb *ast.Ident) {
 	if opens := goConnections[value.rule.source]; opens != nil {
 		if opens[verb.Name] {
 			g.add(goTLS, call, verb)
+		}
+		return
+	}
+	if uses := goObjects[value.rule.source]; uses != nil {
+		if rule, known := uses[verb.Name]; known {
+			g.add(rule, call, verb)
 		}
 		return
 	}

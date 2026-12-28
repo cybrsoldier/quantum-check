@@ -119,6 +119,6 @@ func addCConnections(add func(library, names string, rule sourceRule, read strin
 
 	add("pkcs11-helper", "pkcs11h_openssl_getX509 pkcs11h_openssl_createSession pkcs11h_openssl_session_getX509 pkcs11h_openssl_session_getEVP", reads, "", 0)
 	add("pkcs11-helper", "pkcs11h_openssl_session_getRSA", loads("RSA"), "", 0)
-	add("pkcs11-helper", "pkcs11h_certificate_sign pkcs11h_certificate_signRecover pkcs11h_certificate_signAny pkcs11h_certificate_signAny_ex", signs, "", 0)
+	add("pkcs11-helper", "pkcs11h_certificate_sign pkcs11h_certificate_signRecover pkcs11h_certificate_signAny pkcs11h_certificate_signAny_ex", signs, "mechanism", 1)
 	add("pkcs11-helper", "pkcs11h_certificate_decrypt pkcs11h_certificate_unwrap pkcs11h_certificate_decryptAny", byKey("encryption"), "", 0)
 }

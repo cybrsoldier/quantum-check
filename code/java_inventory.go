@@ -173,18 +173,19 @@ var javaStaticClasses = map[string]bool{}
 func javaLibrary(path string) bool {
 	_, named := javaNamed[path]
 	_, made := javaMade[path]
-	return named || made || javaClasses[path] || javaPlaces[path] || javaStaticClasses[path]
+	_, static := javaStatic[path] // A function of Kotlin, or one from import static.
+	return named || made || static || javaClasses[path] || javaPlaces[path] || javaStaticClasses[path]
 }
 
 // javaKnown says if a call has a rule here: X.getInstance, new X or, in later
 // versions of Bouncy Castle, X.newInstance.
 func javaKnown(path string) bool {
+	_, static := javaStatic[path]
 	if owner, found := strings.CutSuffix(path, ".getInstance"); found {
 		_, named := javaNamed[owner]
-		return named || javaClasses[owner]
+		return named || static || javaClasses[owner]
 	}
 	_, made := javaMade[strings.TrimSuffix(path, ".newInstance")]
-	_, static := javaStatic[path]
 	return made || static
 }
 
@@ -192,6 +193,9 @@ func javaKnown(path string) bool {
 // there for the list.
 func (s *boundSource) javaCall(path string, call sourceCall, arguments []sourceArgument) []sourceRule {
 	if rule, known := javaStatic[path]; known {
+		if s.declared[call.name] {
+			return nil // A function of the file itself, with the name of one from an import.
+		}
 		if rule.reason == "" {
 			return s.javaLibraryObject(path, call) // Its method is in an argument.
 		}
@@ -252,7 +256,7 @@ func (s *boundSource) javaObject(class string, call sourceCall) []sourceRule {
 	}
 	arguments := s.callArguments(call.arguments, true)
 	if len(arguments) == 0 {
-		return nil
+		return s.javaWholeObject(class, call, arguments)
 	}
 	switch class[1+strings.LastIndexByte(class, '.'):] {
 	case "SecretKeySpec": // The name comes last.
@@ -293,5 +297,5 @@ func (s *boundSource) javaObject(class string, call sourceCall) []sourceRule {
 		}
 		return s.javaRules("java.security.Signature.getInstance", arguments)
 	}
-	return nil
+	return s.javaWholeObject(class, call, arguments)
 }

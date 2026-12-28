@@ -114,7 +114,7 @@ func TestMoreCallsInCAndPHP(t *testing.T) {
 			[]string{"3 signature unknown", "4 mac unknown", "5 key_generation unknown"}},
 		{"IBM i without its header", "void f() { Qc3CalculateSignature(d); }\n", nil},
 		{"OpenSSH", "#include \"includes.h\"\n#include \"sshkey.h\"\n#include \"authfile.h\"\nint\nsshkey_check(struct sshkey *k)\n{\n\tif ((r = sshkey_sign(key, &sig, &len, p, n, alg, NULL, NULL, 0)) != 0)\n\t\treturn r;\n\tr = sshkey_verify(key, sig, len, d, n, NULL, 0, NULL);\n\tsshkey_load_private(file, pass, &prv, NULL);\n\tsshkey_generate(KEY_ED25519, 0, &k);\n}\n",
-			[]string{"7 signature unknown", "9 signature unknown", "10 key_loading unknown", "11 key_generation unknown"}},
+			[]string{"7 signature unknown", "9 signature unknown", "10 key_loading unknown", "11 Ed25519 key_generation at_risk"}},
 		{"OpenSSH defines its functions", "#include \"sshkey.h\"\nint\nsshkey_verify(const struct sshkey *key, const u_char *sig, size_t siglen)\n{\n\treturn 0;\n}\n", nil},
 		{"OpenSSH without its header", "#include \"includes.h\"\nvoid f() { sshkey_sign(key, &sig, &len, p, n, alg, NULL, NULL, 0); }\n", nil},
 		{"mbedTLS reads a key", "#include <mbedtls/pk.h>\nvoid f() { mbedtls_pk_parse_key(&k, b, n, NULL, 0, r, c); mbedtls_pk_encrypt(&k, i, n, o, &l, m, r, c); }\n",

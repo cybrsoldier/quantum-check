@@ -115,6 +115,7 @@ func addPythonNewer(add func(module, names string, rule sourceRule)) {
 	add("jwt.api_jwt.", "encode decode decode_complete", byKey("signature"))
 	add("jwt.algorithms.", "RSAAlgorithm.from_jwk", atRisk("RSA", "", "", "").loaded())
 	add("jwt.algorithms.", "ECAlgorithm.from_jwk", atRisk("ECC", "", "", "").loaded())
+	addPythonWhole(add)
 }
 
 // ristrettoCalls are the functions of libsodium for the group ristretto255,

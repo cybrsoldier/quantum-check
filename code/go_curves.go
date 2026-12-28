@@ -144,6 +144,7 @@ var goChoices = func() map[string]sourceRule {
 	for name, curve := range map[string]string{"RistrettoSha512": curveRistretto, "P256Sha256": "P-256", "P384Sha512": "P-384", "P521Sha512": "P-521"} {
 		values[goOpaq+"."+name] = agreesOn(curve)
 	}
+	goWholeChoices(values)
 	return values
 }()
 

@@ -1582,7 +1582,7 @@ func swiftTypeName(name string) bool {
 func swiftFunction(name string) bool {
 	return !swiftValues[name] && (strings.HasPrefix(name, "SecKeyCre") || strings.HasPrefix(name, "SecKeyCo") || strings.HasPrefix(name, "SecKeyR") ||
 		strings.HasPrefix(name, "SecTrust") || strings.HasPrefix(name, "SecCertificateC") || strings.HasPrefix(name, "SecItem") || strings.HasPrefix(name, "SSLSet") ||
-		swiftOldNames[name] || strings.Contains(name, "_"))
+		swiftOldNames[name] || swiftSecurityNames[name] || strings.Contains(name, "_"))
 }
 
 var swiftOldNames = wordSet("SecKeyGeneratePair SecKeyVerifySignature SecKeyEncrypt SecKeyDecrypt SecPKCS12Import SSLCreateContext CCCrypt CCCryptorCreate " +
@@ -1884,6 +1884,9 @@ func (r *swiftReader) member(on chainValue, name chainToken) chainValue {
 			return r.resolve(on)
 		}
 		return r.call(on, name.text, r.given(""), name.start)
+	}
+	if next.sign("{") && !next.breaks && !r.header && (on.class == "library" || on.sort == pathValue && swiftWhole[on.text+"."+name.text].rule.reason != "") {
+		return r.call(on, name.text, nil, name.start) // service.generateKey { id, error in ... }
 	}
 	switch {
 	case name.text == "rawValue" && on.sort == pathValue:

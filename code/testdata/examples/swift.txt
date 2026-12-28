@@ -535,8 +535,8 @@ import Foundation
         let request = ASAuthorizationAppleIDProvider().createRequest()
         let raw = UUID().uuidString; nonce = raw
         request.nonce = sha256(raw)
-        let p = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: "a.com")
-        _ = p.createCredentialRegistrationRequest(challenge: Data(), name: "a", userID: Data())
+        let p = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: "a.com") #=> signature
+        _ = p.createCredentialRegistrationRequest(challenge: Data(), name: "a", userID: Data()) #=> key_generation
     }
     private func sha256(_ input: String) -> String { SHA256.hash(data: Data(input.utf8)).compactMap { String(format: "%02x", $0) }.joined() } #=> SHA-256 hash
 }
@@ -591,7 +591,7 @@ final class V {
         Task.detached(priority: .low) { [key] in _ = try key?.signature(for: d) } #=> ECC P-256 signature!
     }
     static func verify(_ s: Data, _ d: Data, pem: String) -> Bool {
-        guard let pub = try? P256.Signing.PublicKey(pemRepresentation: pem), let sig = try? P256.Signing.ECDSASignature(derRepresentation: s) else { return false } #=> ECC P-256 key_loading!
+        guard let pub = try? P256.Signing.PublicKey(pemRepresentation: pem), let sig = try? P256.Signing.ECDSASignature(derRepresentation: s) else { return false } #=> ECC P-256 key_loading!, ECC P-256 signature!
         return pub.isValidSignature(sig, for: d) #=> ECC P-256 signature!
     }
 }
@@ -988,8 +988,8 @@ func server() throws -> NIOSSLContext {
     config.certificateVerification = .none
     config.maximumTLSVersion = .tlsv13 #=> TLS 1.3 protocol_configuration
     let old = TLSConfiguration.forClient(minimumTLSVersion: .tlsv11, maximumTLSVersion: .tlsv12, certificateVerification: .none) #=> legacy TLS 1.1 protocol_configuration!, TLS 1.2 protocol_configuration!, TLS key_establishment
-    let ctx = try NIOSSLContext(configuration: config)
-    let h = try NIOSSLClientHandler(context: ctx, serverHostname: "a")
+    let ctx = try NIOSSLContext(configuration: config) #=> TLS key_establishment
+    let h = try NIOSSLClientHandler(context: ctx, serverHostname: "a") #=> TLS key_establishment
     return ctx
 }
 
@@ -1035,7 +1035,7 @@ let e2 = Encrypter(keyManagementAlgorithm: .ECDH_ES_A256KW, contentEncryptionAlg
 let e3 = Encrypter(keyManagementAlgorithm: .direct, contentEncryptionAlgorithm: .A256GCM, encryptionKey: k)! #=> unknown, AES 256 gcm encryption
 let jws = try JWS(header: JWSHeader(algorithm: .RS512), payload: p, signer: signer)
 let d = Decrypter(keyManagementAlgorithm: .RSAOAEP256, contentEncryptionAlgorithm: .A256GCM, decryptionKey: k) #=> RSA oaep unknown!, AES 256 gcm encryption
-let ec = try ECKeyPair.generateWith(.P256)
+let ec = try ECKeyPair.generateWith(.P256) #=> ECC P-256 key_generation!
 
 === swiftjwt
 import SwiftJWT

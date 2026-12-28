@@ -40,6 +40,11 @@ var furtherVerbs = map[string]map[string]string{
 		"verify_msg": "signature", "verify_msg_hash": "signature", "sign_recoverable": "signature", "sign_schnorr": "signature",
 		"ecdh": "key_establishment", "generate_sharedsecret": "key_establishment", "generate_sharedsecret_bytes": "key_establishment",
 		"get_verifying_key": derived,
+		// The keys of paramiko and PyCryptodome, the parameters of cryptography and the certificates of asyncssh.
+		"sign_ssh_data": "signature", "verify_ssh_sig": "signature",
+		"generate_private_key": "key_generation", "recover_data_from_signature": "signature", "publickey": derived,
+		"generate_user_certificate": "signature", "generate_host_certificate": "signature", "generate_x509_user_certificate": "signature",
+		"generate_x509_host_certificate": "signature", "generate_x509_ca_certificate": "signature",
 	},
 	"java": {
 		"sign": "signature", "verify": "signature", "initSign": "signature", "initVerify": "signature",
@@ -73,6 +78,11 @@ var furtherVerbs = map[string]map[string]string{
 		"signMessage": "signature", "signMessageSync": "signature", "signTransaction": "signature", "signTypedData": "signature", "_signTypedData": "signature",
 		"signAuthorization": "signature", "authorize": "signature", "authorizeSync": "signature", "signDigest": "signature",
 		"computeSharedSecret": "key_establishment",
+		// The packages elliptic, node-rsa and jsencrypt.
+		"genKeyPair": "key_generation", "keyFromPrivate": engine.KeyLoading, "keyFromPublic": engine.KeyLoading, "keyFromSecret": engine.KeyLoading,
+		"derive": "key_establishment", "recoverPubKey": "signature", "generateKeyPair": "key_generation", "importKey": engine.KeyLoading,
+		"encrypt": "encryption", "decrypt": "encryption", "encryptPrivate": "signature", "decryptPublic": "signature",
+		"setPublicKey": engine.KeyLoading, "setPrivateKey": engine.KeyLoading,
 	},
 	"go": {"Sign": "signature", "SignASN1": "signature", "Verify": "signature", "VerifyASN1": "signature", "Decrypt": "encryption", "ECDH": "key_establishment", "Write": "", "Sum": "",
 		// BLS, and work with a point.
@@ -83,6 +93,13 @@ var furtherVerbs = map[string]map[string]string{
 		// OPRF and blind signatures.
 		"Blind": "", "BlindSign": "signature", "Evaluate": "", "FullEvaluate": "", "Finalize": "",
 	},
+}
+
+// givesKey are the methods above whose result is a key of the same method, as
+// in key = curve.genKeyPair().
+var givesKey = map[string]map[string]bool{
+	"python":     wordSet("generate_private_key"),
+	"typescript": wordSet("genKeyPair keyFromPrivate keyFromPublic keyFromSecret"),
 }
 
 // assignment is a name that gets a value: name = value.
@@ -840,7 +857,7 @@ func (s *boundSource) further(made map[int]sourceRule, breaks []int, refine func
 			item := s.assigned[at.index]
 			start := s.valueStart(item.end)
 			rule, known := made[start]
-			if from, use := usedAt[start]; !known && use && s.derives(from.verb) {
+			if from, use := usedAt[start]; !known && use && (s.derives(from.verb) || givesKey[s.language][from.verb]) {
 				_, source := value(from)
 				rule, known = source.rule, source.known
 			}

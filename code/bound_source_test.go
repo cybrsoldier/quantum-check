@@ -388,10 +388,13 @@ func FuzzBoundSource(f *testing.F) {
 	for _, seed := range []string{
 		"from a import (b as c,\n d)\nc.generate(1, x='y', *z)", "import a.b as c; c.d(e.f(), [1, 2], {'a': 1})",
 		"import {a as b, type c} from 'crypto'; b('rsa', {modulusLength: 1, ...x})", "const {a: b} = require('crypto'); b?.c('rsa' as any)",
+		"const a = await import('jose'), { b: c } = crypto; const d = util.promisify(crypto.scrypt); d(1); require('md5')(a); require('a').b.c(", "context = ssl.SSLContext()\nself.context.wrap_socket(s, **a)\nself.set_secure_cookie('a', b, version=1)",
 		"import java.security.*; final String A = \"RSA\"; KeyPairGenerator.getInstance(A)", "x = '''\nrsa.generate_private_key(", "\\\n\\", "a?.?.b(",
 		"using System.Security.Cryptography;\n#if A\nvar a = @\"x\"\"\"; var b = \"\"\"\n\"\"\"; RSA.Create(2048);", "using K = System.Security.Cryptography.RSA; K.Create(x)",
 		"use ring::{signature::{self, KeyPair as _}};\n/* /* */ */ let a: &'a str = r#\"\"#; signature::EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)",
 		"#include <openssl/rsa.h>\n#if 0\n'\n#endif\n#define A \\\n1\nint f() { return ::RSA_sign(NID_sha1, R\"x(\n)x\", 1'0, L\"RSA\", f(a)); }",
+		"#include <botan/rsa.h>\n#include <cryptopp/rsa.h>\nusing namespace CryptoPP; namespace B = Botan; using T = RSASS<PSS, SHA256>; T::Signer s(k); auto k = std::make_unique<B::RSA_PrivateKey>(*rng, 2048); CBC_Mode<AES>::Encryption e{k, 16, iv}; B::PK_Signer(k, rng, \"PSS(SHA-256)\");",
+		"#include <pkcs11.h>\n#include <gcrypt.h>\nint f() { CK_MECHANISM m = {CKM_RSA_PKCS, 0, 0}; m.mechanism = x ? CKM_ECDSA : y; p11->C_SignInit(s, &m, k); gcry_sexp_build(&p, 0, \"(genkey (rsa (nbits \" \"4:2048)))\"); crypto_alloc_skcipher(\"cbc(aes)\", 0, 0); }",
 		"a <?php use function a\\{b, c as d}; use phpseclib3\\Crypt\\RSA; new \\A(<<<'B'\n x\n B, c: 1); RSA::createKey(1) ?> b <?= openssl_pkey_new(['a' => [1], 'b' => \\C]);",
 		"import {ECDSA as E} from \"a/ECDSA.sol\"; library P256 { using E for *; } contract A is ERC20Permit(1), B { uint constant X = address(1); assembly (\"a\") { staticcall(gas(), X, 1) } h.recover(s); address(6).call(x) }",
 		"type H = Hmac<Sha1>; Hmac::<md5::Md5>::new_from_slice(k); RsaPrivateKey::new(&mut rng, 2048usize); b'\\''",

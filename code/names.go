@@ -103,7 +103,7 @@ func jwtConstant(owner, name string) (sourceRule, bool) {
 
 var (
 	jwtOwners = wordSet("Algorithm Algorithms ALGORITHMS SignatureAlgorithm JWSAlgorithm JWEAlgorithm AlgorithmIdentifiers SecurityAlgorithms JwsAlgorithm JwsAlgorithms JweAlgorithm " +
-		"SIG jwt jose jwa")
+		"SIG KEY jwt jose jwa")
 
 	// The calls of these libraries that take the name of a method.
 	jwtCalls = wordSet("sign signAsync verify verifyAsync decode encode setProtectedHeader generateKeyPair importPKCS8 importSPKI importX509 importJWK " +
@@ -130,7 +130,8 @@ var (
 
 func jwtPackage(language, path string) bool {
 	if language == "typescript" {
-		return jwtScripts[path]
+		path = plainModule(path)
+		return jwtScripts[path] || strings.HasPrefix(path, "jose/")
 	}
 	for _, name := range jwtPackages[language] {
 		if rest, found := strings.CutPrefix(path, name); found && (rest == "" || rest[0] == '.' || rest[0] == '/') {
@@ -603,6 +604,7 @@ func readNames(ctx context.Context, content []byte, language string, limit int) 
 	open := []nameBracket{{}}
 	more, opens := 0, 0
 	last, lastWhole, before := "", "", ""
+	renamed := map[string]string{} // As in use jsonwebtoken::Algorithm as Kind.
 	importing, declares, looping := false, false, false
 	sshKeys := language == "rust" && (bytes.Contains(content, []byte("ssh_key")) || bytes.Contains(content, []byte("russh")))
 	previous := sourceToken{kind: lineToken}
@@ -639,8 +641,14 @@ func readNames(ctx context.Context, content []byte, language string, limit int) 
 				here.bits = keySize(end)
 				applyWeb(found, here)
 			}
+			if importing && last == "as" && jwtOwners[before] {
+				renamed[name] = before
+			}
 			if name != end {
 				owner := plainOwner(name)
+				if first := renamed[owner]; first != "" {
+					owner = first
+				}
 				whole, _, _ := strings.Cut(name, ".")
 				library = library || language == "rust" && jwtPackage(language, whole)
 				if made, is := sshKeyMethod(owner, end); is && here.makes {

@@ -18,7 +18,7 @@ import (
 // rubyParts are in each file that can have a finding.
 var rubyParts = byteParts("OpenSSL PKey SSLContext Digest JWT JWE RbNaCl BCrypt SCrypt Argon2 Ed25519 X25519 SSH SFTP SCP Fernet ECDSA Lockbox Sigv4 " +
 	"Message message_verifier KeyGenerator has_secure_password has_encrypted attr_encrypted encrypts ssl tls ciphers _version SSLVersion SSLCiphers " +
-	"WebPush Webpush HexaPDF signed_id find_signed cookies")
+	"WebPush Webpush HexaPDF signed_id find_signed cookies" + rubyWholeParts)
 
 func byteParts(names string) (parts [][]byte) {
 	for _, name := range strings.Fields(names) {
@@ -130,6 +130,7 @@ var rubyCalls = func() map[string]rubyCall {
 	nacl("PasswordHash", "argon2 argon2i argon2id argon2_str argon2_valid?", derives("Argon2"), "")
 	nacl("GroupElement GroupElements.Curve25519", "new base", cX25519Agrees, "key")
 	nacl("OneTimeAuth OneTimeAuths.Poly1305", "new auth verify", listed("Poly1305", "mac"), "")
+	addRubyWhole(add)
 	return calls
 }()
 
@@ -766,6 +767,10 @@ func (r *rubyReader) pair(one chainArgument, start int) {
 				r.setting(versionList, one.name, "", inner.value, false)
 			}
 		}
+	case "enable_starttls_auto", "enable_starttls": // The settings for mail in Rails.
+		if one.value.sort == boolValue && one.value.text == "true" {
+			r.add(start, connectsTLS)
+		}
 	case "hmac", "kex", "host_key", "encryption": // Net::SSH.start(host, user, kex: [...])
 	default:
 		r.setting(rubySettings[one.name], one.name, "", one.value, false)
@@ -809,6 +814,9 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 	}
 	if rule, found := rubyHash(path); found {
 		return r.hash(path, name, rule, list, start)
+	}
+	if value, found := r.wholeCall(path, name, list, start); found {
+		return value
 	}
 	switch path {
 	case "OpenSSL.PKey.RSA", "OpenSSL.PKey.DSA", "OpenSSL.PKey.DH", "OpenSSL.PKey.EC", "OpenSSL.PKey", "OpenSSL.PKey.PKey":
@@ -918,6 +926,7 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 // of Active Storage have a signature whose hash is set in another place, as
 // signed cookies do.
 func (r *rubyReader) rails(owner, name string, list []chainArgument, start int) {
+	r.wholeRails(owner, name, list, start)
 	signs := listed("HMAC-SHA-256", "mac")
 	if hasWord(owner, "blob", "activestorage", "attach", "avatar", "file", "document", "image", "photo", "picture", "logo", "upload", "video") {
 		signs = listed("HMAC", "mac")
@@ -960,7 +969,7 @@ func (r *rubyReader) signsPDF(list []chainArgument, start int) {
 func (r *rubyReader) known(path, name string, known rubyCall, list []chainArgument, start int) chainValue {
 	rule := known.rule
 	switch path {
-	case "OpenSSL.X509.Certificate", "OpenSSL.X509.Request", "OpenSSL.X509.CRL", "OpenSSL.PKCS12":
+	case "OpenSSL.X509.Certificate", "OpenSSL.X509.Request", "OpenSSL.X509.CRL", "OpenSSL.PKCS12", "OpenSSL.Netscape.SPKI":
 		if len(list) == 0 {
 			rule = sourceRule{} // An empty one, to be filled.
 		}
@@ -1241,6 +1250,9 @@ var rubyKeyUses = func() map[string]string {
 // objectCall is a call on something that a library made.
 func (r *rubyReader) objectCall(on chainValue, name string, list []chainArgument, start int) chainValue {
 	first, _ := argumentAt(list, 0)
+	if rule, known := rubySteps[on.class+"."+name]; known {
+		r.add(start, rule)
+	}
 	switch on.class {
 	case "key":
 		switch name {

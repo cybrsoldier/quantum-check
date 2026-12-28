@@ -49,7 +49,7 @@ c/parcel/device_keys.c,56,call,RSA SHA-256,right,RSA
 c/parcel/device_keys.c,62,call,ECC,right,ECC
 c/parcel/gateway_link.c,13,setting,X25519,missed,
 c/parcel/gateway_link.c,14,setting,ECC P-256,missed,
-c/parcel/gateway_link.c,21,call,TLS,missed,
+c/parcel/gateway_link.c,21,call,TLS,right,TLS
 c/parcel/gateway_link.c,27,setting,TLS 1.3,right,TLS 1.3
 c/parcel/gateway_link.c,36,call,ECC SHA-256,right,ECC
 c/parcel/gateway_link.c,46,call,SHA-2 SHA-256,right,SHA-256
@@ -64,7 +64,7 @@ csharp/Clinic/AccessTokens.cs,23,call,HMAC SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,24,call,HMAC SHA-256,right,HMAC; HMAC HMAC-SHA-256
 csharp/Clinic/AccessTokens.cs,30,step,RSA PSS;SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,30,step,HMAC SHA-256,missed,
-csharp/Clinic/AccessTokens.cs,41,step,RSA PSS;SHA-256,missed,
+csharp/Clinic/AccessTokens.cs,41,step,RSA PSS;SHA-256,place,?
 csharp/Clinic/AccessTokens.cs,41,step,HMAC SHA-256,missed,
 csharp/Clinic/AccessTokens.cs,46,setting,RSA PSS;SHA-256,right,RSA
 csharp/Clinic/AccessTokens.cs,46,setting,HMAC SHA-256,right,HMAC HMAC-SHA-256
@@ -114,7 +114,7 @@ csharp/Parcel/FirmwareSigner.cs,18,call,ML-DSA 65,right,ML-DSA 65
 csharp/Parcel/FirmwareSigner.cs,24,step,ECC P-384;SHA-384,missed,
 csharp/Parcel/FirmwareSigner.cs,27,step,ML-DSA 65,missed,
 csharp/Parcel/FirmwareSigner.cs,33,call,ECC P-384;SHA-384,place,?
-csharp/Parcel/FirmwareSigner.cs,36,step,ECC P-384;SHA-384,missed,
+csharp/Parcel/FirmwareSigner.cs,36,step,ECC P-384;SHA-384,place,?
 csharp/Parcel/FirmwareSigner.cs,42,call,ML-KEM 768,right,ML-KEM 768
 csharp/Parcel/FirmwareSigner.cs,43,step,ML-KEM 768,right,ML-KEM 768
 csharp/Parcel/FirmwareSigner.cs,45,call,HKDF 256;SHA-256,right,HKDF
@@ -125,7 +125,7 @@ go/bookshop/internal/accounts/password.go,80,call,bcrypt,right,bcrypt
 go/bookshop/internal/orders/download_link.go,35,call,RSA,right,RSA
 go/bookshop/internal/orders/download_link.go,43,call,RSA,right,RSA
 go/bookshop/internal/orders/download_link.go,52,call,RSA SHA-256,right,RSA
-go/bookshop/internal/orders/download_link.go,62,step,RSA SHA-256,missed,
+go/bookshop/internal/orders/download_link.go,62,step,RSA SHA-256,place,?
 go/bookshop/internal/orders/download_link.go,67,call,RSA SHA-256,place,?
 go/bookshop/internal/orders/download_link.go,68,name,RSA SHA-256,right,RSA
 go/clinic/export/insurer.go,28,call,MD5,right,MD5
@@ -134,12 +134,12 @@ go/clinic/export/insurer.go,37,call,RSA OAEP;SHA-1,right,RSA
 go/clinic/export/insurer.go,37,call,SHA-1,right,SHA-1
 go/clinic/export/insurer.go,41,call,3DES,right,3DES
 go/clinic/export/insurer.go,48,call,3DES CBC,place,cbc
-go/clinic/gateway/server.go,16,call,,right,TLS
+go/clinic/gateway/server.go,16,call,,right,?; TLS
 go/clinic/gateway/server.go,22,setting,TLS 1.3,right,TLS 1.3
 go/clinic/gateway/server.go,24,setting,ML-KEM 768,right,X25519MLKEM768
 go/clinic/gateway/server.go,24,setting,X25519,right,X25519MLKEM768
 go/clinic/gateway/server.go,25,setting,ECC P-256,right,ECC 256 P-256
-go/clinic/gateway/server.go,42,call,TLS 1.3,missed,
+go/clinic/gateway/server.go,42,call,TLS 1.3,right,TLS
 go/clinic/gateway/server.go,50,setting,TLS 1.0,right,legacy TLS 1.0
 go/clinic/gateway/server.go,51,setting,RSA,right,RSA
 go/clinic/gateway/server.go,51,setting,AES 128;CBC,right,AES 128 cbc
@@ -166,7 +166,7 @@ go/parcel/devices/enroll.go,33,setting,ECC SHA-384,missed,
 go/parcel/devices/enroll.go,38,call,ECC P-384;SHA-384,place,?
 go/parcel/devices/enroll.go,42,call,ECC P-384,place,?
 go/parcel/devices/enroll.go,51,call,,right,?
-go/parcel/devices/enroll.go,55,step,,missed,
+go/parcel/devices/enroll.go,55,step,,right,?
 go/parcel/devices/enroll.go,58,name,ECC,missed,
 go/parcel/devices/enroll.go,69,call,ECC P-384,place,?
 go/parcel/dispatch/upload.go,23,setting,ML-KEM 768,right,ML-KEM 768
@@ -197,12 +197,12 @@ java/bookshop/CardVault.java,30,step,AES 256;GCM,right,AES gcm
 java/bookshop/StaffTokenService.java,25,call,ECC P-256;SHA-256,right,ECC 256 P-256
 java/bookshop/StaffTokenService.java,26,call,ECC P-256,place,?
 java/bookshop/StaffTokenService.java,29,call,HMAC SHA-512,right,HMAC HMAC-SHA-512
-java/bookshop/StaffTokenService.java,30,call,HMAC SHA-512,missed,
+java/bookshop/StaffTokenService.java,30,call,HMAC SHA-512,place,?
 java/bookshop/StaffTokenService.java,43,call,ECC P-256;SHA-256,right,ECC 256 P-256
 java/bookshop/StaffTokenService.java,47,step,ECC P-256,missed,
 java/bookshop/StaffTokenService.java,52,step,HMAC SHA-512,missed,
 java/clinic/LegacyLabImporter.java,41,call,3DES,place,?
-java/clinic/LegacyLabImporter.java,42,step,3DES,missed,
+java/clinic/LegacyLabImporter.java,42,step,3DES,right,3DES
 java/clinic/LegacyLabImporter.java,43,call,3DES CBC,right,3DES cbc
 java/clinic/LegacyLabImporter.java,44,step,3DES CBC,missed,
 java/clinic/LegacyLabImporter.java,45,step,3DES CBC,missed,
@@ -229,7 +229,7 @@ java/clinic/ReferralEnvelope.java,46,step,RSA OAEP;SHA-256,right,RSA
 java/clinic/ReferralEnvelope.java,53,name,ECC P-256;SHA-256,missed,
 java/clinic/ReferralEnvelope.java,56,step,ECC P-256;SHA-256,right,ECC
 java/clinic/ReferralEnvelope.java,64,call,X.509,right,?
-java/clinic/WebSecurityConfig.java,37,call,Argon2,missed,
+java/clinic/WebSecurityConfig.java,37,call,Argon2,place,?
 java/clinic/WebSecurityConfig.java,38,call,Argon2,right,Argon2
 java/clinic/WebSecurityConfig.java,39,call,bcrypt,right,bcrypt
 java/clinic/WebSecurityConfig.java,40,call,PBKDF2,right,PBKDF2
@@ -291,7 +291,7 @@ javascript/clinic/archive-seal.ts,55,call,ML-DSA 65,right,ML-DSA 65
 javascript/clinic/device-certificates.js,12,call,RSA,place,?
 javascript/clinic/device-certificates.js,13,call,RSA,right,RSA
 javascript/clinic/device-certificates.js,29,call,RSA 2048,right,RSA 2048
-javascript/clinic/device-certificates.js,42,step,RSA SHA-256,missed,
+javascript/clinic/device-certificates.js,42,step,RSA SHA-256,right,RSA
 javascript/clinic/device-certificates.js,48,call,SHA-1,right,SHA-1
 javascript/clinic/device-certificates.js,56,step,RSA,missed,
 javascript/clinic/letter-store.mjs,9,call,scrypt 256,right,scrypt
@@ -355,7 +355,7 @@ javascript/parcel/label-signing.ts,37,call,BLAKE2 BLAKE2b;160,right,BLAKE2b
 javascript/parcel/label-signing.ts,41,call,SHA-3 SHA3-256,right,SHA3-256
 javascript/parcel/label-signing.ts,43,step,SHA-3 SHA3-256,right,SHA3-256
 javascript/parcel/label-signing.ts,45,step,SHA-3 SHA3-256,right,SHA3-256
-kotlin/bookshop/AccountPasswords.kt,25,call,Argon2,missed,
+kotlin/bookshop/AccountPasswords.kt,25,call,Argon2,place,?
 kotlin/bookshop/AccountPasswords.kt,28,call,Argon2,right,Argon2
 kotlin/bookshop/AccountPasswords.kt,29,call,scrypt,right,scrypt
 kotlin/bookshop/AccountPasswords.kt,30,call,bcrypt,right,bcrypt
@@ -369,7 +369,7 @@ kotlin/bookshop/TokenService.kt,31,call,RSA SHA-256,right,RSA
 kotlin/bookshop/TokenService.kt,32,call,ECC P-256;SHA-256,right,ECC 256 P-256
 kotlin/bookshop/TokenService.kt,33,name,RSA SHA-256,missed,
 kotlin/bookshop/TokenService.kt,33,name,ECC P-256;SHA-256,missed,
-kotlin/bookshop/TokenService.kt,36,call,,missed,
+kotlin/bookshop/TokenService.kt,36,call,,right,?
 kotlin/bookshop/TokenService.kt,47,step,,missed,
 kotlin/bookshop/TokenService.kt,59,call,HMAC SHA-512,right,HMAC HMAC-SHA-512
 kotlin/bookshop/build.gradle.kts,30,library,JWT,missed,
@@ -429,7 +429,7 @@ kotlin/parcel/NorthlineGateway.kt,45,setting,TLS 1.3;1.2,right,TLS 1.2; TLS 1.3
 kotlin/parcel/NorthlineGateway.kt,46,setting,ML-KEM 768,right,X25519MLKEM768
 kotlin/parcel/NorthlineGateway.kt,46,setting,X25519,right,X25519; X25519MLKEM768
 kotlin/parcel/NorthlineGateway.kt,46,setting,ECC P-256,right,ECC 256 P-256
-kotlin/parcel/NorthlineGateway.kt,53,call,RSA 2048,missed,
+kotlin/parcel/NorthlineGateway.kt,53,call,RSA 2048,place,?
 kotlin/parcel/NorthlineGateway.kt,65,call,RSA 2048;SHA-256;SHA-1,right,RSA
 kotlin/parcel/NorthlineGateway.kt,66,step,RSA 2048;SHA-256;SHA-1,right,RSA
 kotlin/parcel/NorthlineGateway.kt,67,step,RSA 2048;SHA-256;SHA-1,right,RSA
@@ -457,7 +457,7 @@ material/ssh/deploy.pub,1,material,Ed25519,right,Ed25519 256
 php/bookshop/Accounts.php,20,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
 php/bookshop/Accounts.php,25,call,Argon2 Argon2id,right,Argon2id
 php/bookshop/Accounts.php,40,call,SHA-1,right,SHA-1
-php/bookshop/Accounts.php,42,call,,missed,
+php/bookshop/Accounts.php,42,call,,right,?
 php/bookshop/Accounts.php,48,call,Argon2 Argon2id,right,Argon2id
 php/bookshop/Accounts.php,59,step,HMAC SHA-256,missed,
 php/clinic/DocumentVault.php,20,call,HKDF SHA-256,right,HKDF
@@ -486,7 +486,7 @@ php/parcel/CarrierClient.php,42,call,ECC P-256;SHA-256,place,?
 php/parcel/CarrierClient.php,49,setting,TLS 1.2,right,TLS 1.2
 php/parcel/CarrierClient.php,50,setting,ECC,missed,
 php/parcel/CarrierClient.php,50,setting,ChaCha20 Poly1305,right,ChaCha20-Poly1305
-php/parcel/CarrierClient.php,54,call,TLS 1.2,missed,
+php/parcel/CarrierClient.php,54,call,TLS 1.2,right,TLS
 php/parcel/PartnerTokens.php,16,name,ECC P-256;SHA-256,right,ECC 256 P-256
 php/parcel/PartnerTokens.php,16,name,RSA SHA-256,right,RSA
 php/parcel/PartnerTokens.php,29,call,ECC P-256;SHA-256,right,ECC 256 P-256
@@ -561,7 +561,7 @@ python/parcel/tls.py,17,step,TLS,place,?
 python/parcel/tls.py,23,call,TLS,right,TLS
 python/parcel/tls.py,24,setting,TLS 1.0,right,legacy TLS 1.0
 python/parcel/tls.py,26,step,TLS,missed,
-python/parcel/tls.py,33,call,TLS,place,AES gcm
+python/parcel/tls.py,33,call,TLS,right,AES gcm; TLS
 python/requirements.txt,16,library,Argon2,missed,
 python/requirements.txt,17,library,bcrypt,right,bcrypt
 python/requirements.txt,18,library,JWT,right,pyjwt
@@ -587,8 +587,8 @@ ruby/clubhouse/app/models/member.rb,33,call,bcrypt,right,bcrypt
 ruby/clubhouse/app/services/document_links.rb,16,call,PBKDF2 SHA-256,right,PBKDF2
 ruby/clubhouse/app/services/document_links.rb,17,call,AES 256;GCM,right,AES 256 gcm
 ruby/clubhouse/app/services/document_links.rb,18,step,PBKDF2 SHA-256,missed,
-ruby/clubhouse/app/services/document_links.rb,26,step,AES 256;GCM,missed,
-ruby/clubhouse/app/services/document_links.rb,30,step,AES 256;GCM,missed,
+ruby/clubhouse/app/services/document_links.rb,26,step,AES 256;GCM,right,AES
+ruby/clubhouse/app/services/document_links.rb,30,step,AES 256;GCM,right,AES
 ruby/gatekeeper/lib/gatekeeper/signed_webhooks.rb,12,name,HMAC,missed,
 ruby/gatekeeper/lib/gatekeeper/signed_webhooks.rb,13,name,Ed25519,missed,
 ruby/gatekeeper/lib/gatekeeper/signed_webhooks.rb,40,call,HMAC,right,HMAC HMAC
@@ -651,7 +651,7 @@ rust/game/src/level.rs,31,call,ECC P-256;SHA-256,right,ECC 256 P-256
 rust/game/src/level.rs,32,step,ECC P-256;SHA-256,missed,
 rust/game/src/level.rs,36,call,SHA-2 SHA-256,right,SHA-256
 rust/game/src/level.rs,53,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
-rust/game/src/level.rs,55,call,HMAC SHA-256,missed,
+rust/game/src/level.rs,55,call,HMAC SHA-256,right,HMAC HMAC
 rust/parcel/src/customs/declaration.rs,27,call,RSA,right,RSA
 rust/parcel/src/customs/declaration.rs,28,call,RSA,right,RSA
 rust/parcel/src/customs/declaration.rs,32,call,,right,?

@@ -42,11 +42,11 @@ csharp/Northbank/Security/StatementSigner.cs,39,step,ECC P-256;SHA-256,right,ECC
 csharp/Northbank/Security/StatementSigner.cs,39,step,ECC P-384;SHA-384,right,ECC 384 P-384,all
 csharp/Northbank/Statements/StatementExporter.cs,40,step,ML-DSA 65,missed,,
 csharp/Northbank/Statements/StatementExporter.cs,48,step,ML-DSA 65,missed,,
-csharp/SeedShop/Auth/TokenService.cs,23,call,HMAC SHA-256,missed,,
-csharp/SeedShop/Auth/TokenService.cs,23,call,RSA 2048;SHA-256,missed,,
-csharp/SeedShop/Auth/TokenService.cs,36,call,HMAC SHA-256,missed,,
+csharp/SeedShop/Auth/TokenService.cs,23,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+csharp/SeedShop/Auth/TokenService.cs,23,call,RSA 2048;SHA-256,right,RSA,all
+csharp/SeedShop/Auth/TokenService.cs,36,call,HMAC SHA-256,place,?,
 csharp/SeedShop/Auth/TokenService.cs,36,call,RSA 2048;SHA-256,missed,,
-csharp/SeedShop/Auth/TokenService.cs,49,call,HMAC SHA-256,missed,,
+csharp/SeedShop/Auth/TokenService.cs,49,call,HMAC SHA-256,place,?,
 csharp/SeedShop/Auth/TokenService.cs,49,call,RSA 2048;SHA-256,missed,,
 csharp/SeedShop/Orders/ReceiptService.cs,30,step,RSA SHA-256;PSS,right,RSA,all
 csharp/SeedShop/Payments/GatewayClient.cs,26,setting,TLS 1.3,right,TLS 1.2; TLS 1.3,some
@@ -76,9 +76,9 @@ go/kitefall/internal/secure/box.go,62,step,AES 256;GCM,right,AES gcm,none
 go/kitefall/internal/secure/box.go,62,step,AES 128;GCM,missed,,
 go/kitefall/internal/secure/box.go,67,call,HKDF SHA-256,right,HKDF,all
 go/kitefall/internal/secure/box_test.go,14,call,SHA-2 256,right,SHA-256,all
-go/kitefall/internal/secure/token.go,22,call,HMAC SHA-256,missed,,
-go/kitefall/internal/secure/token.go,22,call,Ed25519,missed,,
-go/kitefall/internal/secure/token.go,31,step,HMAC SHA-256,missed,,
+go/kitefall/internal/secure/token.go,22,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
+go/kitefall/internal/secure/token.go,22,call,Ed25519,right,Ed25519,all
+go/kitefall/internal/secure/token.go,31,step,HMAC SHA-256,place,?,
 go/kitefall/internal/secure/token.go,31,step,Ed25519,missed,,
 go/kitefall/internal/secure/token.go,41,call,HMAC SHA-256,place,?,
 go/kitefall/internal/secure/token.go,43,name,HMAC SHA-256,right,HMAC HMAC-SHA-256,
@@ -128,9 +128,9 @@ go/schoolgate/internal/seal/seal.go,40,call,AES 256;GCM,right,AES,none
 go/schoolgate/internal/seal/seal.go,44,step,AES 256;GCM,right,AES gcm,none
 go/schoolgate/internal/seal/seal.go,46,name,ChaCha20 Poly1305,missed,,
 go/schoolgate/internal/seal/seal.go,47,call,ChaCha20 Poly1305,right,XChaCha20-Poly1305,none
-go/schoolgate/internal/seal/seal.go,63,step,AES 256;GCM,missed,,
+go/schoolgate/internal/seal/seal.go,63,step,AES 256;GCM,place,?,
 go/schoolgate/internal/seal/seal.go,63,step,ChaCha20 Poly1305,missed,,
-go/schoolgate/internal/seal/seal.go,72,step,AES 256;GCM,missed,,
+go/schoolgate/internal/seal/seal.go,72,step,AES 256;GCM,place,?,
 go/schoolgate/internal/seal/seal.go,72,step,ChaCha20 Poly1305,missed,,
 go/schoolgate/internal/transport/transport.go,22,setting,TLS 1.2,right,TLS 1.2,all
 go/schoolgate/internal/transport/transport.go,22,setting,TLS 1.3,right,TLS 1.3,all
@@ -181,8 +181,8 @@ javascript/bank/src/security/keys.ts,41,call,RSA 3072;PSS;SHA-256,place,?,
 javascript/bank/src/security/keys.ts,41,call,RSA 4096;PSS;SHA-256,missed,,
 javascript/bank/src/security/keys.ts,46,call,Ed25519,right,Ed25519,all
 javascript/school/package.json,14,library,JWT,right,jose,
-javascript/school/src/security/secrets.js,11,call,scrypt,missed,,
-javascript/school/src/security/secrets.js,17,call,scrypt,missed,,
+javascript/school/src/security/secrets.js,11,call,scrypt,right,scrypt,all
+javascript/school/src/security/secrets.js,17,call,scrypt,right,scrypt,all
 javascript/school/src/security/secrets.js,22,call,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
 javascript/school/src/security/secrets.js,23,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all
 javascript/school/src/security/secrets.js,24,step,ChaCha20 Poly1305,right,ChaCha20-Poly1305,all

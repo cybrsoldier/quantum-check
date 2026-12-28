@@ -43,6 +43,8 @@ const (
 //	password  a password hash, as in PASSWORD_ARGON2ID
 //	mode      the mode of a cipher, as in 'gcm'
 //	encrypter a cipher that is AES-128-CBC when it is left out
+//
+// phpWholeRules has more of them.
 var phpCalls = func() map[string]cCall {
 	calls := map[string]cCall{}
 	add := func(library, names string, rule sourceRule, read string, place int) {
@@ -98,6 +100,7 @@ var phpCalls = func() map[string]cCall {
 	add(phpTokens+"jwt.", "encode sign", cFromArguments, "token", 2)
 	add("new "+phpTokens, "Key", cFromArguments, "token", 1)
 	addPHPInventory(add)
+	addPHPWhole(add)
 	calls[phpPresigned] = cCall{library: "php", rule: phpAmazonSigns}
 	return calls
 }()
@@ -165,7 +168,7 @@ func addLaravel(add func(library, names string, rule sourceRule, read string, pl
 
 // phpLaravelShort are short names that others use too. They count only in a file
 // that uses a class of Laravel, and in its pages.
-var phpLaravelShort = wordSet("encrypt decrypt crypt.encrypt crypt.decrypt hash.check")
+var phpLaravelShort = wordSet("encrypt decrypt crypt.encrypt crypt.decrypt hash.check hash.needsrehash auth.attempt auth.once auth.validate url.hasvalidsignature")
 
 type bladeKey struct{}
 
@@ -190,6 +193,7 @@ var phpArguments = map[string]string{
 	"openssl_pkey_new": "options", "stream_socket_enable_crypto": "crypto_method",
 	"password_hash": "algo", "password_needs_rehash": "algo",
 	"new " + phpLaravel + "encryption.encrypter": "cipher", phpLaravel + "support.facades.hash.driver": "driver",
+	"otphp.totp.create": "digest", "otphp.hotp.create": "digest", "wp_hash": "algo",
 	phpTokens + "jwt.encode": "alg", phpTokens + "jwt.sign": "alg", "new " + phpTokens + "key": "algorithm",
 }
 
@@ -367,11 +371,10 @@ func (s *boundSource) phpBind(kind, alias, path string) {
 		}
 		return
 	}
-	known := strings.HasPrefix(path, "phpseclib") || strings.HasPrefix(path, "firebase") || strings.HasPrefix(path, "lcobucci") ||
-		strings.HasPrefix(path, phpMail) || strings.HasPrefix(path, phpAmazon) || strings.HasPrefix(path, phpLaravel) ||
-		alias == "hash" || alias == "crypt" || alias == "url" // Another class with such a name is not the one of Laravel.
+	root, _, _ := strings.Cut(path, ".")
+	known := phpRoots[root] || alias == "hash" || alias == "crypt" || alias == "url" || alias == "auth" // Another class with such a name is not the one of Laravel.
 	s.php.amazon = s.php.amazon || strings.HasPrefix(path, phpAmazon)
-	s.php.laravel = s.php.laravel || strings.HasPrefix(path, phpLaravel) || path == "hash" || path == "crypt" || path == "url"
+	s.php.laravel = s.php.laravel || strings.HasPrefix(path, phpLaravel) || path == "hash" || path == "crypt" || path == "url" || path == "auth"
 	if old, found := s.php.classes[alias]; found && old != path {
 		s.php.twice[alias] = true
 	}
@@ -385,8 +388,11 @@ func (s *boundSource) phpRules(call sourceCall) []sourceRule {
 	rules := []sourceRule{known.rule}
 	if known.read != "" {
 		last := known.place
-		if known.read == "init" {
+		switch known.read {
+		case "init":
 			last++
+		case "otp", "mhash": // An argument after it can say more.
+			last += 9
 		}
 		var arguments []sourceArgument
 		if call.arguments >= 0 {
@@ -488,6 +494,8 @@ func (s *boundSource) phpArgumentRules(call sourceCall, known cCall, arguments [
 		}
 		value.plain = value.plain && value.quoted
 		return cCall{read: "cipher"}.rules("", []sourceArgument{value})
+	case "scheme", "context", "secure", "mhash", "mcrypt", "decode", "otp", "named", "keccak", "xml":
+		return s.phpWholeRules(known, arguments, value, given)
 	default: // hash and cipher
 		value.plain = value.plain && value.quoted // $name, and a constant of the project
 		return known.rules("", append(make([]sourceArgument, known.place), value))

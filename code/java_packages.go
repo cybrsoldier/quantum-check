@@ -203,6 +203,7 @@ var kotlinExtensions = func() map[string]sourceRule {
 			list[place+strings.ToLower(name)] = rule
 		}
 	}
+	list["io.ktor.network.tls.tls"] = connectsTLS // socket.tls(context)
 	return list
 }()
 
@@ -303,7 +304,7 @@ func (s *boundSource) javaPackageObject(class string, arguments []sourceArgument
 // the file brings in the library that it belongs to.
 func (s *boundSource) javaNamedAlone(name, end string, attribute bool) bool {
 	if !attribute && name == end {
-		if javaOwnNames[end] && s.isDeclaration(sourceCall{arguments: s.peek().end}) {
+		if (javaOwnNames[end] || s.javaFunction(end)) && s.isDeclaration(sourceCall{arguments: s.peek().end}) {
 			s.declares(end)
 		}
 		return false

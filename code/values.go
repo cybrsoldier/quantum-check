@@ -39,7 +39,7 @@ var valueHints = func() map[string][][]byte {
 		"java":       "ecurity rypt ssl SSL Tls jwt jose .kms. keyvault",
 		"csharp":     "rypt Ssl Tls Jwt IdentityModel KeyManagement .Kms. KeyVault",
 		"rust":       "rypt ring ssl tls rsa:: sha1 md5 md-5 webtoken dalek _kms keyvault",
-		"c":          "rypt ssl SSL tls TLS EVP_ RSA_ keyhi sshkey /kms/",
+		"c":          "rypt ssl SSL tls TLS EVP_ RSA_ keyhi sshkey /kms/ otan nettle sodium psa/ CKM_ libssh Security/ secp256k1 Poco",
 		"php":        "rypt ssl SSL hash md5 sha1 sodium JWT jwt Kms",
 	} {
 		for _, part := range strings.Fields(parts) {

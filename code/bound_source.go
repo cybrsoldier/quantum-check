@@ -31,10 +31,11 @@ const (
 type sourceRule struct {
 	algorithm, parameter, purpose, result, reason string
 	bits                                          int
-	variant, mode, padding                        string // When the code says so.
-	source                                        string // The rule file, when it is none of ours.
-	unsure                                        bool   // The name can stand for something else in this file.
-	wraps                                         bool   // The method is in a call inside of this one, if anywhere.
+	variant, mode, padding                        string    // When the code says so.
+	source                                        string    // The rule file, when it is none of ours.
+	unsure                                        bool      // The name can stand for something else in this file.
+	wraps                                         bool      // The method is in a call inside of this one, if anywhere.
+	holds                                         keyHolder // It holds a key for another call near it, which can name the method.
 }
 
 // The names of CycloneDX for the padding of RSA. It has none for PSS.
@@ -147,15 +148,18 @@ type boundSource struct {
 	hidden     map[string]bool     // Names above that the file also uses for something else.
 	parts      map[string]bool     // Names above from a line such as const { md } = forge.
 	constants  map[string]javaConstant
-	callAt     int             // Where the call that is judged starts.
-	blockEnds  []int           // By brace: where the block that holds the text after it ends.
-	wanted     map[string]bool // Last words of the calls to look at.
-	more       *languageRules  // From rule files.
+	function   struct{ start, at int } // Where the function of the last call starts, in C.
+	callAt     int                     // Where the call that is judged starts.
+	blockEnds  []int                   // By brace: where the block that holds the text after it ends.
+	wanted     map[string]bool         // Last words of the calls to look at.
+	more       *languageRules          // From rule files.
 	calls      []sourceCall
 	started    bool // There was something before this import.
 	again      bool // So what came before has to be read once more.
 	read       uint
 	headers    map[string]bool // In C, the libraries that the file includes.
+	cpp        []cppUse        // The objects of libraries for C++ that the file makes.
+	device     int             // In C, 2 when the file has the names of PKCS #11, and 1 when not.
 	ownHeaders []string        // In C, what else it includes.
 	brought    map[string]bool // The libraries that these bring. It is nil until it is asked for.
 	php        phpState
@@ -165,8 +169,11 @@ type boundSource struct {
 	inTexts    int             // How many texts are around the code that is read there.
 	mails      bool            // In Python, a library is imported that has starttls.
 	secures    bool            // In Python, ssl or pyOpenSSL is imported.
+	cookies    bool            // In Python, Tornado or Django is imported. Both sign cookies.
+	contexts   map[string]bool // In Python, the names that get a context for TLS here, for wrapsAgain.
+	tokens     bool            // In a script, NestJS or Fastify gives an object for tokens.
 	signal     bool            // In Java, something of libsignal is imported.
-	declared   map[string]bool // Names of csharpNamedAlone or javaOwnNames that the file has a method for.
+	declared   map[string]bool // Names of csharpNamedAlone, javaOwnNames or javaFunction that the file has a method for.
 	modules    map[string]bool // In Rust, the modules that the file declares.
 
 	onlyMore     bool            // In JavaScript, only the calls that its own reader leaves out.
@@ -224,7 +231,10 @@ func within(module, name string) string {
 func (s *boundSource) bind(name, path string) {
 	if module := strings.TrimPrefix(path, "module:"); module == "web3" || strings.HasPrefix(module, "web3.") {
 		s.web3 = true
+	} else if strings.HasPrefix(module, "@nestjs/jwt") || strings.HasPrefix(module, "@fastify/jwt") || module == "fastify-jwt" {
+		s.tokens = true
 	}
+	s.cookies = s.cookies || s.language == "python" && (path == "tornado" || strings.HasPrefix(path, "tornado.") || strings.HasPrefix(path, "django."))
 	if !s.library(path) {
 		s.hide(name)
 		s.started = true
@@ -283,7 +293,7 @@ func (s *boundSource) library(path string) bool {
 }
 
 func (s *boundSource) hide(name string) {
-	if s.imported(name) {
+	if s.imported(name) || s.language == "typescript" && cryptoGlobals[name] {
 		s.hidden[name] = true
 	}
 }
@@ -331,6 +341,7 @@ func (s *boundSource) collect() {
 	s.calls, s.hidden, s.started = nil, map[string]bool{}, false
 	s.assigned, s.typed, s.bare, s.uses, s.braces, s.blockEnds = nil, nil, nil, nil, nil, nil
 	s.fieldUses, s.withValue, s.lines, s.cuts, s.straight = nil, 0, nil, nil, nil
+	s.contexts = nil
 	s.lists = map[int][]parameterList{}
 	s.elseIfs = map[int]bool{}
 	always := -1   // How many brackets are open around using (...) and the like.
@@ -427,8 +438,15 @@ func (s *boundSource) collect() {
 			}
 		}
 		if at.word == "require" && !attribute && s.language == "typescript" {
-			if method, found := s.requiredCall(); found {
-				s.calls = append(s.calls, sourceCall{start: method.start, arguments: s.peek().end, name: "require." + s.word(method)})
+			if method, name, found := s.requiredCall(); found {
+				s.calls = append(s.calls, sourceCall{start: method.start, arguments: s.peek().end, name: name})
+				before, previous, last = sourceToken{}, method, s.word(method)
+				continue
+			}
+		}
+		if (at.word == "promisify" || at.word == "util") && !attribute && s.language == "typescript" {
+			if method, name, found := s.promisedAt(at.word); found {
+				s.calls = append(s.calls, sourceCall{start: method.start, arguments: s.peek().end, name: name})
 				before, previous, last = sourceToken{}, method, s.word(method)
 				continue
 			}
@@ -492,10 +510,13 @@ func (s *boundSource) judged(name, first, end string, attribute bool, last strin
 	if _, known := csharpCertificateKeys[end]; known && s.certificates && (attribute || name != end) {
 		return true
 	}
-	if _, known := s.accountCall(name, end); known || s.namedAlone(name, end, attribute, last) {
+	if _, known := s.accountCall(name, end); known || s.namedAlone(name, end, attribute, last) || !attribute && s.isGlobal(name, end) {
 		return true
 	}
 	if name == end {
+		if s.language == "java" && !attribute && last != "new" && startsCall(last) && s.javaFunction(name) {
+			return true
+		}
 		// In C# a bare name is a class, as in new RSACng().
 		return !attribute && last != "def" && last != "function" && last != "class" && last != "fn" && s.imported(name) &&
 			(s.language != "csharp" && !(s.language == "java" && s.wanted[name]) || last == "new")
@@ -608,6 +629,12 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		return s.solidityRules(call)
 	}
 	s.callAt = call.begin
+	if s.language == "rust" && !startsSmall(call.name[1+strings.LastIndexByte(call.name, '.'):]) && s.isPattern(call) {
+		return nil
+	}
+	if s.wrapsAgain(call) {
+		return nil
+	}
 	if rule, known := s.certificateKey(call); known {
 		return []sourceRule{rule}
 	}
@@ -615,6 +642,9 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		return []sourceRule{rule}
 	}
 	if rules, known := s.aloneRules(call); known {
+		return rules
+	}
+	if rules, known := s.globalRules(call); known {
 		return rules
 	}
 	first, _, _ := strings.Cut(call.name, ".")
@@ -925,7 +955,12 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 				}
 			}
 		}
+		var held []looseCall
 		for _, one := range loose.items {
+			if one.rule.holds != 0 && !one.inside {
+				held = append(held, one)
+				continue
+			}
 			if !one.inside && !add(one.rule.observation(language, one.line)) {
 				return finish(true, "")
 			}
@@ -964,6 +999,13 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 			}
 			if entry := countingEntry(item); !counted[entry] {
 				if counted[entry] = true; !add(item) {
+					return finish(true, "")
+				}
+			}
+		}
+		if len(held) != 0 {
+			for _, one := range source.aloneOnly(held, slices.Concat(found, inventory), breaks) {
+				if !add(one.rule.observation(language, one.line)) {
 					return finish(true, "")
 				}
 			}

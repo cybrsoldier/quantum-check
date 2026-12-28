@@ -100,10 +100,13 @@ func (c *cIncludes) header(name string) *cHeader {
 		if word := string(line[from:to]); word != "include" && word != "import" && word != "include_next" {
 			continue
 		}
-		included, _ := cIncluded(line, to)
+		included, end := cIncluded(line, to)
 		if library := cLibrary(included); library != "" {
 			found.libraries[library], found.libraries[nettleHeader(included)] = true, true
 		} else if included != "" {
+			if library := moreLibrary(included, line[end-1] == '"'); library != "" {
+				found.libraries[library] = true
+			}
 			found.own = append(found.own, included)
 		}
 	}

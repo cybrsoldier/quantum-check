@@ -20,6 +20,12 @@ var passwordNames = func() map[string]sourceRule {
 		"md5_crypt apr_md5_crypt hex_md5 ldap_md5 ldap_salted_md5 django_salted_md5": hashRule("MD5"),
 		"hex_sha1 ldap_sha1 ldap_salted_sha1 sha1_crypt django_salted_sha1":          hashRule("SHA-1"),
 		"hex_md4 nthash": hashRule("MD4"), "des_crypt bsdi_crypt": weakCipher("DES"),
+		// The other names of its registry whose method is certain.
+		"django_argon2": listed("Argon2", "key_derivation"), "django_bcrypt_sha256 ldap_bcrypt": listed("bcrypt", "key_derivation"),
+		"django_pbkdf2_sha1 ldap_pbkdf2_sha1 ldap_pbkdf2_sha256 ldap_pbkdf2_sha512 atlassian_pbkdf2_sha1 cta_pbkdf2_sha1 dlitz_pbkdf2_sha1 grub_pbkdf2_sha512": listed("PBKDF2", "key_derivation"),
+		"hex_sha256 ldap_salted_sha256 ldap_sha256_crypt": listed("SHA-256", "key_derivation"), "hex_sha512 ldap_salted_sha512 ldap_sha512_crypt": listed("SHA-512", "key_derivation"),
+		"ldap_md5_crypt ldap_hex_md5 postgres_md5 htdigest sun_md5_crypt": hashRule("MD5"), "ldap_hex_sha1 ldap_sha1_crypt mysql41 mssql2000 mssql2005 oracle11": hashRule("SHA-1"),
+		"django_des_crypt ldap_des_crypt ldap_bsdi_crypt bigcrypt crypt16 lmhash": weakCipher("DES"),
 	} {
 		for _, name := range strings.Fields(list) {
 			names[name] = rule
@@ -68,9 +74,14 @@ func addPythonLibraries(calls map[string]sourceRule, add func(module, names stri
 	add("jwcrypto.", "jws.JWS jwt.JWT", signs)
 	add("jwcrypto.", "jwe.JWE", byKey("encryption"))
 	add("fastecdsa.keys.", "gen_keypair gen_private_key", atRisk("ECC", "", "key_generation", jsKeyGeneration))
+	add("fastecdsa.ecdsa.", "sign verify", atRisk("ECC", "", "signature", classicalSignature))
+	add("fastecdsa.keys.", "import_key get_public_key get_public_keys_from_sig", atRisk("ECC", "", engine.KeyLoading, classicalKeyLoaded))
+	add("pysftp.", "Connection", ssh)
 
 	for _, library := range []string{"Crypto.", "Cryptodome."} {
 		add(library+"Protocol.KDF.", "bcrypt bcrypt_check", derives("bcrypt"))
+		add(library+"PublicKey.", "ElGamal.generate", cElGamal.making())
+		add(library+"PublicKey.", "ElGamal.construct", cElGamal)
 		add(library+"Hash.", "RIPEMD160.new RIPEMD.new", listed("RIPEMD-160", "hash"))
 		add(library+"Hash.", "MD4.new", hashRule("MD4"))
 		add(library+"Hash.", "MD2.new", hashRule("MD2"))
@@ -140,7 +151,10 @@ func (s *boundSource) pythonNamed(path string, call sourceCall, arguments []sour
 			return []sourceRule{listed("HMAC-SHA-256", "mac")}, true // What they take without another name.
 		}
 	}
-	return pythonNewer(path, arguments)
+	if rules, known := pythonNewer(path, arguments); known {
+		return rules, true
+	}
+	return s.pythonWhole(path, call, arguments)
 }
 
 // jwkMade reads JWK.generate(kty='EC', crv='P-256') and the older form

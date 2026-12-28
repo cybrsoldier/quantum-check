@@ -209,13 +209,15 @@ var rustGroups = map[string]string{
 // or make at random is no key.
 var rustArithmetic = wordSet("curve25519_dalek bls12_381 bls12_381_plus blstrs ark_bls12_381 ark_bn254 voprf")
 
-// rustConstants are the constants above that show a method where they stand,
-// as in secret * RISTRETTO_BASEPOINT_TABLE.
+// rustConstants are the constants that show a method where they stand, as in
+// secret * RISTRETTO_BASEPOINT_TABLE and key.encrypt(rng, Pkcs1v15Encrypt, data).
 var rustConstants = func() map[string]bool {
 	names := map[string]bool{}
 	for _, item := range rustTypes {
 		if module, name, found := strings.Cut(item.path, ".constants."); found && module == "curve25519_dalek" {
 			names[name] = true
+		} else if item.members == typeMention {
+			names[item.path[strings.LastIndexByte(item.path, '.')+1:]] = true // As Scrypt in Scrypt.hash_password(...).
 		}
 	}
 	return names

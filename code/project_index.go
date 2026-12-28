@@ -1376,7 +1376,7 @@ func (p *projectIndex) findPython(from, name string) (int, bool) {
 		}
 		return try(folder, name)
 	}
-	if first, _, _ := strings.Cut(name, "."); pythonModules[first] {
+	if first, _, _ := strings.Cut(name, "."); pythonModules[first] && !pythonOwnFirst[first] {
 		return 0, false // A library that we know, even with a file of this name beside it.
 	}
 	for ; ; folder = path.Dir(folder) {

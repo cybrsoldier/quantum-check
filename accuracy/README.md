@@ -14,44 +14,44 @@ Add `-list` to see each place that was missed and each wrong report.
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 359 | 310 (86%) | 23 | 26 | 69 of 102 |
-| Later steps with an object | 181 | 81 (45%) | 7 | 93 | 28 of 48 |
+| Calls of a library | 359 | 317 (88%) | 26 | 16 | 69 of 104 |
+| Later steps with an object | 181 | 86 (48%) | 10 | 85 | 28 of 50 |
 | Settings | 178 | 102 (57%) | 0 | 76 | 76 of 79 |
 | Methods that are only named | 31 | 5 (16%) | 0 | 26 | 1 of 1 |
 | Libraries in dependency files | 61 | 48 (79%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
-| All | 833 | 560 (67%) | 30 | 243 | 186 of 242 |
+| All | 833 | 572 (69%) | 36 | 225 | 186 of 246 |
 
 Wrong names: 5. False alarms: 0.
 
 | Folder | Places | Right | Place only | Missed | Size right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| C and C++ | 54 | 36 (67%) | 1 | 17 | 13 of 14 | 0 | 0 |
-| C# | 65 | 38 (58%) | 1 | 26 | 11 of 14 | 0 | 0 |
-| Go | 69 | 45 (65%) | 5 | 19 | 10 of 12 | 0 | 0 |
-| Java | 84 | 62 (74%) | 6 | 16 | 22 of 34 | 0 | 0 |
-| JavaScript and TypeScript | 84 | 66 (79%) | 4 | 14 | 26 of 33 | 0 | 0 |
-| Kotlin | 80 | 54 (68%) | 0 | 26 | 17 of 28 | 0 | 0 |
+| C and C++ | 54 | 37 (69%) | 1 | 16 | 13 of 14 | 0 | 0 |
+| C# | 65 | 38 (58%) | 3 | 24 | 11 of 14 | 0 | 0 |
+| Go | 69 | 47 (68%) | 6 | 16 | 10 of 13 | 0 | 0 |
+| Java | 84 | 63 (75%) | 8 | 13 | 22 of 34 | 0 | 0 |
+| JavaScript and TypeScript | 84 | 67 (80%) | 4 | 13 | 26 of 33 | 0 | 0 |
+| Kotlin | 80 | 55 (69%) | 2 | 23 | 17 of 28 | 0 | 0 |
 | Certificates and public keys | 19 | 14 (74%) | 0 | 5 | 12 of 12 | 0 | 0 |
-| PHP | 42 | 31 (74%) | 2 | 9 | 9 of 9 | 0 | 0 |
-| Python | 74 | 55 (74%) | 6 | 13 | 11 of 19 | 5 | 0 |
-| Ruby | 48 | 34 (71%) | 1 | 13 | 8 of 8 | 0 | 0 |
-| Rust | 54 | 38 (70%) | 2 | 14 | 16 of 19 | 0 | 0 |
+| PHP | 42 | 33 (79%) | 2 | 7 | 9 of 10 | 0 | 0 |
+| Python | 74 | 56 (76%) | 5 | 13 | 11 of 19 | 5 | 0 |
+| Ruby | 48 | 36 (75%) | 1 | 11 | 8 of 10 | 0 | 0 |
+| Rust | 54 | 39 (72%) | 2 | 13 | 16 of 19 | 0 | 0 |
 | Settings and dependency files | 108 | 45 (42%) | 0 | 63 | 19 of 22 | 0 | 0 |
 | Swift | 52 | 42 (81%) | 2 | 8 | 12 of 18 | 0 | 0 |
-| All | 833 | 560 (67%) | 30 | 243 | 186 of 242 | 5 | 0 |
+| All | 833 | 572 (69%) | 36 | 225 | 186 of 246 | 5 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 359 | 279 (78%) | 3 | 77 | 68 of 101 |
-| Later steps with an object | 181 | 77 (43%) | 4 | 100 | 27 of 47 |
+| Calls of a library | 359 | 284 (79%) | 2 | 73 | 68 of 103 |
+| Later steps with an object | 181 | 81 (45%) | 4 | 96 | 27 of 49 |
 | Settings | 178 | 91 (51%) | 0 | 87 | 68 of 71 |
 | Methods that are only named | 31 | 1 (3%) | 0 | 30 | none |
 | Libraries in dependency files | 61 | 48 (79%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 833 | 502 (60%) | 7 | 324 | 163 of 223 |
+| All | 833 | 511 (61%) | 6 | 316 | 163 of 227 |
 
 Wrong names: 5. False alarms: 0.
 

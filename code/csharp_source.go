@@ -108,7 +108,7 @@ var csharpClasses = []csharpClass{
 var csharpCalls, csharpJudged, csharpTypes, csharpSpaces = func() (calls map[string]sourceRule, judged, types, spaces map[string]bool) {
 	calls, judged, types, spaces = map[string]sourceRule{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	wanted := map[string]bool{}
-	classes := slices.Concat(csharpClasses, bouncyInventory, csharpLibraries, csharpPackages)
+	classes := slices.Concat(csharpClasses, bouncyInventory, csharpLibraries, csharpPackages, csharpWhole)
 	for _, group := range csharpInventory {
 		for _, name := range strings.Fields(group.names) {
 			classes = append(classes, csharpClass{dotnet, name, group.members, group.rule})
@@ -204,6 +204,9 @@ func (s *boundSource) csharpRules(path string, call sourceCall, arguments []sour
 		first = arguments[0]
 	}
 	if rule.reason == namedByArgument {
+		if rules, read := s.csharpWholeCall(path, call); read {
+			return rules
+		}
 		if !strings.HasPrefix(path, dotnet+".") && !strings.HasPrefix(path, bouncyCastle+".") {
 			return s.csharpPackage(path, call)
 		}
@@ -240,6 +243,10 @@ var (
 	csharpFilled   = regexp.MustCompile(`^\s*\)\s*[;)]\s*\{?\s*([\w.]{1,200})\??\.(?:Import(?:Parameters|FromPem|FromEncryptedPem|CspBlob|\w{1,60}Key|\w{1,60}KeyInfo)|FromXmlString)\s*\(`)
 	csharpAssigned = regexp.MustCompile(`(?:^|[^\w.])([\w.]{1,200})\s*(?:\?\?)?=\s*(?:new\s+)?(?:[\w.]{1,100}\.)?$`)
 )
+
+// csharpVersions matches the options of a connection that name their versions of
+// TLS. The report has those where they stand.
+var csharpVersions = regexp.MustCompile(`^\s*\)?\s*\{?[^;]{0,1000}?\bEnabledSslProtocols\s*=\s*(?:\w{1,60}\.){0,6}SslProtocols\.(?:Tls|Ssl)`)
 
 // The names that a size and a curve have in practice.
 var (

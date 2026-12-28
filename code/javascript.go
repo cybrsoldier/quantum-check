@@ -328,8 +328,12 @@ func quoted(data []byte) string {
 }
 
 func isNodeCrypto(module string) bool {
-	return module == "node:crypto" || module == "crypto"
+	return module == "node:crypto" || module == "crypto" || likeNodeCrypto[module]
 }
+
+// likeNodeCrypto are packages that have the calls of crypto in Node.js under
+// the same names, for the browser and for React Native.
+var likeNodeCrypto = wordSet("crypto-browserify react-native-quick-crypto browserify-sign browserify-cipher browserify-aes diffie-hellman public-encrypt")
 
 func (r *jsRules) addImports(stmt *js.ImportStmt) {
 	module := quoted(stmt.Module)
@@ -404,6 +408,17 @@ func (r *jsRules) addRequires(decl *js.VarDecl) {
 		}
 		module := directRequire(entry.Default)
 		if module == "" {
+			module = awaitedImport(entry.Default)
+		}
+		if module == "" && r.binding(entry.Default) == namespace {
+			module = "crypto" // const { createHash } = crypto
+		}
+		if module == "" {
+			if variable, ok := entry.Binding.(*js.Var); ok && constant {
+				if method := r.promised(entry.Default); method != "" {
+					r.requires[rootVar(variable)] = method
+				}
+			}
 			continue
 		}
 		if constant {
@@ -455,6 +470,51 @@ func directRequire(expr js.IExpr) string {
 	return quoted(literal.Data)
 }
 
+// awaitedImport gives the module of await import('module').
+func awaitedImport(expr js.IExpr) string {
+	waits, ok := expr.(*js.UnaryExpr)
+	if !ok || waits.Op != js.AwaitToken {
+		return ""
+	}
+	call, ok := waits.X.(*js.CallExpr)
+	if !ok || len(call.Args.List) != 1 || call.Args.List[0].Rest {
+		return ""
+	}
+	name, ok := call.X.(*js.LiteralExpr)
+	if !ok || name.TokenType != js.ImportToken {
+		return ""
+	}
+	literal, ok := call.Args.List[0].Value.(*js.LiteralExpr)
+	if !ok || literal.TokenType != js.StringToken {
+		return ""
+	}
+	return quoted(literal.Data)
+}
+
+// promised gives the call of crypto in promisify(crypto.generateKeyPair) or
+// util.promisify(generateKeyPair).
+func (r *jsRules) promised(expr js.IExpr) string {
+	call, ok := expr.(*js.CallExpr)
+	if !ok || len(call.Args.List) != 1 || call.Args.List[0].Rest {
+		return ""
+	}
+	name := methodName(call.X)
+	if dot, ok := call.X.(*js.DotExpr); ok && methodName(dot.X) == "util" {
+		name = methodName(dot.Y)
+	}
+	if name != "promisify" {
+		return ""
+	}
+	method := r.binding(call.Args.List[0].Value)
+	if dot, ok := call.Args.List[0].Value.(*js.DotExpr); ok && r.binding(dot.X) == namespace {
+		method = methodName(dot.Y)
+	}
+	if !nodeCalls[method] {
+		return "" // The other calls have a reader of their own.
+	}
+	return method
+}
+
 func literalName(lit *js.LiteralExpr) string {
 	if lit.TokenType == js.StringToken {
 		return quoted(lit.Data)
@@ -492,6 +552,11 @@ func methodName(expr js.IExpr) string {
 func (r *jsRules) inspect(call *js.CallExpr) {
 	method := r.binding(call.X)
 	var site []byte
+	if inner, ok := call.X.(*js.CallExpr); ok { // promisify(crypto.generateKeyPair)('rsa', options)
+		if method = r.promised(inner); method != "" {
+			site = methodSite(inner.Args.List[0].Value)
+		}
+	}
 	if dot, ok := call.X.(*js.DotExpr); ok {
 		owner := r.binding(dot.X)
 		if isNodeCrypto(directRequire(dot.X)) {
@@ -864,6 +929,21 @@ type directPlace struct{ start, open int }
 // occurrences of the alias as the parser found calls, and each starts with the
 // same argument. With more than one of them it is the location of the argument,
 // where a literal one has it, too. Property anchors take priority.
+// methodSite gives the text of the last name of a call.
+func methodSite(expr js.IExpr) []byte {
+	switch value := expr.(type) {
+	case *js.DotExpr:
+		return methodSite(value.Y)
+	case js.LiteralExpr:
+		return value.Data
+	case *js.LiteralExpr:
+		return value.Data
+	case *js.Var:
+		return value.Data
+	}
+	return nil
+}
+
 func (r *jsRules) callLocation(call *js.CallExpr, site []byte) []byte {
 	if len(site) != 0 {
 		return site

@@ -234,6 +234,7 @@ func joseMethod(text string) (rules []sourceRule, known bool) {
 var csharpNamedAlone = func() map[string]sourceRule {
 	list := maps.Clone(csharpExtensions)
 	maps.Copy(list, windowsAlone)
+	maps.Copy(list, csharpExtended)
 	return list
 }()
 

@@ -110,7 +110,9 @@ var pythonCurvePlace = map[string]int{
 	pythonAsymmetric + "ec.EllipticCurvePublicNumbers":                2,
 	"ecdsa.VerifyingKey.from_public_key_recovery":                     2,
 	"ecdsa.VerifyingKey.from_public_key_recovery_with_digest":         2,
-	"ecdsa.ECDH": 0,
+	"ecdsa.ECDH": 0, "ecdsa.ecdh.ECDH": 0,
+	"ecdsa.SigningKey.from_string": 1, "ecdsa.SigningKey.from_secret_exponent": 1, "ecdsa.VerifyingKey.from_string": 1, "ecdsa.VerifyingKey.from_public_point": 1,
+	"ecdsa.keys.SigningKey.from_string": 1, "ecdsa.keys.SigningKey.from_secret_exponent": 1, "ecdsa.keys.VerifyingKey.from_string": 1, "ecdsa.keys.VerifyingKey.from_public_point": 1,
 }
 
 func pythonRules(path string, arguments []sourceArgument) []sourceRule {

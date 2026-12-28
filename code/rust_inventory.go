@@ -82,10 +82,11 @@ func rustConnections(add func(path, members string, rule sourceRule, read string
 // ripemd, cfb-mode, ofb, ccm, des, rc4, blowfish, cast5, camellia and
 // aes-gcm-siv.
 var rustInventory = func() []rustType {
-	var types []rustType
+	types := rustWhole()
 	add := func(path, members string, rule sourceRule, read string, place int) {
 		types = append(types, rustType{path, members, rule, read, place})
 	}
+	rustWholeListed(add)
 	hash := func(algorithm string) sourceRule { return listed(algorithm, "hash") }
 	derives := func(algorithm string) sourceRule { return listed(algorithm, "key_derivation") }
 

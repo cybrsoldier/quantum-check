@@ -188,6 +188,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 	compared := map[ast.Expr]bool{} // A size after case or beside == is only a name.
 	blocks := map[string]bool{}     // Names that got their last value from aes.NewCipher.
 	made := map[ast.Expr]sourceRule{}
+	var lists map[string]bool // See goLists.
 	certificates := slices.Contains(slices.Collect(maps.Values(imports)), "crypto/x509")
 	ast.Inspect(file, func(node ast.Node) bool {
 		if overflow || ctx.Err() != nil {
@@ -246,7 +247,16 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return true
 		}
 		if name, is := sel.X.(*ast.SelectorExpr); is { // digest.Canonical.Digester()
-			if rule, known := goDigest(name, sel.Sel.Name, imports); known && len(inventory) <= limit {
+			if rule, known := goDigest(name, sel.Sel.Name, imports); known && !rule.listed() { // crypto.MD5.New()
+				if len(found) == limit {
+					overflow = true
+					return false
+				}
+				if made[call] = rule; hidden[name.X.(*ast.Ident).Name] {
+					rule.reason = twoMeanings
+				}
+				found = append(found, rule.observation("go", fset.PositionFor(call.Pos(), false).Line))
+			} else if known && len(inventory) <= limit {
 				rule.unsure = hidden[name.X.(*ast.Ident).Name]
 				inventory = append(inventory, rule.observation("go", fset.PositionFor(call.Pos(), false).Line))
 			}
@@ -325,11 +335,22 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 					rule = listed("AES", "encryption").in(rule.mode)
 				}
 			}
+			if path == "golang.org/x/crypto/xts" {
+				rule = goBlockCipher(rule, call, imports)
+			}
 			if sel.Sel.Name == "DHKEM" && len(call.Args) == 1 && goPackage(call.Args[0], imports) == "crypto/ecdh" {
 				return true // DHKEM(ecdh.X25519()) is one finding, with its curve.
 			}
-			if goMayBePlain[path+"."+sel.Sel.Name] && goLastIsNil(call) {
+			if goMayBePlain[path+"."+sel.Sel.Name] && goLastIsNil(call) || rule.wraps && goInside(call, imports) {
 				return true
+			}
+			if strings.Contains(path, "/go-jose/v4") && strings.HasPrefix(sel.Sel.Name, "Parse") {
+				if lists == nil {
+					lists = goLists(file)
+				}
+				if goListed(call, lists) {
+					return true // The methods in the list have findings of their own.
+				}
 			}
 			if strings.HasSuffix(sel.Sel.Name, "Custom") && slices.Contains(goOneTimePaths, path) {
 				rule = goOneTime(call)
@@ -447,6 +468,9 @@ func goMACHash(call *ast.CallExpr, imports map[string]string, hidden map[string]
 	hash, ok := call.Args[0].(*ast.SelectorExpr)
 	if !ok || hash.Sel.Name != "New" {
 		return ""
+	}
+	if rule, known := goHashName(hash.X, imports); known && !rule.listed() && rule.algorithm != "MD4" { // crypto.SHA1.New
+		return rule.algorithm
 	}
 	pkg, ok := hash.X.(*ast.Ident)
 	if !ok || hidden[pkg.Name] {

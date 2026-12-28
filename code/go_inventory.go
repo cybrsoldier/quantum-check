@@ -92,6 +92,7 @@ var goInventory = func() map[string]sourceRule {
 
 	goLibraries(add)
 	goCurves(add)
+	goWhole(add)
 	for name, size := range map[string]int{"P224": 224, "P256": 256, "P384": 384, "P521": 521} {
 		add("crypto/elliptic", name, curveNamed("P-"+name[1:], size))
 		add("filippo.io/nistec", "New"+name+"Point", curveNamed("P-"+name[1:], size))
@@ -115,6 +116,8 @@ func goHMAC(call *ast.CallExpr, imports map[string]string, hidden map[string]boo
 				if name := goHashes[path+"."+hash.Sel.Name]; name != "" {
 					return listed("HMAC-"+name, "mac")
 				}
+			} else if rule, known := goHashName(hash.X, imports); known && rule.listed() && !hidden["crypto"] { // crypto.SHA256.New
+				return listed("HMAC-"+rule.algorithm, "mac")
 			}
 		}
 	}

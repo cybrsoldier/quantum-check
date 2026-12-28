@@ -32,6 +32,10 @@ const typeMention = "<type>"
 //	group     a group on a curve, as in OprfClient::<Ristretto255>
 //	rcgen     the kind of a key, as in &PKCS_ECDSA_P384_SHA384
 //	kept      nothing, when the argument at place says the method by itself
+//	unnamed   nothing, when the argument at place is a constant such as Algorithm::Ed25519
+//	curve     the curve of a key, as in EcKey::from_curve_name(Nid::SECP384R1)
+//	id        the kind of a key of OpenSSL, as in Id::X25519, in the argument at place
+//	otp       the hash of a one-time password, as in Algorithm::SHA1
 type rustType struct {
 	path, members string
 	rule          sourceRule
@@ -237,7 +241,14 @@ type rustCurve struct {
 // rsa.RsaPrivateKey.new, and rustCrates the crates they belong to.
 var rustCalls, rustCrates = func() (map[string]rustType, map[string]bool) {
 	calls, crates, wanted := map[string]rustType{}, map[string]bool{}, map[string]bool{}
+	all := slices.Clone(rustTypes)
 	for _, item := range rustTypes {
+		if rest, found := strings.CutPrefix(item.path, "openssl."); found {
+			item.path = "boring." + rest // It has the names of the crate openssl.
+			all = append(all, item)
+		}
+	}
+	for _, item := range all {
 		crate, _, _ := strings.Cut(item.path, ".")
 		crates[crate] = true
 		if item.members == "" {
@@ -608,13 +619,20 @@ var (
 	rustMakes = wordSet("random random_unprefixed random_with_salt_len generate generate_fips generate_pkcs8 generate_deterministic " +
 		"key_gen key_gen_internal slh_keygen_internal keypair")
 	rustReads = []string{"from_", "private_key_from_", "public_key_from_", "read_"}
+
+	// rustIds are the kinds of a key in openssl::pkey::Id.
+	rustIds = map[string]sourceRule{
+		"RSA": rustGivenRSA, "RSA_PSS": rustGivenRSA, "EC": atRisk("ECC", "", "unknown", classicalCurve), "DSA": rustSignature("DSA"), "DH": diffieHellman(0),
+		"X25519": rustAgreement("X25519"), "X448": cX448Agrees, "ED25519": rustSignature("Ed25519"), "ED448": signsOn("ed448"),
+		"HMAC": listed("HMAC", engine.KeyLoading), "HKDF": listed("HKDF", "key_derivation"),
+	}
 )
 
 // rustPurpose tells a call that makes or reads a key from one that uses it. A
 // classical key exchange stays one, since that is all its keys are for.
 func rustPurpose(path string, rules []sourceRule) []sourceRule {
 	owner, member := path[:strings.LastIndexByte(path, '.')], path[strings.LastIndexByte(path, '.')+1:]
-	makes, reads := rustMakes[member], false
+	makes, reads := rustMakes[member], member == "from" || member == "try_from"
 	for _, start := range rustReads {
 		reads = reads || strings.HasPrefix(member, start)
 	}
@@ -627,7 +645,7 @@ func rustPurpose(path string, rules []sourceRule) []sourceRule {
 	case "xmss.SigningKey", "xmss.VerifyingKey", "lms_signature.lms.VerifyingKey", "slh_dsa.VerifyingKey", "aws_lc_rs.kem.DecapsulationKey", "aws_lc_rs.kem.EncapsulationKey":
 		reads = reads || member == "new" || member == "try_from"
 	}
-	if crate, _, _ := strings.Cut(path, "."); rustArithmetic[crate] || strings.HasSuffix(owner, "Signature") || strings.HasSuffix(owner, "SignatureShare") {
+	if crate, _, _ := strings.Cut(path, "."); rustArithmetic[crate] || strings.HasSuffix(owner, "Signature") || strings.HasSuffix(owner, "SignatureShare") || strings.HasSuffix(owner, "Sig") {
 		return rules
 	}
 	reads = reads || path == "slh_dsa.SigningKey.new_from_slice"
@@ -710,6 +728,9 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 		if item.place >= len(arguments) || !arguments[item.place].plain || arguments[item.place].text == "default" {
 			return nil // Header::new(Algorithm::HS512) in the call has the name of its method.
 		}
+		if _, named := rustCalls["openssl.hash.MessageDigest."+arguments[item.place].text]; named && arguments[item.place].dotted {
+			return nil // So has Hasher::new(MessageDigest::sha256()).
+		}
 	case "hash":
 		if first.quoted && first.plain {
 			return orOtherName(hashNamed(strings.ToUpper(first.text)), "hash")
@@ -717,6 +738,38 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 	case "cipher":
 		if _, named := rustCalls["openssl.symm.Cipher."+first.text]; named && first.dotted {
 			return nil // encrypt(Cipher::aes_128_cbc(), ...) has the name of its method.
+		}
+	case "unnamed":
+		if item.place < len(arguments) && (arguments[item.place].dotted || !arguments[item.place].plain) && !startsSmall(arguments[item.place].text) {
+			return nil // The name Algorithm::Ed25519 is found by itself, and header.alg is a variable.
+		}
+	case "curve":
+		if name, named := s.rustConstant(first); named {
+			curve := rustNid(name)
+			rule.parameter, rule.bits = curve.parameter, curve.bits
+		}
+	case "curveText": // PKey::ec_gen("prime256v1") and Jwk::generate_ec_key(EcCurve::P256)
+		text, plain := first.text, first.plain && first.quoted
+		if name, named := s.rustConstant(first); named {
+			text, plain = strings.NewReplacer("P2", "p-2", "P3", "p-3", "P5", "p-5").Replace(name), true
+		}
+		switch {
+		case plain && (text == "Ed25519" || text == "X25519"):
+			rule.algorithm = text
+		case plain:
+			rule = rule.curved(strings.ToLower(text))
+		}
+	case "id":
+		if item.place < len(arguments) {
+			if name, named := s.rustConstant(arguments[item.place]); named && rustIds[name].reason != "" {
+				return []sourceRule{rustIds[name]}
+			}
+		}
+	case "otp":
+		if name, named := s.rustConstant(first); named && name == "SHA1" {
+			return []sourceRule{atRisk("SHA-1", "", "mac", jsLegacyHash)}
+		} else if named && (name == "SHA256" || name == "SHA512") {
+			return []sourceRule{listed("HMAC-SHA-"+name[3:], "mac")}
 		}
 	case "nid":
 		if name, named := s.rustConstant(first); named {
@@ -845,7 +898,7 @@ func (s *boundSource) rustToken(first sourceArgument) []sourceRule {
 func (s *boundSource) rustGenericRules(path string, rule sourceRule, generic string) []sourceRule {
 	name := generic[strings.LastIndexByte(generic, '.')+1:]
 	switch {
-	case strings.HasPrefix(path, "hmac."):
+	case strings.HasPrefix(path, "hmac."), strings.HasPrefix(path, "totp_lite."):
 		if hash := s.rustHash(generic); hash != "" {
 			return []sourceRule{atRisk(hash, "", "mac", jsLegacyHash)}
 		}
@@ -857,6 +910,9 @@ func (s *boundSource) rustGenericRules(path string, rule sourceRule, generic str
 		// cbc::Encryptor::<aes::Aes256>::new(key, iv)
 		if rules := s.rustListed(generic); len(rules) == 1 && (rules[0].purpose == "encryption" || !rules[0].listed()) {
 			rules[0].mode = rule.mode
+			if rule.variant != "" {
+				rules[0].variant = rule.variant
+			}
 			return rules
 		}
 		return []sourceRule{rule}
@@ -870,7 +926,7 @@ func (s *boundSource) rustGenericRules(path string, rule sourceRule, generic str
 			rule.parameter = "MT"
 		}
 		return []sourceRule{rule}
-	case strings.HasPrefix(path, "ecdsa."):
+	case strings.HasPrefix(path, "ecdsa."), strings.HasPrefix(path, "elliptic_curve."):
 		curve, known := map[string]rustCurve{"NistP256": {"P-256", 256}, "NistP384": {"P-384", 384}, "NistP521": {"P-521", 521}, "Secp256k1": {"secp256k1", 256}}[name]
 		if known {
 			rule.parameter, rule.bits = curve.name, curve.bits
@@ -957,4 +1013,41 @@ func rustNumber(text string) int {
 		}
 	}
 	return keySize(text)
+}
+
+// startsSmall says if a name in Rust starts like a variable or a field.
+func startsSmall(name string) bool {
+	return name != "" && name[0] >= 'a' && name[0] <= 'z'
+}
+
+// isPattern says if a name with brackets is no call, but one side of a
+// comparison: match key { PrivateKeyDer::Pkcs1(_) => ... } or if let
+// KeyType::Rsa(size) = kind.
+func (s *boundSource) isPattern(call sourceCall) bool {
+	c := s.lookahead(call.arguments)
+	defer func() { s.read += uint(argumentBytes - c.left) }()
+	if first := c.peek(); first.kind == wordToken && c.word(first) == "_" || first.kind == '.' {
+		return true // Neither _ nor .. can be a value.
+	}
+	for depth := 1; depth > 0; {
+		switch c.next().kind {
+		case 0:
+			return false
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		}
+	}
+	for c.accept(')') { // Some(PrivateKeyDer::Pkcs1(key)) =>
+	}
+	switch next := c.next(); next.kind {
+	case '=':
+		return !c.follows(next, '=')
+	case '|':
+		return !c.follows(next, '|')
+	case wordToken:
+		return c.word(next) == "if"
+	}
+	return false
 }

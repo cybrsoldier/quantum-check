@@ -305,7 +305,8 @@ var sodiumListed = map[string]sourceRule{
 
 // cNames are the words before a name in the libraries.
 var cNames = strings.Fields("EVP_PKEY_ EVP_ NID_ SN_ LN_ MBEDTLS_CIPHER_ID_ MBEDTLS_CIPHER_ MBEDTLS_MD_ WC_HASH_TYPE_ WC_ kCCHmacAlg kCCAlgorithm " +
-	"PSA_ALG_ CALG_ GCRY_CIPHER_ GCRY_MD_ GCRY_MAC_ GCRY_KDF_ GNUTLS_DIG_ GNUTLS_MAC_ GNUTLS_CIPHER_")
+	"PSA_ALG_ CALG_ GCRY_CIPHER_ GCRY_MD_ GCRY_MAC_ GCRY_KDF_ GNUTLS_DIG_ GNUTLS_MAC_ GNUTLS_CIPHER_ " +
+	"SSH_PUBLICKEY_HASH_ LIBSSH2_HOSTKEY_HASH_ SSH_DIGEST_ SEC_OID_ HASH_Alg")
 
 func cName(name string) string {
 	for _, start := range cNames {
@@ -393,7 +394,12 @@ func otherNamed(name string) []sourceRule {
 		}
 		return []sourceRule{listed("HMAC", "mac")}
 	}
+	if purpose, known := moreDerivations[name]; known {
+		return []sourceRule{listed(purpose, "key_derivation")}
+	}
 	switch kind, _, _ := strings.Cut(name, "-"); kind {
+	case "BLAKE2BMAC", "BLAKE2SMAC":
+		return []sourceRule{listed("BLAKE2"+strings.ToLower(kind[6:7]), "mac")}
 	case "HMAC", "CMAC", "GMAC", "UMAC", "KMAC", "KMAC128", "KMAC256":
 		return []sourceRule{listed(kind, "mac")}
 	case "POLY1305", "SIPHASH":

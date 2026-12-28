@@ -12,10 +12,22 @@ import (
 var javaClasses = wordSet("java.security.KeyPairGenerator java.security.KeyFactory java.security.Signature javax.crypto.KeyAgreement javax.crypto.KEM javax.crypto.KeyGenerator javax.crypto.Cipher")
 
 func (s *boundSource) javaImport() bool {
-	if s.acceptWord("static") || s.peek().kind != wordToken {
+	static := s.acceptWord("static")
+	if s.peek().kind != wordToken {
 		return true
 	}
 	path, name, _ := s.dotted(s.next())
+	if static {
+		if _, known := javaStatic[path]; known {
+			s.bind(name, path)
+		} else if javaStaticClasses[path] && s.accept('.') && s.accept('*') {
+			s.bindAll(path)
+		}
+		return true
+	}
+	if rest, old := strings.CutPrefix(path, "org.spongycastle."); old { // Bouncy Castle for old versions of Android.
+		path = bouncyJava + rest
+	}
 	if look := s.sourceCursor; look.accept('.') && look.accept('*') {
 		s.bindAll(path)
 		return true

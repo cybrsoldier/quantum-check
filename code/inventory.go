@@ -3,6 +3,7 @@
 package code
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,6 +25,28 @@ func (r sourceRule) wrapping() sourceRule {
 	r.wraps = true
 	return r
 }
+
+// holding marks a key in the form that another call takes, as in new
+// X509EncodedKeySpec(bytes). The report has it when nothing near it names a
+// method.
+func (r sourceRule) holding() sourceRule {
+	r.holds = holdsAny
+	return r
+}
+
+// holdingPair is the same for a key that only a method with a public key can
+// take.
+func (r sourceRule) holdingPair() sourceRule {
+	r.holds = holdsPair
+	return r
+}
+
+type keyHolder byte
+
+const (
+	holdsAny keyHolder = iota + 1
+	holdsPair
+)
 
 // A listedClass is a class with the calls on it. An empty member stands for
 // new Class(...).
@@ -100,7 +123,7 @@ var bouncyInventory = []csharpClass{
 // their own name, since the certificate can come from anywhere.
 const csharpCertificates = dotnet + ".X509Certificates"
 
-var csharpCertificateKeys = map[string]sourceRule{
+var csharpCertificateKeys = withMore(csharpMoreKeys, map[string]sourceRule{
 	"GetRSAPrivateKey":   atRisk("RSA", "", "", "").loaded(),
 	"GetRSAPublicKey":    atRisk("RSA", "", "", "").loaded(),
 	"GetECDsaPrivateKey": atRisk("ECC", "", "", "").loaded(),
@@ -113,6 +136,12 @@ var csharpCertificateKeys = map[string]sourceRule{
 
 	"GetECDiffieHellmanPrivateKey": atRisk("ECC", "", "key_establishment", classicalAgreement),
 	"GetECDiffieHellmanPublicKey":  atRisk("ECC", "", "key_establishment", classicalAgreement),
+})
+
+// withMore puts two lists of rules together.
+func withMore(more, rules map[string]sourceRule) map[string]sourceRule {
+	maps.Copy(rules, more)
+	return rules
 }
 
 // certificateKey is what cert.GetRSAPrivateKey() shows, in a file that uses
@@ -129,6 +158,9 @@ func (s *boundSource) certificateKey(call sourceCall) (sourceRule, bool) {
 	}
 	if call.name[end+1:] == "ImportFromPem" && !s.isCollection(call.name[:end]) {
 		return sourceRule{}, false
+	}
+	if rule.reason == namedByArgument {
+		rule = s.certificateHash(call)
 	}
 	return rule, !s.isDeclaration(call)
 }

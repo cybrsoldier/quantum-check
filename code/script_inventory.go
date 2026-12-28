@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -145,8 +146,13 @@ var scriptMade, scriptPlaces = func() (calls map[string]sourceRule, places map[s
 			}
 		}
 	}
+	for path := range scriptFactories {
+		for end := len(path); end > 0; end = strings.LastIndexByte(path[:end], '.') {
+			places[path[:end]] = true
+		}
+	}
 	for path := range calls {
-		if !strings.HasPrefix(path, "crypto.") {
+		if !strings.HasPrefix(path, "crypto.") || strings.Count(path, ".") > 1 { // Also crypto.ECDH, for its convertKey.
 			for end := len(path); end > 0; end = strings.LastIndexByte(path[:end], '.') {
 				places[path[:end]] = true
 			}
@@ -164,10 +170,10 @@ const (
 
 // nobleUses are the calls on a curve of @noble/curves.
 var nobleUses = map[string]sourceRule{
-	"sign verify signAsync verifyAsync signSync recoverPublicKey recoverPublicKeyAsync": {purpose: "signature", reason: classicalSignature},
-	"getSharedSecret": {purpose: "key_establishment", reason: classicalAgreement},
-	"keygen utils.randomPrivateKey utils.randomSecretKey": {purpose: "key_generation", reason: jsKeyGeneration},
-	"getPublicKey": {purpose: engine.KeyLoading, reason: classicalKeyLoaded},
+	"sign verify signAsync verifyAsync signSync recoverPublicKey recoverPublicKeyAsync":                          {purpose: "signature", reason: classicalSignature},
+	"getSharedSecret getSharedSecretAsync":                                                                       {purpose: "key_establishment", reason: classicalAgreement},
+	"keygen keygenAsync utils.randomPrivateKey utils.randomSecretKey":                                            {purpose: "key_generation", reason: jsKeyGeneration},
+	"getPublicKey getPublicKeyAsync Point.fromHex Point.fromBytes ProjectivePoint.fromHex ExtendedPoint.fromHex": {purpose: engine.KeyLoading, reason: classicalKeyLoaded},
 }
 
 // scriptPath is how the table above writes a name of a package:
@@ -275,6 +281,9 @@ func (s *boundSource) scriptMore(path string, call sourceCall, arguments []sourc
 			return nil
 		case "createCipheriv", "createDecipheriv", "createCipher", "createDecipher":
 			return cipherNamed(name, plain)
+		case "ECDH.convertKey": // convertKey(key, 'secp256k1')
+			name, _ := argument(s.callArguments(call.arguments, true), "", 1)
+			return []sourceRule{atRisk("ECC", "", engine.KeyLoading, classicalKeyLoaded).curved(name)}
 		}
 		return nil
 	}
@@ -404,17 +413,31 @@ func webPurpose(call string) string {
 
 type onlyMoreKey struct{}
 
+// scriptHints are texts of which one is in each file that names a package or a
+// call that the second reader knows.
+var scriptHints = byteTexts(
+	"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/", "ethers", "viem", "web3", "secp256k1",
+	"argon2", "sodium", "ssh", "jsonwebtoken", "jsencrypt", "openpgp", "web-push",
+	"md5", "sha1", "js-sha", "sha.js", "hash.js", "hash-wasm", "object-hash", "create-h", "bls", "voprf", "blindrsa", "aws4", "signature-v4", "openid-client", "oauth4webapi", "pkce",
+	"otpauth", "otplib", "speakeasy", "safeStorage", "tls", "https'", "https\"", "http2",
+	"jwt", "jws", "jwa", "jwks", "sjcl", "webauthn", "fido2", "navigator.credentials", "Bun.", "Deno.", "/olm", "olm'", "olm\"", "ursa", "@stablelib/", "@oslojs/", "sshpk", "browserify", "diffie-hellman", "public-encrypt", "notp", "node-2fa", "totp",
+	"cookie-", "keygrip", "express-session", "iron-", "/iron", "iron'", "iron\"", "googleapis", "google-auth", "scrypt", "pbkdf2", "hkdf", "password-hash", "ripemd", "sha256", "blake", "keccak", "sha3", "jssha", "hasha", "jshashes", "secure-password", "oauth-sign",
+	"cryptr", "aes-js", "des.js", "selfsigned", "'pem'", "\"pem\"", "acme-client", "x509", "pkijs", "xml-encryption", "25519", "ed2curve", "create-ecdh", "'bun'", "\"bun\"", "ecpair", "bitcoinjs-lib", "bip32", "paseto", "saml",
+)
+
+func byteTexts(list ...string) (texts [][]byte) {
+	for _, one := range list {
+		texts = append(texts, []byte(one))
+	}
+	return texts
+}
+
 // moreScript reads a file of JavaScript once more, for the calls that its own
 // reader leaves out.
 func moreScript(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool) {
-	for _, hint := range [...]string{"crypto", "jose", "nacl", "elliptic", "rsa", "bcrypt", "forge", "@noble/", "ethers", "viem", "web3", "secp256k1",
-		"argon2", "sodium", "ssh", "jsonwebtoken", "jsencrypt", "openpgp", "web-push",
-		"md5", "sha1", "js-sha", "sha.js", "hash.js", "hash-wasm", "object-hash", "create-h", "bls", "voprf", "blindrsa", "aws4", "signature-v4", "openid-client", "oauth4webapi", "pkce",
-		"otpauth", "otplib", "speakeasy", "safeStorage", "tls", "https'", "https\"", "http2"} {
-		if bytes.Contains(content, []byte(hint)) {
-			items, overflow, _ := boundedSource(context.WithValue(ctx, onlyMoreKey{}, true), "javascript")(content, limit)
-			return items, overflow
-		}
+	if !slices.ContainsFunc(scriptHints, func(hint []byte) bool { return bytes.Contains(content, hint) }) {
+		return nil, false
 	}
-	return nil, false
+	items, overflow, _ := boundedSource(context.WithValue(ctx, onlyMoreKey{}, true), "javascript")(content, limit)
+	return items, overflow
 }

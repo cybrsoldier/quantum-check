@@ -233,6 +233,7 @@ func (c *sourceCursor) pathSeparator() bool {
 // A value passed to a call, when it is plain enough to read.
 type sourceArgument struct {
 	name   string // Its keyword in Python.
+	label  string // Its name in C# and Kotlin, where the rules go by the place.
 	text   string // A word, a number, or the last word of a name.
 	dotted bool   // The word came after another name.
 	quoted bool   // The text was an ordinary string.
@@ -241,6 +242,8 @@ type sourceArgument struct {
 	inner  string // In C and PHP, the one name in its brackets, as in f(NAME).
 	start  int    // In C and PHP, where it starts.
 	keyed  bool   // In C, one of its flags makes a hash a MAC.
+
+	variable bool // In C, it is a variable or a member of one, and no call.
 }
 
 // This much of the arguments is read, not counting comments and blanks, so
@@ -275,8 +278,9 @@ func (s *boundSource) callArguments(position int, all bool) []sourceArgument {
 				token = c.next()
 			}
 		}
-		if look := c; token.kind == wordToken && c.language == "csharp" && look.accept(':') && look.peek().kind != ':' {
-			c = look // RSA.Create(keySizeInBits: 4096)
+		if look := c; token.kind == wordToken && (c.language == "csharp" || c.language == "java") && look.accept(':') && look.peek().kind != ':' {
+			value.label = c.word(token) // RSA.Create(keySizeInBits: 4096), and Digest(name = "SHA-1") in Kotlin, which arrives here with the same sign.
+			c = look
 			token = c.next()
 		}
 		switch token.kind {
@@ -447,6 +451,16 @@ func argument(list []sourceArgument, name string, place int) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// labelled finds a value in C# or Kotlin by its name or its place.
+func labelled(list []sourceArgument, label string, place int) (sourceArgument, bool) {
+	for i, value := range list {
+		if value.label == label && label != "" || value.label == "" && i == place {
+			return value, true
+		}
+	}
+	return sourceArgument{}, false
 }
 
 func keySize(text string) int {

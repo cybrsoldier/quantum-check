@@ -117,6 +117,10 @@ func TestAlgorithmFields(t *testing.T) {
 		{engine.Observation{Algorithm: "AES", Variant: "SIV", Purpose: "encryption"}, "ae keygen,encrypt,decrypt,tag - - -"},
 		{engine.Observation{Algorithm: "AES", Mode: "gcm", Purpose: "unknown"}, "ae keygen,encrypt,decrypt,tag - - -"},
 		{engine.Observation{Algorithm: "AES", Mode: "cbc", Padding: "pkcs5", Purpose: "unknown"}, "block-cipher keygen,encrypt,decrypt - - -"},
+		{engine.Observation{Algorithm: "TLS PRF", Purpose: "key_derivation"}, "kdf keyderive - - -"},
+		{engine.Observation{Algorithm: "MDC-2", Purpose: "hash"}, "hash digest - - -"},
+		{engine.Observation{Algorithm: "KangarooTwelve", Purpose: "hash"}, "xof digest - - -"},
+		{engine.Observation{Algorithm: "CMAC", Purpose: "unknown"}, "mac tag - - -"},
 		{engine.Observation{Algorithm: "asymmetric key", Purpose: "unknown"}, "unknown - - - -"},
 	} {
 		tc.item.Source, tc.item.Locator, tc.item.Line = "go_source", "a.go", 7

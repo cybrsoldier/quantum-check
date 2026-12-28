@@ -78,6 +78,7 @@ func addScriptLibraries(add func(place, names string, rule sourceRule)) {
 	add(forge, "rc2.createEncryptionCipher rc2.createDecryptionCipher", weakCipher("RC2"))
 	addScriptHashes(add)
 	addScriptCurves(add)
+	addScriptWhole(add)
 }
 
 // cryptoFiles are the files of crypto-js that have one name each, as in
@@ -88,6 +89,7 @@ var cryptoFiles = map[string]string{
 	"md5": "MD5", "sha1": "SHA1", "sha224": "SHA224", "sha256": "SHA256", "sha384": "SHA384", "sha512": "SHA512", "sha3": "SHA3",
 	"hmac-md5": "HmacMD5", "hmac-sha1": "HmacSHA1", "hmac-sha224": "HmacSHA224", "hmac-sha256": "HmacSHA256",
 	"hmac-sha384": "HmacSHA384", "hmac-sha512": "HmacSHA512", "index": "", "crypto-js": "", "core": "",
+	"ripemd160": "RIPEMD160", "hmac-ripemd160": "HmacRIPEMD160", "hmac-sha3": "HmacSHA3", "evpkdf": "EvpKDF", "blowfish": "Blowfish", "rabbit-legacy": "RabbitLegacy",
 }
 
 // cryptoFile is how the table writes a name from one of those files. The
@@ -230,6 +232,8 @@ func (s *boundSource) libraryArguments(path string, call sourceCall, arguments [
 func (s *boundSource) openpgpKey(call sourceCall, making func(string, int) []sourceRule, curve func(string) []sourceRule) []sourceRule {
 	kind, name := s.optionAt(call, 0, "type", true), strings.ToLower(s.optionAt(call, 0, "curve", true))
 	switch {
+	case kind == "" && name == "" && s.callSays(call, "numBits"): // Version 4.
+		return making("RSA", keySize(s.optionAt(call, 0, "numBits", false)))
 	case kind == "rsa":
 		return making("RSA", keySize(s.optionAt(call, 0, "rsaBits", false)))
 	case kind == "curve25519", kind == "ecc" || kind == "" && name != "":

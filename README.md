@@ -186,17 +186,17 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 
 | Language | How it is read | Guides for changes |
 | --- | --- | --- |
-| JavaScript and TypeScript | Node.js, Web Crypto, login tokens (JWT), codes for a second login step, `@noble/curves`, `hash-wasm` and other common packages, also for wallets. The scripts in Vue and Svelte pages too | `node` |
-| Python | `cryptography`, `hashlib`, PyCryptodome, login tokens, `argon2`, `paramiko`, `py_ecc` and others | `python` |
-| Java | The cryptography of Java, Bouncy Castle, Tink, libsignal and JSch | `java` |
-| Kotlin | The same as in Java, what Android adds, such as its Keystore, OkHttp and Conscrypt, and cryptography-kotlin | `kotlin` |
-| Go | The standard library, `golang.org/x/crypto`, CIRCL, gnark-crypto and others | `go` |
-| C# | .NET, ASP.NET Core data protection, Bouncy Castle, the login tokens of Microsoft, jose-jwt and SSH.NET, and the functions of Windows | `csharp` |
-| Rust | RustCrypto, ring, aws-lc-rs, rustls, OpenSSL, sodiumoxide, `blst` and others | `rust` |
-| C and C++ | OpenSSL, libsodium, mbedTLS, wolfSSL, GnuTLS, Nettle, libgcrypt, liboqs, Qt, and the calls of Windows and Mac | `c` |
-| PHP | OpenSSL, sodium, phpseclib, login tokens, the mail of Symfony and what Laravel adds, also in its Blade pages | `php` |
-| Ruby | OpenSSL, Digest, login tokens (`jwt`, `json-jwt`), `rbnacl`, `bcrypt`, `ed25519` and other common gems, and what Rails adds | `ruby` |
-| Swift | CryptoKit, Apple's Security library, CommonCrypto, swift-crypto, CryptoSwift, login tokens, swift-sodium and others | `swift` |
+| JavaScript and TypeScript | Node.js, Bun, Deno, Web Crypto, `node-forge`, `elliptic`, `@noble/curves`, `openpgp`, login tokens (JWT), passkeys, codes for a second login step, signed cookies, certificates and other common packages, also for wallets. The scripts in Vue and Svelte pages too | `node` |
+| Python | `cryptography`, `hashlib`, PyCryptodome, pyOpenSSL, M2Crypto, `paramiko`, `asyncssh`, login tokens, passwords, passkeys, the signed cookies of Django, Flask and Tornado, and others | `python` |
+| Java | The cryptography of Java, Bouncy Castle, Spring Security, Tink, login tokens (Nimbus, jose4j, jjwt), Jasypt, password4j, Netty, libsignal, and SSH with JSch, sshj and Apache MINA | `java` |
+| Kotlin | The same as in Java, what Android adds, such as its Keystore, OkHttp and Conscrypt, and Ktor and cryptography-kotlin | `kotlin` |
+| Go | The standard library, `golang.org/x/crypto`, login tokens (go-jose, golang-jwt), Tink, OpenPGP, CIRCL, gnark-crypto and others | `go` |
+| C# | .NET with its signed messages and XML, ASP.NET Core, Bouncy Castle, login tokens (Microsoft, jose-jwt, JWT.NET), SSH.NET, NSec, common packages for passwords and login codes, and the functions of Windows | `csharp` |
+| Rust | RustCrypto, dalek, ring, aws-lc-rs, rustls, OpenSSL, crates for SSH, login tokens and wallets, sodiumoxide, `blst` and others | `rust` |
+| C and C++ | OpenSSL, BoringSSL, libsodium, mbedTLS with PSA, wolfSSL and wolfCrypt, GnuTLS, Nettle, libgcrypt, Botan, Crypto++, libssh, libssh2, NSS, liboqs, Qt, devices that keep keys (PKCS #11), and the calls of Windows, Mac and the Linux kernel | `c` |
+| PHP | OpenSSL, sodium, phpseclib, Halite, Defuse, login tokens, passkeys, signed XML, SSH, and what Symfony, Laravel, Laminas and WordPress add, also in Blade pages | `php` |
+| Ruby | OpenSSL, Digest, login tokens (`jwt`, `json-jwt`, `jose`), `rbnacl`, `bcrypt`, `net-ssh`, `rotp`, `webauthn` and other common gems, and what Rails and Devise add | `ruby` |
+| Swift | CryptoKit, Apple's Security library, passkeys, CommonCrypto, swift-crypto, CryptoSwift, login tokens, SwiftNIO with TLS and SSH, swift-sodium and others | `swift` |
 | Solidity | Signature checks in contracts, OpenZeppelin and Solady | |
 
 The guides `old-hashes`, `small-keys` and `signatures` help in every language. When a folder has a language that is not read yet, such as Dart or Scala, the report says so.
