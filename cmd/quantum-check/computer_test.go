@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,8 +65,13 @@ func TestComputerCommand(t *testing.T) {
 		t.Fatalf("got %d: %s", got, diagnostics.String())
 	}
 	var result engine.Run
-	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Computer == nil || len(result.Computer.Keys) != 1 || len(result.Observations) == 0 {
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.Computer == nil || len(result.Observations) == 0 {
 		t.Fatalf("got %+v and %v", result, err)
+	}
+	// The computer of the test can have a list of known servers for everybody.
+	own := slices.DeleteFunc(result.Computer.Keys, func(one engine.ComputerKeys) bool { return one.Place != engine.KeysOwn })
+	if len(own) != 1 || own[0].Count != 1 {
+		t.Fatalf("got the keys %+v", own)
 	}
 	for _, name := range []string{"a.cdx.json", "a.html", "a.svg", "pack/report.html", "pack/result.json", "pack/findings.csv"} {
 		data, err := os.ReadFile(filepath.Join(folder, name))

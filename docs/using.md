@@ -691,7 +691,7 @@ At the end, it says what to do first, such as which program to update.
 | --- | --- |
 | `curl`, `git`, `openssl`, Python, Node.js, PHP, Ruby, Java and .NET | It starts each one that is in a folder of `PATH` with a small fixed command, lets it connect to an address on this computer, and reads what it offers. For Java, it also looks in `JAVA_HOME`, and it starts `keytool`, which comes with Java. A version number alone can mislead: the `curl` of a Mac can be new and still not offer the new key exchange |
 | `ssh` | It asks `ssh -G` for its settings. This connects to nobody. `ssh` then runs the commands in lines with `Match exec` of your settings, as it does each time you use it |
-| Keys for SSH | It reads the files that end with `.pub`, `authorized_keys` and `known_hosts` in the folder `.ssh` of your home folder, and counts the kinds of keys |
+| Keys for SSH | It reads the files that end with `.pub`, `authorized_keys` and `known_hosts` in the folder `.ssh` of your home folder, and the known servers for everybody in `/etc/ssh`, and counts the kinds of keys |
 | Settings | It reads the lines about TLS in `openssl.cnf`, the settings of an SSH server on this computer, and the files that they include. A list of groups without the new key exchange is a finding, because it holds back every program that follows it. A file that only an administrator can read is a note |
 
 **What it does not do.** It never opens a private key. It asks nobody on the internet: each program connects only to Quantum Check, in an empty folder that is removed again. It changes none of your files or settings. The report does not have the names of your keys and of the servers that you know, unless you add `--show-paths`.

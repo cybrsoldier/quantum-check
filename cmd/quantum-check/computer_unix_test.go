@@ -72,7 +72,7 @@ func TestComputerIsEnded(t *testing.T) {
 			if left, err := os.ReadDir(temporary); err != nil || len(left) != 0 {
 				t.Fatalf("left behind: %v, %v", left, err)
 			}
-			if len(send) == 1 && !strings.Contains(output.String(), "0 of ") {
+			if len(send) == 1 && !strings.Contains(output.String(), " checked program") {
 				t.Fatalf("no report: %q", output.String())
 			}
 		})
