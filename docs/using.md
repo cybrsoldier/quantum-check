@@ -294,7 +294,7 @@ The keys of libsignal are shown as `ECC` with the curve curve25519, because one 
 
 ## Constants and later steps
 
-Code often keeps a key size or the name of a method in a constant, and uses it further down. The tool puts the two together when both are in one file:
+Code often keeps a key size or the name of a method in a constant, and uses it further down. The tool puts the two together:
 
 ```python
 KEY_SIZE = 1024
@@ -312,10 +312,11 @@ Here the report puts the key under weak today, because it has only 1024 bits. It
 | What it reads | Where |
 | --- | --- |
 | Sizes, curves, names of hashes and TLS settings in a constant or a variable of the same file, and short lists of them | Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++, PHP, Ruby and Swift |
+| The same in a table, a branch, a default or [a constant of another file](#when-the-code-chooses-the-method) | The same languages |
 | Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Ruby and Swift. In Rust without fields |
 | A size or a curve that is set later, such as `maker.initialize(1024)` or `rsa.KeySize = 1024`. It is shown with the call that made the object | Java, Kotlin and C# |
 
-It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class. In Java and C# it does not count when other files can set it, as with `public int bits = 4096`, unless it is `final` or `readonly`.
+When a name can have two values, the report has [a finding for each of them](#when-the-code-chooses-the-method). When a function has a parameter of the same name, or when the value comes only from the environment, the report shows the call without a size. A field counts only in its own class. In Java and C#, other files can set one such as `public int bits = 4096`, unless it is `final` or `readonly`. A finding without a size then stands next to the one with it.
 
 A key or an object can change on the way, as in `if old: key = other`. After that the name can hold either of the two. The report then says:
 
@@ -327,14 +328,56 @@ A key or an object can change on the way, as in `if old: key = other`. After tha
 
 Some forms are not read. The call then stands in the report without its size or its curve, or it is missing:
 
-- constants and objects from another file. When another file changes a constant, [a finding without a size stands next to it](#functions-of-your-own). [Values that a function of your own gets](#functions-of-your-own) are read
-- the size as a calculation, such as `1024 * 2`
-- in Python, a curve that is kept without a call, as in `CURVE = ec.SECP384R1` and then `CURVE()`
-- in PHP, a property such as `$this->alg`
+- keys and objects that another file makes, such as `from keys import signing_key` and then `signing_key.sign(data)`
+- the size as a calculation, such as `1024 * 2`. Ruby and Swift files are read with it
 - later calls in C, C++ and PHP, and in Rust those on a field
 - later calls on a key that the code tests or passes on first, as in `if key:` or `log(key)`. This works in Go and JavaScript, and for some declared types, such as `RSA key` in C# and `Signature s` in Java
 
 Later calls with AES, HMAC, a current hash or a post quantum method are only in the list for a full inventory. They do not change the exit code.
+
+## When the code chooses the method
+
+Often a line does not say which method it uses, because the code picks one while it runs:
+
+```python
+# sizes.py
+OLD_SIZE = 1024
+
+# keys.py
+SIZES = {"tills": sizes.OLD_SIZE, "partners": 3072}
+
+def make_key(kind):
+    return rsa.generate_private_key(65537, SIZES[kind])
+```
+
+The report then has a finding for each method or size that the code can choose, and says so:
+
+```text
+weak today
+  keys.py:4 · RSA   key_generation · classical key generation in supported source syntax · also at risk from quantum · one of several that the code can choose, with 1024 bits
+
+at risk from quantum
+  keys.py:4 · RSA   key_generation · classical key generation in supported source syntax · one of several that the code can choose, with 3072 bits
+```
+
+| Where the value can come from | For example |
+| --- | --- |
+| A branch, or a question sign | `size = 1024 if old else 3072`, `switch`, `match`, `when` |
+| A table, a list or a loop over one | `CURVES[name]`, `sizes.get(kind, 2048)`, `for size in (1024, 2048)` |
+| What is taken when nothing is set | `os.environ.get("ALG", "RS256")`, `process.env.BITS ?? 2048`, `def make(bits=2048)` |
+| A function of the same file that gives it back | `return ec.SECP256R1() if small else ec.SECP384R1()` |
+| An enum, a record or an option of the command line | `kind.bits`, `parser.add_argument("--bits", default=2048)` |
+| A constant or a setting in another file | `settings.ALGORITHM`, `Sizes.OLD`, `config('jwt.algo')`, `from sizes import SIZE` |
+
+This works in Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++, PHP, Ruby and Swift.
+
+- **The finding stands at the call that uses the method**, and not at the line of the table. A method that is written in the call itself, or as the key type for a [cloud service](#keys-in-aws-google-cloud-and-azure), stays where it is written.
+- **What is not known stays open.** When the code can also get a value from outside, as in `os.environ.get("ALG", "RS256")`, the call without a method or a size stays in the report next to the others.
+- **It does not know when each one is used.** The tool reads the code and does not run it. So a method in a table counts also when your program never picks it. When you have checked that, [mark the line](#mark-a-finding-you-have-checked).
+- **A constant of another file has to be clear.** The file has to be named, as with an import or `sizes.OLD_SIZE`, or only one value of that name may be in the project. Product code gets no values from tests. With more than four values of one name, the call stays open.
+- **With a [baseline](#stop-only-on-new-problems-baseline) of an older version** a method can be new at the call and gone at the line of its table.
+
+In the JSON report such a finding has the field `one_of_several`.
 
 ## Functions of your own
 
@@ -378,7 +421,7 @@ This works in Go, JavaScript, TypeScript, Python and C#, in one file and across 
 
 - **The text report names five calls.** The JSON report and the inventory have them all, up to `--max-callers`, which is 1,000 for each finding. The number of further ones is in the report too.
 - **What is not sure stays open.** Sometimes a function can be called in a way that the tool cannot follow, as in `pool.map(make_key, sizes)`. Then the finding without a size stays next to the ones with a size. The same holds when the file that calls `keys.make(bits)` does not say what `keys` is, when a method is picked by a name that is put together, as in `getattr(keys, "make_" + kind)`, and when a decorator in Python can change what your function gets or let a framework call it. An unknown method that counts also stays when all calls give one that is only in the full inventory, such as SHA-256, so that no check passes because of a guess.
-- **A constant can change in another file.** With `BITS = 4096` in one file and `keys.BITS = 1024` in another, the finding with 4096 bits stays, and one without a size stands next to it.
+- **A constant can change in another file.** With `BITS = 4096` in one file and `keys.BITS = 1024` in another, the finding with 4096 bits stays, and one without a size stands next to it. A third file that uses `keys.BITS` gets both sizes.
 - **Tests do not count for product code.** When only a test calls your function with an old method, the finding of the function does not change. Copied libraries are not followed.
 - **A mark can stand at the call.** `quantum-check: ignore` on the line of `make_key(1024)` leaves that call out, and so does an entry for its file in `.quantum-check-ignore`. The finding with its size is then listed as marked, with the call that has the mark. When no other call is left, the finding of the function stays, without a size. To accept that one too, mark the line in the function.
 - **A new call can be a new finding.** With a [baseline](#stop-only-on-new-problems-baseline), the first `make_key(1024)` in a new file is new, even if `make_key(3072)` was there before. The line in the function itself stays known, also when its callers go away or their size is no longer clear.
@@ -386,7 +429,9 @@ This works in Go, JavaScript, TypeScript, Python and C#, in one file and across 
 
 Java and Kotlin work in another way: there each call that gives a method is a finding of its own, and its field `through` has the place of the library call.
 
-Not followed are constants from another file, a key that one file makes and another file uses, values from the settings or the environment, and functions that choose the method with `if` or `switch`. The finding then stays as it is, often without a size, and still lists the calls of the function.
+When the function itself chooses the method, with `if`, `switch` or a table, the report has [a finding for each one](#when-the-code-chooses-the-method).
+
+Not followed are a key that one file makes and another file uses, and what the caller chooses or takes from elsewhere, as in `make_key(SIZES[kind])`, `make_key(1024 if old else 3072)` or `make_key(sizes.OLD_SIZE)`. The finding then stays as it is, often without a size, and still lists the calls of the function.
 
 Some calls can be missing without a note:
 

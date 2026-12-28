@@ -154,7 +154,7 @@ func TestFieldsWithTheNameOfAParameter(t *testing.T) {
 		"RSA Make(int bits) { return RSA.Create(bits); }":                                    "?",
 		"RSA Make() { var bits = Pick(); return RSA.Create(bits); }":                         "?",
 		"void Set(int other) { bits = other; }\n  RSA Make() { return RSA.Create(bits); }":   "?",
-		"Keys(string bits) { this.bits = 2048; }\n  RSA Make() { return RSA.Create(bits); }": "?",
+		"Keys(string bits) { this.bits = 2048; }\n  RSA Make() { return RSA.Create(bits); }": "2048, ?",
 	} {
 		keys := "using System.Security.Cryptography;\nnamespace Acme;\npublic class Keys {\n  int bits;\n  public Keys(int bits) { this.bits = bits; }\n  public " + method + "\n}\n"
 		if got := sizesOf(t, map[string]string{"Keys.cs": keys, "App.cs": app}); got != want {

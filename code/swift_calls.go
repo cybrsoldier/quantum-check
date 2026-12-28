@@ -292,6 +292,7 @@ func (r *swiftReader) call(on chainValue, name string, list []chainArgument, sta
 					}
 				}
 			}
+			r.passes(on.text+"."+name, list)
 			r.callsOwn()
 			kind := false
 			if r.places(on.text, func(key string) bool { kind = r.defined[key]; return kind }); !kind { // A.shared.key.signature(for: d)
@@ -999,6 +1000,7 @@ func (r *swiftReader) ownCall(name string, list []chainArgument, start int) chai
 	made, own := chainValue{}, false
 	r.places(name, func(key string) bool {
 		if own = r.methods[key] != nil || r.types[key+"()"] != nil; own {
+			r.passes(key, list)
 			made = r.result(key, start)
 		}
 		return own

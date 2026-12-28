@@ -1,0 +1,67 @@
+=== an enum
+== A.kt
+import java.security.*
+import javax.crypto.*
+enum class Kind(val title: String) { SMALL("SHA-1"), LARGE("SHA-512") }
+fun make(kind: Kind) = MessageDigest.getInstance(kind.title)
+-> A.kt:4 SHA-1, one of several
+-> A.kt:4 SHA-512, one of several
+
+=== a function with two callers
+== A.kt
+import java.security.*
+import javax.crypto.*
+fun make(name: String) = MessageDigest.getInstance(name)
+fun go() { make("MD5"); make("SHA-256") }
+-> A.kt:3 ?
+-> A.kt:4 MD5
+-> A.kt:4 SHA-256
+
+=== a constant of another file
+== A.kt
+import java.security.*
+import javax.crypto.*
+fun make() = Signature.getInstance(SIGN)
+== Names.kt
+const val SIGN = "SHA1withRSA"
+-> A.kt:3 RSA, at risk
+-> A.kt:3 SHA-1, at risk
+-> Names.kt:1 RSA, only named
+
+=== a switch
+== A.kt
+import java.security.*
+import javax.crypto.*
+fun make(kind: Int): KeyPairGenerator {
+    val name = when (kind) { 1 -> "RSA"; else -> "EC" }
+    return KeyPairGenerator.getInstance(name)
+}
+-> A.kt:5 ECC, at risk, one of several
+-> A.kt:5 RSA, at risk, one of several
+
+=== a table
+== A.kt
+import java.security.*
+import javax.crypto.*
+val names = mapOf("a" to "RSA", "b" to "EC")
+fun make(kind: String) = KeyPairGenerator.getInstance(names[kind])
+-> A.kt:4 ECC, at risk, one of several
+-> A.kt:4 RSA, at risk, one of several
+
+=== a question sign
+== A.kt
+import java.security.*
+import javax.crypto.*
+fun make(old: Boolean): MessageDigest {
+    val name = if (old) "SHA-1" else "SHA-256"
+    return MessageDigest.getInstance(name)
+}
+-> A.kt:5 SHA-1, one of several
+-> A.kt:5 SHA-256, one of several
+
+=== a number from a setting
+== A.kt
+import java.security.KeyPairGenerator
+fun f() { val g = KeyPairGenerator.getInstance("RSA"); g.initialize((System.getenv("BITS") ?: "1024").toInt()) }
+-> A.kt:2 RSA 1024, at risk, one of several
+-> A.kt:2 RSA, at risk

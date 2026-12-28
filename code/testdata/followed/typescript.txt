@@ -75,6 +75,7 @@ import { Keys } from './keys'
 
 Keys.SIZE = 1024
 -> keys.ts:6 RSA
+-> keys.ts:6 RSA 1024
 -> keys.ts:6 RSA 2048 <- a.ts:3
 
 === this indexed by a joined method name in TypeScript

@@ -89,7 +89,7 @@ func TestCSharpSodium(t *testing.T) {
 	const nsec = "using NSec.Cryptography;\n"
 	const sodium = "using Sodium;\n"
 	checkBound(t, "Input.cs", []boundCase{
-		{"NSec with a name", nsec + "class A { void B() {\n var algorithm = SignatureAlgorithm.Ed25519;\n using var key = Key.Create(algorithm);\n var s = algorithm.Sign(key, data); } }\n", []string{"4 Ed25519 key_generation at_risk"}},
+		{"NSec with a name", nsec + "class A { void B() {\n var algorithm = SignatureAlgorithm.Ed25519;\n using var key = Key.Create(algorithm);\n var s = algorithm.Sign(key, data); } }\n", []string{"4 Ed25519 key_generation at_risk", "5 Ed25519 signature at_risk"}},
 		{"NSec", nsec + "class A {\n object a = Key.Create(SignatureAlgorithm.Ed25519);\n object b = Key.Create(KeyAgreementAlgorithm.X25519, parameters);\n object c = Key.Import(SignatureAlgorithm.Ed25519ph, bytes, format);\n object d = PublicKey.Import(KeyAgreementAlgorithm.X25519, bytes, format);\n object e = Key.Create(AeadAlgorithm.Aes256Gcm);\n object f = PublicKey.Import(method, bytes, format); }\n",
 			[]string{"3 Ed25519 key_generation at_risk", "4 X25519 key_generation at_risk", "5 Ed25519 key_loading at_risk", "6 X25519 key_loading at_risk", "7 AES 256 key_generation unknown", "8 key_loading unknown"}},
 		{"NSec on a method", nsec + "class A {\n object a = SignatureAlgorithm.Ed25519.Sign(key, data);\n object b = KeyAgreementAlgorithm.X25519.Agree(key, other);\n object c = AeadAlgorithm.ChaCha20Poly1305.Encrypt(key, nonce, more, data);\n object d = HashAlgorithm.Sha256.Hash(data);\n object e = MacAlgorithm.HmacSha512.Mac(key, data);\n object f = KeyDerivationAlgorithm.HkdfSha256.DeriveKey(secret, salt, info, other); }\n",

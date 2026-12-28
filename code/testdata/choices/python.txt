@@ -1,0 +1,193 @@
+=== a branch
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+def make(strong):
+    if strong:
+        curve = ec.SECP384R1()
+    else:
+        curve = ec.SECP256R1()
+    return ec.generate_private_key(curve)
+-> a.py:8 ECC P-256, at risk, one of several
+-> a.py:8 ECC P-384, at risk, one of several
+
+=== a function that is chosen
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+def make(strong):
+    maker = hashlib.sha256 if strong else hashlib.sha1
+    return maker(b"x")
+-> a.py:5 SHA-1, one of several
+-> a.py:5 SHA-256, one of several
+
+=== the default of a parameter
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+def digest(data, maker=hashlib.sha1):
+    h = maker()
+    h.update(data)
+    return h
+def strong(data):
+    return digest(data, hashlib.sha256)
+-> a.py:4 SHA-1, one of several
+-> a.py:4 SHA-256
+-> a.py:5 SHA-256
+
+=== getattr with a table of names
+== a.py
+import paramiko
+def load(path):
+    for name in ("RSAKey", "ECDSAKey"):
+        yield getattr(paramiko, name).from_private_key_file(path)
+-> a.py:4 ECC, at risk, one of several
+-> a.py:4 RSA, at risk, one of several
+
+=== a loop over a list
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+def make():
+    for size in (2048, 4096):
+        yield rsa.generate_private_key(65537, size)
+-> a.py:5 RSA 2048, at risk, one of several
+-> a.py:5 RSA 4096, at risk, one of several
+
+=== a constant of another file
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+from keys import KEY_SIZE
+def make():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== keys.py
+KEY_SIZE = 1024
+CURVE = "P-256"
+-> a.py:5 RSA 1024, at risk
+
+=== a table
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+CURVES = {"small": ec.SECP256R1(), "large": ec.SECP384R1()}
+def make(name):
+    return ec.generate_private_key(CURVES[name])
+-> a.py:5 ECC P-256, at risk, one of several
+-> a.py:5 ECC P-384, at risk, one of several
+
+=== a table with get
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+SIZES = {"small": 2048, "large": 4096}
+def make(name):
+    size = SIZES.get(name)
+    return rsa.generate_private_key(65537, size)
+-> a.py:6 RSA 2048, at risk, one of several
+-> a.py:6 RSA 4096, at risk, one of several
+
+=== a question sign
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa, ec
+import hashlib
+def make(strong):
+    return rsa.generate_private_key(65537, 4096 if strong else 2048)
+-> a.py:4 RSA 2048, at risk, one of several
+-> a.py:4 RSA 4096, at risk, one of several
+
+=== a namedtuple in a list
+== a.py
+from collections import namedtuple
+from cryptography.hazmat.primitives.asymmetric import rsa
+Kind = namedtuple("Kind", "name size")
+KINDS = [Kind("small", 1024), Kind("large", 4096)]
+def make():
+    for kind in KINDS:
+        yield rsa.generate_private_key(65537, kind.size)
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 4096, at risk, one of several
+
+=== nothing is known
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import sys
+def make(size):
+    return rsa.generate_private_key(65537, size)
+make(int(sys.argv[1]))
+-> a.py:4 RSA, at risk
+
+=== a size that grows
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    bits = 1024
+    while weak(bits):
+        bits *= 2
+    return rsa.generate_private_key(65537, bits)
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA, at risk
+
+=== a parameter hides the constant of another file
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sizes import SIZE
+import sizes
+def make(SIZE):
+    return rsa.generate_private_key(65537, SIZE)
+def other(sizes):
+    return rsa.generate_private_key(65537, sizes.size)
+def right():
+    return rsa.generate_private_key(65537, sizes.SIZE)
+== sizes.py
+SIZE = 1024
+size = 1024
+-> a.py:5 RSA, at risk
+-> a.py:7 RSA, at risk
+-> a.py:9 RSA 1024, at risk
+
+=== the callers give all methods, and the usual one stays where it is
+== tokens.py
+import jwt
+def sign(claims, key, method=None):
+    usual = "RS256" if key else "RS384"
+    return jwt.encode(claims, key, algorithm=method or usual)
+== app.py
+from tokens import sign
+def a(claims, key):
+    return sign(claims, key, "ES256")
+def b(claims, key):
+    return sign(claims, key, "HS256")
+-> tokens.py:3 RSA, only named
+-> tokens.py:4 ECC P-256, at risk
+-> tokens.py:4 HMAC-SHA-256, only named
+
+=== one caller gives the method, and another takes the usual one
+== tokens.py
+import jwt
+def sign(claims, key, method=None):
+    return jwt.encode(claims, key, algorithm=method or "RS256")
+== app.py
+from tokens import sign
+def a(claims, key):
+    return sign(claims, key, "ES256")
+def b(claims, key):
+    return sign(claims, key)
+-> tokens.py:3 ECC P-256, at risk
+-> tokens.py:3 RSA, at risk
+
+=== a number from a setting
+== a.py
+import os
+from cryptography.hazmat.primitives.asymmetric import rsa
+BITS = int(os.environ.get("BITS", "1024"))
+def a(): return rsa.generate_private_key(65537, BITS)
+def b(): return rsa.generate_private_key(65537, int(os.getenv("BITS", 1024)))
+def c(): return rsa.generate_private_key(65537, int(os.environ["BITS"]))
+def d(x): return rsa.generate_private_key(65537, int(x))
+-> a.py:4 RSA 1024, at risk, one of several
+-> a.py:4 RSA, at risk
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA, at risk
+-> a.py:6 RSA, at risk
+-> a.py:7 RSA, at risk

@@ -123,6 +123,7 @@ public class NetHasher : IHasher {
 using B;
 class P { void Go(IHasher h) { h.Get(); } }
 -> B.cs:5 ? <- App.cs:2
+-> B.cs:5 MD5
 
 === a class in two files
 == A.cs
@@ -170,7 +171,8 @@ public class K {
 == App.cs
 using B;
 class P { void Go() { K.B("weak"); } }
--> K.cs:6 ? <- App.cs:2
+-> K.cs:6 SHA-256
+-> K.cs:6 SHA-512
 
 === two services with the same names
 == src/A/ISigner.cs

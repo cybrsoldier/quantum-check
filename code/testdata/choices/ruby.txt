@@ -1,0 +1,83 @@
+=== a case
+== a.rb
+require "openssl"
+def make(kind)
+  curve = case kind
+          when :a then "prime256v1"
+          else "secp384r1"
+          end
+  OpenSSL::PKey::EC.generate(curve)
+end
+-> a.rb:7 ECC P-256, at risk, one of several
+-> a.rb:7 ECC P-384, at risk, one of several
+
+=== a function with two callers
+== a.rb
+require "openssl"
+def make(size) = OpenSSL::PKey::RSA.new(size)
+make(1024)
+make(4096)
+-> a.rb:2 RSA 1024, at risk, one of several
+-> a.rb:2 RSA 4096, at risk, one of several
+-> a.rb:2 RSA, at risk
+
+=== a constant of another file
+== a.rb
+require "openssl"
+def make = OpenSSL::PKey::RSA.new(Names::SIZE)
+== names.rb
+module Names
+  SIZE = 1024
+end
+-> a.rb:2 RSA 1024, at risk
+
+=== a table
+== a.rb
+require "openssl"
+CURVES = { a: "prime256v1", b: "secp384r1" }.freeze
+def make(kind) = OpenSSL::PKey::EC.generate(CURVES.fetch(kind))
+-> a.rb:3 ECC P-256, at risk, one of several
+-> a.rb:3 ECC P-384, at risk, one of several
+
+=== a question sign
+== a.rb
+require "openssl"
+def make(strong) = OpenSSL::PKey::RSA.new(strong ? 4096 : 2048)
+-> a.rb:2 RSA 2048, at risk, one of several
+-> a.rb:2 RSA 4096, at risk, one of several
+
+=== a size that grows
+== a.rb
+require "openssl"
+bits = 1024
+bits *= 2 while weak?(bits)
+OpenSSL::PKey::RSA.new(bits)
+-> a.rb:4 RSA 1024, at risk, one of several
+-> a.rb:4 RSA, at risk
+
+=== two names from the same branches
+== a.rb
+require "openssl"
+def make(strong)
+  if strong
+    name, size = "RSA", 4096
+  else
+    name, size = "RSA", 1024
+  end
+  OpenSSL::PKey::RSA.new(size)
+end
+-> a.rb:8 RSA 1024, at risk, one of several
+-> a.rb:8 RSA 4096, at risk, one of several
+
+=== a number from a setting
+== a.rb
+require 'openssl'
+OpenSSL::PKey::RSA.new(ENV.fetch("BITS", "1024").to_i)
+OpenSSL::PKey::RSA.new(Integer(ENV.fetch("BITS", 1024)))
+OpenSSL::PKey::RSA.new((ENV["BITS"] || 1024).to_i)
+-> a.rb:2 RSA 1024, at risk, one of several
+-> a.rb:2 RSA, at risk
+-> a.rb:3 RSA 1024, at risk, one of several
+-> a.rb:3 RSA, at risk
+-> a.rb:4 RSA 1024, at risk, one of several
+-> a.rb:4 RSA, at risk

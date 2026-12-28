@@ -131,9 +131,8 @@ func main() {
 	keys.Make("default")
 }
 -> keys/keys.go:5 ECC P-256 named
--> keys/keys.go:5 ECC P-384 named
--> keys/keys.go:8 ECC P-224 named
--> keys/keys.go:12 ECC <- main.go:6
+-> keys/keys.go:12 ECC P-224
+-> keys/keys.go:12 ECC P-384
 
 === a method as a value
 == go.mod
@@ -193,7 +192,7 @@ func main() {
 	Two(1024)
 	Three(1024)
 }
--> main.go:9 RSA <- main.go:28
+-> main.go:9 RSA 4096 <- main.go:28
 -> main.go:16 RSA <- main.go:29
 -> main.go:22 RSA <- main.go:30
 

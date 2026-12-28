@@ -289,10 +289,10 @@ python/parcels/parcelpost/keys.py,52,step,ECC P-256;SHA-256,right,ECC,none
 python/parcels/parcelpost/keys.py,52,step,ECC P-384;SHA-384,missed,,
 python/parcels/parcelpost/keys.py,56,step,ECC P-256;SHA-256,right,ECC,none
 python/parcels/parcelpost/keys.py,56,step,ECC P-384;SHA-384,missed,,
-python/parcels/parcelpost/tokens.py,22,call,ECC P-256;SHA-256,missed,,
+python/parcels/parcelpost/tokens.py,22,call,ECC P-256;SHA-256,right,ECC 256 P-256,all
 python/parcels/parcelpost/tokens.py,22,call,RSA SHA-256,right,RSA,all
 python/parcels/parcelpost/tokens.py,22,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
-python/parcels/parcelpost/tokens.py,27,call,ECC P-256;SHA-256,place,?,
+python/parcels/parcelpost/tokens.py,27,call,ECC P-256;SHA-256,right,?; ECC 256 P-256,all
 python/parcels/parcelpost/tokens.py,27,call,HMAC SHA-256,right,HMAC HMAC-SHA-256,all
 python/parcels/pyproject.toml,7,library,,right,cryptography,
 python/parcels/pyproject.toml,9,library,JWT,right,pyjwt,

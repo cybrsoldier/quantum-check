@@ -15,6 +15,7 @@ type rubyReader struct {
 	chainReader
 	included []string                 // Libraries whose names are known without the first part, from include.
 	method   string                   // The method that this place is in.
+	defining string                   // The method whose parameters come next.
 	stands   int                      // Where the statement starts.
 	yields   chainValue               // What the last call gives to its block.
 	waits    bool                     // The last call keeps its block for later.
@@ -32,19 +33,24 @@ func rubySource(ctx context.Context) func([]byte, int) ([]engine.Observation, bo
 		if !hasAny(content, rubyParts) && !hasAny(content, nameParts) {
 			return nil, false, ""
 		}
-		r := &rubyReader{chainReader: newChainReader(ctx, content, "ruby", limit)}
-		tokens, _ := rubyTokens(r.work, r.source)
-		r.breaks = sourceLineBreaks(ctx, content)
-		read := func() { r.statements() }
-		ready := func() {
-			r.method, r.included, r.begins, r.lists = "", nil, chainToken{}, map[int][]*chainVariable{}
-			r.fresh()
-		}
-		r.readAll(tokens, ready, read, read)
-		if ctx.Err() != nil {
-			return nil, false, sourceDeadlineGap
-		}
-		return r.finish(ctx)
+		said := map[string]bool{}
+		return withSides(ctx, content, limit, func(turn int) (*chainReader, []engine.Observation, bool, string) {
+			r := &rubyReader{chainReader: newChainReader(ctx, content, "ruby", limit)}
+			r.turnOf, r.said = turn, said
+			tokens, _ := rubyTokens(r.work, r.source)
+			r.breaks = sourceLineBreaks(ctx, content)
+			read := func() { r.statements() }
+			ready := func() {
+				r.method, r.included, r.begins, r.lists = "", nil, chainToken{}, map[int][]*chainVariable{}
+				r.fresh()
+			}
+			r.readAll(tokens, ready, read, read)
+			if ctx.Err() != nil {
+				return nil, nil, false, sourceDeadlineGap
+			}
+			found, overflow, reason := r.finish(ctx)
+			return &r.chainReader, found, overflow, reason
+		})
 	}
 }
 
@@ -61,6 +67,8 @@ var rubyChanges = wordSet("+= -= *= /= %= **= |= &= ^= <<= >>=")
 // Words that start another part of an if, a case, a begin or a method.
 var rubyParting = wordSet("else elsif when in rescue ensure")
 
+var rubyTurns = map[string]chainTurn{"else": elseTurn, "elsif": partTurn, "when": caseTurn, "in": caseTurn, "rescue": stopsTurn, "ensure": stopsTurn}
+
 // statements reads up to the end of this part and gives the value of the last
 // statement. With an else and the like, each of the parts can give it.
 func (r *rubyReader) statements() chainValue {
@@ -72,7 +80,7 @@ func (r *rubyReader) statements() chainValue {
 		case parts == 0:
 			value = last
 		default:
-			value = r.joined(value, last)
+			value = r.parted(value, last)
 		}
 		parts++
 		last = chainValue{sort: nilValue}
@@ -92,7 +100,7 @@ func (r *rubyReader) statements() chainValue {
 			if len(r.marks) != 0 && (token.text == "rescue" || token.text == "ensure") {
 				r.stops(r.marks[len(r.marks)-1].at) // The part before it can have stopped at any place.
 			}
-			r.turn()
+			r.turn(rubyTurns[token.text])
 			switch token.text {
 			case "elsif":
 				r.expression()
@@ -628,6 +636,7 @@ func (r *rubyReader) part(token chainToken) chainValue {
 				if !r.peek().breaks {
 					r.statement() // The condition.
 				}
+				r.always()
 				value = r.statements()
 			})
 		})
@@ -751,6 +760,7 @@ func (r *rubyReader) defines(token chainToken) {
 		key = r.class + "#" + r.next().text
 	}
 	outer := r.method
+	r.defining = key
 	r.method, r.collected.written[key[strings.IndexByte(key, '#')+1:]] = key, true
 	r.apart(func() {
 		r.open(true)
@@ -760,6 +770,7 @@ func (r *rubyReader) defines(token chainToken) {
 		} else if token.pair != 0 {
 			r.within(r.at, r.lineEnd(), r.parameters)
 		}
+		r.defining = ""
 		for _, known := range r.scopes[len(r.scopes)-1].names {
 			known.given = key[strings.IndexByte(key, '#')+1:]
 		}
@@ -783,19 +794,24 @@ func (r *rubyReader) gives(value chainValue) {
 
 // parameters reads the names that a method or a block gets.
 func (r *rubyReader) parameters() {
-	for r.at < r.end && r.work.more() {
+	function := r.defining
+	r.defining = ""
+	for place := 0; r.at < r.end && r.work.more(); {
 		token := r.next()
 		switch token.kind {
 		case labelChain:
-			r.declare(token.text, chainValue{text: token.text})
+			known := r.declare(token.text, chainValue{text: token.text})
 			if next := r.peek(); !next.sign(",") && next.kind != endChain {
-				r.expression()
+				r.usual(known, r.expression())
 			}
+			r.getsPassed(known, function, -1, token.text)
 		case wordChain:
-			r.declare(token.text, chainValue{text: token.text})
+			known := r.declare(token.text, chainValue{text: token.text})
 			if r.accept("=") {
-				r.expression()
+				r.usual(known, r.expression())
 			}
+			r.getsPassed(known, function, place, "")
+			place++
 		}
 	}
 }
@@ -1245,6 +1261,9 @@ func (r *rubyReader) constant(token chainToken) chainValue {
 		value.start = token.start
 		return value
 	}
+	if value, found := r.elsewhere(path, token.start); found {
+		return value
+	}
 	value := chainValue{sort: pathValue, text: r.whole(r.longName(path)), outside: outmost, start: token.start}
 	if next.sign("(") && !next.spaced { // String(name)
 		list := r.given()
@@ -1271,6 +1290,7 @@ func (r *rubyReader) constantValue(path string, outmost bool) (chainValue, bool)
 		if known == nil {
 			return chainValue{}, false
 		}
+		r.stand(known.value.sides)
 		value := known.value
 		value.variable = known
 		return value, true

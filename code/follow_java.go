@@ -1276,6 +1276,8 @@ func (s *scanner) followed() (finish func()) {
 			s.inventory = append(s.inventory, item)
 		case of(func(other engine.Observation) bool { return sameFinding([]engine.Observation{other}, item) }) >= 0:
 			continue
+		case direct && item.Bits == 0 && of(func(other engine.Observation) bool { return other.Algorithm == item.Algorithm && other.Bits != 0 }) >= 0:
+			continue // The size that the call gets from another file is known, too.
 		case computed >= 0:
 			old := &s.run.Observations[known[computed]]
 			item.ID, item.ObservedAt, item.Risks = old.ID, old.ObservedAt, engine.Risks(item)

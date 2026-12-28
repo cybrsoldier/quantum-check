@@ -1,0 +1,465 @@
+=== numbers, curves and two values in C
+== keys.c
+#include <openssl/rsa.h>
+#include <openssl/ec.h>
+#include "sizes.h"
+void a(void) {
+  RSA_generate_key_ex(r, KEY_BITS, e, 0);
+  EC_KEY_new_by_curve_name(KEY_CURVE);
+  RSA_generate_key_ex(r, MIXED, e, 0);
+}
+== other.h
+#define MIXED 2048
+== sizes.h
+#ifndef SIZES_H
+#define SIZES_H
+#define KEY_BITS 1024 /* small */
+#define KEY_CURVE NID_X9_62_prime256v1
+#define MIXED 1024
+#endif
+-> keys.c:5 RSA 1024, at risk
+-> keys.c:6 ECC P-256, at risk
+-> keys.c:7 RSA 1024, at risk, one of several
+-> keys.c:7 RSA 2048, at risk, one of several
+
+=== a class of constants in C#
+== Consts.cs
+namespace Shop
+{
+    public static class Consts
+    {
+        public const string Hash = "SHA1";
+        public const int KeySize = 1024;
+    }
+}
+== Keys.cs
+using System.Security.Cryptography;
+namespace Shop
+{
+    class Keys
+    {
+        RSA Make() => RSA.Create(Consts.KeySize);
+        HashAlgorithm Hash() => HashAlgorithm.Create(Consts.Hash);
+    }
+}
+-> Keys.cs:6 RSA 1024, at risk
+-> Keys.cs:7 SHA-1
+
+=== one settings file for each place
+== shop/settings/base.py
+JWT_ALGORITHM = "RS256"
+== shop/settings/dev.py
+JWT_ALGORITHM = "HS256"
+== shop/views.py
+import jwt
+from django.conf import settings
+
+def token(data):
+    return jwt.encode(data, KEY, algorithm=settings.JWT_ALGORITHM)
+-> shop/settings/base.py:1 RSA, only named
+-> shop/settings/dev.py:1 HMAC-SHA-256, only named
+-> shop/views.py:5 HMAC-SHA-256, only named, one of several
+-> shop/views.py:5 RSA, at risk, one of several
+
+=== an object of a settings class
+== app/auth.py
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+from app.config import settings
+
+def token(data):
+    return jwt.encode(data, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+def make():
+    return rsa.generate_private_key(65537, settings.key_size)
+== app/config.py
+from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    SECRET_KEY: str = "x"
+    ALGORITHM: str = "RS256"
+    key_size: int = 1024
+
+settings = Settings()
+-> app/auth.py:6 RSA, at risk
+-> app/auth.py:9 RSA 1024, at risk
+-> app/config.py:5 RSA, only named
+
+=== a value from the environment, or its default
+== auth.py
+import jwt
+import config
+from config import ALGORITHM as ALG
+
+def token(data):
+    return jwt.encode(data, KEY, algorithm=config.ALGORITHM)
+
+def other(data):
+    return jwt.encode(data, KEY, algorithm=ALG)
+== config.py
+import os
+ALGORITHM = os.getenv("ALGORITHM", "ES256")
+-> auth.py:6 ?
+-> auth.py:6 ECC P-256, at risk, one of several
+-> auth.py:9 ?
+-> auth.py:9 ECC P-256, at risk, one of several
+-> config.py:2 ECC P-256, only named
+
+=== the config of an app
+== app.py
+import jwt
+from flask import current_app
+from cryptography.hazmat.primitives.asymmetric import rsa
+def a():
+    return jwt.encode(p, k, algorithm=current_app.config["ALG"])
+def b():
+    return rsa.generate_private_key(65537, current_app.config.get("BITS", 3072))
+def c():
+    return jwt.encode(p, k, algorithm=current_app.config["OTHER"])
+== config.py
+class Config:
+    ALG = "RS256"
+    BITS = 1024
+class Dev(Config):
+    pass
+-> app.py:5 RSA, at risk
+-> app.py:7 RSA 1024, at risk
+-> app.py:9 ?
+-> config.py:2 RSA, only named
+
+=== constants of another package
+== go.mod
+module example.com/shop
+
+go 1.24
+== keys/sizes.go
+package keys
+
+const (
+	Bits = 1024
+	More int = 3072
+)
+
+var Changes = 2048
+== main.go
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+
+	"example.com/shop/keys"
+	k "example.com/shop/keys"
+)
+
+func main() {
+	rsa.GenerateKey(rand.Reader, keys.Bits)
+	rsa.GenerateKey(rand.Reader, k.More)
+	k.Changes = 1024
+	rsa.GenerateKey(rand.Reader, k.Changes)
+}
+-> main.go:12 RSA 1024, at risk
+-> main.go:13 RSA 3072, at risk
+-> main.go:15 RSA 2048, at risk, one of several
+-> main.go:15 RSA, at risk
+
+=== a variable of the package can change
+== go.mod
+module example.com/x
+
+go 1.24
+== main.go
+package main
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func main() {
+	rsa.GenerateKey(rand.Reader, bits)
+	rsa.GenerateKey(rand.Reader, fixed)
+}
+== sizes.go
+package main
+
+var (
+	bits = 1024
+)
+
+const fixed = 1024
+-> main.go:10 RSA 1024, at risk
+-> main.go:9 RSA 1024, at risk, one of several
+-> main.go:9 RSA, at risk
+
+=== a method that does not count
+== a.py
+import jwt
+import config
+jwt.encode(p, k, algorithm=config.ALG)
+== config.py
+ALG = "HS256"
+BAD = "none"
+-> a.py:3 HMAC-SHA-256, only named
+-> config.py:1 HMAC-SHA-256, only named
+
+=== constants of a class in Java
+== Make.java
+package a;
+import java.security.*;
+class Make {
+  void a() throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance(Names.ALG);
+    g.initialize(Names.SIZE);
+    MessageDigest.getInstance(Names.HASH);
+    KeyPairGenerator h = KeyPairGenerator.getInstance("RSA");
+    h.initialize(Names.SIZE);
+  }
+}
+== Names.java
+package a;
+public final class Names {
+  public static final int SIZE = 1024;
+  public static final String ALG = "RSA";
+  public static final String HASH = "MD5";
+}
+-> Make.java:5 RSA 1024, at risk
+-> Make.java:7 MD5
+-> Make.java:8 RSA 1024, at risk
+
+=== a static import
+== a/Names.java
+package a;
+public interface Names {
+  int SIZE = 1024;
+}
+== b/Make.java
+package b;
+import java.security.*;
+import static a.Names.SIZE;
+class Make {
+  void a() throws Exception {
+    KeyPairGenerator h = KeyPairGenerator.getInstance("RSA");
+    h.initialize(SIZE);
+  }
+}
+-> b/Make.java:6 RSA 1024, at risk
+
+=== a config object in JavaScript
+== config/index.js
+module.exports = {
+  port: 3000,
+  jwt: {
+    secret: process.env.SECRET,
+    algorithm: process.env.JWT_ALG || 'RS256',
+  },
+  bits: 1024,
+};
+== token.js
+const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const config = require('./config');
+exports.sign = (p) => jwt.sign(p, config.jwt.secret, { algorithm: config.jwt.algorithm });
+exports.make = () => crypto.generateKeyPairSync('rsa', { modulusLength: config.bits });
+-> config/index.js:5 RSA, only named
+-> token.js:4 ?
+-> token.js:4 RSA, at risk, one of several
+-> token.js:5 RSA 1024, at risk
+
+=== constants of an object in Kotlin
+== Make.kt
+package a
+import java.security.*
+fun a() {
+  val g = KeyPairGenerator.getInstance("RSA")
+  g.initialize(Names.SIZE)
+}
+fun b() {
+  val g = KeyPairGenerator.getInstance("RSA")
+  g.initialize(BITS)
+}
+== Names.kt
+package a
+object Names {
+  const val SIZE = 1024
+}
+const val BITS = 1024
+-> Make.kt:4 RSA 1024, at risk
+-> Make.kt:8 RSA 1024, at risk
+
+=== a companion object and an alias
+== a/Names.kt
+package a
+class Names {
+  companion object {
+    const val SIZE = 1024
+  }
+}
+const val BITS = 3072
+== b/Make.kt
+package b
+import java.security.*
+import a.Names
+import a.BITS as B
+fun a() {
+  val g = KeyPairGenerator.getInstance("RSA")
+  g.initialize(Names.SIZE)
+}
+fun b() {
+  val g = KeyPairGenerator.getInstance("RSA")
+  g.initialize(B)
+}
+-> b/Make.kt:10 RSA 3072, at risk
+-> b/Make.kt:6 RSA 1024, at risk
+
+=== tests, locals and names of other libraries say nothing
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from lib import KEY_SIZE
+rsa.generate_private_key(65537, KEY_SIZE)
+== b.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from outside.lib import OTHER
+rsa.generate_private_key(65537, OTHER)
+def f(SIZE):
+    rsa.generate_private_key(65537, SIZE)
+== c.py
+OTHER = 1024
+SIZE = 1024
+def x():
+    HIDDEN = 1024
+== d.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from c import *
+rsa.generate_private_key(65537, HIDDEN)
+rsa.generate_private_key(65537, SIZE)
+== tests/test_a.py
+KEY_SIZE = 512
+-> a.py:3 RSA, at risk
+-> b.py:3 RSA, at risk
+-> b.py:5 RSA, at risk
+-> d.py:3 RSA, at risk
+-> d.py:4 RSA 1024, at risk
+
+=== the config of Laravel and a class
+== app/Sizes.php
+<?php
+final class Sizes
+{
+    public const HASH = 'md5';
+}
+== app/Token.php
+<?php
+use Firebase\JWT\JWT;
+class Token {
+    function make($p, $k) { return JWT::encode($p, $k, config('jwt.algo')); }
+    function key() { return openssl_pkey_new(['private_key_bits' => config('jwt.bits'), 'private_key_type' => OPENSSL_KEYTYPE_RSA]); }
+    function hash($d) { return hash(Sizes::HASH, $d); }
+}
+== config/jwt.php
+<?php
+
+return [
+    'secret' => env('JWT_SECRET'),
+    'algo' => env('JWT_ALGO', 'RS256'),
+    'bits' => 1024,
+];
+-> app/Token.php:4 ?
+-> app/Token.php:4 RSA, at risk, one of several
+-> app/Token.php:5 RSA 1024, at risk
+-> app/Token.php:6 MD5
+-> config/jwt.php:5 RSA, only named
+
+=== a constant that another file changes
+== a.py
+import keys
+from cryptography.hazmat.primitives.asymmetric import rsa
+rsa.generate_private_key(65537, keys.BITS)
+== b.py
+import keys
+def up():
+    keys.BITS = 4096
+== keys.py
+BITS = 1024
+-> a.py:3 RSA 1024, at risk, one of several
+-> a.py:3 RSA 4096, at risk, one of several
+
+=== constants of a class in Ruby
+== config.rb
+module Shop
+  class Config
+    BITS = 1024
+    ALG = "RS256".freeze
+  end
+end
+== token.rb
+require "openssl"
+require "jwt"
+def a = OpenSSL::PKey::RSA.new(Shop::Config::BITS)
+def b = JWT.encode(p, k, Shop::Config::ALG)
+def c = JWT.encode(p, k, Config::ALG)
+-> config.rb:4 RSA, only named
+-> token.rb:3 RSA 1024, at risk
+-> token.rb:4 RSA, at risk
+-> token.rb:5 RSA, at risk
+
+=== constants of a module in Rust
+== src/config.rs
+pub mod sizes {
+    pub const RSA_BITS: usize = 1024;
+}
+pub const OTHER: usize = 3072;
+== src/main.rs
+use rsa::RsaPrivateKey;
+mod config;
+use config::sizes;
+fn main() {
+    RsaPrivateKey::new(&mut rng, sizes::RSA_BITS);
+    RsaPrivateKey::new(&mut rng, config::OTHER);
+    RsaPrivateKey::new(&mut rng, crate::config::sizes::RSA_BITS);
+}
+-> src/main.rs:5 RSA 1024, at risk
+-> src/main.rs:6 RSA 3072, at risk
+-> src/main.rs:7 RSA 1024, at risk
+
+=== constants of an enum in Swift
+== Constants.swift
+import Foundation
+enum Constants {
+    static let keySize = 1024
+    static let keyType = kSecAttrKeyTypeRSA
+}
+== Maker.swift
+import Security
+func make() {
+    SecKeyCreateRandomKey([kSecAttrKeyType: Constants.keyType, kSecAttrKeySizeInBits: Constants.keySize] as CFDictionary, nil)
+}
+-> Maker.swift:3 RSA 1024, at risk
+
+=== imports with other names, an enum and an object
+== src/constants.ts
+export const KEY_BITS = 1024 as const;
+export const HASH = 'md5';
+export enum Alg {
+  Sign = 'ES256',
+}
+export const jwtConfig = {
+  algorithm: 'RS384',
+};
+== src/keys.ts
+import * as crypto from 'crypto';
+import jwt from 'jsonwebtoken';
+import { KEY_BITS, HASH as Digest, Alg, jwtConfig } from './constants';
+import * as C from './constants';
+export const a = crypto.generateKeyPairSync('rsa', { modulusLength: KEY_BITS });
+export const b = crypto.createHash(Digest);
+export const c = jwt.sign(p, k, { algorithm: Alg.Sign });
+export const d = jwt.sign(p, k, { algorithm: jwtConfig.algorithm });
+export const e = crypto.createHash(C.HASH);
+-> src/constants.ts:4 ECC P-256, only named
+-> src/constants.ts:7 RSA, only named
+-> src/keys.ts:5 RSA 1024, at risk
+-> src/keys.ts:6 MD5
+-> src/keys.ts:7 ECC P-256, at risk
+-> src/keys.ts:8 RSA, at risk
+-> src/keys.ts:9 MD5

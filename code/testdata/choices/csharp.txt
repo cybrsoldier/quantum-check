@@ -1,0 +1,48 @@
+=== a function with two callers
+== A.cs
+using System.Security.Cryptography;
+using System.Collections.Generic;
+class A { RSA Make(int size) { return RSA.Create(size); } void Go() { Make(1024); Make(4096); } }
+-> A.cs:3 RSA 1024, at risk, one of several
+-> A.cs:3 RSA 4096, at risk, one of several
+
+=== a constant of another file
+== A.cs
+using System.Security.Cryptography;
+using System.Collections.Generic;
+class A { RSA Make() { return RSA.Create(Names.Size); } }
+== Names.cs
+static class Names { public const int Size = 1024; }
+-> A.cs:3 RSA 1024, at risk
+
+=== a switch
+== A.cs
+using System.Security.Cryptography;
+using System.Collections.Generic;
+class A { ECDsa Make(string kind) { var curve = kind switch { "a" => ECCurve.NamedCurves.nistP256, _ => ECCurve.NamedCurves.nistP384 }; return ECDsa.Create(curve); } }
+-> A.cs:3 ECC P-256, at risk, one of several
+-> A.cs:3 ECC P-384, at risk, one of several
+
+=== a table
+== A.cs
+using System.Security.Cryptography;
+using System.Collections.Generic;
+class A { static readonly Dictionary<string, int> Sizes = new() { ["a"] = 2048, ["b"] = 4096 };
+  RSA Make(string kind) { return RSA.Create(Sizes[kind]); } }
+-> A.cs:4 RSA 2048, at risk, one of several
+-> A.cs:4 RSA 4096, at risk, one of several
+
+=== a question sign
+== A.cs
+using System.Security.Cryptography;
+using System.Collections.Generic;
+class A { RSA Make(bool strong) { int size = strong ? 4096 : 2048; return RSA.Create(size); } }
+-> A.cs:3 RSA 2048, at risk, one of several
+-> A.cs:3 RSA 4096, at risk, one of several
+
+=== a number from a setting
+== A.cs
+using System.Security.Cryptography;
+class A { void F() { RSA.Create(int.Parse(Environment.GetEnvironmentVariable("BITS") ?? "1024")); } }
+-> A.cs:2 RSA 1024, at risk, one of several
+-> A.cs:2 RSA, at risk

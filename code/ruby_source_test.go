@@ -114,8 +114,8 @@ func TestWhatARubyFileKnows(t *testing.T) {
 		{"a variable of the object", "class A\n  def initialize\n    @key = OpenSSL::PKey::EC.generate('prime256v1')\n  end\n\n  def sign(d) = @key.dsa_sign_asn1(d)\nend\n", []string{"3 ECC P-256 key_generation at_risk", "6 ECC P-256 signature at_risk"}},
 		{"a method that gives it", "class A\n  def go(d)\n    key.sign('SHA256', d)\n  end\n\n  private\n\n  def key\n    @key ||= OpenSSL::PKey::RSA.new(File.read(path))\n  end\nend\n", []string{"3 RSA signature at_risk", "9 RSA key_loading at_risk"}},
 		{"a constant of the class", "module A\n  class B\n    KIND = 'RS256'\n    def go = JWT.encode(p, k, KIND)\n  end\nend\nJWT.encode(p, k, A::B::KIND)\nJWT.encode(p, k, KIND)\n", []string{"4 RSA signature at_risk", "7 RSA signature at_risk", "8 signature unknown"}},
-		{"another value in a part that may not run", made + "key = OpenSSL::PKey.read(pem) if pem\nkey.sign('SHA256', d)\n", []string{"1 RSA 2048 key_generation at_risk", "2 key_loading unknown", "3 signature unknown"}},
-		{"another value in one of two parts", made + "if pem\n  key = OpenSSL::PKey::EC.new(pem)\n  key.sign('SHA256', d)\nelse\n  key.sign('SHA256', d)\nend\n", []string{"1 RSA 2048 key_generation at_risk", "3 ECC key_loading at_risk", "4 ECC signature at_risk", "6 signature unknown"}},
+		{"another value in a part that may not run", made + "key = OpenSSL::PKey.read(pem) if pem\nkey.sign('SHA256', d)\n", []string{"1 RSA 2048 key_generation at_risk", "2 key_loading unknown", "3 signature unknown", "3 RSA 2048 signature at_risk"}},
+		{"another value in one of two parts", made + "if pem\n  key = OpenSSL::PKey::EC.new(pem)\n  key.sign('SHA256', d)\nelse\n  key.sign('SHA256', d)\nend\n", []string{"1 RSA 2048 key_generation at_risk", "3 ECC key_loading at_risk", "4 ECC signature at_risk", "6 RSA 2048 signature at_risk"}},
 		{"not in another method", made + "def go(d)\n  key.sign('SHA256', d)\nend\n", []string{"1 RSA 2048 key_generation at_risk", "3 signature unknown"}},
 		{"in a block", made + "3.times do |i|\n  key.sign('SHA256', i)\nend\n[pem].each { |key| key.sign('SHA256', d) }\n", []string{"1 RSA 2048 key_generation at_risk", "3 RSA 2048 signature at_risk", "5 signature unknown"}},
 		{"in tap", "OpenSSL::PKey::RSA.new(2048).tap { |k| k.sign('SHA256', d) }\n", []string{"1 RSA 2048 key_generation at_risk", "1 RSA 2048 signature at_risk"}},
@@ -224,7 +224,7 @@ func FuzzRuby(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, source string) {
 		found, _, _ := rubySource(context.Background())([]byte("Digest\n"+source), 50)
-		lines := 2 + strings.Count(source, "\n")
+		lines := 2 + strings.Count(source, "\n") + strings.Count(source, "\r")
 		for _, item := range found {
 			if item.Line < 1 || item.Line > lines || item.Kind == "" || item.Result == "" {
 				t.Fatalf("%+v", item)

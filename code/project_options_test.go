@@ -40,11 +40,11 @@ func TestValuesThatACallLeavesOut(t *testing.T) {
 		{"empty and of no interest", "== a.py\nimport hashlib\ndef digest(method, path):\n    return hashlib.new(method, open(path or 'x').read())\ndef load(path, other):\n    return digest('md5', path)\nload('', 'a')\n",
 			"a.py:3 MD5 <- a.py:5"},
 		{"a value that nobody knows", "== a.py\nimport hashlib, os\ndef digest(method=None):\n    return hashlib.new(method or 'sha256')\ndigest(os.environ['METHOD'])\n",
-			"a.py:3 ? <- a.py:4"},
+			"a.py:3 ? <- a.py:4\na.py:3 SHA-256"},
 		{"two of them", "== a.py\nimport hashlib\ndef digest(method=None, old=False):\n    if not method: method = 'sha256'\n    if old: method = 'md5'\n    return hashlib.new(method)\ndigest('sha1')\n",
-			"a.py:5 ? <- a.py:6"},
+			"a.py:5 ? <- a.py:6\na.py:5 MD5\na.py:5 SHA-256"},
 		{"another name", "== a.py\nimport hashlib\ndef digest(method, usual=None):\n    if usual is None: method = 'sha256'\n    return hashlib.new(method)\ndigest('sha1')\n",
-			"a.py:4 ? <- a.py:5"},
+			"a.py:4 ? <- a.py:5\na.py:4 SHA-256"},
 	})
 }
 
@@ -58,7 +58,7 @@ func TestOptionsOfACall(t *testing.T) {
 		{"in a constant of the caller", taken + "== b.js\nconst { sign } = require('./a');\nconst OLD = { method: 'md5' };\nsign(x, OLD);\n", "a.js:4 MD5 <- b.js:3"},
 		{"in a constant with a type", "== a.ts\nimport { createHash } from 'crypto';\nexport interface Options { method?: string }\nexport const digest = (d: Buffer, options: Options = {}) => createHash(options.method ?? 'sha256').update(d);\n== b.ts\nimport { digest, Options } from './a';\nconst old: Options = { method: 'sha1' };\ndigest(x, old);\ndigest(x);\n",
 			"a.ts:3 SHA-1 <- b.ts:3\na.ts:3 SHA-256 <- b.ts:4"},
-		{"a constant that changes", taken + "== b.js\nconst { sign } = require('./a');\nconst OLD = { method: 'md5' };\nOLD.method = process.env.METHOD;\nsign(x, OLD);\n", "a.js:4 ? <- b.js:4"},
+		{"a constant that changes", taken + "== b.js\nconst { sign } = require('./a');\nconst OLD = { method: 'md5' };\nOLD.method = process.env.METHOD;\nsign(x, OLD);\n", "a.js:4 ? <- b.js:4\na.js:4 HMAC-SHA-256"},
 		{"handed on", taken + "== b.js\nconst { sign } = require('./a');\nconst send = (data, how) => sign(data, how);\nconst post = (data, { method } = {}) => sign(data, { method });\nsend(x, { method: 'sha512' });\npost(x, { method: 'md5' });\n",
 			"a.js:4 HMAC-SHA-512 <- b.js:4\na.js:4 MD5 <- b.js:5"},
 		{"a private field", cipher + "== b.ts\nimport { Box } from './a';\nnew Box(k).close(iv);\nnew Box(k, { cipher: 'aes-128-cbc' }).close(iv);\n",
@@ -67,29 +67,28 @@ func TestOptionsOfACall(t *testing.T) {
 			"keys/keys.go:11 RSA 1024 <- main.go:4\nkeys/keys.go:11 RSA 3072 <- main.go:5"},
 		{"in C#", "== A.cs\nusing System.Security.Cryptography;\npublic class Options { public int Bits { get; init; } }\npublic static class A { public static RSA Make(Options o) => RSA.Create(o.Bits); }\n== B.cs\nclass B { object F() => A.Make(new Options { Bits = 1024 }); }\n",
 			"A.cs:3 RSA 1024 <- B.cs:1"},
-		{"more that nobody knows", taken + "== b.js\nconst { sign } = require('./a');\nsign(x, { ...usual, encoding: 'hex' });\n", "a.js:4 ? <- b.js:2"},
+		{"more that nobody knows", taken + "== b.js\nconst { sign } = require('./a');\nsign(x, { ...usual, encoding: 'hex' });\n", "a.js:4 ? <- b.js:2\na.js:4 HMAC-SHA-256"},
 	})
 }
 
 // A table of the file turns the name that a caller gives into a method.
 func TestTablesOfAFile(t *testing.T) {
 	const python = "== a.py\nfrom cryptography.hazmat.primitives.asymmetric import ec\nCURVES = {\n    'small': ec.SECP256R1(),  # The usual one.\n    'large': ec.SECP384R1(),\n}\ndef make(name='small'):\n    return ec.generate_private_key(CURVES[name])\n"
-	const named = "a.py:3 ECC P-256 named\na.py:4 ECC P-384 named\n"
 	checkCalled(t, []calledCase{
-		{"Python", python + "make()\nmake('large')\n", named + "a.py:7 ECC P-256 <- a.py:8\na.py:7 ECC P-384 <- a.py:9"},
+		{"Python", python + "make()\nmake('large')\n", "a.py:7 ECC P-256 <- a.py:8\na.py:7 ECC P-384 <- a.py:9"},
 		{"Python, get", "== a.py\nimport hashlib\nMETHODS = {'old': 'md5', 'new': 'sha256'}\ndef digest(kind):\n    return hashlib.new(METHODS.get(kind, 'sha512'))\ndigest('old')\n", "a.py:4 MD5 <- a.py:5"},
 		{"Python, TLS", "== a.py\nimport ssl\nVERSIONS = {'1.0': ssl.TLSVersion.TLSv1, '1.3': ssl.TLSVersion.TLSv1_3}\ndef context(lowest='1.3'):\n    context = ssl.create_default_context()\n    context.minimum_version = VERSIONS[lowest]\n    return context\ncontext('1.0')\ncontext()\n",
 			"a.py:4 TLS <- a.py:7 a.py:8\na.py:5 TLS <- a.py:8\na.py:5 legacy TLS <- a.py:7"},
 		{"JavaScript", "== a.js\nconst crypto = require('crypto');\nconst CURVES = { small: 'prime256v1', 'large': 'secp384r1' };\nconst make = (size) => crypto.generateKeyPairSync('ec', { namedCurve: CURVES[size] });\nmake('small');\nmake('large');\n",
 			"a.js:3 ECC P-256 <- a.js:4\na.js:3 ECC P-384 <- a.js:5"},
 		{"Go", "== a.go\npackage a\nimport (\n\t\"crypto/ecdsa\"\n\t\"crypto/elliptic\"\n\t\"crypto/rand\"\n)\nvar curves = map[string]elliptic.Curve{\"large\": elliptic.P384()}\nfunc make(name string) (*ecdsa.PrivateKey, error) {\n\treturn ecdsa.GenerateKey(curves[name], rand.Reader)\n}\nvar key, _ = make(\"large\")\n",
-			"a.go:7 ECC P-384 named\na.go:9 ECC P-384 <- a.go:11"},
+			"a.go:9 ECC P-384 <- a.go:11"},
 		{"C#", "== A.cs\nusing System.Collections.Generic;\nusing System.Security.Cryptography;\nclass A {\n    static readonly Dictionary<string, ECCurve> Curves = new() { [\"large\"] = ECCurve.NamedCurves.nistP384 };\n    static ECDsa Make(string name) => ECDsa.Create(Curves[name]);\n    object f = Make(\"large\");\n}\n",
 			"A.cs:5 ECC P-384 <- A.cs:6"},
-		{"a key that is not in it", python + "make('other')\n", named + "a.py:7 ECC <- a.py:8"},
-		{"a key that is there twice", "== a.py\nimport hashlib\nMETHODS = {'a': 'md5', 'b': 'sha256', 'a': 'sha1'}\ndef digest(kind):\n    return hashlib.new(METHODS[kind])\ndigest('a')\ndigest('b')\n", "a.py:4 ? <- a.py:5\na.py:4 SHA-256 <- a.py:6"},
-		{"a table with others in it", "== a.js\nconst { createHash } = require('crypto');\nconst METHODS = { a: 'md5', ...others };\nconst digest = (kind) => createHash(METHODS[kind]);\ndigest('a');\n", "a.js:3 ? <- a.js:4"},
-		{"two tables of one name", "== a.py\nimport hashlib\nMETHODS = {'a': 'md5'}\nMETHODS = {'a': 'sha1'}\ndef digest(kind):\n    return hashlib.new(METHODS[kind])\ndigest('a')\n", "a.py:5 ? <- a.py:6"},
+		{"a key that is not in it", python + "make('other')\n", "a.py:7 ECC P-256\na.py:7 ECC P-384"},
+		{"a key that is there twice", "== a.py\nimport hashlib\nMETHODS = {'a': 'md5', 'b': 'sha256', 'a': 'sha1'}\ndef digest(kind):\n    return hashlib.new(METHODS[kind])\ndigest('a')\ndigest('b')\n", "a.py:4 SHA-1\na.py:4 SHA-256 <- a.py:6"},
+		{"a table with others in it", "== a.js\nconst { createHash } = require('crypto');\nconst METHODS = { a: 'md5', ...others };\nconst digest = (kind) => createHash(METHODS[kind]);\ndigest('a');\n", "a.js:3 ? <- a.js:4\na.js:3 MD5"},
+		{"two tables of one name", "== a.py\nimport hashlib\nMETHODS = {'a': 'md5'}\nMETHODS = {'a': 'sha1'}\ndef digest(kind):\n    return hashlib.new(METHODS[kind])\ndigest('a')\n", "a.py:5 SHA-1 <- a.py:6"},
 		{"a table in the function", "== a.py\nimport hashlib\nMETHODS = {'a': 'md5'}\ndef digest(kind, METHODS):\n    return hashlib.new(METHODS[kind])\ndigest('a', x)\n", "a.py:4 ? <- a.py:5"},
 	})
 }

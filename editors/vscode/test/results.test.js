@@ -30,6 +30,12 @@ test('the callers of a function come with their places', () => {
   assert.deepEqual(two.callers, []);
 });
 
+test('a method that the code chooses is named as one of several', () => {
+  const [one, two] = findings({ observations: [risk({ one_of_several: true, key_bits: 1024 }), risk({ one_of_several: 'x' })] }, '/w', false, path.posix).files.get('/w/a.py');
+  assert.match(one.message, /RSA, 1024 bits: at risk from quantum computers\..* One of several that the code can choose\.$/);
+  assert.doesNotMatch(two.message, /several/);
+});
+
 test('only what counts is shown', () => {
   const report = {
     observations: [risk(), risk({ ignored: true }), risk({ context: 'test' }), risk({ kind: 'NAMED' }), { ...risk(), result: 'unknown' }, { ...risk(), kind: 'INVENTORY', result: 'unknown' },

@@ -1,0 +1,66 @@
+=== a branch
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "crypto/elliptic"; "crypto/ecdsa"; "crypto/sha1"; "crypto/sha256"; "hash")
+var _ = rand.Reader; var _ rsa.PublicKey; var _ = elliptic.P256; var _ ecdsa.PublicKey; var _ = sha1.New; var _ = sha256.New; var _ hash.Hash
+func Make(strong bool) (any, error) {
+	size := 2048
+	if strong { size = 4096 }
+	return rsa.GenerateKey(rand.Reader, size)
+}
+-> a.go:7 RSA 2048, at risk, one of several
+-> a.go:7 RSA 4096, at risk, one of several
+
+=== a function with two callers
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "crypto/elliptic"; "crypto/ecdsa"; "crypto/sha1"; "crypto/sha256"; "hash")
+var _ = rand.Reader; var _ rsa.PublicKey; var _ = elliptic.P256; var _ ecdsa.PublicKey; var _ = sha1.New; var _ = sha256.New; var _ hash.Hash
+func Make(size int) (any, error) { return rsa.GenerateKey(rand.Reader, size) }
+func Go() { Make(1024); Make(4096) }
+-> a.go:4 RSA 1024, at risk
+-> a.go:4 RSA 4096, at risk
+
+=== a constant of another file
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "crypto/elliptic"; "crypto/ecdsa"; "crypto/sha1"; "crypto/sha256"; "hash")
+var _ = rand.Reader; var _ rsa.PublicKey; var _ = elliptic.P256; var _ ecdsa.PublicKey; var _ = sha1.New; var _ = sha256.New; var _ hash.Hash
+func Make() (any, error) { return rsa.GenerateKey(rand.Reader, Size) }
+== names.go
+package a
+const Size = 1024
+-> a.go:4 RSA 1024, at risk
+
+=== a struct in a table
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "crypto/elliptic"; "crypto/ecdsa"; "crypto/sha1"; "crypto/sha256"; "hash")
+var _ = rand.Reader; var _ rsa.PublicKey; var _ = elliptic.P256; var _ ecdsa.PublicKey; var _ = sha1.New; var _ = sha256.New; var _ hash.Hash
+var kinds = []struct{ name string; make func() hash.Hash }{{"a", sha1.New}, {"b", sha256.New}}
+func Sum(d []byte) { for _, one := range kinds { h := one.make(); h.Write(d) } }
+-> a.go:5 SHA-1, one of several
+-> a.go:5 SHA-256, one of several
+
+=== a switch
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "crypto/elliptic"; "crypto/ecdsa"; "crypto/sha1"; "crypto/sha256"; "hash")
+var _ = rand.Reader; var _ rsa.PublicKey; var _ = elliptic.P256; var _ ecdsa.PublicKey; var _ = sha1.New; var _ = sha256.New; var _ hash.Hash
+func Make(kind string) (any, error) {
+	var curve elliptic.Curve
+	switch kind { case "a": curve = elliptic.P256(); case "b": curve = elliptic.P384() }
+	return ecdsa.GenerateKey(curve, rand.Reader)
+}
+-> a.go:7 ECC P-256, at risk, one of several
+-> a.go:7 ECC P-384, at risk, one of several
+
+=== a table
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "crypto/elliptic"; "crypto/ecdsa"; "crypto/sha1"; "crypto/sha256"; "hash")
+var _ = rand.Reader; var _ rsa.PublicKey; var _ = elliptic.P256; var _ ecdsa.PublicKey; var _ = sha1.New; var _ = sha256.New; var _ hash.Hash
+var curves = map[string]elliptic.Curve{"a": elliptic.P256(), "b": elliptic.P384()}
+func Make(kind string) (any, error) { return ecdsa.GenerateKey(curves[kind], rand.Reader) }
+-> a.go:5 ECC P-256, at risk, one of several
+-> a.go:5 ECC P-384, at risk, one of several

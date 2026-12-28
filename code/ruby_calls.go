@@ -279,8 +279,16 @@ func (r *rubyReader) call(on chainValue, name string, list []chainArgument, star
 	}
 	switch on.sort {
 	case pathValue:
+		if name == "new" {
+			r.passes(r.classFrom(r.class, on)+"#initialize", list)
+		} else {
+			r.passes(r.classFrom(r.class, on)+"#"+name, list)
+		}
 		if known := r.methodOf(r.classFrom(r.class, on), name); known != nil && !(rubyMakers[on.text] && name == "new") {
 			return known.gives(on.start)
+		}
+		if on.text == "ENV" && name == "fetch" && len(list) == 2 { // ENV.fetch("BITS", "1024")
+			return r.either(chainValue{start: on.start}, list[1].value)
 		}
 		return r.classCall(on.text, name, list, on.start)
 	case objectValue:
@@ -325,6 +333,16 @@ func (r *rubyReader) call(on chainValue, name string, list []chainArgument, star
 
 // asNumber is a value that is made a number.
 func asNumber(value chainValue) chainValue {
+	if value.sides != nil {
+		sides := make([]chainValue, len(value.sides))
+		for i, one := range value.sides {
+			sides[i] = asNumber(one)
+		}
+		value.sides = nil
+		value = asNumber(value)
+		value.sides = sides
+		return value
+	}
 	if value.sort != numberValue && (value.sort != textValue || keySize(value.text) == 0) {
 		value.text = ""
 	}
@@ -485,6 +503,9 @@ func (r *rubyReader) anyCall(on chainValue, name string, list []chainArgument, s
 	r.rails(on.text, name, list, start)
 	switch name {
 	case "to_i":
+		if on.sides != nil {
+			return asNumber(on)
+		}
 		return chainValue{sort: numberValue, start: start}
 	case "to_s", "to_sym", "to_str", "freeze", "strip", "dup", "presence":
 		return on
@@ -581,15 +602,18 @@ func (r *rubyReader) keyFromPassword(list []chainArgument, start int) {
 
 // methodOf finds a method of a class, or one of those that the class comes from.
 func (r *rubyReader) methodOf(class, name string) *chainVariable {
-	if known := r.methods[class+"#"+name]; known != nil {
-		return known
-	}
-	for _, base := range r.from(class) {
-		if known := r.methods[base+"#"+name]; known != nil {
-			return known
+	known := r.methods[class+"#"+name]
+	if known == nil {
+		for _, base := range r.from(class) {
+			if known = r.methods[base+"#"+name]; known != nil {
+				break
+			}
 		}
 	}
-	return nil
+	if known != nil {
+		r.stand(known.value.sides)
+	}
+	return known
 }
 
 // ownCall is a call of a method without anything before it.
@@ -599,6 +623,7 @@ func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chain
 	}
 	r.lends(name, list)
 	r.sends(name, list)
+	r.passes(r.class+"#"+name, list)
 	if known := r.methodOf(r.class, name); known != nil {
 		return known.gives(start)
 	}

@@ -1,0 +1,58 @@
+=== a function with two callers
+== a.c
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/ec.h>
+static EC_KEY *make(int nid) { return EC_KEY_new_by_curve_name(nid); }
+void go(void) { make(NID_X9_62_prime256v1); make(NID_secp384r1); }
+-> a.c:4 ECC P-256, at risk, one of several
+-> a.c:4 ECC P-384, at risk, one of several
+
+=== a constant of another file
+== a.c
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/ec.h>
+#include "names.h"
+EC_KEY *make(void) { return EC_KEY_new_by_curve_name(CURVE); }
+== names.h
+#define CURVE NID_secp384r1
+-> a.c:5 ECC P-384, at risk
+
+=== a switch
+== a.c
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/ec.h>
+EC_KEY *make(int kind) { int nid; switch (kind) { case 1: nid = NID_X9_62_prime256v1; break; default: nid = NID_secp384r1; } return EC_KEY_new_by_curve_name(nid); }
+-> a.c:4 ECC P-256, at risk, one of several
+-> a.c:4 ECC P-384, at risk, one of several
+
+=== a table of structs
+== a.c
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/ec.h>
+static const struct { const char *name; int nid; } curves[] = { { "a", NID_X9_62_prime256v1 }, { "b", NID_secp384r1 } };
+EC_KEY *make(int i) { return EC_KEY_new_by_curve_name(curves[i].nid); }
+-> a.c:5 ECC P-256, at risk, one of several
+-> a.c:5 ECC P-384, at risk, one of several
+
+=== a table of names
+== a.c
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/ec.h>
+static const char *names[] = { "MD5", "SHA256" };
+const EVP_MD *make(int i) { return EVP_get_digestbyname(names[i]); }
+-> a.c:5 MD5, one of several
+-> a.c:5 SHA-256, one of several
+
+=== a question sign
+== a.c
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/ec.h>
+int make(EVP_MD_CTX *c, int old) { const EVP_MD *md = old ? EVP_sha1() : EVP_sha256(); return EVP_DigestInit_ex(c, md, NULL); }
+-> a.c:4 SHA-1
+-> a.c:4 SHA-256

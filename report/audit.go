@@ -532,6 +532,10 @@ func FindingsCSV(run *engine.Run) ([]byte, error) {
 		if item.New != nil {
 			added = yes(*item.New)
 		}
+		reason := item.Reason
+		if chosen := chosenNote(item); chosen != "" {
+			reason += "; " + chosen
+		}
 		var callers []string
 		more, room := item.MoreCallers, longestCell
 		for i, caller := range item.Callers {
@@ -547,7 +551,7 @@ func FindingsCSV(run *engine.Run) ([]byte, error) {
 		}
 		row := []string{item.ID, refs[number], item.Locator, positive(item.Line), item.Algorithm, item.Parameter, positive(item.Bits), item.Mode, item.ProtocolVersion, strings.Join(item.OfferedNames, " "),
 			item.Package, item.Version, item.Purpose, item.Result, yes(slices.Contains(item.Risks, engine.WeakToday)), yes(slices.Contains(item.Risks, engine.Quantum)),
-			yes(auditCounts(run, item)), why, item.Reason, step, item.ReplaceWith, item.Fix, strings.Join(officialCodes(run, item), " "), item.NotAfter, item.IgnoreReason, item.IgnoreUntil, added, item.MatchKey, strings.Join(callers, "\n")}
+			yes(auditCounts(run, item)), why, reason, step, item.ReplaceWith, item.Fix, strings.Join(officialCodes(run, item), " "), item.NotAfter, item.IgnoreReason, item.IgnoreUntil, added, item.MatchKey, strings.Join(callers, "\n")}
 		for i := range row {
 			row[i] = safeCell(row[i])
 		}

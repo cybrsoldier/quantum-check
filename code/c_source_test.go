@@ -143,7 +143,7 @@ func TestCCommentsAndNames(t *testing.T) {
 func TestCArgumentsInOtherForms(t *testing.T) {
 	const c = "#include <openssl/evp.h>\n#include <mbedtls/pk.h>\n#include <psa/crypto.h>\n#include <wolfssl/wolfcrypt/ecc.h>\n#include <bcrypt.h>\nvoid f(void) {\n"
 	for text, want := range map[string][]string{
-		"HMAC(old ? EVP_sha1() : EVP_sha256(), k, n, d, l, o, NULL);":                                                            {"SHA-1 unknown unknown", "HMAC mac unknown", "SHA-256 hash unknown"},
+		"HMAC(old ? EVP_sha1() : EVP_sha256(), k, n, d, l, o, NULL);":                                                            {"SHA-1 mac at_risk", "HMAC-SHA-256 mac unknown"},
 		"HMAC(EVP_sha1(), k, n, d, l, o, NULL);":                                                                                 {"SHA-1 mac at_risk"},
 		"HMAC((const EVP_MD *)EVP_sha1(), k, n, d, l, o, NULL);":                                                                 {"SHA-1 mac at_risk"},
 		"mbedtls_rsa_pkcs1_sign(&rsa, rng, &c, MBEDTLS_RSA_PRIVATE, MBEDTLS_MD_SHA1, 20, h, s);":                                 {"RSA signature at_risk", "SHA-1 signature at_risk"},

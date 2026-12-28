@@ -64,6 +64,7 @@ function messageOf(item) {
   if (risks.includes('quantum')) why.push('at risk from quantum computers');
   if (item.result !== 'at_risk') why.push('needs a person to judge');
   let text = name + size + (why.length ? ': ' + why.join(', and ') : '') + '.';
+  if (item.one_of_several === true) text += ' One of several that the code can choose.';
   if (plain(item.reason)) text += ' ' + plain(item.reason) + '.';
   if (plain(item.replace_with)) text += ' Suggested replacement: ' + plain(item.replace_with) + '.';
   return text;

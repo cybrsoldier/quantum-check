@@ -76,9 +76,8 @@ def make(name):
 from keys import make
 make("default")
 -> keys.py:3 ECC P-256 named
--> keys.py:3 ECC P-384 named
--> keys.py:4 ECC P-192 named
--> keys.py:7 ECC <- main.py:2
+-> keys.py:7 ECC P-192
+-> keys.py:7 ECC P-384
 
 === values for a list of arguments
 == digests.py
@@ -275,6 +274,8 @@ def digest(d, alg=None, legacy=False):
 from d import digest
 digest(b"")
 -> d.py:5 ? <- main.py:2
+-> d.py:5 MD5
+-> d.py:5 SHA-512
 
 === a value that an inner function fills in
 == d.py
@@ -404,7 +405,8 @@ a(1024); b(1024); c(1024); d(1024); e(1024); f(1024); g(1024); h(1024); i(1024);
 -> k.py:29 RSA <- main.py:2
 -> k.py:32 RSA <- main.py:2
 -> k.py:35 RSA <- main.py:2
--> k.py:38 RSA <- main.py:2
+-> k.py:35 RSA 2048
+-> k.py:38 RSA 4096 <- main.py:2
 -> k.py:42 RSA <- main.py:2
 -> k.py:48 RSA <- main.py:2
 -> k.py:52 RSA 1024 <- main.py:2

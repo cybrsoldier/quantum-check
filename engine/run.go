@@ -177,6 +177,10 @@ type Observation struct {
 	Callers     []Caller `json:"callers,omitempty"`
 	MoreCallers int      `json:"more_callers,omitempty"`
 
+	// OneOfSeveral says that the code chooses the method or its size while it
+	// runs, from a branch or a table for example, and that this is one of them.
+	OneOfSeveral bool `json:"one_of_several,omitempty"`
+
 	// RuleSource names the rule file of a finding that no rule of Quantum Check
 	// made, from --rules.
 	RuleSource string `json:"rule_source,omitempty"`

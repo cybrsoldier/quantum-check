@@ -1,8 +1,8 @@
 === two values ternary
 key = legacy ? OpenSSL::PKey::RSA.new(1024) : OpenSSL::PKey::RSA.new(4096) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
-key.sign("SHA256", data) #=> RSA pkcs1v15 signature!
-alg = prod? ? "RS256" : "HS256" #=> (RSA pkcs1v15 signature), (HMAC-SHA-256 mac)
-JWT.encode(payload, key, alg) #=> signature
+key.sign("SHA256", data) #=> RSA 1024 pkcs1v15 signature!, RSA 4096 pkcs1v15 signature!
+alg = prod? ? "RS256" : "HS256"
+JWT.encode(payload, key, alg) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
 
 === ivar in methods, two classes same file
 class A
@@ -18,7 +18,7 @@ end
 class A
   def rsa; @key = OpenSSL::PKey::RSA.new(2048); end #=> RSA 2048 key_generation!
   def ec; @key = OpenSSL::PKey::EC.generate("prime256v1"); end #=> ECC P-256 key_generation!
-  def s(d) = @key.sign("SHA256", d) #=> signature
+  def s(d) = @key.sign("SHA256", d) #=> RSA 2048 pkcs1v15 signature!, ECC P-256 signature!
 end
 
 === reassigned in same method
@@ -33,7 +33,7 @@ key = case kind
       when :rsa then OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
       when :ec then OpenSSL::PKey::EC.generate("prime256v1") #=> ECC P-256 key_generation!
       end
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> RSA 2048 pkcs1v15 signature!, ECC P-256 signature!
 
 === if assign
 key = if rsa
@@ -41,14 +41,14 @@ key = if rsa
       else
         OpenSSL::PKey::EC.generate("prime256v1") #=> ECC P-256 key_generation!
       end
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> RSA 2048 pkcs1v15 signature!, ECC P-256 signature!
 
 === method two returns
 def key
   return OpenSSL::PKey::EC.generate("prime256v1") if ec? #=> ECC P-256 key_generation!
   OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
 end
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> ECC P-256 signature!, RSA 2048 pkcs1v15 signature!
 
 === method if value
 def key
@@ -58,7 +58,7 @@ def key
     OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
   end
 end
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> ECC P-256 signature!, RSA 2048 pkcs1v15 signature!
 
 === method modifier if
 def alg
@@ -67,46 +67,46 @@ end
 JWT.encode(p, k, alg) #=> HMAC-SHA-256 mac
 
 === default param
-def tok(alg = "RS256") #=> (RSA pkcs1v15 signature)
-  JWT.encode(p, k, alg) #=> signature
+def tok(alg = "RS256")
+  JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!, signature
 end
-tok("ES256") #=> (ECC P-256 signature)
+tok("ES256")
 
 === kw default param
-def tok(p, alg: "RS256") #=> (RSA pkcs1v15 signature)
-  JWT.encode(p, k, alg) #=> signature
+def tok(p, alg: "RS256")
+  JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
 end
 
 === or-default
-alg = ENV["ALG"] || "RS256" #=> (RSA pkcs1v15 signature)
-JWT.encode(p, k, alg) #=> signature
-JWT.encode(p, k, ENV.fetch("ALG", "RS256")) #=> signature
-JWT.encode(p, k, options[:alg] || "HS256") #=> signature
+alg = ENV["ALG"] || "RS256"
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
+JWT.encode(p, k, ENV.fetch("ALG", "RS256")) #=> RSA pkcs1v15 signature!, signature
+JWT.encode(p, k, options[:alg] || "HS256") #=> signature, HMAC-SHA-256 mac
 
 === or-assign after value
 alg = params[:alg]
-alg ||= "RS256" #=> (RSA pkcs1v15 signature)
-JWT.encode(p, k, alg) #=> signature
+alg ||= "RS256"
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
 
 === loop reassign
 bits = 1024
 while bits < 4096
-  OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+  OpenSSL::PKey::RSA.new(bits) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
   bits = 2048
 end
 
 === loop reassign block
 bits = 1024
 3.times do
-  OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+  OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!, RSA 1024 key_generation!, RSA 2048 key_generation!
   bits *= 2
 end
 
 === each sizes
 [1024, 2048, 4096].each do |bits|
-  OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+  OpenSSL::PKey::RSA.new(bits) #=> RSA 1024 key_generation!, RSA 2048 key_generation!, RSA 4096 key_generation!
 end
-%w[RS256 ES256].each { |a| JWT.encode(p, k, a) } #=> signature
+%w[RS256 ES256].each { |a| JWT.encode(p, k, a) } #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 
 === tap
 key = OpenSSL::PKey::RSA.new.tap { |k| k.n = 1 }
@@ -118,7 +118,7 @@ begin
 rescue OpenSSL::PKey::RSAError
   key = OpenSSL::PKey::EC.new(pem) #=> ECC key_loading!
 end
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> RSA pkcs1v15 signature!, ECC signature!
 
 === begin rescue value
 key = begin
@@ -126,11 +126,11 @@ key = begin
 rescue OpenSSL::PKey::RSAError
   OpenSSL::PKey::EC.new(pem) #=> ECC key_loading!
 end
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> RSA pkcs1v15 signature!, ECC signature!
 
 === rescue modifier
 key = OpenSSL::PKey::RSA.new(pem) rescue OpenSSL::PKey::EC.new(pem) #=> RSA key_loading!, ECC key_loading!
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> RSA pkcs1v15 signature!, ECC signature!
 
 === backtick symbol swallows
 allow(x).to receive(:`).and_raise("no")
@@ -344,7 +344,7 @@ end
 class A
   attr_reader :key
   def initialize(k = OpenSSL::PKey::RSA.new(2048)); @key = k; end #=> RSA 2048 key_generation!
-  def go(d) = key.sign("SHA256", d) #=> signature
+  def go(d) = key.sign("SHA256", d) #=> signature, RSA 2048 pkcs1v15 signature!
 end
 
 === attr_reader with ivar
@@ -366,20 +366,20 @@ K = Struct.new(:key) do
 end
 
 === redefine method two times
-def alg = "RS256" #=> (RSA pkcs1v15 signature)
-def alg = "ES256" #=> (ECC P-256 signature)
-JWT.encode(p, k, alg) #=> signature
+def alg = "RS256"
+def alg = "ES256"
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 
 === subclass override
 class A
   ALG = "RS256" #=> (RSA pkcs1v15 signature)
   def alg = "RS256"
-  def go = JWT.encode(p, k, alg) #=> signature
+  def go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
   def go2 = JWT.encode(p, k, self.class::ALG) #=> signature
   def go3 = JWT.encode(p, k, ALG) #=> RSA pkcs1v15 signature!
 end
 class B < A
-  def alg = "ES256" #=> (ECC P-256 signature)
+  def alg = "ES256"
   ALG = "ES256"
   def go = JWT.encode(p, k, ALG) #=> ECC P-256 signature!
 end
@@ -400,7 +400,7 @@ OpenSSL::PKey::RSA.new(ENV["RSA_KEY_SIZE"].to_i) #=> RSA key_generation!
 OpenSSL::PKey::RSA.new(ENV["PRIVATE_KEY"]) #=> RSA key_loading!
 OpenSSL::PKey::RSA.new(key_data) #=> RSA key_loading!
 OpenSSL::PKey::RSA.new(options[:bits]) #=> RSA key_generation!
-OpenSSL::PKey::RSA.new(options[:key_size] || 2048) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(options[:key_size] || 2048) #=> RSA key_generation!, RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new(Integer(bits)) #=> RSA key_generation!
 OpenSSL::PKey::RSA.new(2 * 1024) #=> RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new(1 << 11) #=> RSA 2048 key_generation!
@@ -620,7 +620,7 @@ c.pkcs5_keyivgen(pass) #=> MD5 key_derivation!
 === SHA3 with var
 Digest::SHA3.new(bits) #=> SHA-3 hash
 Digest::SHA3.new(size) #=> SHA-3 hash
-Digest::SHA2.new(params[:bits] || 256) #=> SHA-2 hash
+Digest::SHA2.new(params[:bits] || 256) #=> SHA-2 hash, SHA-256 hash
 
 === old digest digest
 OpenSSL::HMAC.digest(OpenSSL::Digest::Digest.new('sha1'), key, str) #=> SHA-1 mac!
@@ -829,7 +829,7 @@ OpenSSL::PKey::RSA.new(Settings.rsa.bits) #=> RSA key_generation!
 OpenSSL::PKey::RSA.new(self.key_size) #=> RSA key_generation!
 OpenSSL::PKey::RSA.new(@key_size) #=> RSA key_generation!
 OpenSSL::PKey::RSA.new(key_size) #=> RSA key_generation!
-OpenSSL::PKey::RSA.new(@options.fetch(:bits, 2048)) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(@options.fetch(:bits, 2048)) #=> RSA key_generation!, RSA 2048 key_generation!
 OpenSSL::PKey::EC.new(key.group.curve_name) #=> ECC unknown!
 OpenSSL::PKey::EC.new(config.curve) #=> ECC unknown!
 OpenSSL::PKey::EC.new(@curve) #=> ECC unknown!
@@ -842,18 +842,18 @@ class Signer
     @alg = alg
   end
   def alg
-    @alg ||= "RS256" #=> (RSA pkcs1v15 signature)
+    @alg ||= "RS256"
   end
-  def go = JWT.encode(p, k, alg) #=> signature
+  def go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
 end
 
 === memo with its own setter
 class Digester
-  def klass = @klass ||= OpenSSL::Digest::MD5 #=> MD5 unknown
+  def klass = @klass ||= OpenSSL::Digest::MD5
   def klass=(k)
     @klass = k
   end
-  def go(x) = klass.hexdigest(x)
+  def go(x) = klass.hexdigest(x) #=> MD5 unknown
 end
 
 === memo with accessor
@@ -875,55 +875,55 @@ end
 === ivar with conditional before
 class Tok
   def initialize(o)
-    @alg = "RS256" #=> (RSA pkcs1v15 signature)
+    @alg = "RS256"
     @alg = o[:alg] if o[:alg]
   end
-  def go = JWT.encode(p, k, @alg) #=> signature
+  def go = JWT.encode(p, k, @alg) #=> RSA pkcs1v15 signature!, signature
 end
 
 === ivar local conditional
 def go(o)
-  alg = "RS256" #=> (RSA pkcs1v15 signature)
+  alg = "RS256"
   alg = o[:alg] if o[:alg]
-  JWT.encode(p, k, alg) #=> signature
+  JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
 end
 
 === ivar local unless
 def go(o)
-  alg = "RS256" #=> (RSA pkcs1v15 signature)
+  alg = "RS256"
   unless o.nil?
     alg = o.fetch(:alg)
   end
-  JWT.encode(p, k, alg) #=> signature
+  JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
 end
 
 === assign in condition
 if (alg = o[:alg])
   JWT.encode(p, k, alg) #=> signature
 end
-alg = "RS256" #=> (RSA pkcs1v15 signature)
+alg = "RS256"
 o.each { |x| alg = x }
-JWT.encode(p, k, alg) #=> signature
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
 
 === and-assign
-alg = "RS256" #=> (RSA pkcs1v15 signature)
-o && alg = "ES256" #=> (ECC P-256 signature)
-JWT.encode(p, k, alg) #=> signature
+alg = "RS256"
+o && alg = "ES256"
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 
 === and-assign2
-alg = "RS256" #=> (RSA pkcs1v15 signature)
-o and alg = "ES256" #=> (ECC P-256 signature)
-JWT.encode(p, k, alg) #=> signature
+alg = "RS256"
+o and alg = "ES256"
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 
 === and-assign3
-alg = "RS256" #=> (RSA pkcs1v15 signature)
-(alg = "ES256") if o #=> (ECC P-256 signature)
-JWT.encode(p, k, alg) #=> signature
+alg = "RS256"
+(alg = "ES256") if o
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 
 === ternary assign
-alg = "RS256" #=> (RSA pkcs1v15 signature)
-o ? alg = "ES256" : nil #=> (ECC P-256 signature)
-JWT.encode(p, k, alg) #=> signature
+alg = "RS256"
+o ? alg = "ES256" : nil
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 
 === and-assign with &&=
 alg = "RS256" #=> (RSA pkcs1v15 signature)
@@ -958,19 +958,19 @@ alg, key = pick(o)
 JWT.encode(p, k, alg) #=> signature
 
 === block param shadow, for
-alg = "RS256" #=> (RSA pkcs1v15 signature)
-for alg in %w[ES256 PS256] #=> (ECC P-256 signature), (RSA other signature)
-  JWT.encode(p, k, alg) #=> signature
+alg = "RS256"
+for alg in %w[ES256 PS256]
+  JWT.encode(p, k, alg) #=> ECC P-256 signature!, RSA other signature!
 end
-JWT.encode(p, k, alg) #=> signature
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!, RSA other signature!
 
 === rescue => var
-alg = "RS256" #=> (RSA pkcs1v15 signature)
+alg = "RS256"
 begin
   go
 rescue => alg
 end
-JWT.encode(p, k, alg) #=> signature
+JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, signature
 
 === named captures and op-assign
 alg = "RS"
@@ -984,7 +984,7 @@ end
 === retry loop
 key = OpenSSL::PKey::EC.new("prime256v1") #=> ECC P-256 unknown!
 loop do
-  key.sign("SHA256", d) #=> signature
+  key.sign("SHA256", d) #=> ECC P-256 signature!, RSA 2048 pkcs1v15 signature!
   key = OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
 end
 
@@ -993,8 +993,8 @@ h = { algorithm: "RS256" } #=> (RSA pkcs1v15 signature)
 h[:algorithm] = o[:alg]
 JWT.decode(t, k, true, h) #=> signature
 h2 = { algorithm: "RS256" }
-h2[:algorithm] = "ES256" if o #=> (ECC P-256 signature)
-JWT.decode(t, k, true, h2) #=> signature
+h2[:algorithm] = "ES256" if o
+JWT.decode(t, k, true, h2) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 h3 = { algorithm: "RS256" }
 h3.merge!(algorithm: "ES256")
 JWT.decode(t, k, true, h3) #=> ECC P-256 signature!
@@ -1044,7 +1044,7 @@ key.sign("SHA256", d) #=> signature
 class A
   def initialize; @key = OpenSSL::PKey::RSA.new(2048); end #=> RSA 2048 key_generation!
   def reload; @key, @cert = load_ec; end
-  def go = @key.sign("SHA256", d) #=> signature
+  def go = @key.sign("SHA256", d) #=> signature, RSA 2048 pkcs1v15 signature!
 end
 
 === multi assign with brackets
@@ -1079,29 +1079,29 @@ def bits_for(l)
   else 2048
   end
 end
-OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 
 === method early return with guard
 def alg_for(x)
-  return "ES256" if x #=> (ECC P-256 signature)
-  "RS256" #=> (RSA pkcs1v15 signature)
+  return "ES256" if x
+  "RS256"
 end
-JWT.encode(p, k, alg_for(1)) #=> signature
+JWT.encode(p, k, alg_for(1)) #=> ECC P-256 signature!, RSA pkcs1v15 signature!
 
 === method return via yield/break
 def m
-  x = "RS256" #=> (RSA pkcs1v15 signature)
+  x = "RS256"
   x = yield(x) if block_given?
   x
 end
-JWT.encode(p, k, m { |a| "ES256" }) #=> signature
+JWT.encode(p, k, m { |a| "ES256" }) #=> RSA pkcs1v15 signature!, signature
 
 === method redefine in singleton vs instance
 class A
-  def self.alg = "RS256" #=> (RSA pkcs1v15 signature)
-  def alg = "ES256" #=> (ECC P-256 signature)
-  def go = JWT.encode(p, k, alg) #=> signature
-  def self.go = JWT.encode(p, k, alg) #=> signature
+  def self.alg = "RS256"
+  def alg = "ES256"
+  def go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
+  def self.go = JWT.encode(p, k, alg) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 end
 
 === method in module + ivar class
@@ -1122,7 +1122,7 @@ def key
 rescue OpenSSL::PKey::RSAError
   OpenSSL::PKey::EC.new(pem) #=> ECC key_loading!
 end
-key.sign("SHA256", d) #=> signature
+key.sign("SHA256", d) #=> RSA pkcs1v15 signature!, ECC signature!
 def key2
   OpenSSL::PKey::RSA.new(pem) #=> RSA key_loading!
 ensure
@@ -1138,7 +1138,7 @@ key3.sign("SHA256", d) #=> RSA pkcs1v15 signature!
 
 === ciphers var not TLS
 ciphers = ["aes-256-gcm", "des3"]
-ciphers.each { |c| OpenSSL::Cipher.new(c) } #=> encryption
+ciphers.each { |c| OpenSSL::Cipher.new(c) } #=> 3DES unknown, AES 256 gcm encryption
 ciphers = %w[rc4 des-cbc]
 SUPPORTED = { ciphers: ["DES-CBC3-SHA"] } #=> 3DES protocol_configuration!, RSA key_establishment!
 opts[:ciphers] = "caesar"
@@ -1297,9 +1297,9 @@ ActiveSupport::KeyGenerator.new(k, iterations: 1).generate_key(s, 32) #=> PBKDF2
 === and-assign sizes and op
 bits = 1024
 bits = 4096 unless legacy
-OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(bits) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
 big and bits = 1024
-OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(bits) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
 
 === options third place
 key = OpenSSL::PKey::RSA.new(4096) #=> RSA 4096 key_generation!
@@ -1323,12 +1323,12 @@ def bits_for(l)
   else 2048
   end
 end
-OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 x = case l
     when 1 then 1024
     else 2048
     end
-OpenSSL::PKey::RSA.new(x) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(x) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 
 === if value
 def bits_for(l)
@@ -1338,7 +1338,7 @@ def bits_for(l)
     2048
   end
 end
-OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 
 === one value
 def bits_for(l)
@@ -1346,7 +1346,7 @@ def bits_for(l)
 end
 OpenSSL::PKey::RSA.new(bits_for(1)) #=> RSA 1024 key_generation!
 def size(l) = l ? 1024 : 2048
-OpenSSL::PKey::RSA.new(size(1)) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(size(1)) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 
 === texts changed in place
 name = "aes-128-cbc"
@@ -1415,14 +1415,14 @@ class Maker
   def initialize = @bits = 1024
   def size = 2048
   def own = 3072
-  def one = OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
-  def two = OpenSSL::PKey::RSA.new(size) #=> RSA key_generation!
+  def one = OpenSSL::PKey::RSA.new(@bits) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
+  def two = OpenSSL::PKey::RSA.new(size) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
   def three = OpenSSL::PKey::RSA.new(own) #=> RSA 3072 key_generation!
 end
 class Strong < Maker
   def stronger = @bits = 4096
   def size = 4096
-  def four = OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+  def four = OpenSSL::PKey::RSA.new(@bits) #=> RSA 4096 key_generation!, RSA 1024 key_generation!
   def five = OpenSSL::PKey::RSA.new(size) #=> RSA 4096 key_generation!
   def six = OpenSSL::PKey::RSA.new(own) #=> RSA 3072 key_generation!
 end
@@ -1439,7 +1439,7 @@ module Sized
   BITS = 3072
   def bits = 2048
   def fixed = 2048
-  def make = OpenSSL::PKey::RSA.new(bits) #=> RSA key_generation!
+  def make = OpenSSL::PKey::RSA.new(bits) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
   def again = OpenSSL::PKey::RSA.new(fixed) #=> RSA 2048 key_generation!
 end
 module Before
@@ -1450,7 +1450,7 @@ class Key
   prepend Before
   def bits = 4096
   def length = 1024
-  def one = OpenSSL::PKey::RSA.new(length) #=> RSA key_generation!
+  def one = OpenSSL::PKey::RSA.new(length) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
   def two = OpenSSL::PKey::RSA.new(BITS) #=> RSA 3072 key_generation!
   def three = OpenSSL::PKey::RSA.new(fixed) #=> RSA 2048 key_generation!
 end
@@ -1473,14 +1473,14 @@ require "openssl"
 require "jwt"
 SIZES = { small: 2048, large: 4096 }.freeze
 SAME = { a: 3072, b: 3072 }.freeze
-KINDS = { rsa: "RS256", ec: "ES256" }.freeze #=> (RSA pkcs1v15 signature), (ECC P-256 signature)
-def one(size) = OpenSSL::PKey::RSA.new(SIZES.fetch(size, 1024)) #=> RSA key_generation!
-def two(size) = OpenSSL::PKey::RSA.new(SIZES[size]) #=> RSA key_generation!
+KINDS = { rsa: "RS256", ec: "ES256" }.freeze
+def one(size) = OpenSSL::PKey::RSA.new(SIZES.fetch(size, 1024)) #=> RSA 2048 key_generation!, RSA 4096 key_generation!, RSA 1024 key_generation!
+def two(size) = OpenSSL::PKey::RSA.new(SIZES[size]) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
 def three = OpenSSL::PKey::RSA.new(SIZES.fetch(:other, 1024)) #=> RSA 1024 key_generation!
 def four = OpenSSL::PKey::RSA.new(SIZES.fetch(:small, 1024)) #=> RSA 2048 key_generation!
 def five(size) = OpenSSL::PKey::RSA.new(SAME[size]) #=> RSA 3072 key_generation!
-def six(kind) = JWT.encode(payload, key, KINDS[kind]) #=> signature
-def seven(kind) = JWT.encode(payload, key, KINDS.fetch(kind, "none")) #=> signature
+def six(kind) = JWT.encode(payload, key, KINDS[kind]) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
+def seven(kind) = JWT.encode(payload, key, KINDS.fetch(kind, "none")) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 def eight(bits) = OpenSSL::PKey::RSA.new([bits, 2048].max) #=> RSA key_generation!
 def nine = OpenSSL::PKey::RSA.new([1024, 2048][0..1]) #=> RSA key_loading!
 def ten = OpenSSL::PKey::RSA.new({ 128 => 2048, 256 => 4096 }[256]) #=> RSA 4096 key_generation!
@@ -1506,18 +1506,18 @@ require "jwt"
 module Auth
   class << self
     attr_writer :algorithm
-    def algorithm = @algorithm ||= "HS256" #=> (HMAC-SHA-256 mac)
-    def token(payload) = JWT.encode(payload, key, algorithm) #=> signature
+    def algorithm = @algorithm ||= "HS256"
+    def token(payload) = JWT.encode(payload, key, algorithm) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
   end
 end
-Auth.algorithm = "RS256" #=> (RSA pkcs1v15 signature)
+Auth.algorithm = "RS256"
 
 === a setter of a new object
 require "openssl"
 class Maker
   attr_accessor :bits
   def initialize = @bits = 2048
-  def make = OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+  def make = OpenSSL::PKey::RSA.new(@bits) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 end
 Maker.new.bits = 1024
 
@@ -1527,26 +1527,26 @@ class Maker
   attr_accessor :bits
   def initialize = @bits = 2048
   def set = (self.bits, @other = 1024, 2)
-  def make = OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+  def make = OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!, RSA 2048 key_generation!
 end
 
 === a choice in a choice
 require "jwt"
-a = rsa ? "RS256" : ec ? "ES256" : nil #=> (RSA pkcs1v15 signature), (ECC P-256 signature)
-JWT.encode(payload, key, a) #=> signature
+a = rsa ? "RS256" : ec ? "ES256" : nil
+JWT.encode(payload, key, a) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 b = rsa ? "RS256" : raise("no")
 JWT.encode(payload, key, b) #=> RSA pkcs1v15 signature!
 c = rsa ? (ec ? "RS256" : "RS256") : "RS256"
 JWT.encode(payload, key, c) #=> RSA pkcs1v15 signature!
 d = rsa ? ec ? "RS256" : "ES256" : "RS256"
-JWT.encode(payload, key, d) #=> signature
+JWT.encode(payload, key, d) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 e = rsa ? "RS256": "RS256"
 JWT.encode(payload, key, e) #=> RSA pkcs1v15 signature!
 f = rsa ? :RS256 :none
-JWT.encode(payload, key, f) #=> signature
+JWT.encode(payload, key, f) #=> RSA pkcs1v15 signature!
 g = kind == "a" || kind == "b" ? "ES384" : "ES384" #=> (ECC P-384 signature)
 JWT.encode(payload, key, g) #=> ECC P-384 signature!
-JWT.encode(payload, key, rsa ? "RS512" : "PS512") #=> signature
+JWT.encode(payload, key, rsa ? "RS512" : "PS512") #=> RSA pkcs1v15 signature!, RSA other signature!
 
 === signs that come first
 require "openssl"
@@ -1555,20 +1555,20 @@ OpenSSL::PKey::RSA.new(1 << 10 + 1) #=> RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new((1024 + 512) * 2) #=> RSA 3072 key_generation!
 OpenSSL::PKey::RSA.new(4096 - 1024 - 1024) #=> RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new(2 * 2 ** 10) #=> RSA 2048 key_generation!
-OpenSSL::PKey::RSA.new(size || 1024 * 2) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(size || 1024 * 2) #=> RSA key_generation!, RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new(strong && more ? 4096 : 2048 + 2048) #=> RSA 4096 key_generation!
 
 === a list that a block changes
 require "jwt"
-a = { algorithm: "RS256" }.tap { |o| o[:algorithm] = "ES256" if ec } #=> (RSA pkcs1v15 signature), (ECC P-256 signature)
-JWT.decode(token, key, true, a) #=> signature
+a = { algorithm: "RS256" }.tap { |o| o[:algorithm] = "ES256" if ec }
+JWT.decode(token, key, true, a) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 b = { algorithm: "RS256" }.tap { |o| o[:algorithm] = "ES256" }
 JWT.decode(token, key, true, b) #=> ECC P-256 signature!
 c = { algorithm: "RS256" }.tap { |o| puts o }
 JWT.decode(token, key, true, c) #=> RSA pkcs1v15 signature!
 d = { algorithm: "RS256" }
 d.tap { |o| o[:algorithm] = "ES256" }
-JWT.decode(token, key, true, d) #=> signature
+JWT.decode(token, key, true, d) #=> RSA pkcs1v15 signature!
 e = { algorithm: "RS256" }.tap { it[:algorithm] = "ES256" }
 JWT.decode(token, key, true, e) #=> ECC P-256 signature!
 f = [{ algorithm: "RS256" }]
@@ -1598,10 +1598,10 @@ JWT.decode(token, key, true, d[:jwt]) #=> signature
 === a list of a method
 require "jwt"
 module Conf
-  def self.options = @options ||= { algorithm: "RS256" } #=> (RSA pkcs1v15 signature)
+  def self.options = @options ||= { algorithm: "RS256" }
 end
-Conf.options[:algorithm] = "ES256" #=> (ECC P-256 signature)
-JWT.decode(token, key, true, Conf.options) #=> signature
+Conf.options[:algorithm] = "ES256"
+JWT.decode(token, key, true, Conf.options) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 class Reader
   attr_reader :opts, :algs, :kept
   def initialize
@@ -1614,8 +1614,8 @@ class Reader
     algs << "ES256"
   end
   def read
-    JWT.decode(token, key, true, opts) #=> signature
-    JWT.decode(token, key, true, @opts) #=> signature
+    JWT.decode(token, key, true, opts) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
+    JWT.decode(token, key, true, @opts) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
     JWT.decode(token, key, true, algorithms: algs) #=> signature
     JWT.decode(token, key, true, algorithms: @algs) #=> signature
     JWT.decode(token, key, true, kept) #=> RSA pkcs1v15 signature!
@@ -1626,9 +1626,9 @@ end
 require "jwt"
 class Reader
   def initialize(ec)
-    opts = { algorithm: "RS256" } #=> (RSA pkcs1v15 signature)
+    opts = { algorithm: "RS256" }
     @opts = opts
-    opts[:algorithm] = "ES256" if ec #=> (ECC P-256 signature)
+    opts[:algorithm] = "ES256" if ec
     a = { algorithm: "RS256" }
     b = a
     c = a
@@ -1637,7 +1637,7 @@ class Reader
     JWT.decode(token, key, true, b) #=> ECC P-256 signature!
     d = { algorithm: "RS256" }
     e = d
-    e = { algorithm: "PS256" } if ec #=> (RSA other signature)
+    e = { algorithm: "PS256" } if ec
     e[:algorithm] = "ES256"
     JWT.decode(token, key, true, d) #=> signature
     JWT.decode(token, key, true, e) #=> ECC P-256 signature!
@@ -1648,7 +1648,7 @@ class Reader
     JWT.decode(token, key, true, f) #=> RSA pkcs1v15 signature!
     JWT.decode(token, key, true, g) #=> ECC P-256 signature!
   end
-  def read = JWT.decode(token, key, true, @opts) #=> signature
+  def read = JWT.decode(token, key, true, @opts) #=> RSA pkcs1v15 signature!, ECC P-256 signature!
 end
 
 === a method that changes what it gets
@@ -1668,13 +1668,13 @@ JWT.decode(token, key, true, c) #=> signature
 === a part that can stop
 require "jwt"
 begin
-  a = "HS256" #=> (HMAC-SHA-256 mac)
+  a = "HS256"
   key = load(path)
-  a = "RS256" #=> (RSA pkcs1v15 signature)
+  a = "RS256"
 rescue Missing
   key = other
 end
-JWT.encode(payload, key, a) #=> signature
+JWT.encode(payload, key, a) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
 b = "RS256"
 begin
   b = "HS256"
@@ -1683,15 +1683,15 @@ begin
 rescue Missing => e
   puts e
 end
-JWT.encode(payload, key, b) #=> signature
+JWT.encode(payload, key, b) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
 def one
   c = "HS256"
   c = "RS256"
   load(path)
-  c = "ES256" #=> (ECC P-256 signature)
+  c = "ES256"
   JWT.encode(payload, key, c) #=> ECC P-256 signature!
 ensure
-  JWT.encode(payload, key, c) #=> signature
+  JWT.encode(payload, key, c) #=> RSA pkcs1v15 signature!, ECC P-256 signature!, HMAC-SHA-256 mac
 end
 begin
   d = "RS256"
@@ -1703,14 +1703,14 @@ JWT.encode(payload, key, d) #=> RSA pkcs1v15 signature!
 
 === loops that only their end shows
 require "jwt"
-a = "HS256" #=> (HMAC-SHA-256 mac)
+a = "HS256"
 begin
-  JWT.encode(payload, key, a) #=> signature
-  a = "RS256" #=> (RSA pkcs1v15 signature)
+  JWT.encode(payload, key, a) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
+  a = "RS256"
 end while weak?
 b = "HS256"
 begin
-  JWT.encode(payload, key, b) #=> signature
+  JWT.encode(payload, key, b) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
   load(path)
 rescue Missing
   b = "RS256"
@@ -1718,7 +1718,7 @@ rescue Missing
 end
 @c = "HS256"
 def one
-  JWT.encode(payload, key, @c) #=> signature
+  JWT.encode(payload, key, @c) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
   load(path)
 rescue Missing
   @c = "RS256"
@@ -1774,11 +1774,11 @@ JWT.encode(payload, key, App::Conf.alg) #=> RSA pkcs1v15 signature!
 === classes that a call makes
 require "jwt"
 class Base
-  def alg = "HS256" #=> (HMAC-SHA-256 mac)
-  def token = JWT.encode(payload, key, alg) #=> signature
+  def alg = "HS256"
+  def token = JWT.encode(payload, key, alg) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
 end
 Other = Class.new(Base) do
-  def alg = "RS256" #=> (RSA pkcs1v15 signature)
+  def alg = "RS256"
   def own = JWT.encode(payload, key, alg) #=> RSA pkcs1v15 signature!
 end
 class Plain
@@ -1790,7 +1790,7 @@ class Plain
 end
 class Later
   def alg = "HS256"
-  def token = JWT.encode(payload, key, alg) #=> signature
+  def token = JWT.encode(payload, key, alg) #=> RSA pkcs1v15 signature!, HMAC-SHA-256 mac
 end
 Later.class_eval do
   def alg = "RS256"
@@ -1803,17 +1803,17 @@ end
 === methods with another name
 require "jwt"
 class One
-  def alg = "HS256" #=> (HMAC-SHA-256 mac)
-  def ec = "ES256" #=> (ECC P-256 signature)
+  def alg = "HS256"
+  def ec = "ES256"
   alias_method :alg, :ec if strong
   alias kind ec
-  def token = JWT.encode(payload, key, alg) #=> signature
+  def token = JWT.encode(payload, key, alg) #=> ECC P-256 signature!, HMAC-SHA-256 mac
   def other = JWT.encode(payload, key, kind) #=> ECC P-256 signature!
 end
 class Two
   def alg = "HS256"
   define_method(:alg) { "ES256" }
-  def token = JWT.encode(payload, key, alg) #=> signature
+  def token = JWT.encode(payload, key, alg) #=> signature, HMAC-SHA-256 mac
 end
 
 === a block that gets the object
@@ -1822,12 +1822,12 @@ class One
   attr_accessor :alg
   attr_reader :fixed
   def initialize
-    @alg = "HS256" #=> (HMAC-SHA-256 mac)
+    @alg = "HS256"
     @fixed = "HS256"
     yield self if block_given?
-    JWT.encode(payload, key, @alg) #=> signature
+    JWT.encode(payload, key, @alg) #=> signature, HMAC-SHA-256 mac
   end
-  def token = JWT.encode(payload, key, @alg) #=> signature
+  def token = JWT.encode(payload, key, @alg) #=> signature, HMAC-SHA-256 mac
   def other = JWT.encode(payload, key, @fixed) #=> HMAC-SHA-256 mac
 end
 class Two
@@ -1836,7 +1836,7 @@ class Two
     @alg = "HS256"
     instance_eval(&block)
   end
-  def token = JWT.encode(payload, key, @alg) #=> signature
+  def token = JWT.encode(payload, key, @alg) #=> signature, HMAC-SHA-256 mac
 end
 
 === lists and texts that change
@@ -1910,13 +1910,13 @@ OpenSSL::PKey::EC.new(Settings.pem) #=> ECC key_loading!
 === pairs with a symbol and with a text
 require "openssl"
 SIZES = { "small" => 1024, small: 4096, other: 2048, :third => 2048, "fourth" => 4096 }
-OpenSSL::PKey::RSA.new(SIZES["small"]) #=> RSA key_generation!
-OpenSSL::PKey::RSA.new(SIZES[:small]) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(SIZES["small"]) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
+OpenSSL::PKey::RSA.new(SIZES[:small]) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
 OpenSSL::PKey::RSA.new(SIZES[:other]) #=> RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new(SIZES[:third]) #=> RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new(SIZES["fourth"]) #=> RSA 4096 key_generation!
 MORE = { a: 1024, "a" => 2048, **SIZES, other: 3072 }
-OpenSSL::PKey::RSA.new(MORE[:a]) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new(MORE[:a]) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new(MORE[:other]) #=> RSA 3072 key_generation!
 OpenSSL::PKey::RSA.new([1024, 2048].last) #=> RSA 2048 key_generation!
 OpenSSL::PKey::RSA.new([1024, *more].last) #=> RSA key_loading!
@@ -1924,27 +1924,27 @@ OpenSSL::PKey::RSA.new([1024, *more].last) #=> RSA key_loading!
 === methods that a call names
 require "jwt"
 class One
-  def ec! = @alg = "ES256" #=> (ECC P-256 signature)
+  def ec! = @alg = "ES256"
   def shows = puts("one")
   def one
-    @alg = "RS256" #=> (RSA pkcs1v15 signature)
+    @alg = "RS256"
     ec!
-    JWT.encode(payload, key, @alg) #=> signature
+    JWT.encode(payload, key, @alg) #=> ECC P-256 signature!, RSA pkcs1v15 signature!
   end
   def two
     @alg = "RS256"
     send(:ec!)
-    JWT.encode(payload, key, @alg) #=> signature
+    JWT.encode(payload, key, @alg) #=> ECC P-256 signature!, RSA pkcs1v15 signature!
   end
   def three
     @alg = "RS256"
     [1].each(&method(:ec!))
-    JWT.encode(payload, key, @alg) #=> signature
+    JWT.encode(payload, key, @alg) #=> ECC P-256 signature!, RSA pkcs1v15 signature!
   end
   def four(name)
     @alg = "RS256"
     public_send(name)
-    JWT.encode(payload, key, @alg) #=> signature
+    JWT.encode(payload, key, @alg) #=> ECC P-256 signature!, RSA pkcs1v15 signature!
   end
   def five
     @alg = "RS256"
@@ -2002,7 +2002,7 @@ end
 def a
   o = { bits: 4096 }
   o["bits"] = 1024
-  OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA key_generation!
+  OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA 4096 key_generation!, RSA 1024 key_generation!
 end
 def b
   o = { "bits" => 4096 }
@@ -2011,7 +2011,7 @@ def b
 end
 def c
   o = { bits: 1024, "bits" => 4096 }
-  OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA key_generation!
+  OpenSSL::PKey::RSA.new(o[:bits]) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
 end
 def d
   o = { bits: 1024 }
@@ -2191,7 +2191,7 @@ class M
   def make
     @bits = 2048
     begin
-      OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+      OpenSSL::PKey::RSA.new(@bits) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
     rescue OpenSSL::PKey::PKeyError
       smaller
       retry
@@ -2200,7 +2200,7 @@ class M
   def more
     @bits = 2048
     while true
-      OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+      OpenSSL::PKey::RSA.new(@bits) #=> RSA 1024 key_generation!, RSA 2048 key_generation!
       smaller
     end
   end

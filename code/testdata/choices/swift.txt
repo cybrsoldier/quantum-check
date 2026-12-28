@@ -1,0 +1,62 @@
+=== an enum
+== a.swift
+import CryptoKit
+import Security
+import CommonCrypto
+enum Kind: Int { case rsa, p256
+    var type: CFString { switch self { case .rsa: return kSecAttrKeyTypeRSA; case .p256: return kSecAttrKeyTypeECSECPrimeRandom } } }
+func make(kind: Kind) -> SecKey? { return SecKeyCreateRandomKey([kSecAttrKeyType: kind.type] as CFDictionary, nil) }
+-> a.swift:6 ECC, at risk, one of several
+-> a.swift:6 RSA, at risk, one of several
+
+=== a function with two callers
+== a.swift
+import CryptoKit
+import Security
+import CommonCrypto
+func make(size: Int) -> SecKey? { return SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size] as CFDictionary, nil) }
+let one = make(size: 1024)
+let two = make(size: 4096)
+-> a.swift:4 RSA 1024, at risk, one of several
+-> a.swift:4 RSA 4096, at risk, one of several
+-> a.swift:4 RSA, at risk
+
+=== a switch
+== a.swift
+import CryptoKit
+import Security
+import CommonCrypto
+func sign(key: SecKey, kind: Int, data: CFData) -> CFData? {
+    let algorithm: SecKeyAlgorithm
+    switch kind {
+    case 1: algorithm = .ecdsaSignatureMessageX962SHA256
+    default: algorithm = .rsaSignatureMessagePKCS1v15SHA512
+    }
+    return SecKeyCreateSignature(key, algorithm, data, nil)
+}
+-> a.swift:10 ECC, at risk, one of several
+-> a.swift:10 RSA, at risk, one of several
+
+=== a question sign
+== a.swift
+import CryptoKit
+import Security
+import CommonCrypto
+func make(strong: Bool) -> SecKey? {
+    let attributes: [CFString: Any] = [kSecAttrKeyType: strong ? kSecAttrKeyTypeECSECPrimeRandom : kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048]
+    return SecKeyCreateRandomKey(attributes as CFDictionary, nil)
+}
+-> a.swift:6 ECC, at risk, one of several
+-> a.swift:6 RSA 2048, at risk, one of several
+
+=== a number from a setting
+== a.swift
+import Foundation
+import Security
+let e = ProcessInfo.processInfo.environment
+let bits = Int(e["BITS"] ?? "1024") ?? 2048
+let a: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits]
+SecKeyCreateRandomKey(a as CFDictionary, nil)
+-> a.swift:6 RSA 1024, at risk, one of several
+-> a.swift:6 RSA 2048, at risk, one of several
+-> a.swift:6 RSA, at risk

@@ -1,0 +1,66 @@
+=== a function with two callers
+== a.rs
+use rsa::RsaPrivateKey;
+use sha2::{Sha256, Digest};
+use ring::{digest, signature};
+fn make(bits: usize) -> RsaPrivateKey { RsaPrivateKey::new(&mut rng(), bits).unwrap() }
+fn go() { make(1024); make(4096); }
+-> a.rs:4 RSA 1024, at risk, one of several
+-> a.rs:4 RSA 4096, at risk, one of several
+
+=== an if and else
+== a.rs
+use rsa::RsaPrivateKey;
+use sha2::{Sha256, Digest};
+use ring::{digest, signature};
+fn make(old: bool, d: &[u8]) -> digest::Digest { let alg = if old { &digest::SHA1_FOR_LEGACY_USE_ONLY } else { &digest::SHA256 }; digest::digest(alg, d) }
+-> a.rs:4 SHA-1, one of several
+-> a.rs:4 SHA-256, one of several
+
+=== a match
+== a.rs
+use rsa::RsaPrivateKey;
+use sha2::{Sha256, Digest};
+use ring::{digest, signature};
+fn make(strong: bool) -> RsaPrivateKey { let bits = match strong { true => 4096, false => 2048 }; RsaPrivateKey::new(&mut rng(), bits).unwrap() }
+-> a.rs:4 RSA 2048, at risk, one of several
+-> a.rs:4 RSA 4096, at risk, one of several
+
+=== a constant of another file
+== a.rs
+use rsa::RsaPrivateKey;
+use sha2::{Sha256, Digest};
+use ring::{digest, signature};
+use crate::names::BITS;
+fn make() -> RsaPrivateKey { RsaPrivateKey::new(&mut rng(), BITS).unwrap() }
+== names.rs
+pub const BITS: usize = 1024;
+-> a.rs:5 RSA 1024, at risk
+
+=== a function of another type with the same name
+== a.rs
+use ring::aead;
+struct Nonces(Option<aead::Nonce>);
+impl Nonces { fn new(nonce: aead::Nonce) -> Self { Self(Some(nonce)) } }
+fn make<K: aead::BoundKey<Nonces>>(algorithm: &'static aead::Algorithm, key: &[u8], nonce: aead::Nonce) -> K {
+    K::new(aead::UnboundKey::new(algorithm, key).unwrap(), Nonces::new(nonce))
+}
+fn go(key: &[u8]) {
+    aead::UnboundKey::new(&aead::AES_256_GCM, key).unwrap();
+    make::<aead::SealingKey<Nonces>>(&aead::AES_128_GCM, key, nonce());
+}
+-> a.rs:5 AES 128 gcm
+-> a.rs:8 AES 256 gcm
+
+=== closures and lists
+== a.rs
+use rsa::RsaPrivateKey;
+fn go() {
+    let make = |bits: usize| RsaPrivateKey::new(&mut rng(), bits).unwrap();
+    make(1024);
+    [2048, 3072].iter().for_each(|&bits| { RsaPrivateKey::new(&mut rng(), bits).unwrap(); });
+}
+-> a.rs:3 RSA 1024, at risk, one of several
+-> a.rs:3 RSA, at risk
+-> a.rs:5 RSA 2048, at risk, one of several
+-> a.rs:5 RSA 3072, at risk, one of several

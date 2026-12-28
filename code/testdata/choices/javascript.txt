@@ -1,0 +1,68 @@
+=== a loop over a list
+== a.js
+const crypto = require('crypto')
+function all(d) { return ['md5', 'sha256'].map(name => crypto.createHash(name).update(d).digest('hex')) }
+-> a.js:2 MD5, one of several
+-> a.js:2 SHA-256, one of several
+
+=== a constant of another file
+== a.js
+const crypto = require('crypto')
+const { SIZE } = require('./names')
+exports.make = () => crypto.generateKeyPairSync('rsa', { modulusLength: SIZE })
+== names.js
+exports.SIZE = 1024
+-> a.js:3 RSA 1024, at risk
+
+=== a switch
+== a.js
+const crypto = require('crypto')
+function make(kind) { let curve; switch (kind) { case 'a': curve = 'prime256v1'; break; default: curve = 'secp384r1' }
+  return crypto.generateKeyPairSync('ec', { namedCurve: curve }) }
+-> a.js:3 ECC P-256, at risk, one of several
+-> a.js:3 ECC P-384, at risk, one of several
+
+=== a table
+== a.js
+const crypto = require('crypto')
+const names = { a: 'rsa', b: 'ec' }
+function make(kind) { return crypto.generateKeyPairSync(names[kind], { modulusLength: 2048 }) }
+-> a.js:3 ECC, at risk, one of several
+-> a.js:3 RSA 2048, at risk, one of several
+
+=== a question sign
+== a.js
+const crypto = require('crypto')
+function make(strong) { return crypto.createHash(strong ? 'sha256' : 'sha1') }
+-> a.js:2 SHA-1, one of several
+-> a.js:2 SHA-256, one of several
+
+=== the same name in two files
+== a.js
+const crypto = require('crypto')
+exports.make = () => crypto.generateKeyPairSync('rsa', { modulusLength: SIZE })
+== b.js
+global.SIZE = 1024
+== c.js
+const SIZE = 2048
+-> a.js:2 RSA, at risk
+
+=== a parameter hides the constant
+== a.js
+const crypto = require('crypto')
+const { SIZE } = require('./sizes')
+exports.make = (SIZE) => crypto.generateKeyPairSync('rsa', { modulusLength: SIZE })
+== sizes.js
+exports.SIZE = 1024
+-> a.js:3 RSA, at risk
+
+=== a number from a setting
+== a.js
+const crypto = require('crypto');
+const bits = parseInt(process.env.BITS || '1024', 10);
+crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+crypto.generateKeyPairSync('rsa', { modulusLength: Number(process.env.BITS ?? 1024) });
+-> a.js:3 RSA 1024, at risk, one of several
+-> a.js:3 RSA, at risk
+-> a.js:4 RSA 1024, at risk, one of several
+-> a.js:4 RSA, at risk

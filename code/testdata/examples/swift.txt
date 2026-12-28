@@ -55,7 +55,7 @@ func make(useRSA: Bool) -> SecKey? {
         attributes[kSecAttrKeySizeInBits as String] = 256
     }
     var error: Unmanaged<CFError>?
-    return SecKeyCreateRandomKey(attributes as CFDictionary, &error) #=> key_generation
+    return SecKeyCreateRandomKey(attributes as CFDictionary, &error) #=> RSA 2048 key_generation!, ECC P-256 key_generation!
 }
 
 === attrs_merge
@@ -94,7 +94,7 @@ struct KeyMaker {
     func rsa2() -> SecKey? {
         var attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size]
         attributes.merge([kSecAttrKeySizeInBits: 4096]) { $1 }
-        return SecKeyCreateRandomKey(attributes as CFDictionary, nil) #=> RSA key_generation!
+        return SecKeyCreateRandomKey(attributes as CFDictionary, nil) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
     }
 }
 
@@ -190,10 +190,10 @@ import Security
 func f(flag: Bool, key: SecKey, d: Data, k: SymmetricKey) throws {
     let bits = flag ? 1024 : 4096
     let a = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as [CFString: Any]
-    _ = SecKeyCreateRandomKey(a as CFDictionary, nil) #=> RSA key_generation!
+    _ = SecKeyCreateRandomKey(a as CFDictionary, nil) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
     let type = flag ? kSecAttrKeyTypeRSA : kSecAttrKeyTypeEC
     let b = [kSecAttrKeyType: type, kSecAttrKeySizeInBits: 256] as [CFString: Any]
-    _ = SecKeyCreateRandomKey(b as CFDictionary, nil) #=> key_generation
+    _ = SecKeyCreateRandomKey(b as CFDictionary, nil) #=> RSA 256 key_generation!, ECC P-256 key_generation!
     let size: SymmetricKeySize = flag ? .bits128 : .bits256
     let s = SymmetricKey(size: size)
     _ = try AES.GCM.seal(d, using: s) #=> AES gcm encryption
@@ -223,7 +223,7 @@ func go(_ d: Data) {
         try FileManager.default.removeItem(atPath: "/tmp/x")
         bits = 1024
     } catch { print(error) }
-    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 4096 key_generation!, RSA 1024 key_generation!
 }
 
 === defer
@@ -232,7 +232,7 @@ import Foundation
 func go(_ d: Data) {
     var bits = 4096
     defer { bits = 1024 }
-    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
 }
 
 === inout
@@ -254,7 +254,7 @@ import Foundation
 struct KeyMaker {
     var bits = 2048
     func make() -> SecKey? {
-        SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+        SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 2048 key_generation!, RSA 4096 key_generation!, RSA 3072 key_generation!
     }
 }
 let strong = KeyMaker(bits: 4096).make()
@@ -268,8 +268,8 @@ struct Store {
     func key(_ name: String) throws -> P256.Signing.PrivateKey { try .init(rawRepresentation: Data(name.utf8)) } #=> ECC P-256 key_loading!
     func key(_ number: Int) throws -> Curve25519.Signing.PrivateKey { try .init(rawRepresentation: Data(count: number)) } #=> Ed25519 key_loading!
     func go(_ d: Data) throws {
-        _ = try key("a").signature(for: d) #=> signature
-        _ = try key(32).signature(for: d) #=> signature
+        _ = try key("a").signature(for: d) #=> ECC P-256 signature!, Ed25519 signature!
+        _ = try key(32).signature(for: d) #=> ECC P-256 signature!, Ed25519 signature!
     }
 }
 
@@ -282,7 +282,7 @@ func go() {
     #else
     let bits = 3072
     #endif
-    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 1024 key_generation!, RSA 3072 key_generation!
 }
 
 === returnlist
@@ -308,13 +308,13 @@ import Security
 import Foundation
 final class A {
     var query: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256]
-    func plain() -> SecKey? { SecKeyCreateRandomKey(query as CFDictionary, nil) } #=> key_generation
+    func plain() -> SecKey? { SecKeyCreateRandomKey(query as CFDictionary, nil) } #=> ECC key_generation!, RSA 256 key_generation!
     func rsa() -> SecKey? {
         query[kSecAttrKeyType] = kSecAttrKeyTypeRSA
         query[kSecAttrKeySizeInBits] = 2048
         return SecKeyCreateRandomKey(query as CFDictionary, nil) #=> RSA 2048 key_generation!
     }
-    func later() -> SecKey? { SecKeyCreateRandomKey(query as CFDictionary, nil) } #=> key_generation
+    func later() -> SecKey? { SecKeyCreateRandomKey(query as CFDictionary, nil) } #=> ECC key_generation!, RSA 256 key_generation!
 }
 
 === init
@@ -379,8 +379,8 @@ let a = hash(Data(), with: Insecure.MD5.self) #=> MD5 unknown
 let b = hash(Data(), with: SHA256.self) #=> SHA-256 hash
 func mac<H>(_ d: Data, _ k: SymmetricKey, _ h: H.Type) -> Data where H: HashFunction { Data(HMAC<H>.authenticationCode(for: d, using: k)) } #=> HMAC mac
 let c = mac(Data(), SymmetricKey(size: .bits256), Insecure.SHA1.self) #=> SHA-1 unknown
-let hashes: [any HashFunction.Type] = [SHA256.self, SHA512.self, Insecure.MD5.self] #=> MD5 unknown, SHA-256 hash, SHA-512 hash
-func all() { for h in hashes { _ = h.hash(data: Data()) } }
+let hashes: [any HashFunction.Type] = [SHA256.self, SHA512.self, Insecure.MD5.self]
+func all() { for h in hashes { _ = h.hash(data: Data()) } } #=> MD5 unknown, SHA-256 hash, SHA-512 hash
 
 === pq
 import CryptoKit
@@ -423,14 +423,14 @@ import Foundation
 enum Kind { case rsa(Int), ec(Int) }
 struct M {
     func algorithm(_ k: Kind) -> SecKeyAlgorithm {
-        if case let .rsa(bits) = k { print(bits); return .rsaSignatureMessagePSSSHA256 } #=> (RSA other signature)
-        return .ecdsaSignatureMessageX962SHA256 #=> (ECC signature)
+        if case let .rsa(bits) = k { print(bits); return .rsaSignatureMessagePSSSHA256 }
+        return .ecdsaSignatureMessageX962SHA256
     }
-    func sign(_ key: SecKey, _ d: Data, _ k: Kind) -> Data? { SecKeyCreateSignature(key, algorithm(k), d as CFData, nil) as Data? } #=> signature
+    func sign(_ key: SecKey, _ d: Data, _ k: Kind) -> Data? { SecKeyCreateSignature(key, algorithm(k), d as CFData, nil) as Data? } #=> RSA other signature!, ECC signature!
     func make(_ k: Kind) -> SecKey? {
         var a: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048]
         if case let .ec(bits) = k { a[kSecAttrKeyType] = kSecAttrKeyTypeEC; a[kSecAttrKeySizeInBits] = bits }
-        return SecKeyCreateRandomKey(a as CFDictionary, nil) #=> key_generation
+        return SecKeyCreateRandomKey(a as CFDictionary, nil) #=> RSA key_generation!, ECC key_generation!
     }
 }
 
@@ -440,7 +440,7 @@ import Foundation
 func make(_ d: Data) -> SecKey? {
     var bits = 2048
     do { try d.write(to: URL(fileURLWithPath: "/dev/null")) } catch let e as CocoaError where e.code == .fileNoSuchFile { bits = 4096 } catch { return nil }
-    return SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+    return SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
 }
 
 === enumalg
@@ -457,10 +457,10 @@ enum KeyKind: String {
     }
     var size: Int { switch self { case .rsa2048: 2048; case .rsa4096: 4096; case .p256: 256 } }
     var type: CFString { self == .p256 ? kSecAttrKeyTypeEC : kSecAttrKeyTypeRSA }
-    var method: SecKeyAlgorithm { if self == .p256 { .ecdsaSignatureMessageX962SHA256 } else { .rsaSignatureMessagePSSSHA256 } } #=> (ECC signature), (RSA other signature)
-    func a() -> SecKey? { SecKeyCreateRandomKey(attributes as CFDictionary, nil) } #=> key_generation
-    func b() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: type, kSecAttrKeySizeInBits: size] as CFDictionary, nil) } #=> key_generation
-    func c(_ k: SecKey, _ d: Data) { _ = SecKeyCreateSignature(k, method, d as CFData, nil) } #=> signature
+    var method: SecKeyAlgorithm { if self == .p256 { .ecdsaSignatureMessageX962SHA256 } else { .rsaSignatureMessagePSSSHA256 } }
+    func a() -> SecKey? { SecKeyCreateRandomKey(attributes as CFDictionary, nil) } #=> RSA 2048 key_generation!, ECC key_generation!, ECC P-256 key_generation!
+    func b() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: type, kSecAttrKeySizeInBits: size] as CFDictionary, nil) } #=> ECC key_generation!, RSA 4096 key_generation!, RSA 256 key_generation!
+    func c(_ k: SecKey, _ d: Data) { _ = SecKeyCreateSignature(k, method, d as CFData, nil) } #=> ECC signature!, RSA other signature!
 }
 
 === switchlast
@@ -473,13 +473,13 @@ enum Size { case small, big
         case .big: return Int(ProcessInfo.processInfo.environment["B"] ?? "") ?? 0
         }
     }
-    func a() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA key_generation!
+    func a() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA key_generation!, RSA 1024 key_generation!
 }
 final class Session {
     private var key: SecKey?
     func setup() { key = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeEC, kSecAttrKeySizeInBits: 256] as CFDictionary, nil) } #=> ECC P-256 key_generation!
     func load(_ d: Data) { key = SecKeyCreateWithData(d as CFData, [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary, nil) } #=> RSA key_loading!
-    func sign(_ a: SecKeyAlgorithm, _ d: Data) { _ = SecKeyCreateSignature(key!, a, d as CFData, nil) } #=> signature
+    func sign(_ a: SecKeyAlgorithm, _ d: Data) { _ = SecKeyCreateSignature(key!, a, d as CFData, nil) } #=> ECC P-256 signature!, RSA signature!
 }
 
 === pinning
@@ -647,7 +647,7 @@ extension String {
         let digestLen = algorithm.digestLength
         let result = UnsafeMutablePointer<CUnsignedChar>.allocate(capacity: digestLen)
         let keyStr = key.cString(using: .utf8)
-        CCHmac(algorithm.HMACAlgorithm, keyStr!, keyStr!.count, str!, strLen, result) #=> HMAC mac
+        CCHmac(algorithm.HMACAlgorithm, keyStr!, keyStr!.count, str!, strLen, result) #=> HMAC-SHA-384 mac, HMAC-SHA-512 mac
         return ""
     }
     func hmacSHA1(key: String) -> [UInt8] {
@@ -746,7 +746,7 @@ import Foundation
 func a(_ k: [UInt8], _ d: [UInt8], ecb: Bool, opt: CCOptions, alg: CCAlgorithm) {
     var out = [UInt8](repeating: 0, count: 64); var n = 0
     let options = ecb ? CCOptions(kCCOptionECBMode) : CCOptions(kCCOptionPKCS7Padding)
-    CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), options, k, k.count, nil, d, d.count, &out, 64, &n) #=> AES ecb encryption
+    CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), options, k, k.count, nil, d, d.count, &out, 64, &n) #=> AES ecb encryption, AES cbc encryption
     CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode | kCCOptionPKCS7Padding), k, 32, nil, d, d.count, &out, 64, &n) #=> AES 256 ecb encryption
     CCCrypt(CCOperation(kCCEncrypt), alg, opt, k, 32, nil, d, d.count, &out, 64, &n) #=> encryption
     CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithm3DES), CCOptions(kCCOptionPKCS7Padding), k, kCCKeySize3DES, nil, d, d.count, &out, 64, &n) #=> 3DES unknown
@@ -1261,26 +1261,26 @@ import Foundation
 func f(_ d: Data, _ flag: Bool, _ outer: SymmetricKey) throws {
     var key = SymmetricKey(size: .bits128)
     if flag { key = outer }
-    _ = try AES.GCM.seal(d, using: key) #=> AES gcm encryption
+    _ = try AES.GCM.seal(d, using: key) #=> AES gcm encryption, AES 128 gcm encryption
     var k2 = SymmetricKey(size: .bits256)
     k2 = outer
     _ = try AES.GCM.seal(d, using: k2) #=> AES gcm encryption
     var k3 = SymmetricKey(size: .bits128)
-    for _ in 0..<2 { _ = try AES.GCM.seal(d, using: k3); k3 = outer } #=> AES gcm encryption
+    for _ in 0..<2 { _ = try AES.GCM.seal(d, using: k3); k3 = outer } #=> AES gcm encryption, AES 128 gcm encryption
     var k4 = SymmetricKey(size: .bits128)
-    let work = { try AES.GCM.seal(d, using: k4) } #=> AES gcm encryption
+    let work = { try AES.GCM.seal(d, using: k4) } #=> AES gcm encryption, AES 128 gcm encryption
     k4 = outer
     _ = try work()
     func change() { k4 = outer }
     var k5 = SymmetricKey(size: .bits128)
     func change5() { k5 = outer }
     change5()
-    _ = try AES.GCM.seal(d, using: k5) #=> AES gcm encryption
+    _ = try AES.GCM.seal(d, using: k5) #=> AES gcm encryption, AES 128 gcm encryption
     var k6 = SymmetricKey(size: .bits128)
     [1].forEach { _ in k6 = outer }
-    _ = try AES.GCM.seal(d, using: k6) #=> AES gcm encryption
+    _ = try AES.GCM.seal(d, using: k6) #=> AES gcm encryption, AES 128 gcm encryption
     let k7 = flag ? SymmetricKey(size: .bits128) : outer
-    _ = try AES.GCM.seal(d, using: k7) #=> AES gcm encryption
+    _ = try AES.GCM.seal(d, using: k7) #=> AES gcm encryption, AES 128 gcm encryption
     _ = change
 }
 
@@ -1292,8 +1292,8 @@ final class Maker {
     var config = Config()
     static var defaultBits = 1024
     var bits: Int = 1024
-    func make() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA key_generation!
-    func make2() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: Maker.defaultBits] as CFDictionary, nil) } #=> RSA key_generation!
+    func make() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA 1024 key_generation!, RSA 4096 key_generation!
+    func make2() -> SecKey? { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: Maker.defaultBits] as CFDictionary, nil) } #=> RSA 1024 key_generation!, RSA 4096 key_generation!
 }
 func setup() -> SecKey? {
     let m = Maker()
@@ -1306,29 +1306,29 @@ func setup() -> SecKey? {
 import Security
 import Foundation
 func algorithm(_ key: SecKey, other: SecKeyAlgorithm) -> SecKeyAlgorithm {
-    if SecKeyGetBlockSize(key) == 256 { return .rsaSignatureMessagePSSSHA256 } #=> (RSA other signature)
+    if SecKeyGetBlockSize(key) == 256 { return .rsaSignatureMessagePSSSHA256 }
     return other
 }
-func sign(_ key: SecKey, _ d: Data, o: SecKeyAlgorithm) { _ = SecKeyCreateSignature(key, algorithm(key, other: o), d as CFData, nil) } #=> signature
+func sign(_ key: SecKey, _ d: Data, o: SecKeyAlgorithm) { _ = SecKeyCreateSignature(key, algorithm(key, other: o), d as CFData, nil) } #=> signature, RSA other signature!
 func key(cached: SecKey?) -> SecKey? {
     if let cached { return cached }
     return SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048] as CFDictionary, nil) #=> RSA 2048 key_generation!
 }
-func use(_ c: SecKey?, _ a: SecKeyAlgorithm, _ d: Data) { _ = SecKeyCreateSignature(key(cached: c)!, a, d as CFData, nil) } #=> signature
+func use(_ c: SecKey?, _ a: SecKeyAlgorithm, _ d: Data) { _ = SecKeyCreateSignature(key(cached: c)!, a, d as CFData, nil) } #=> signature, RSA 2048 signature!
 
 === coalesce
 import CryptoKit
 import Foundation
 func f(_ d: Data, stored: SymmetricKey?, bits: SymmetricKeySize?) throws {
     let key = stored ?? SymmetricKey(size: .bits128)
-    _ = try AES.GCM.seal(d, using: key) #=> AES gcm encryption
+    _ = try AES.GCM.seal(d, using: key) #=> AES gcm encryption, AES 128 gcm encryption
     let k2 = SymmetricKey(size: bits ?? .bits128)
     _ = try AES.GCM.seal(d, using: k2) #=> AES gcm encryption
     var opt: Int?
     opt = Int("3")
     let size = opt ?? 1024
-    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size] as CFDictionary, nil) #=> RSA key_generation!
-    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: UserDefaults.standard.object(forKey: "x") as? Int ?? 1024] as CFDictionary, nil) #=> RSA key_generation!
+    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size] as CFDictionary, nil) #=> RSA key_generation!, RSA 1024 key_generation!
+    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: UserDefaults.standard.object(forKey: "x") as? Int ?? 1024] as CFDictionary, nil) #=> RSA key_generation!, RSA 1024 key_generation!
 }
 
 === macros
@@ -1351,10 +1351,10 @@ let h = Insecure.MD5.hash(data: Data(#function.utf8)) #=> MD5 unknown
 import Foundation
 import Security
 func a(_ key: SecKey, _ d: Data) {
-    let list: [SecKeyAlgorithm] = [.rsaSignatureMessagePSSSHA256, .ecdsaSignatureMessageX962SHA256] #=> (RSA other signature), (ECC signature)
-    for alg in list where SecKeyIsAlgorithmSupported(key, .sign, alg) { _ = SecKeyCreateSignature(key, alg, d as CFData, nil) } #=> signature
+    let list: [SecKeyAlgorithm] = [.rsaSignatureMessagePSSSHA256, .ecdsaSignatureMessageX962SHA256]
+    for alg in list where SecKeyIsAlgorithmSupported(key, .sign, alg) { _ = SecKeyCreateSignature(key, alg, d as CFData, nil) } #=> RSA other signature!, ECC signature!
     let alg2 = list.first { SecKeyIsAlgorithmSupported(key, .sign, $0) }
-    _ = SecKeyCreateSignature(key, alg2!, d as CFData, nil) #=> signature
+    _ = SecKeyCreateSignature(key, alg2!, d as CFData, nil) #=> RSA other signature!, ECC signature!
     _ = SecKeyCreateSignature(key, SecKeyAlgorithm.rsaSignatureDigestPKCS1v15Raw, d as CFData, nil) #=> RSA pkcs1v15 signature!
     _ = SecKeyCreateSignature(key, .rsaSignatureRaw, d as CFData, nil) #=> RSA signature!
     _ = SecKeyCreateSignature(key, SecKeyAlgorithm(rawValue: "algid:sign:RSA:message-PKCS1v15:SHA256" as CFString), d as CFData, nil) #=> signature
@@ -1370,11 +1370,11 @@ import Network
 func a(_ c: URLSessionConfiguration, _ ctx: SSLContext, legacy: Bool) {
     if c.tlsMinimumSupportedProtocolVersion == .TLSv10 { print("old") }
     guard c.tlsMaximumSupportedProtocolVersion.rawValue > tls_protocol_version_t.TLSv12.rawValue else { return }
-    c.tlsMinimumSupportedProtocolVersion = legacy ? .TLSv10 : .TLSv12
+    c.tlsMinimumSupportedProtocolVersion = legacy ? .TLSv10 : .TLSv12 #=> legacy TLS 1.0 protocol_configuration!, TLS 1.2 protocol_configuration
     var v = tls_protocol_version_t.TLSv12
     if legacy { v = .TLSv10 }
-    c.tlsMinimumSupportedProtocolVersion = v
-    c.tlsMaximumSupportedProtocolVersion = min(a: .TLSv12, b: .TLSv13)
+    c.tlsMinimumSupportedProtocolVersion = v #=> legacy TLS 1.0 protocol_configuration!, TLS 1.2 protocol_configuration
+    c.tlsMaximumSupportedProtocolVersion = min(a: .TLSv12, b: .TLSv13) #=> TLS 1.2 protocol_configuration!
     let suites: [SSLCipherSuite] = [TLS_RSA_WITH_RC4_128_SHA, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256] #=> RC4 protocol_configuration!, RSA key_establishment!, AES 128 gcm encryption, SHA-256 hash
     _ = SSLSetEnabledCiphers(ctx, suites, suites.count)
     let versions: [tls_protocol_version_t] = [.TLSv10, .TLSv12]
@@ -1467,11 +1467,11 @@ struct Keychain {
     }
     func rsa() throws -> SecKey {
         var error: Unmanaged<CFError>?
-        guard let k = SecKeyCreateRandomKey(attributes(type: kSecAttrKeyTypeRSA, bits: 2048) as CFDictionary, &error) else { throw KeyError.fail(0) } #=> key_generation
+        guard let k = SecKeyCreateRandomKey(attributes(type: kSecAttrKeyTypeRSA, bits: 2048) as CFDictionary, &error) else { throw KeyError.fail(0) } #=> key_generation, RSA 2048 key_generation!, RSA 256 key_generation!
         return k
     }
     func ec() throws -> SecKey {
-        guard let k = SecKeyCreateRandomKey(attributes(type: kSecAttrKeyTypeEC, bits: 256) as CFDictionary, nil) else { throw KeyError.fail(0) } #=> key_generation
+        guard let k = SecKeyCreateRandomKey(attributes(type: kSecAttrKeyTypeEC, bits: 256) as CFDictionary, nil) else { throw KeyError.fail(0) } #=> key_generation, RSA 2048 key_generation!, RSA 256 key_generation!
         return k
     }
     func pub(_ d: Data, rsa: Bool) -> SecKey? {
@@ -1479,7 +1479,7 @@ struct Keychain {
             kSecAttrKeyType as String: rsa ? kSecAttrKeyTypeRSA : kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeyClass as String: kSecAttrKeyClassPublic,
         ]
-        return SecKeyCreateWithData(d as CFData, options as CFDictionary, nil) #=> key_loading
+        return SecKeyCreateWithData(d as CFData, options as CFDictionary, nil) #=> RSA key_loading!, ECC key_loading!
     }
 }
 
@@ -1515,7 +1515,7 @@ func f(_ d: Data) {
     let c = [kSecAttrKeyType: kSecAttrKeyTypeEC, kSecAttrKeySizeInBits: 256] as [CFString: Any]
     for _ in 0..<2 { _ = SecKeyCreateRandomKey(c as CFDictionary, nil) } #=> ECC P-256 key_generation!
     let bitsList = [1024, 2048]
-    for size in bitsList { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size] as CFDictionary, nil) } #=> RSA key_generation!
+    for size in bitsList { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size] as CFDictionary, nil) } #=> RSA 1024 key_generation!, RSA 2048 key_generation!
 }
 
 === loop
@@ -1525,11 +1525,11 @@ import Foundation
 func f(_ d: Data, sizes: [Int]) {
     var bits = 1024
     for s in sizes {
-        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!, RSA 1024 key_generation!
         bits = s
     }
     var n = 1024
-    let work = { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: n] as CFDictionary, nil) } #=> RSA key_generation!
+    let work = { SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: n] as CFDictionary, nil) } #=> RSA 1024 key_generation!, RSA 4096 key_generation!
     n = 4096
     _ = work()
 }
@@ -1575,8 +1575,8 @@ func verify(_ trust: SecTrust, _ cert: SecCertificate, _ d: Data, _ s: Data) -> 
     guard let attributes = SecKeyCopyAttributes(key) as? [CFString: Any], let type = attributes[kSecAttrKeyType] as? String else { return ok }
     if type == (kSecAttrKeyTypeRSA as String) { return SecKeyVerifySignature(key, .rsaSignatureMessagePKCS1v15SHA256, d as CFData, s as CFData, nil) } #=> RSA pkcs1v15 signature!
     let method: SecKeyAlgorithm
-    switch type { case kSecAttrKeyTypeRSA as String as String: method = .rsaSignatureMessagePSSSHA256; default: method = .ecdsaSignatureMessageX962SHA256 } #=> (RSA other signature), (ECC signature)
-    return SecKeyVerifySignature(key, method, d as CFData, s as CFData, nil) #=> signature
+    switch type { case kSecAttrKeyTypeRSA as String as String: method = .rsaSignatureMessagePSSSHA256; default: method = .ecdsaSignatureMessageX962SHA256 }
+    return SecKeyVerifySignature(key, method, d as CFData, s as CFData, nil) #=> RSA other signature!, ECC signature!
 }
 
 === a
@@ -1609,19 +1609,19 @@ final class Keys {
     private var store = 1024
     var bits: Int { store }
     func set(_ n: Int) { store = n }
-    func make() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA key_generation!
+    func make() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA key_generation!, RSA 1024 key_generation!
 }
 final class Kinds {
     private var kind = kSecAttrKeyTypeRSA
     var type: CFString { get { kind } set { kind = newValue } }
     init(_ other: CFString) { kind = other }
-    func make() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: type, kSecAttrKeySizeInBits: 2048] as CFDictionary, nil) } #=> key_generation
+    func make() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: type, kSecAttrKeySizeInBits: 2048] as CFDictionary, nil) } #=> key_generation, RSA 2048 key_generation!
 }
 final class Lowest {
     private var first: tls_protocol_version_t = .TLSv10
     var version: tls_protocol_version_t { first }
     func later() { first = .TLSv13 }
-    func use(_ c: URLSessionConfiguration) { c.tlsMinimumSupportedProtocolVersion = version }
+    func use(_ c: URLSessionConfiguration) { c.tlsMinimumSupportedProtocolVersion = version } #=> legacy TLS 1.0 protocol_configuration!, TLS 1.3 protocol_configuration
 }
 
 === a value that a subclass replaces
@@ -1633,9 +1633,9 @@ class A {
     func size() -> Int { 2048 }
     func own() -> Int { 3072 }
     func m() {
-        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
-        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size()] as CFDictionary, nil) #=> RSA key_generation!
-        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: Self.usual] as CFDictionary, nil) #=> RSA key_generation!
+        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
+        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: size()] as CFDictionary, nil) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
+        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: Self.usual] as CFDictionary, nil) #=> RSA 2048 key_generation!, RSA 4096 key_generation!
         _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: own()] as CFDictionary, nil) #=> RSA 3072 key_generation!
     }
 }
@@ -1651,10 +1651,10 @@ class B: A {
 protocol Sized { var length: Int { get } }
 extension Sized {
     var length: Int { 2048 }
-    func make() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) } #=> RSA key_generation!
+    func make() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) } #=> RSA key_generation!, RSA 2048 key_generation!, RSA 4096 key_generation!
 }
 struct Usual: Sized {
-    func mine() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) } #=> RSA key_generation!
+    func mine() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) } #=> RSA key_generation!, RSA 2048 key_generation!, RSA 4096 key_generation!
 }
 struct Other: Sized {
     let length = 4096
@@ -1666,13 +1666,13 @@ import Foundation
 import Security
 class A {
     var bits = 2048
-    func m() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA key_generation!
+    func m() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) } #=> RSA 2048 key_generation!, RSA 4096 key_generation!
 }
 class B: A { func strong() { self.bits = 4096 } }
 class Outer {
     enum Config { static var bits = 2048 }
     func change() { Config.bits = 4096 }
-    func m() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: Config.bits] as CFDictionary, nil) } #=> RSA key_generation!
+    func m() { _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: Config.bits] as CFDictionary, nil) } #=> RSA 2048 key_generation!, RSA 4096 key_generation!
 }
 
 === properties that something else can set
@@ -1694,7 +1694,7 @@ struct Maker: View {
     var length = 1024
     @MainActor var fixed = 3072
     func make() {
-        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) #=> RSA key_generation!
+        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) #=> RSA key_generation!, RSA 1024 key_generation!
         _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: fixed] as CFDictionary, nil) #=> RSA 3072 key_generation!
     }
 }
@@ -1744,7 +1744,7 @@ final class Holder {
     func make() {
         _ = SecKeyCreateRandomKey(attributes as CFDictionary, nil) #=> key_generation
         _ = SecKeyCreateRandomKey(more as CFDictionary, nil) #=> key_generation
-        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) #=> RSA key_generation!
+        _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: length] as CFDictionary, nil) #=> RSA key_generation!, RSA 1024 key_generation!
         _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: kept] as CFDictionary, nil) #=> RSA 2048 key_generation!
     }
 }
@@ -1852,15 +1852,15 @@ let hashes: [any HashFunction.Type] = [SHA256.self, Insecure.SHA1.self] #=> SHA-
 import CryptoKit
 #if os(macOS)
 typealias Key = P256.Signing.PrivateKey
-typealias Hash = SHA256 #=> SHA-256 hash
+typealias Hash = SHA256
 #else
 typealias Key = SecureEnclave.P256.Signing.PrivateKey
-typealias Hash = Insecure.SHA1 #=> SHA-1 unknown
+typealias Hash = Insecure.SHA1
 #endif
 func f(_ d: Data) throws {
     let k = try Key() #=> ECC P-256 key_generation!
     _ = try k.signature(for: d) #=> ECC P-256 signature!
-    _ = Hash.hash(data: d)
+    _ = Hash.hash(data: d) #=> SHA-1 unknown, SHA-256 hash
 }
 
 === certificates with an old hash
@@ -1913,9 +1913,9 @@ func two() {
     SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 1024 + 512 * 2] as CFDictionary, nil) #=> RSA 2048 key_generation!
     SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2 << 10 + 1024] as CFDictionary, nil) #=> RSA 3072 key_generation!
     SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: strong && !weak ? 4096 : 2048 + 2048] as CFDictionary, nil) #=> RSA 4096 key_generation!
-    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: strong ? 2048 : weak ? 1024 : 4096] as CFDictionary, nil) #=> RSA key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: strong ? 2048 : weak ? 1024 : 4096] as CFDictionary, nil) #=> RSA 2048 key_generation!, RSA 1024 key_generation!, RSA 4096 key_generation!
     SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: strong ? 2048 : weak ? 2048 : 2048] as CFDictionary, nil) #=> RSA 2048 key_generation!
-    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: any as? Int ?? 2048] as CFDictionary, nil) #=> RSA key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: any as? Int ?? 2048] as CFDictionary, nil) #=> RSA key_generation!, RSA 2048 key_generation!
     SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 2048 as NSNumber] as [CFString: Any] as CFDictionary, nil) #=> RSA 2048 key_generation!
 }
 
@@ -1930,7 +1930,7 @@ func one() throws {
     } catch {
         print(error)
     }
-    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA key_generation!
+    SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 4096 key_generation!, RSA 1024 key_generation!
 }
 func two() throws {
     var bits = 4096
@@ -2011,14 +2011,14 @@ class Maker {
     func one() {
         bits = 2048
         while more() {
-            _ = try? RSA(keySize: bits) #=> RSA key_generation!
+            _ = try? RSA(keySize: bits) #=> RSA key_generation!, RSA 1024 key_generation!, RSA 2048 key_generation!
             smaller()
         }
     }
     func two() {
         bits = 2048
         for _ in 0..<2 {
-            _ = try? RSA(keySize: bits) #=> RSA key_generation!
+            _ = try? RSA(keySize: bits) #=> RSA key_generation!, RSA 1024 key_generation!, RSA 2048 key_generation!
             self.smaller()
         }
     }
@@ -2034,7 +2034,7 @@ class Maker {
 import CryptoSwift
 func one(legacy: Bool) {
     var size = 2048
-    defer { _ = try? RSA(keySize: size) } #=> RSA key_generation!
+    defer { _ = try? RSA(keySize: size) } #=> RSA 2048 key_generation!, RSA 1024 key_generation!
     if legacy { size = 1024 }
 }
 func two() {
@@ -2043,7 +2043,7 @@ func two() {
 }
 func three() {
     var size = 2048
-    lazy var key = try! RSA(keySize: size) #=> RSA key_generation!
+    lazy var key = try! RSA(keySize: size) #=> RSA 2048 key_generation!, RSA 1024 key_generation!
     size = 1024
     use(key)
 }
@@ -2054,9 +2054,9 @@ import CommonCrypto
 func one(first: Bool) throws {
     let key1 = try RSA(keySize: 2048) #=> RSA 2048 key_generation!
     let key2 = try RSA(keySize: 3072) #=> RSA 3072 key_generation!
-    _ = try (first ? key1 : key2).sign([]) #=> RSA pkcs1v15 signature!
+    _ = try (first ? key1 : key2).sign([]) #=> RSA 2048 pkcs1v15 signature!, RSA 3072 pkcs1v15 signature!
     let one = first ? key1 : key2
-    _ = try one.sign([]) #=> RSA pkcs1v15 signature!
+    _ = try one.sign([]) #=> RSA 2048 pkcs1v15 signature!, RSA 3072 pkcs1v15 signature!
 }
 func two() {
     CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding), key, size_t(kCCKeySizeAES128), iv, data, n, out, m, &moved) #=> AES 128 cbc encryption

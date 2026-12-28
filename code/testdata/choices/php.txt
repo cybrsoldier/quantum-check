@@ -1,0 +1,47 @@
+=== a function with two callers
+== a.php
+<?php function make($name) { return hash($name, 'x'); } make('md5'); make('sha256');
+-> a.php:1 ?
+-> a.php:1 MD5, one of several
+-> a.php:1 SHA-256, one of several
+
+=== a match
+== a.php
+<?php function make($alg, $d, $k) { $name = match ($alg) { 'RS256' => OPENSSL_ALGO_SHA256, 'RS512' => OPENSSL_ALGO_SHA512 }; openssl_sign($d, $s, $k, $name); return $s; }
+-> a.php:1 ?
+
+=== a constant of another file
+== Names.php
+<?php class Names { const HASH = 'sha1'; }
+== a.php
+<?php function make() { return hash(Names::HASH, 'x'); }
+-> a.php:1 SHA-1
+
+=== a switch
+== a.php
+<?php function make($kind) { switch ($kind) { case 'a': $type = OPENSSL_KEYTYPE_RSA; break; default: $type = OPENSSL_KEYTYPE_EC; }
+  return openssl_pkey_new(['private_key_type' => $type]); }
+-> a.php:2 ECC, at risk, one of several
+-> a.php:2 RSA, at risk, one of several
+
+=== a table
+== a.php
+<?php class A { const NAMES = ['a' => 'sha1', 'b' => 'sha512']; function make($kind) { return hash(self::NAMES[$kind], 'x'); } }
+-> a.php:1 SHA-1, one of several
+-> a.php:1 SHA-512, one of several
+
+=== a question sign
+== a.php
+<?php function make($old) { $name = $old ? 'sha1' : 'sha256'; return hash($name, 'x'); }
+-> a.php:1 SHA-1, one of several
+-> a.php:1 SHA-256, one of several
+
+=== a number from a setting
+== a.php
+<?php
+openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => (int) env('BITS', 1024)]);
+openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => intval(getenv('BITS') ?: '1024')]);
+-> a.php:2 RSA 1024, at risk, one of several
+-> a.php:2 RSA, at risk
+-> a.php:3 RSA 1024, at risk, one of several
+-> a.php:3 RSA, at risk

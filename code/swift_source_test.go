@@ -108,7 +108,7 @@ func TestSwiftTLSSettings(t *testing.T) {
 			[]string{"2 legacy TLS SSL 3.0 CONFIGURED at_risk", "3 TLS 1.2 CONFIGURED at_risk", "1 TLS INVENTORY unknown"}},
 		{"NIOSSL", "import NIOSSL\nvar c = TLSConfiguration.makeClientConfiguration()\nc.minimumTLSVersion = .tlsv1\nc.maximumTLSVersion = .tlsv12\nc.curves = [.x25519_MLKEM768, .x25519]\nc.cipherSuiteValues = [.TLS_RSA_WITH_AES_128_CBC_SHA]\n",
 			[]string{"3 legacy TLS 1.0 CONFIGURED at_risk", "4 TLS 1.2 CONFIGURED at_risk", "5 X25519MLKEM768 CONFIGURED unknown", "6 RSA CONFIGURED at_risk", "5 X25519 NAMED unknown", "2 TLS INVENTORY unknown"}},
-		{"one of two", "c.tlsMaximumSupportedProtocolVersion = old ? .TLSv12 : .TLSv13\nc.tlsMaximumSupportedProtocolVersion = version\n", nil},
+		{"one of two", "c.tlsMaximumSupportedProtocolVersion = old ? .TLSv12 : .TLSv13\nc.tlsMaximumSupportedProtocolVersion = version\n", []string{"1 TLS 1.2 CONFIGURED at_risk", "1 TLS 1.3 INVENTORY unknown"}},
 		{"nothing about TLS", "chart.curves = [.x25519]\nlet minimumTLSVersion = 3\n", nil},
 	} {
 		if list := got(tc.source); fmt.Sprint(list) != fmt.Sprint(tc.want) {
@@ -135,7 +135,7 @@ func TestWhatASwiftFileKnows(t *testing.T) {
 		{"if let and guard let", kit + "if let key = try? P256.Signing.PrivateKey(pemRepresentation: p), let s = try? key.signature(for: d) {\n    print(key.publicKey.isValidSignature(s, for: d))\n} else if let other = try? P384.Signing.PrivateKey(pemRepresentation: p) {\n    _ = try? other.signature(for: d)\n}\n",
 			[]string{"2 ECC P-256 key_loading at_risk", "2 ECC P-256 signature at_risk", "3 ECC P-256 signature at_risk", "4 ECC P-384 key_loading at_risk", "5 ECC P-384 signature at_risk"}},
 		{"another value in a part that may not run", "var k = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA] as CFDictionary, nil)\nif x { k = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeEC] as CFDictionary, nil) }\nSecKeyCreateSignature(k, m, d, nil)\n",
-			[]string{"1 RSA key_generation at_risk", "2 ECC key_generation at_risk", "3 signature unknown"}},
+			[]string{"1 RSA key_generation at_risk", "2 ECC key_generation at_risk", "3 RSA signature at_risk", "3 ECC signature at_risk"}},
 		{"in closures", kit + "let key = P256.Signing.PrivateKey()\nqueue.async { [weak self] in\n    _ = try? key.signature(for: d)\n}\nitems.map { (key: P521.Signing.PrivateKey, n: Int) -> Data in try! key.signature(for: d) }\nload { result, error in _ = SHA256.hash(data: result) } failure: { _ = SHA512.hash(data: $0) }\n",
 			[]string{"2 ECC P-256 key_generation at_risk", "4 ECC P-256 signature at_risk", "6 ECC P-521 signature at_risk", "7 SHA-256 hash unknown", "7 SHA-512 hash unknown"}},
 		{"in a switch", kit + "switch kind {\ncase .new where ready: let k = P256.Signing.PrivateKey(); _ = try k.signature(for: d)\ncase .old(let k): _ = Insecure.SHA1.hash(data: k)\ndefault: break\n}\n", []string{"3 ECC P-256 key_generation at_risk", "3 ECC P-256 signature at_risk", "4 SHA-1 unknown unknown"}},

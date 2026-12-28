@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
 )
 
 // A projectIndex is what stays of the files of a project while they are read:
@@ -56,12 +58,14 @@ type indexedFile struct {
 	name, language string
 	context        string
 	size           int
-	plain          bool      // It uses no constant of its own that matters here.
-	words          []uint32  // Hashes of all names in it, and of some with their use, in order.
-	sets           []uint32  // Hashes of the fields, and in Go of the names, that get a value in it.
-	brings         []uint32  // Hashes of what it brings in, see project_reach.go.
-	settings       []int     // The lines that set a version of TLS to a name.
-	found          [3][2]int // Where its findings are, among those that count, that are named and that are listed.
+	plain          bool                 // It uses no constant of its own that matters here.
+	chooses        bool                 // A call in it gets one of several methods, see choices.go.
+	moved          []engine.Observation // What stands in such a call now, and not where the value is written.
+	words          []uint32             // Hashes of all names in it, and of some with their use, in order.
+	sets           []uint32             // Hashes of the fields, and in Go of the names, that get a value in it.
+	brings         []uint32             // Hashes of what it brings in, see project_reach.go.
+	settings       []int                // The lines that set a version of TLS to a name.
+	found          [3][2]int            // Where its findings are, among those that count, that are named and that are listed.
 }
 
 func newProjectIndex() *projectIndex {
@@ -1411,6 +1415,7 @@ func (s *scanner) indexed(name string, content, values []byte, context string, b
 	}
 	s.project.add(s.ctx, name, language, context, content)
 	file := &s.project.files[len(s.project.files)-1]
+	file.chooses, file.moved = s.chooses, s.moved
 	file.plain = sameText(content, values) && hasValueHint(content, sourceLanguage(name))
 	for i, after := range []int{len(s.run.Observations), len(s.names), len(s.inventory)} {
 		file.found[i] = [2]int{before[i], after}

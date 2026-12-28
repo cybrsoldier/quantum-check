@@ -123,6 +123,7 @@ import keys
 
 keys.BITS = 1024
 -> keys.py:9 RSA
+-> keys.py:9 RSA 2048
 -> keys.py:9 RSA 2048 <- a.py:3
 -> keys.py:9 RSA 4096 <- a.py:4
 
@@ -462,6 +463,7 @@ from keys import make
 
 make(1024)
 -> keys.py:7 RSA <- good.py:3
+-> keys.py:7 RSA 4096
 
 === an own decorator fills in the size keyword argument
 == deco.py
@@ -487,6 +489,7 @@ from keys import make
 
 make("a")
 -> keys.py:7 RSA <- good.py:3
+-> keys.py:7 RSA 4096
 
 === relative and absolute imports when the package root is scanned
 == __init__.py
@@ -566,6 +569,7 @@ k = Keys(4096)
 k.__dict__.update(load())
 k.make()
 -> keys.py:9 RSA <- a.py:5
+-> keys.py:9 RSA 4096
 
 === vars() of an instance updated with a smaller size
 == + object
@@ -576,6 +580,7 @@ k = Keys(4096)
 vars(k).update(bits=1024)
 k.make()
 -> keys.py:9 RSA <- a.py:5
+-> keys.py:9 RSA 4096
 
 === an own registry decorator and a call by registered name
 == registry.py
@@ -630,6 +635,7 @@ from signals import rotated
 
 rotated.send(None, bits=1024)
 -> signals.py:9 RSA
+-> signals.py:9 RSA 2048
 -> signals.py:9 RSA 4096 <- good.py:3
 
 === a FastAPI route function that is also called directly
@@ -648,6 +654,7 @@ from api import create_key
 
 create_key(4096)
 -> api.py:9 RSA
+-> api.py:9 RSA 2048
 -> api.py:9 RSA 4096 <- seed.py:3
 
 === a service stored on an SSL context and used in a callback

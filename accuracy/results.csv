@@ -269,8 +269,8 @@ java/parcel/CustomsDeclarationSigner.java,33,call,,right,?
 java/parcel/CustomsDeclarationSigner.java,34,step,,right,?
 java/parcel/CustomsDeclarationSigner.java,35,step,,right,?
 java/parcel/CustomsDeclarationSigner.java,36,step,,right,?
-java/parcel/CustomsDeclarationSigner.java,41,call,SHA-2 SHA-256,place,?
-java/parcel/CustomsDeclarationSigner.java,42,step,SHA-2 SHA-256,missed,
+java/parcel/CustomsDeclarationSigner.java,41,call,SHA-2 SHA-256,right,?; SHA-256
+java/parcel/CustomsDeclarationSigner.java,42,step,SHA-2 SHA-256,right,SHA-256
 javascript/bookshop/old-orders.js,9,call,3DES ECB,right,3DES
 javascript/bookshop/old-orders.js,13,call,PBKDF2 256;SHA-256,right,PBKDF2
 javascript/bookshop/old-orders.js,21,call,HMAC SHA-512,right,HMAC HMAC-SHA-512
@@ -430,9 +430,9 @@ kotlin/parcel/NorthlineGateway.kt,46,setting,ML-KEM 768,right,X25519MLKEM768
 kotlin/parcel/NorthlineGateway.kt,46,setting,X25519,right,X25519; X25519MLKEM768
 kotlin/parcel/NorthlineGateway.kt,46,setting,ECC P-256,right,ECC 256 P-256
 kotlin/parcel/NorthlineGateway.kt,53,call,RSA 2048,missed,
-kotlin/parcel/NorthlineGateway.kt,65,call,RSA 2048;SHA-256;SHA-1,place,?
-kotlin/parcel/NorthlineGateway.kt,66,step,RSA 2048;SHA-256;SHA-1,place,?
-kotlin/parcel/NorthlineGateway.kt,67,step,RSA 2048;SHA-256;SHA-1,place,?
+kotlin/parcel/NorthlineGateway.kt,65,call,RSA 2048;SHA-256;SHA-1,right,RSA
+kotlin/parcel/NorthlineGateway.kt,66,step,RSA 2048;SHA-256;SHA-1,right,RSA
+kotlin/parcel/NorthlineGateway.kt,67,step,RSA 2048;SHA-256;SHA-1,right,RSA
 kotlin/parcel/NorthlineGateway.kt,73,call,HMAC SHA-256,right,HMAC HMAC-SHA-256; HMAC-SHA-256
 kotlin/parcel/NorthlineGateway.kt,74,step,HMAC SHA-256,right,HMAC HMAC-SHA-256
 material/clinic/archive.crt,1,material,SLH-DSA SHA2-128s,right,SLH-DSA SHA2-128s
@@ -510,10 +510,10 @@ python/bookshop/partner_api.py,37,name,RSA SHA-256,missed,
 python/bookshop/partner_api.py,45,call,HMAC SHA-512,right,HMAC HMAC-SHA-512
 python/clinic/archive_digest.py,12,name,AES GCM,missed,
 python/clinic/archive_digest.py,13,name,ChaCha20 Poly1305,missed,
-python/clinic/archive_digest.py,27,call,,missed,
+python/clinic/archive_digest.py,27,call,,place,AES gcm; ChaCha20-Poly1305
 python/clinic/archive_digest.py,31,call,,right,?
 python/clinic/archive_digest.py,34,call,HMAC,right,HMAC HMAC
-python/clinic/archive_digest.py,37,step,,missed,
+python/clinic/archive_digest.py,37,step,,place,AES gcm; ChaCha20-Poly1305
 python/clinic/records_vault.py,25,call,HKDF SHA-256,right,HKDF
 python/clinic/records_vault.py,30,call,AES 256;GCM,right,AES gcm
 python/clinic/records_vault.py,37,call,AES 256;GCM,right,AES gcm
@@ -818,7 +818,7 @@ swift/roastery/configure.swift,41,name,MD5,missed,
 swift/roastery/configure.swift,52,call,bcrypt,right,bcrypt
 swift/roastery/configure.swift,61,step,ECC P-256;SHA-256,place,?
 swift/roastery/configure.swift,71,call,HMAC SHA-256,right,HMAC HMAC-SHA-256
-swift/stamp/ReleaseSigner.swift,25,call,RSA 3072;PSS;SHA-256,right,RSA
+swift/stamp/ReleaseSigner.swift,25,call,RSA 3072;PSS;SHA-256,right,RSA; RSA 3072
 swift/stamp/ReleaseSigner.swift,39,call,RSA 3072,place,?
 swift/stamp/ReleaseSigner.swift,49,setting,RSA 3072,missed,
 swift/stamp/ReleaseSigner.swift,58,call,RSA 3072,right,RSA 3072
@@ -832,4 +832,8 @@ swift/tram/JourneyClient.swift,40,step,ECC P-256;SHA-256,right,ECC 256 P-256
 swift/tram/JourneyClient.swift,55,call,,right,?
 swift/tram/JourneyClient.swift,64,call,SHA-2 256,right,SHA-256
 swift/tram/JourneyClient.swift,72,setting,TLS 1.3,right,TLS 1.3
+python/clinic/archive_digest.py,27,,,wrong name,AES gcm
+python/clinic/archive_digest.py,27,,,wrong name,ChaCha20-Poly1305
+python/clinic/archive_digest.py,37,,,wrong name,AES gcm
+python/clinic/archive_digest.py,37,,,wrong name,ChaCha20-Poly1305
 python/parcel/tls.py,33,,,wrong name,AES gcm

@@ -66,6 +66,9 @@ func Annotations(run *engine.Run, folder string, most int) []byte {
 			place = fmt.Sprintf("file=%s,line=%d,", commandValue.Replace(path.Join(folder, item.Locator)), max(item.Line, 1))
 		}
 		message := strings.TrimSuffix(item.Reason, ".")
+		if chosen := chosenSentence(item); chosen != "" {
+			message += ". " + chosen
+		}
 		if item.ReplaceWith != "" {
 			message += ". Suggested replacement: " + item.ReplaceWith
 		}
@@ -148,6 +151,9 @@ func Comment(run *engine.Run, folder string) []byte {
 			where := place(item.Locator, item.Line)
 			if called := calledFrom(item, func(_ int, caller engine.Caller) string { return place(caller.Locator, caller.Line) }); called != "" {
 				where += "<br>" + called
+			}
+			if chosen := chosenSentence(item); chosen != "" {
+				where += "<br>" + chosen
 			}
 			rows = append(rows, fmt.Sprintf("| %s | %s | %s | %s |\n", riskTitle(item), where, markdownText(item.Algorithm), markdownCell(item.ReplaceWith)))
 		}

@@ -27,6 +27,7 @@ export class Strong extends Digest {
 import { Strong } from './sub.js';
 new Strong().run('x');
 -> base.js:4 ? <- app.js:2
+-> base.js:4 MD5
 
 === a field that changes later
 == base.js
@@ -63,7 +64,8 @@ export function hash(name, data) { return createHash(ALGS[name]).update(data).di
 == app.js
 import { hash } from './h.js';
 hash('a', 'x');
--> h.js:4 ? <- app.js:2
+-> h.js:4 SHA-256
+-> h.js:4 SHA-512
 
 === an object that changes
 == keys.js

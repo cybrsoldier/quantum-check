@@ -723,6 +723,8 @@ func namedCurve(name string) (string, int) {
 		return "secp256k1", 256
 	case "p-224", "secp224r1":
 		return "P-224", 224
+	case "p-192", "prime192v1", "secp192r1":
+		return "P-192", 192
 	case "brainpoolp256r1", "brainpoolp384r1", "brainpoolp512r1":
 		return "brainpoolP" + name[len("brainpoolp"):], keySize(name[len("brainpoolp"):][:3])
 	}

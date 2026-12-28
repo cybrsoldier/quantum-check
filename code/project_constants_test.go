@@ -112,7 +112,7 @@ func TestConstantsThatOtherFilesChange(t *testing.T) {
 	const sharpStatic = "using System.Security.Cryptography;\nnamespace Acme;\npublic static class Keys {\n  public static %sint Bits = 4096;\n  public static RSA Make() { return RSA.Create(Bits); }\n}\n"
 	checkSizes(t, "csharp", map[string]string{"Keys.cs": sharpConst, "Ok.cs": "namespace Acme;\nclass Ok { object Go() { return Keys.Make(); } }\n"}, []sizeCase{
 		{"a const", "4096 Ok.cs:2", map[string]string{"App.cs": "namespace Acme;\nclass Other { public static int Bits = 2048; }\nclass App { void Go() { Other.Bits = 1024; } }\n"}},
-		{"a field that is set", "? Ok.cs:2", map[string]string{"Keys.cs": fmt.Sprintf(sharpStatic, ""), "App.cs": "namespace Acme;\nclass App { void Go() { Keys.Bits = 1024; } }\n"}},
+		{"a field that is set", "4096, ? Ok.cs:2", map[string]string{"Keys.cs": fmt.Sprintf(sharpStatic, ""), "App.cs": "namespace Acme;\nclass App { void Go() { Keys.Bits = 1024; } }\n"}},
 		{"a field that nobody can set", "4096 Ok.cs:2", map[string]string{"Keys.cs": fmt.Sprintf(sharpStatic, "readonly ")}},
 	})
 }

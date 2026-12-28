@@ -1,0 +1,132 @@
+=== a branch
+== A.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+class A { KeyPair make(boolean strong) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    int size;
+    if (strong) { size = 4096; } else { size = 2048; }
+    g.initialize(size);
+    return g.generateKeyPair(); } }
+-> A.java:10 RSA 2048, at risk, one of several
+-> A.java:10 RSA 4096, at risk, one of several
+-> A.java:6 RSA 2048, at risk, one of several
+-> A.java:6 RSA 4096, at risk, one of several
+
+=== an enum
+== A.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+enum Kind { SMALL("SHA-1"), LARGE("SHA-512"); private final String name; Kind(String name) { this.name = name; }
+  MessageDigest digest() throws Exception { return MessageDigest.getInstance(name); } }
+-> A.java:5 SHA-1
+-> A.java:5 SHA-512
+-> A.java:6 ?
+
+=== a function with two callers
+== A.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+class A { MessageDigest make(String name) throws Exception { return MessageDigest.getInstance(name); }
+  void go() throws Exception { make("MD5"); make("SHA-256"); } }
+-> A.java:5 ?
+-> A.java:6 MD5
+-> A.java:6 SHA-256
+
+=== a constant of another file
+== A.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+class A { Signature make() throws Exception { return Signature.getInstance(Names.SIGN); } }
+== Names.java
+class Names { static final String SIGN = "SHA1withRSA"; }
+-> A.java:5 RSA, at risk
+-> A.java:5 SHA-1, at risk
+-> Names.java:1 RSA, only named
+
+=== a class above
+== Base.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+abstract class Base { private final String algorithm; protected Base(String algorithm) { this.algorithm = algorithm; }
+  byte[] hash(byte[] d) throws Exception { return MessageDigest.getInstance(algorithm).digest(d); } }
+== Md5.java
+class Md5 extends Base { Md5() { super("MD5"); } }
+== Sha.java
+class Sha extends Base { Sha() { super("SHA-256"); } }
+-> Base.java:6 ?
+-> Md5.java:1 MD5
+-> Sha.java:1 SHA-256
+
+=== a switch
+== A.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+class A { KeyPairGenerator make(int kind) throws Exception {
+    String name;
+    switch (kind) { case 1: name = "RSA"; break; case 2: name = "EC"; break; default: name = "Ed25519"; }
+    return KeyPairGenerator.getInstance(name); } }
+-> A.java:7 Ed25519, only named
+-> A.java:8 ECC, at risk, one of several
+-> A.java:8 Ed25519, at risk, one of several
+-> A.java:8 RSA, at risk, one of several
+
+=== a table
+== A.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+class A { static final Map<String, String> NAMES = Map.of("a", "RSA", "b", "EC");
+  KeyPairGenerator make(String kind) throws Exception { return KeyPairGenerator.getInstance(NAMES.get(kind)); } }
+-> A.java:6 ECC, at risk, one of several
+-> A.java:6 RSA, at risk, one of several
+
+=== a question sign
+== A.java
+import java.security.*;
+import java.security.spec.*;
+import javax.crypto.*;
+import java.util.Map;
+class A { MessageDigest make(boolean old) throws Exception {
+    String name = old ? "SHA-1" : "SHA-256";
+    return MessageDigest.getInstance(name); } }
+-> A.java:7 SHA-1, one of several
+-> A.java:7 SHA-256, one of several
+
+=== a list with forEach
+== A.java
+import java.security.*;
+import java.util.List;
+class A { void go() { List.of("MD5", "SHA-256").stream().forEach(name -> MessageDigest.getInstance(name)); } }
+-> A.java:3 MD5, one of several
+-> A.java:3 SHA-256, one of several
+
+=== a record in a list
+== A.java
+import java.security.*;
+import java.util.List;
+record Kind(String title, int size) {}
+class A { static final List<Kind> KINDS = List.of(new Kind("RSA", 1024), new Kind("DSA", 2048));
+  void go() throws Exception { for (Kind kind : KINDS) { KeyPairGenerator g = KeyPairGenerator.getInstance(kind.title()); } } }
+-> A.java:5 DSA, at risk, one of several
+-> A.java:5 RSA, at risk, one of several
+
+=== a number from a setting
+== A.java
+import java.security.*;
+class A { void f() throws Exception { KeyPairGenerator g = KeyPairGenerator.getInstance("RSA"); g.initialize(Integer.parseInt(System.getProperty("bits", "1024"))); } }
+-> A.java:2 RSA 1024, at risk, one of several
+-> A.java:2 RSA, at risk

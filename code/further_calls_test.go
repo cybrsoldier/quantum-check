@@ -172,7 +172,7 @@ func TestDeclaredTypes(t *testing.T) {
 		{"a local string", "import java.security.Signature;\nclass L {\n  byte[] a(PrivateKey k) throws Exception {\n    String alg = \"SHA256withRSA\";\n    Signature s = Signature.getInstance(alg);\n    s.initSign(k);\n    return s.sign();\n  }\n}\n",
 			[]string{"5 RSA signature at_risk", "6 RSA signature at_risk", "7 RSA signature at_risk"}},
 		{"a local string that changes", "import java.security.Signature;\nclass L {\n  void a() throws Exception {\n    String alg = \"SHA256withRSA\";\n    if (x) alg = \"SHA256withECDSA\";\n    Signature.getInstance(alg);\n  }\n}\n",
-			[]string{"6 signature unknown"}},
+			[]string{"6 RSA signature at_risk", "6 ECC signature at_risk"}},
 		{"a local string of another method", "import java.security.Signature;\nclass L extends Base {\n  Signature make() throws Exception { return Signature.getInstance(algorithm); }\n  void test() { String algorithm = \"SHA1withDSA\"; check(algorithm); }\n  Signature later() throws Exception { return Signature.getInstance(algorithm); }\n}\n",
 			[]string{"3 signature unknown", "5 signature unknown"}},
 	})
