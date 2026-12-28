@@ -321,8 +321,8 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 
 ## How accurate is it?
 
-- **The method it names is almost always right.** We checked it on 84 well known open source projects. The last two checks were for version 0.18.0, with 20 new programs each. 7 of 196 findings were wrong in one check and 1 of 195 in the other. None named a wrong method.
-- **It misses a lot.** In these two checks it showed 59% and 52% of the calls of a cryptographic library. Version 0.15.0 showed 37% and 38% of the same calls, and most of the gain is in Ruby and Swift, which are new. For RSA and elliptic curves it was only a third in the last check. An empty list does not mean that there is nothing to find.
+- **The method it names is almost always right.** We checked it on 104 well known open source projects. The last check was for version 0.19.0, with 20 new programs. 7 of 178 findings were wrong: the place was right, but a detail was not, mostly the purpose. None named a wrong method and none was a false alarm.
+- **It finds more now, and still misses a lot.** In this check it showed 71% of the calls of a cryptographic library. Version 0.18.0 showed 61% of the same calls. For RSA and elliptic curves it was about half. Counted with settings, names and later steps it was 31% of all places. An empty list does not mean that there is nothing to find.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM. It cannot see if that code runs.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
