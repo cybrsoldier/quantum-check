@@ -733,7 +733,7 @@ at risk from quantum
 
 **What it does not see:**
 
-- A program that does not follow these settings. The report then says that no connection was seen, and never that all is well. Java, the file functions of PHP and many programs with windows are like this. For those, use the address below.
+- A program that does not follow these settings. The report then says that no connection was seen, and never that all is well. Java, the file functions of PHP, Node.js before the versions 22.21 and 24.5, and many programs with windows are like this. For those, use the address below.
 - Connections over QUIC, as in HTTP/3, and those to databases, over FTP and over SSH.
 - What a program offers by itself when it leaves the encryption to a proxy, as some older ones do. The report says so.
 - What another program does that was running before, such as a service that your command only calls.
@@ -753,6 +753,8 @@ quantum-check watch
 Open it in a browser, or with any other program on this computer, and each visit says what that program offers. For a phone, a tablet or another computer, use `quantum-check watch --network` and open the address that is shown there. Then every device that can reach your computer can open it until you press Ctrl C. On a rented server without a firewall, that can be the whole internet. It gives out nothing but the result.
 
 The browser warns about the certificate, because nobody knows it. That is expected. The result is already there, so you do not need to go on past the warning.
+
+A program with TLS does not say its name when it connects, so two browsers that offer the same stand on one line, with the number of visits. To tell them apart, start the check once for each browser.
 
 A program can also know the new method and still send a key only for an older one. Many servers then take the older one, because that is faster. The result says so.
 

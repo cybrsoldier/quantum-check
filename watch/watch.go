@@ -47,6 +47,9 @@ const (
 	noteThisRun       = "This is about the servers that the program asked during this run, and what they answered then."
 	noteOtherProxy    = "This computer has the setting of a proxy that this check cannot use, so connections went out without that proxy."
 	noteVisitors      = "Each result is what a program offers. Which key exchange it gets also depends on the server that it asks."
+	noteSameOffer     = "A program with TLS does not say its name when it connects. Programs that offer the same stand on one line, with the number of visits. To tell two browsers apart, start this check once for each of them."
+	noteNothing       = "no connection was seen: the program made none, or it does not follow the proxy settings of its environment"
+	noteOlderNode     = "; Node.js follows them from versions 22.21 and 24.5 on, and older ones do not"
 )
 
 // Start runs the program and watches its connections until it ends.
@@ -96,9 +99,17 @@ func Start(ctx context.Context, program Program, run *engine.Run) error {
 	way.close()
 	seen.result(run, run.Watch)
 	if len(run.Watch.Connections) == 0 {
-		run.Skip(run.Watch.Program, "no connection was seen: the program made none, or it does not follow the proxy settings of its environment")
+		run.Skip(run.Watch.Program, nothingSeen(run.Watch.Program))
 	}
 	return nil
+}
+
+// nothingSeen says why there can be no connection in the report.
+func nothingSeen(program string) string {
+	if strings.EqualFold(program, "node") {
+		return noteNothing + noteOlderNode
+	}
+	return noteNothing
 }
 
 // waitFor comes back when the program has ended, and says if it was asked to.
@@ -161,7 +172,8 @@ func ProgramName(command string) string {
 
 // throughWay is the environment of the program. These are the names that
 // programs read a proxy from. NO_PROXY lists servers to reach without it, and
-// Node.js looks at all of them only when it is asked to. ALL_PROXY stays as it
+// Node.js looks at all of them only when it is asked to, and older versions
+// than 22.21 and 24.5 never do. ALL_PROXY stays as it
 // is, because programs use it also for FTP, which no pass of this kind can do.
 func throughWay(environment []string, link string) []string {
 	set := []string{
@@ -192,7 +204,7 @@ type Visitors struct {
 func Listen(ctx context.Context, settings Visitors, run *engine.Run) error {
 	run.Watch = &engine.WatchObservation{Connections: []engine.WatchedConnection{}}
 	run.Budgets["answer_ms"], run.Budgets["for_ms"] = settings.Patience.Milliseconds(), settings.For.Milliseconds()
-	run.Limitations = append(run.Limitations, noteFirstMessages, noteVisitors)
+	run.Limitations = append(run.Limitations, noteFirstMessages, noteVisitors, noteSameOffer)
 	seen := record{each: settings.Each}
 	door, err := openDoor(ctx, &seen, settings)
 	if err != nil {

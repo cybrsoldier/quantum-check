@@ -364,6 +364,15 @@ func TestProgramWithoutConnections(t *testing.T) {
 	}
 }
 
+func TestNothingSeen(t *testing.T) {
+	if got := nothingSeen("node"); !strings.Contains(got, "Node.js follows them from versions 22.21 and 24.5 on") {
+		t.Errorf("got %q", got)
+	}
+	if got := nothingSeen("curl"); strings.Contains(got, "Node.js") {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestStop(t *testing.T) {
 	for name, stop := range map[string]func(*Program) context.Context{
 		"after a time": func(p *Program) context.Context { p.For = 300 * time.Millisecond; return context.Background() },
@@ -462,6 +471,9 @@ func TestVisitors(t *testing.T) {
 	}
 	if got := run.Watch.Connections; len(got) != 2 || got[0].Result != engine.Ready || got[1].Result != engine.AtRisk || got[0].Visitor != "TLS program at this computer" {
 		t.Fatalf("got %+v", got)
+	}
+	if !slices.Contains(run.Limitations, noteSameOffer) {
+		t.Errorf("got %q", run.Limitations)
 	}
 	if run.Observations[0].Algorithm != "X25519MLKEM768" || run.Observations[1].Algorithm != "X25519" {
 		t.Fatalf("got %+v", run.Observations)
