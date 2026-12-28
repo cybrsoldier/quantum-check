@@ -1,11 +1,12 @@
 # How accurate is Quantum Check?
 
-We ran Quantum Check on well known open source projects and compared the results with the code. We did this three times, each time with projects that were new to the tool. The last check was for version 0.14.0, with 20 programs.
+We ran Quantum Check on well known open source projects and compared the results with the code. We did this five times, each time with projects that were new to the tool. The last two checks were for version 0.18.0, with 20 programs each.
 
-- **What it says is mostly right.** 3 of 200 findings were wrong: two had the wrong purpose and one was a false alarm. None named a wrong method.
-- **It misses a lot.** It showed 156 of 336 calls of a cryptographic library, or 46%. Version 0.13.0 showed 31% of the same calls.
-- **It misses even more of everything else.** Counted together with later steps, settings and names, it showed 213 of 987 places, or 22%.
-- **It is weakest in C# and Kotlin,** where it showed 26% and 17% of the calls.
+- **What it says is mostly right.** 7 of 196 findings were wrong in one check and 1 of 195 in the other. None named a wrong method.
+- **It misses a lot.** It showed 59% of the calls of a cryptographic library in one check and 52% in the other. Version 0.15.0 showed 37% and 38% of the same calls. Our goal was 60%.
+- **It misses even more of RSA and elliptic curves,** which matter most here. In the last check it showed 33% of these calls.
+- **It misses the most of everything else.** Counted together with later steps, settings and names, it showed about a quarter of all places.
+- **In both checks together it is weakest in C and C++,** where it showed 37% and 22% of the calls.
 
 Use it as a fast first look, not as proof that nothing is left.
 
@@ -27,7 +28,7 @@ Use it as a fast first look, not as proof that nothing is left.
 
 ## Measure it yourself
 
-[The accuracy folder](../accuracy) has 109 small files with 733 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
+[The accuracy folder](../accuracy) has 125 small files with 833 places that have to do with cryptography, and the right answer for each one. One command measures Quantum Check, or another tool, and shows every miss:
 
 ```sh
 go run ./accuracy -list
@@ -147,6 +148,106 @@ We compared the two versions on five folders of real source code with about 32,0
 - When the time for the check runs out, it stops following calls and says so in the report. The findings themselves are complete by then.
 - Separate reviews wrote more than 7,000 small projects to find calls that go missing without a word. They found many, and nearly all are corrected. Some rare ways to load a file are left, such as `require(name)` with a variable or `importlib` in Python. There the size of such a call is missing from the report.
 
+## Fourth and fifth check, version 0.18.0
+
+For version 0.18.0 we checked twice, each time with 20 programs that the tool had never seen. The first time was before the last corrections, the second time after them. We publish both, also because the second result is lower.
+
+The programs have the same shares of languages both times, with three in Ruby and three in Swift. Two AI readers read 411 and 408 source files without seeing a result, and a third one decided where they differed. That gave 1,193 and 1,252 places that have to do with cryptography. No rule was changed between the first run and the count.
+
+### What it shows and what it misses
+
+| Question | Our goal | Fourth check | Fifth check |
+| --- | --- | --- | --- |
+| Calls of a library that are shown with the right method | 60% | 216 of 367 (**59%**) | 226 of 432 (**52%**) |
+| Version 0.15.0 on the same files | | 135 (37%) | 162 (38%) |
+| Findings that are wrong | at most 2 in 100 | 7 of 196 (3.6 in 100) | 1 of 195 (0.5 in 100) |
+
+- **We missed the goal of 60% in both checks.** The goal for wrong findings was missed in the fourth check and met in the fifth.
+- **Do not compare 59% or 52% with the 46% of the third check.** Those were other programs, and none of them was in Ruby or Swift. The fair comparison is version 0.15.0 on the same files.
+- **Most of the gain is in Ruby and Swift,** which version 0.15.0 cannot read. In all other languages together it is 54% in both checks, and version 0.15.0 had 49% and 51%.
+- **The fifth check was harder.** The version of the fourth check would show 48% there. One program, openvpn, has 63 of the 432 calls and 50 of the missed ones. Without it the result is 58%.
+- By chance alone, the 59% could be anything from 54% to 64%, and the 52% from 48% to 57%.
+
+Other kinds of places are found much less often:
+
+| Kind of place | Fourth check | Fifth check |
+| --- | --- | --- |
+| Later steps with an object | 84 of 287 (29%) | 67 of 236 (28%) |
+| Settings | 7 of 68 (10%) | 12 of 99 (12%) |
+| Methods that are only named | 2 of 471 | 3 of 477 (1%) |
+| Certificates and public keys inside code | none there | 0 of 8 |
+| All kinds with the calls of a library | 309 of 1,193 (26%) | 308 of 1,252 (25%) |
+
+Of the calls that it found and that have a size, a curve or a version, it had the right one for 97 of 101 and for 91 of 110.
+
+### By kind of method
+
+This is for the fifth check. What a quantum computer breaks stands in the first line, and there the tool misses the most after TLS and SSH.
+
+| Method | Calls | Right in 0.18.0 | Right in 0.15.0 |
+| --- | --- | --- | --- |
+| RSA, elliptic curves, DSA and Diffie-Hellman | 91 | 30 (33%) | 6 (7%) |
+| Weak hashes and ciphers, such as MD5, SHA-1 and DES | 58 | 45 (78%) | 34 (59%) |
+| TLS and SSH | 37 | 7 (19%) | 5 (14%) |
+| Others, such as AES, SHA-256 and password hashes | 206 | 120 (58%) | 96 (47%) |
+| The code does not say which | 40 | 24 (60%) | 21 (53%) |
+
+### By language
+
+There are few calls for each language, so this is only a rough hint.
+
+| Language | Fourth check | Fifth check |
+| --- | --- | --- |
+| C and C++ | 31 of 83 (37%) | 17 of 77 (22%) |
+| C# | 10 of 17 (59%) | 15 of 26 (58%) |
+| Go | 4 of 14 (29%) | 16 of 17 (94%) |
+| Java | 22 of 34 (65%) | 19 of 46 (41%) |
+| JavaScript and TypeScript | 23 of 29 (79%) | 19 of 30 (63%) |
+| Kotlin | 4 of 4 | 11 of 12 (92%) |
+| PHP | 5 of 13 (38%) | 10 of 10 |
+| Python | 29 of 50 (58%) | 58 of 91 (64%) |
+| Ruby (new) | 47 of 59 (80%) | 27 of 47 (57%) |
+| Rust | 21 of 33 (64%) | 9 of 11 (82%) |
+| Swift (new) | 20 of 31 (65%) | 25 of 65 (38%) |
+
+### Why calls were missed
+
+| Reason | Fourth check | Fifth check |
+| --- | --- | --- |
+| It does not know the library or the function, such as Botan in C++ or Go's `go-digest` | 58 | 63 |
+| The method comes from a table, a variable or a parameter | 32 | 59 |
+| It loads a key or a certificate, and the code does not say which method that is | 31 | 39 |
+| It opens a TLS connection without choosing anything | 7 | 21 |
+| Another line of the same step is shown, or only one of the methods in a call | 8 | 9 |
+| The name or the object comes from another file | 3 | 7 |
+| The file was left out because of its name | 6 | 0 |
+| The program has its own implementation, or starts another program for it | 6 | 5 |
+| The call stands inside a text | 0 | 3 |
+
+### The wrong findings
+
+We took about 200 findings by chance, at most 10 from each program.
+
+| Answer | Fourth check | Fifth check |
+| --- | --- | --- |
+| Right | 176 | 178 |
+| True, but it says less than the code shows | 13 | 16 |
+| The method is right, but a detail is wrong | 3 | 0 |
+| False alarm | 4 | 1 |
+| Wrong method | 0 | 0 |
+
+A second judge looked at 50 of them in each check without seeing the first answers. 47 and 48 answers were the same.
+
+After the fourth check we corrected what it had shown: tests inside Rust files counted as part of the product, `go.sum` was read with versions that the program does not use, files with `secret` in their name were left out in Ruby and Swift, and names with a plus sign were not shown. The false alarm of the fifth check is still there: `attr_encrypted` in Ruby with `if: false` is shown as encryption.
+
+### What these numbers do not say
+
+- **AI models of one maker wrote the answers and judged the findings.** No cryptographer has checked them.
+- 40 well known programs do not stand for all code.
+- A place that all readers missed is not counted. So the true share is probably a little lower.
+- Part of the files, 111 and 108 of them, were picked with a list of known libraries. That can make the result look a little better than it is.
+- The fourth check used a build from before the last corrections. The fifth used the code that finds things in version 0.18.0.
+
 ## Third check, version 0.14.0
 
 The first two checks used SSH, login token and certificate software. This time we took 20 programs that companies and people run, such as a password manager, a database, a messenger and an online file storage. They hold logins, files, messages or payments. The tool had never seen them, and no rule was changed before the count.
@@ -219,7 +320,7 @@ A second judge looked at 50 of them without seeing the first answers. 46 answers
 - 20 well known programs do not stand for all code.
 - A place that all readers missed is not counted. So the true share is probably a little lower.
 - The 120 added files were picked with a list of known libraries. That can make the result look a little better than it is.
-- These numbers are for version 0.14.0. Version 0.14.1 has the same rules for finding things. Versions 0.15.0, 0.16.0 and 0.17.0 find more, and we have not repeated this check with them.
+- These numbers are for version 0.14.0. The two checks above are for version 0.18.0.
 
 ## Direct calls of libraries, version 0.11.0
 
@@ -315,12 +416,62 @@ In the same projects up to 20 source files each were read, chosen before the fir
 
 - The projects, their versions and the files to read were fixed before the first run.
 - In the first two checks keys and certificates were compared with OpenSSL and `ssh-keygen`, and packages with their files. Code was always compared by reading it.
-- **AI models did the reading, not people.** In the second and third checks all readers were models of one maker. In the first check the third reader was a model of another maker.
+- **AI models did the reading, not people.** Since the second check all readers were models of one maker. In the first check the third reader was a model of another maker.
 - **No independent cryptographer has checked the answers yet.** If you are one and would like to, please open an issue.
 - Many projects of the first two checks are SSH, login token and certificate software, so other code may give a different picture.
 - The next check needs other projects again.
 
 Using RSA or an elliptic curve is normal today. Nothing here says that one of these projects is unsafe.
+
+## The projects of the fifth check
+
+| Language | Project | Version | Commit |
+| --- | --- | --- | --- |
+| Ruby | [postalserver/postal](https://github.com/postalserver/postal) | 3.5.0 | `7cd8bf8f2def` |
+| Ruby | [ubicloud/ubicloud](https://github.com/ubicloud/ubicloud) | state of 2026-12-25 | `8de2139361a2` |
+| Ruby | [diaspora/diaspora](https://github.com/diaspora/diaspora) | v0.10.1 | `1378302507f2` |
+| Swift | [maxgoedjen/secretive](https://github.com/maxgoedjen/secretive) | v4.1.0 | `9a1ce85edb0e` |
+| Swift | [glushchenko/fsnotes](https://github.com/glushchenko/fsnotes) | v7.6.5 | `9ac1c03266d1` |
+| Swift | [blinksh/blink](https://github.com/blinksh/blink) | state of 2026-11-05 | `66691814d05f` |
+| JavaScript and TypeScript | [Kong/insomnia](https://github.com/Kong/insomnia) | core@13.5.0 | `69daa66f21d7` |
+| JavaScript and TypeScript | [louislam/uptime-kuma](https://github.com/louislam/uptime-kuma) | 2.5.13 | `949f45d0deb5` |
+| Python | [9001/copyparty](https://github.com/9001/copyparty) | v1.20.29 | `eac435cbaebd` |
+| Python | [mitmproxy/mitmproxy](https://github.com/mitmproxy/mitmproxy) | v12.3.2 | `55693767ddd0` |
+| C# | [JustArchiNET/ArchiSteamFarm](https://github.com/JustArchiNET/ArchiSteamFarm) | 7.0.0.12 | `8591054ad16c` |
+| C# | [2dust/v2rayN](https://github.com/2dust/v2rayN) | 7.25.6 | `1883178b5f1e` |
+| C and C++ | [OpenVPN/openvpn](https://github.com/OpenVPN/openvpn) | v2.7.10 | `fa51f369c518` |
+| C and C++ | [keepassxreboot/keepassxc](https://github.com/keepassxreboot/keepassxc) | 2.8.0 | `1c2f23ef5914` |
+| Java | [apache/rocketmq](https://github.com/apache/rocketmq) | rocketmq-all-5.5.1 | `efa1be59d6fc` |
+| Java | [halo-dev/halo](https://github.com/halo-dev/halo) | v2.28.1 | `800cb339e1eb` |
+| Go | [rclone/rclone](https://github.com/rclone/rclone) | v1.76.1 | `90b51bb9bccc` |
+| Kotlin | [permissionlesstech/bitchat-android](https://github.com/permissionlesstech/bitchat-android) | v2.2.0 | `20501fdfe0d5` |
+| Rust | [atuinsh/atuin](https://github.com/atuinsh/atuin) | v18.29.0 | `d57805f70157` |
+| PHP | [BookStackApp/BookStack](https://github.com/BookStackApp/BookStack) | v26.12.1 | `e3198608d9f6` |
+
+## The projects of the fourth check
+
+| Language | Project | Version | Commit |
+| --- | --- | --- | --- |
+| Ruby | [hashicorp/vagrant](https://github.com/hashicorp/vagrant) | v2.4.9 | `97d5ea2501e8` |
+| Ruby | [we-promise/sure](https://github.com/we-promise/sure) | v2026.12.9 | `11516da1e529` |
+| Ruby | [docusealco/docuseal](https://github.com/docusealco/docuseal) | 3.4.4 | `9147d81883d6` |
+| Swift | [apple/container](https://github.com/apple/container) | 1.8.0 | `762220b3d135` |
+| Swift | [permissionlesstech/bitchat](https://github.com/permissionlesstech/bitchat) | v2.2.3 | `465d963812bf` |
+| Swift | [shadowsocks/ShadowsocksX-NG](https://github.com/shadowsocks/ShadowsocksX-NG) | v2.0.0-rc.1 | `e49963876af6` |
+| JavaScript and TypeScript | [usebruno/bruno](https://github.com/usebruno/bruno) | v4.4.0 | `8a7a9148167d` |
+| JavaScript and TypeScript | [HeyPuter/puter](https://github.com/HeyPuter/puter) | 26.11 | `efc0ab71267a` |
+| Python | [ansible/ansible](https://github.com/ansible/ansible) | v2.22.1 | `80598205eb5e` |
+| Python | [paperless-ngx/paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) | v3.6.3 | `53e5bf00b0c1` |
+| C# | [shadowsocks/shadowsocks-windows](https://github.com/shadowsocks/shadowsocks-windows) | 4.4.1.0 | `99871884bcb3` |
+| C# | [BeyondDimension/SteamTools](https://github.com/BeyondDimension/SteamTools) | 3.4.0 | `8a4a2b32831b` |
+| C and C++ | [curl/curl](https://github.com/curl/curl) | curl-8_24_0 | `e84766b62130` |
+| C and C++ | [aria2/aria2](https://github.com/aria2/aria2) | release-1.37.0 | `02f2d0d8472b` |
+| Java | [conductor-oss/conductor](https://github.com/conductor-oss/conductor) | v3.34.12 | `334a3e572848` |
+| Java | [kestra-io/kestra](https://github.com/kestra-io/kestra) | v2.1.2 | `1746798d2ad4` |
+| Go | [moby/moby](https://github.com/moby/moby) | docker-v29.10.2 | `d47b47223495` |
+| Kotlin | [Kunzisoft/KeePassDX](https://github.com/Kunzisoft/KeePassDX) | 4.6.3 | `e0500775e1d3` |
+| Rust | [rustfs/rustfs](https://github.com/rustfs/rustfs) | 1.1.0 | `6fcef9a75995` |
+| PHP | [krayin/laravel-crm](https://github.com/krayin/laravel-crm) | v2.2.9 | `3d6dfd5d470b` |
 
 ## The projects of the third check
 
