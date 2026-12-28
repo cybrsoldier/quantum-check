@@ -186,7 +186,9 @@ More bounds belong to the checks of SSH servers, mail servers and login systems:
 
 ## Terraform, Kubernetes and Helm files
 
-In `.tf`, `.tofu` and `.tf.json` files the tool reads the keys, certificates and TLS settings of the AWS, Azure, Google Cloud and `tls` providers. In YAML files with `apiVersion` and `kind` it reads TLS settings of ingresses, gateways and controllers, and the keys of cert-manager certificates. It reads the same settings in the `values.yaml` files of Helm. A value from a variable or a template is `unknown`, and so is a policy name that this version does not know. A Kubernetes `Secret` and `.tfvars` files are not read. Other YAML files are left out and are not a gap.
+In `.tf`, `.tofu` and `.tf.json` files the tool reads the keys, certificates and TLS settings of the AWS, Azure, Google Cloud and `tls` providers. In YAML files with `apiVersion` and `kind` it reads TLS settings of ingresses, gateways and controllers, and the keys of cert-manager certificates. It reads the same settings in the `values.yaml` files of Helm. A value from a variable or a template is `unknown`, and so is a policy name that this version does not know. A Kubernetes `Secret` and `.tfvars` files are not read.
+
+YAML and TOML files of Traefik and YAML files of Envoy can have any name, so the tool looks at the start of a file for their settings. If `traefik` or `envoy` is in the name, it reads the whole file. Other YAML and TOML files are left out and are not a gap, except lists of libraries such as `Cargo.toml`.
 
 ## Findings that do not count
 

@@ -699,14 +699,14 @@ settings/parcel-worker/requirements.txt,17,library,JWT,right,pyjwt
 settings/parcel-worker/requirements.txt,18,library,,right,cryptography
 settings/parcel-worker/requirements.txt,19,library,SSH,missed,
 settings/parcel-worker/requirements.txt,20,library,PGP,missed,
-settings/postfix/main.cf,17,setting,TLS 1.0,missed,
-settings/postfix/main.cf,18,setting,TLS 1.2,missed,
+settings/postfix/main.cf,17,setting,TLS 1.0,right,TLS 1.2; TLS 1.3; legacy TLS 1.0; legacy TLS 1.1
+settings/postfix/main.cf,18,setting,TLS 1.2,right,TLS 1.2; TLS 1.3
 settings/postfix/main.cf,19,name,RC4,missed,
 settings/postfix/main.cf,19,name,MD5,missed,
 settings/postfix/main.cf,20,setting,SHA-2 SHA-256,missed,
 settings/postfix/main.cf,23,setting,X25519,missed,
 settings/postfix/main.cf,23,setting,ECC P-256,missed,
-settings/postfix/main.cf,28,setting,TLS 1.3,missed,
+settings/postfix/main.cf,28,setting,TLS 1.3,right,TLS 1.3
 settings/shop-web/package.json,13,library,,right,@noble/post-quantum
 settings/shop-web/package.json,14,library,bcrypt,right,bcryptjs
 settings/shop-web/package.json,17,library,JWT,right,jsonwebtoken

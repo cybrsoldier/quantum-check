@@ -357,9 +357,13 @@ func allowedTLS(texts []string) []configuredFinding {
 // fromDirective gives what the same setting shows in a file of NGINX.
 func fromDirective(work *parseWork, directive, value string) []configuredFinding {
 	settings, _ := serverDirective(work, directive+" "+value)
+	return asConfigured(settings)
+}
+
+func asConfigured(settings []serverFinding) []configuredFinding {
 	var found []configuredFinding
 	for _, item := range settings {
-		rule := sourceRule{algorithm: item.algorithm, purpose: item.purpose, result: item.result, reason: item.reason}
+		rule := sourceRule{algorithm: item.algorithm, parameter: item.parameter, bits: item.bits, purpose: item.purpose, result: item.result, reason: item.reason}
 		if rule.purpose == "" {
 			rule.purpose = "protocol_configuration"
 		}

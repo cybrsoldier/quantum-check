@@ -17,6 +17,7 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Functions of your own](#functions-of-your-own)
 - [Keys in AWS, Google Cloud and Azure](#keys-in-aws-google-cloud-and-azure)
 - [Settings for TLS in code](#settings-for-tls-in-code)
+- [Settings of servers](#settings-of-servers)
 - [Check smart contracts and wallets](#check-smart-contracts-and-wallets)
 - [Languages that are not read](#languages-that-are-not-read)
 - [Save an inventory file (CBOM)](#save-an-inventory-file-cbom)
@@ -372,6 +373,25 @@ The newest versions of many libraries choose the post quantum key exchange by th
 The tool shows a setting only when the code has the value itself. A value may also stand in [a constant of the same file](#constants-and-later-steps). It can also come from [the call of a function of your own](#functions-of-your-own). It says nothing when the value comes from another file in another way, from the environment or from the result of a function, or when the code leaves the choice to the library. Code can also change a setting again later, so check the running system. For a server that anybody can reach, `quantum-check web` does that.
 
 If a program needs an old version on purpose, for example to test other servers, [mark the line](#mark-a-finding-you-have-checked).
+
+## Settings of servers
+
+The tool reads the TLS versions, ciphers and key exchange groups that these programs are told to use:
+
+| Program | Files | What it reads |
+| --- | --- | --- |
+| nginx, Apache | `nginx.conf`, `httpd.conf`, `apache2.conf`, `ssl.conf` and other `.conf` files, and the files in `sites-available` and `sites-enabled` | For example `ssl_protocols`, `ssl_ciphers`, `ssl_ecdh_curve`, `SSLProtocol` and `SSLCipherSuite` |
+| HAProxy | `haproxy.cfg` | The `ssl-default-bind-…` and `ssl-default-server-…` settings, and those on a `bind` or `server` line |
+| Caddy | `Caddyfile`, `Caddyfile.…` and `….caddyfile` | `protocols`, `ciphers`, `curves` and `key_type` in a `tls` block, `key_type` at the top, and `tls_curves` |
+| lighttpd | `lighttpd.conf` and other `.conf` files | `ssl.openssl.ssl-conf-cmd`, and the older settings such as `ssl.cipher-list` |
+| Traefik | YAML and TOML files with any name | `minVersion`, `cipherSuites` and `curvePreferences` in `tls.options` and `serversTransports`, and the `keyType` of new certificates |
+| Envoy | YAML files with any name | What stands in `tls_params` |
+| Postfix | `main.cf` and `master.cf` | The protocols, ciphers and curves of `smtpd`, `smtp`, `lmtp` and `tlsproxy` |
+| OpenSSH, OpenSSL | `sshd_config`, `openssl.cnf` | Key exchanges, host keys, ciphers and versions |
+
+Some programs let you name only the versions to leave out. `smtpd_tls_protocols = !SSLv2, !SSLv3` in Postfix leaves TLS 1.0 and 1.1 in, so the report has `legacy TLS` for them. The settings allow these versions. The TLS library on the server can still refuse them.
+
+The tool reads what is in the file. It says nothing about a setting that is not there, because then the program decides, and nothing about a value that comes from another setting. For a server that anybody can reach, `quantum-check web` and `quantum-check mail` show what it does.
 
 ## Check smart contracts and wallets
 

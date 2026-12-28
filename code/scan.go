@@ -232,7 +232,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		run.Limitations = append(run.Limitations, programLimits...)
 	}
 	run.Limitations = append(run.Limitations,
-		"Selected source patterns in JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, Go, C, C++, PHP and Solidity, selected key and TLS settings in Terraform, Kubernetes and Helm files, and supported text manifests only.",
+		"Selected source patterns in JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, Go, C, C++, PHP and Solidity, selected key and TLS settings in Terraform, Kubernetes, Helm, Traefik and Envoy files, and supported text manifests only.",
 		"Textual source cues and server settings do not establish runtime behavior. Protected key bodies and unreadable formats remain unknown.",
 		"Server settings cover recognized directives in bounded local files. Includes, defaults, conditional behavior and installed cipher availability remain unobserved.",
 		"A site settings file is read past its initial probe only when the prefix contains a supported directive.",
@@ -616,11 +616,18 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		case ".go":
 			scan = s.contextParser(scanGoSource)
 		case ".yaml", ".yml":
-			if !s.kubernetesInput(name, entry) {
+			read := s.yamlInput(name, entry)
+			if read == nil {
 				s.run.Coverage.Excluded++
 				return
 			}
-			scan = s.contextParser(scanKubernetesContext(isHelmValues(name)))
+			scan = s.contextParser(read)
+		case ".toml":
+			if s.probe == nil && !s.proxyInput(name, s.fileHead(name, entry), scanProxyTOML) {
+				s.run.Coverage.Excluded++
+				return
+			}
+			scan = s.contextParser(scanProxyTOML)
 		case ".zip", ".tar", ".tgz", ".gz", ".7z", ".rar", ".lock":
 			s.run.Skip(s.locator(name), "source or archive type is outside the selected parser scope")
 		default:
@@ -683,7 +690,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	findingsLeft := s.options.MaxFindings - len(s.run.Observations)
 	if settings {
 		var recognized bool
-		observations, overflow, recognized = scanServerSettingsContext(s.ctx, content, findingsLeft, s.options.P256)
+		observations, overflow, recognized = settingsReaderFor(name)(s.ctx, content, findingsLeft, s.options.P256)
 		if s.ctx.Err() != nil && reason == "" {
 			reason = sourceDeadlineGap
 		}
@@ -709,7 +716,7 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		}
 		var curves []engine.Observation
 		observations, inventory, curves = splitInventory(observations)
-		if reason == notKubernetes {
+		if reason == notKubernetes || reason == notProxy {
 			s.run.Coverage.Selected--
 			s.run.Coverage.Excluded++
 			return

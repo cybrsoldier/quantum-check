@@ -13,7 +13,10 @@ import (
 
 func namedServerSettings(name string) bool {
 	switch strings.ToLower(path.Base(name)) {
-	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg":
+	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg", "lighttpd.conf", "main.cf", "master.cf":
+		return true
+	}
+	if caddyFile(strings.ToLower(path.Base(name))) {
 		return true
 	}
 	if !strings.EqualFold(path.Ext(name), ".conf") {
@@ -122,7 +125,7 @@ func settingsOf(directive string) string {
 	switch {
 	case strings.HasPrefix(key, "ssl_"):
 		return "nginx"
-	case strings.HasPrefix(key, "ssl-"): // HAProxy, which has no guide yet.
+	case strings.HasPrefix(key, "ssl-"), strings.HasPrefix(key, "ssl."): // HAProxy and lighttpd, which have no guide yet.
 		return ""
 	case strings.HasPrefix(key, "ssl"):
 		return "apache"
@@ -152,6 +155,9 @@ func p256Setting(purpose string) serverFinding {
 
 func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) {
 	directive = strings.TrimSpace(directive)
+	if strings.Contains(directive, "=>") {
+		return lighttpdFindings(work, directive)
+	}
 	end := strings.IndexAny(directive, " \t\r=")
 	if end < 0 {
 		return nil, false
@@ -173,6 +179,15 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 		// NGINX has a server too, so only a line with a TLS setting is known.
 		found := haproxyFindings(work, value)
 		return found, len(found) != 0
+	case "ssl.cipher-list": // This one and the next two are of lighttpd.
+		return cipherFindings(openSSLRisks(work, value)), true
+	case "ssl.use-sslv2", "ssl.use-sslv3":
+		if !strings.EqualFold(firstQuoted(value), "enable") {
+			return nil, true
+		}
+		return protocolFindings(work, strings.TrimPrefix(key, "ssl.use-"), false), true
+	case "ssl.ec-curve":
+		return groupFindings(work, value), true
 	case "ssl_ecdh_curve", "groups", "curves", "sslopensslconfcmd":
 		// Only a post quantum group is a finding. Other groups say nothing new.
 		found := groupFindings(work, value)
@@ -280,30 +295,38 @@ func protocolFindings(work *parseWork, value string, apache bool) []serverFindin
 		}
 	}
 	var found []serverFinding
-	for _, option := range [...]struct {
-		bit           protocols
-		name, version string
-	}{
-		{ssl2, "SSLv2", "SSL 2.0"}, {ssl3, "SSLv3", "SSL 3.0"}, {tls10, "TLS 1.0", "1.0"},
-		{tls11, "TLS 1.1", "1.1"}, {tls12, "TLS 1.2", "1.2"}, {tls13, "TLS 1.3", "1.3"},
-	} {
+	for _, option := range protocolVersions {
 		if wanted&option.bit == 0 {
 			continue
 		}
-		algorithm, result := "TLS", engine.Unknown
-		if option.bit < tls12 {
-			algorithm, result = "legacy TLS", engine.AtRisk
-		}
-		reason := option.name + " selected by the configured directive"
+		one := option.finding(option.name + " selected by the configured directive")
 		if byAll&option.bit != 0 {
-			reason = "Apache all can select " + option.name
+			one.reason = "Apache all can select " + option.name
 			if option.bit == ssl2 {
-				result, reason = engine.Unknown, apacheImplicitSSLv2Reason
+				one.result, one.reason = engine.Unknown, apacheImplicitSSLv2Reason
 			}
 		}
-		found = append(found, serverFinding{algorithm: algorithm, version: option.version, result: result, reason: reason})
+		found = append(found, one)
 	}
 	return found
+}
+
+type protocolVersion struct {
+	bit           protocols
+	name, version string
+}
+
+var protocolVersions = [...]protocolVersion{
+	{ssl2, "SSLv2", "SSL 2.0"}, {ssl3, "SSLv3", "SSL 3.0"}, {tls10, "TLS 1.0", "1.0"},
+	{tls11, "TLS 1.1", "1.1"}, {tls12, "TLS 1.2", "1.2"}, {tls13, "TLS 1.3", "1.3"},
+}
+
+func (v protocolVersion) finding(reason string) serverFinding {
+	algorithm, result := "TLS", engine.Unknown
+	if v.bit < tls12 {
+		algorithm, result = "legacy TLS", engine.AtRisk
+	}
+	return serverFinding{algorithm: algorithm, version: v.version, result: result, reason: reason}
 }
 
 type cipherRisks uint8

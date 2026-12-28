@@ -5,7 +5,6 @@ package code
 import (
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"path"
 	"regexp"
@@ -29,43 +28,39 @@ func isHelmValues(name string) bool {
 	return helmValues.MatchString(strings.ToLower(path.Base(name)))
 }
 
-// kubernetesInput says if a YAML file is one to read. The start of the file
+// yamlInput gives the reader for a YAML file, or nothing. The start of the file
 // tells it, because apiVersion is at the top. Other YAML files do not count
 // towards the budgets and are no gap, however large they are.
-func (s *scanner) kubernetesInput(name string, entry os.DirEntry) bool {
-	if isHelmValues(name) || s.probe != nil {
-		return true // A name alone cannot say more.
+func (s *scanner) yamlInput(name string, entry os.DirEntry) settingsParser {
+	if isHelmValues(name) || s.probe != nil { // A name alone cannot say more.
+		return scanKubernetesContext(isHelmValues(name))
 	}
-	if !entry.Type().IsRegular() {
-		return false
-	}
-	file, err := s.open(name)
-	if err != nil {
-		return false
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	head, err := io.ReadAll(io.LimitReader(contextReader{s.ctx, file}, s.options.MaxSiteProbeBytes))
-	if err != nil || !bytes.Contains(head, []byte("apiVersion")) {
-		return false
-	}
-	reader := newYAMLReader(s.ctx, head)
-	reader.read()
-	for _, object := range reader.objects {
-		if object.version {
-			return true
+	head := s.fileHead(name, entry)
+	if bytes.Contains(head, []byte("apiVersion")) {
+		reader := newYAMLReader(s.ctx, head)
+		reader.read()
+		for _, object := range reader.objects {
+			if object.version {
+				return scanKubernetesContext(false)
+			}
 		}
 	}
-	return false
+	if s.proxyInput(name, head, scanProxyYAML) {
+		return scanProxyYAML
+	}
+	return nil
 }
+
+// keysAbove is how many names above a setting are kept, which is enough for
+// tcp.serversTransports.main.tls.
+const keysAbove = 4
 
 // A yamlSetting is one value under a name that has a rule.
 type yamlSetting struct {
 	key      string
-	parent   string // The name above it.
-	block    int    // The mapping it is in, to tell its neighbours.
+	parent   string   // The name above it.
+	above    []string // The last names above it, down to the parent.
+	block    int      // The mapping it is in, to tell its neighbours.
 	line     int
 	text     string
 	computed bool
@@ -122,7 +117,7 @@ var (
 	elbAnnotations = wordSet("alb.ingress.kubernetes.io/ssl-policy service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy")
 	yamlMinimums   = wordSet("minProtocolVersion minTLSVersion tlsMinVersion minVersion")
 	yamlCiphers    = wordSet("cipherSuites tlsCipherSuites")
-	yamlOthers     = wordSet("algorithm size curvePreferences args command " + certAlgorithm + " " + certSize)
+	yamlOthers     = wordSet("keyType tls_minimum_protocol_version cipher_suites ecdh_curves algorithm size curvePreferences args command " + certAlgorithm + " " + certSize)
 )
 
 func yamlWanted(key string) bool {
@@ -256,6 +251,9 @@ func (o *yamlObject) judge(work *parseWork, helm, certificate bool, setting yaml
 		if ciphers, found := strings.CutPrefix(text, "--tls-cipher-suites="); found {
 			return fromDirective(work, "ssl_ciphers", ciphers)
 		}
+	case setting.parent == "tls_params": // Of Envoy.
+		found, _ := proxyFindings(work, setting)
+		return found
 	}
 	return nil
 }
@@ -616,6 +614,12 @@ func (r *yamlReader) save(text string, computed bool, line int) {
 	if at > 0 {
 		setting.parent, setting.block = r.levels[at-1].key, r.levels[at-1].block
 	}
+	for i := at - 1; i >= 0 && len(setting.above) < keysAbove; i-- {
+		if !r.levels[i].item {
+			setting.above = append(setting.above, r.levels[i].key)
+		}
+	}
+	slices.Reverse(setting.above)
 	level.object.settings = append(level.object.settings, setting)
 }
 
