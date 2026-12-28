@@ -1,0 +1,65 @@
+file,line,kind,code,method,detail,note
+Gemfile,7,library,bcrypt,bcrypt,,
+Gemfile,11,library,jwt,JWT,,
+Gemfile,13,library,rbnacl,,,has many methods
+Gemfile,16,trap,hashie,,,hash maps with methods for their keys
+Gemfile,17,library,net-sftp,SSH,,
+Gemfile.lock,21,library,bcrypt (3.1.20),bcrypt,,
+Gemfile.lock,27,trap,hashie (5.0.0),,,hash maps with methods for their keys
+Gemfile.lock,30,library,jwt (2.8.2),JWT,,
+Gemfile.lock,34,library,net-sftp (4.0.0),SSH,,
+Gemfile.lock,35,outside,net-ssh (>= 5.0.0,,,"same library again, its version is on another line"
+Gemfile.lock,36,library,net-ssh (7.2.3),SSH,,
+Gemfile.lock,40,library,rbnacl (7.1.1),,,has many methods
+Gemfile.lock,51,outside,bcrypt (~> 3.1),,,"same library again, its version is on another line"
+Gemfile.lock,52,trap,hashie (~> 5.0),,,hash maps with methods for their keys
+Gemfile.lock,53,outside,jwt (~> 2.8),,,"same library again, its version is on another line"
+Gemfile.lock,54,outside,net-sftp (~> 4.0),,,"same library again, its version is on another line"
+Gemfile.lock,58,outside,rbnacl (~> 7.1),,,"same library again, its version is on another line"
+clubhouse/app/models/member.rb,12,call,has_secure_password,bcrypt,,Rails uses bcrypt for this
+clubhouse/app/models/member.rb,13,call,encrypts :iban,AES,256;GCM,default of Rails
+clubhouse/app/models/member.rb,26,step,member.authenticate(password),bcrypt,,method from has_secure_password
+clubhouse/app/models/member.rb,31,call,Digest::SHA1.hexdigest(,SHA-1,,old password column
+clubhouse/app/models/member.rb,33,call,BCrypt::Password.create(,bcrypt,,cost 13
+clubhouse/app/services/document_links.rb,8,trap,medical certificates,,,papers from a doctor
+clubhouse/app/services/document_links.rb,16,call,ActiveSupport::KeyGenerator.new(,PBKDF2,SHA-256,the class always uses PBKDF2
+clubhouse/app/services/document_links.rb,17,call,ActiveSupport::MessageEncryptor.new(,AES,256;GCM,name is two lines down
+clubhouse/app/services/document_links.rb,18,step,keys.generate_key(,PBKDF2,SHA-256,
+clubhouse/app/services/document_links.rb,26,step,@box.encrypt_and_sign(,AES,256;GCM,
+clubhouse/app/services/document_links.rb,30,step,@box.decrypt_and_verify(,AES,256;GCM,
+gatekeeper/lib/gatekeeper/signed_webhooks.rb,12,name,"""hmac"" =>",HMAC,,table of allowed methods
+gatekeeper/lib/gatekeeper/signed_webhooks.rb,13,name,"""ed25519"" =>",Ed25519,,table of allowed methods
+gatekeeper/lib/gatekeeper/signed_webhooks.rb,40,call,OpenSSL::HMAC.hexdigest(,HMAC,,hash comes from the environment
+gatekeeper/lib/gatekeeper/signed_webhooks.rb,45,call,RbNaCl::VerifyKey.new(,Ed25519,,
+gatekeeper/lib/gatekeeper/signed_webhooks.rb,46,step,key.verify(,Ed25519,,
+harbour/nightly_transfer.rb,13,trap,Hashie::Mash.new(,,,hash map with the settings
+harbour/nightly_transfer.rb,17,outside,SecureRandom.random_bytes(,,,
+harbour/nightly_transfer.rb,18,call,"OpenSSL::Cipher.new(""aes-256-gcm"")",AES,256;GCM,
+harbour/nightly_transfer.rb,19,call,OpenSSL::KDF.pbkdf2_hmac(,PBKDF2,SHA-512,"600000 rounds, hash is five lines down"
+harbour/nightly_transfer.rb,29,outside,cipher.random_iv,,,
+harbour/nightly_transfer.rb,31,step,cipher.update(,AES,256;GCM,
+harbour/nightly_transfer.rb,33,step,cipher.final,AES,256;GCM,
+harbour/nightly_transfer.rb,39,call,OpenSSL::Digest.new(,,,name comes from the settings file
+harbour/nightly_transfer.rb,43,call,Net::SFTP.start(,SSH,,
+harbour/nightly_transfer.rb,48,setting,"""curve25519-sha256""",X25519,,
+harbour/nightly_transfer.rb,48,setting,"""curve25519-sha256""",SHA-2,SHA-256,
+harbour/nightly_transfer.rb,49,setting,"""aes256-ctr""",AES,256;CTR,
+meterworks/lib/meterworks/listener.rb,19,call,OpenSSL::SSL::SSLServer.new(,TLS,,
+meterworks/lib/meterworks/listener.rb,25,call,Net::HTTP.start(,TLS,1.1,only this version
+meterworks/lib/meterworks/listener.rb,33,call,OpenSSL::SSL::SSLContext.new,TLS,,version is on the next line
+meterworks/lib/meterworks/listener.rb,34,setting,OpenSSL::SSL::TLS1_2_VERSION,TLS,1.2,lowest version
+meterworks/lib/meterworks/listener.rb,35,setting,ECDHE+AESGCM,ECC,,"ECDHE, curve is not shown"
+meterworks/lib/meterworks/listener.rb,35,setting,ECDHE+AESGCM,AES,GCM,128 and 256 are both allowed
+meterworks/lib/meterworks/listener.rb,35,name,!MD5,MD5,,turned off
+meterworks/lib/meterworks/listener.rb,36,call,OpenSSL::X509::Certificate.new(,,,key type is not shown
+meterworks/lib/meterworks/listener.rb,37,step,ctx.add_certificate(,TLS,,key type is not shown
+meterworks/lib/meterworks/listener.rb,37,call,OpenSSL::PKey.read(,,,key type is not shown
+meterworks/lib/meterworks/listener.rb,42,trap,sign(value),,,plus or minus of a number
+meterworks/lib/meterworks/listener.rb,46,trap,def sign(value),,,plus or minus of a number
+tramline/lib/tramline/pass_token.rb,20,trap,def hash =,,,number for a hash map
+tramline/lib/tramline/pass_token.rb,27,outside,"CURVE = ""secp384r1""",,,value for a call in another line
+tramline/lib/tramline/pass_token.rb,31,call,OpenSSL::PKey::EC.generate(,ECC,P-384,curve from CURVE
+tramline/lib/tramline/pass_token.rb,46,call,JWT.encode(,ECC,P-384;SHA-384,JWT with ES384
+tramline/lib/tramline/pass_token.rb,52,step,"@key.sign(""SHA384""",ECC,P-384;SHA-384,the same key as for ES384
+tramline/lib/tramline/pass_token.rb,57,call,JWT.decode(,ECC,P-384;SHA-384,"JWT with ES384, names are two lines down"
+tramline/lib/tramline/pass_token.rb,57,call,JWT.decode(,RSA,SHA-256,"JWT with RS256, names are two lines down"

@@ -88,6 +88,7 @@ func TestRubyTLSSettings(t *testing.T) {
 	for _, tc := range []boundCase{
 		{"a context", "ctx = OpenSSL::SSL::SSLContext.new\nctx.min_version = OpenSSL::SSL::TLS1_VERSION\nctx.max_version = OpenSSL::SSL::TLS1_2_VERSION\nctx.ecdh_curves = 'X25519MLKEM768:P-256'\n",
 			[]string{"2 legacy TLS 1.0 CONFIGURED at_risk", "3 TLS 1.2 CONFIGURED at_risk", "4 X25519MLKEM768 CONFIGURED unknown", "4 ECC NAMED unknown", "1 TLS INVENTORY unknown"}},
+		{"a server", "OpenSSL::SSL::SSLServer.new(TCPServer.new(8443), context)\n", []string{"1 TLS INVENTORY unknown"}},
 		{"the version of a context", "OpenSSL::SSL::SSLContext.new(:TLSv1_2)\nOpenSSL::SSL::SSLContext.new(:SSLv23)\n", []string{"1 TLS 1.2 CONFIGURED at_risk", "1 TLS INVENTORY unknown", "2 TLS INVENTORY unknown"}},
 		{"net/http", "http = Net::HTTP.new(host, 443)\nhttp.use_ssl = true\nhttp.ssl_version = :TLSv1_1\nother.use_ssl = false\nNet::HTTP.start(host, 443, use_ssl: true, min_version: :TLS1_2) { |h| h.get('/') }\n",
 			[]string{"3 legacy TLS 1.1 CONFIGURED at_risk", "5 TLS 1.2 INVENTORY unknown", "2 TLS INVENTORY unknown", "5 TLS INVENTORY unknown"}},

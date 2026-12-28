@@ -15,7 +15,7 @@ import (
 
 // swiftParts are in each file that can have a finding.
 var swiftParts = byteParts("Crypto SecKey SecCertificate SecPKCS12 SecTrust kSecAttrKeyType CC_ CCCrypt CCHmac CCKeyDerivation CCSymmetricKey P256 Curve25519 " +
-	"secp256k1 JWT jwt JOSE odium crypto_ SSL TLS tls X509 RSA PBKDF NWParameters")
+	"secp256k1 JWT jwt JOSE Bcrypt odium crypto_ SSL TLS tls X509 RSA PBKDF NWParameters")
 
 // A swiftKey is a kind of key that a type is for.
 type swiftKey struct {
@@ -303,6 +303,8 @@ func (r *swiftReader) classCall(on chainValue, name string, list []chainArgument
 		return r.makes(sourceRule{}, engine.KeyLoading, start)
 	case path == "RNCryptor" && (name == "encrypt" || name == "decrypt"), (path == "RNCryptor.Encryptor" || path == "RNCryptor.Decryptor") && name == "init":
 		r.add(start, listed("AES", "encryption").in("cbc").sizedAs(256))
+	case path == "Bcrypt" && (name == "hash" || name == "verify") && r.has("Vapor"):
+		r.add(start, listed("bcrypt", "key_derivation"))
 	case path == "Sodium" && name == "init":
 		return chainValue{text: "sodium", start: start}
 	}
@@ -1348,6 +1350,8 @@ func (r *swiftReader) addsKey(on chainValue, list []chainArgument, start int) ch
 			rule = r.use(key, "signature").padded(padding)
 		}
 		r.add(start, rule)
+	case "jwk", "jwks", "jwksJSON": // A list of public keys, mostly from another server.
+		r.add(start, byKey(engine.KeyLoading))
 	}
 	return on
 }
@@ -1359,7 +1363,7 @@ func (r *swiftReader) tokenCall(on chainValue, name string, list []chainArgument
 	switch {
 	case r.has("JWTKit"):
 		switch {
-		case name == "add" && len(list) != 0 && (list[0].name == "hmac" || swiftKeyLabels[list[0].name].reason != ""):
+		case name == "add" && len(list) != 0 && (list[0].name == "hmac" || strings.HasPrefix(list[0].name, "jwk") || swiftKeyLabels[list[0].name].reason != ""):
 			return r.addsKey(on, list, start), true
 		case (name == "sign" || name == "verify") && (on.text == "jwt" || on.text == "signers" || on.text == "keys"):
 			r.add(start, byKey("signature"))

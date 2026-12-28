@@ -19,7 +19,7 @@ import (
 // gemPackages are the cryptography gems of Ruby.
 var gemPackages = wordSet("openssl digest jwt jwt-eddsa json-jwt jwe jose rbnacl rbnacl-libsodium libsodium bcrypt bcrypt-ruby scrypt argon2 " +
 	"ed25519 x25519 ecdsa rbsecp256k1 bip-schnorr digest-sha3 sha3 blake2b lockbox attr_encrypted encryptor symmetric-encryption strongbox fernet " +
-	"miscreant openssl-cmac openssl-signature_algorithm openssl-ccm net-ssh sshkey ed25519-dalek acme-client gpgme xmldsig xmlenc ruby-saml webauthn cose noise-ruby hpke")
+	"miscreant openssl-cmac openssl-signature_algorithm openssl-ccm net-ssh net-sftp net-scp sshkey ed25519-dalek acme-client gpgme xmldsig xmlenc ruby-saml webauthn cose noise-ruby hpke")
 
 // swiftPackages are the cryptography packages of Swift, by the last part of
 // their address or by their name in CocoaPods. Neither minds capitals.

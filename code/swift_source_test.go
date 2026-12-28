@@ -71,6 +71,8 @@ func TestSwiftOtherLibraries(t *testing.T) {
 				"3 HMAC-SHA-256 mac unknown", "8 signature unknown", "11 HMAC-SHA-512 mac unknown"}},
 		{"Vapor", "import JWT\nimport Vapor\nfunc routes(_ app: Application) async throws {\n    await app.jwt.keys.add(hmac: \"secret\", digestAlgorithm: .sha384)\n    app.get(\"me\") { req async throws -> HTTPStatus in\n        let payload = try await req.jwt.verify(as: Payload.self)\n        return .ok\n    }\n}\n",
 			[]string{"4 HMAC-SHA-384 mac unknown", "6 signature unknown"}},
+		{"passwords and key lists in Vapor", "import JWT\nimport Vapor\nfunc a(_ app: Application, _ user: User) async throws {\n    try await app.jwt.keys.add(jwksJSON: text)\n    user.hash = try Bcrypt.hash(password, cost: 12)\n    guard try Bcrypt.verify(password, created: user.hash) else { return }\n}\n",
+			[]string{"4 key_loading unknown", "5 bcrypt key_derivation unknown", "6 bcrypt key_derivation unknown"}},
 		{"Swift-JWT", "import SwiftJWT\nvar jwt = JWT(claims: claims)\nlet signer = JWTSigner.rs256(privateKey: key)\nlet text = try jwt.sign(using: signer)\nlet verifier = JWTVerifier.es256(publicKey: key)\nlet ok = JWT<Claims>.verify(text, using: verifier)\n",
 			[]string{"3 RSA signature at_risk", "4 RSA signature at_risk", "5 ECC P-256 signature at_risk", "6 ECC P-256 signature at_risk"}},
 		{"JOSESwift", "import JOSESwift\nlet header = JWSHeader(algorithm: .RS256)\nlet signer = Signer(signatureAlgorithm: .RS256, key: key)\nlet encrypter = Encrypter(keyManagementAlgorithm: .RSAOAEP256, contentEncryptionAlgorithm: .A256CBCHS512, encryptionKey: key)\n",

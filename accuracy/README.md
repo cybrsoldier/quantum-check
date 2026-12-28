@@ -14,13 +14,13 @@ Add `-list` to see each place that was missed and each wrong report.
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 254 (83%) | 21 | 31 | 53 of 76 |
-| Later steps with an object | 164 | 73 (45%) | 5 | 86 | 26 of 44 |
-| Settings | 166 | 95 (57%) | 0 | 71 | 72 of 75 |
-| Methods that are only named | 27 | 5 (19%) | 0 | 22 | 1 of 1 |
-| Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
+| Calls of a library | 359 | 304 (85%) | 21 | 34 | 67 of 97 |
+| Later steps with an object | 181 | 78 (43%) | 7 | 96 | 27 of 45 |
+| Settings | 178 | 102 (57%) | 0 | 76 | 76 of 79 |
+| Methods that are only named | 31 | 5 (16%) | 0 | 26 | 1 of 1 |
+| Libraries in dependency files | 61 | 48 (79%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
-| All | 733 | 475 (65%) | 26 | 232 | 164 of 208 |
+| All | 833 | 551 (66%) | 28 | 254 | 183 of 234 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -35,21 +35,23 @@ Wrong names: 1. False alarms: 0.
 | Certificates and public keys | 19 | 14 (74%) | 0 | 5 | 12 of 12 | 0 | 0 |
 | PHP | 42 | 31 (74%) | 2 | 9 | 9 of 9 | 0 | 0 |
 | Python | 74 | 54 (73%) | 3 | 17 | 11 of 19 | 1 | 0 |
+| Ruby | 48 | 34 (71%) | 1 | 13 | 8 of 8 | 0 | 0 |
 | Rust | 54 | 38 (70%) | 0 | 16 | 16 of 19 | 0 | 0 |
 | Settings and dependency files | 108 | 45 (42%) | 0 | 63 | 19 of 22 | 0 | 0 |
-| All | 733 | 475 (65%) | 26 | 232 | 164 of 208 | 1 | 0 |
+| Swift | 52 | 42 (81%) | 1 | 9 | 11 of 18 | 0 | 0 |
+| All | 833 | 551 (66%) | 28 | 254 | 183 of 234 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 306 | 230 (75%) | 2 | 74 | 52 of 75 |
-| Later steps with an object | 164 | 69 (42%) | 3 | 92 | 25 of 43 |
-| Settings | 166 | 85 (51%) | 0 | 81 | 64 of 67 |
-| Methods that are only named | 27 | 1 (4%) | 0 | 26 | none |
-| Libraries in dependency files | 47 | 34 (72%) | 0 | 13 | none |
+| Calls of a library | 359 | 273 (76%) | 2 | 84 | 66 of 96 |
+| Later steps with an object | 181 | 74 (41%) | 3 | 104 | 26 of 44 |
+| Settings | 178 | 91 (51%) | 0 | 87 | 68 of 71 |
+| Methods that are only named | 31 | 1 (3%) | 0 | 30 | none |
+| Libraries in dependency files | 61 | 48 (79%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 733 | 425 (58%) | 5 | 303 | 141 of 189 |
+| All | 833 | 493 (59%) | 5 | 335 | 160 of 215 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -71,20 +73,20 @@ One report counts for one answer. A report is neither right nor wrong when it is
 
 ## What these numbers can tell you
 
-The set has 109 files in 11 folders: eleven programming languages, settings of servers and clouds, dependency files, certificates and keys.
+The set has 125 files in 13 folders: thirteen programming languages, settings of servers and clouds, dependency files, certificates and keys.
 
-**Before we corrected Quantum Check with the help of this set**, it had these results. The folder for Kotlin came later, so these are the other 653 places:
+**Before we corrected Quantum Check with the help of this set**, it had these results. The folders for Kotlin, Ruby and Swift came later, so these are the other 653 places:
 
 | Version | Calls of a library, right | All places, right | All places in the inventory, right | Wrong names | False alarms |
 | --- | --- | --- | --- | --- | --- |
 | 0.10.0 | 80 of 276 (29%) | 170 of 653 (26%) | 146 of 653 (22%) | 1 | 0 |
 | 0.11.0, before the corrections | 148 of 276 (54%) | 239 of 653 (37%) | 210 of 653 (32%) | 1 | 0 |
 
-For Kotlin the first run showed 39 of the 80 places (49%), with no wrong name and no false alarm.
+For Kotlin the first run showed 39 of the 80 places (49%), for Ruby 31 of 48 (65%) and for Swift 40 of 52 (77%), each with no wrong name and no false alarm. Of the calls of a library, it was 20 of 21 for Ruby and 27 of 32 for Swift.
 
 - **We changed how we count after we had seen the first results.** At first 5 names counted as wrong. Then we decided that "elliptic curve" for X25519 is less exact and not wrong, which leaves 1. A review also made the count stricter and corrected 7 lines in the tables of answers. The numbers above are counted with the rules and answers of today. The right ones stayed the same, 170 and 239.
 - **The samples are made up.** They look like real projects, and real projects differ. The second measure below uses real code.
-- **AI models wrote the samples and the answers.** The writers knew nothing about Quantum Check: not its code, its rules or its results. Another model of the same maker then answered all files except the certificates, without seeing the first answers. It had almost the same rules as those in RULES.md. 634 of the first 697 answers had the same line and method (91%). Most of the others came from gaps in our rules, which we then closed. OpenSSL and `ssh-keygen` confirmed the certificates and keys. We did not build the samples in Java, Kotlin, C#, C and Rust. Only one model has answered the files in Kotlin. No independent cryptographer has checked the answers yet. If you are one and would like to, please open an issue.
+- **AI models wrote the samples and the answers.** The writers knew nothing about Quantum Check: not its code, its rules or its results. Another model of the same maker then answered all files except the certificates, without seeing the first answers. It had almost the same rules as those in RULES.md. 634 of the first 697 answers had the same line and method (91%). Most of the others came from gaps in our rules, which we then closed. OpenSSL and `ssh-keygen` confirmed the certificates and keys. We did not build the samples in Java, Kotlin, C#, C and Rust. Only one model has answered the files in Kotlin, Ruby and Swift. No independent cryptographer has checked the answers yet. If you are one and would like to, please open an issue.
 - **A higher number later is no proof.** We can see these files, so each correction that we make for them raises the number. Compare two versions or two tools with it. For other code, trust the first figures in [How accurate is Quantum Check?](../docs/accuracy.md) more.
 
 ## Keys in a cloud

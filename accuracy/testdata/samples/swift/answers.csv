@@ -1,0 +1,69 @@
+file,line,kind,code,method,detail,note
+murmur/BackupReader.swift,19,outside,sodium = Sodium(),,,"opens the library, no key yet"
+murmur/BackupReader.swift,33,call,sodium.pwHash.hash(,Argon2,256,"the default of the library, the key for secretBox"
+murmur/BackupReader.swift,42,call,sodium.secretBox.open(,XSalsa20,256;Poly1305,
+murmur/BackupReader.swift,51,call,content.md5(),MD5,,shows a damaged file
+murmur/BackupReader.swift,56,call,PKCS5.PBKDF2(,PBKDF2,128;SHA-1,"4,096 rounds, the default of the library"
+murmur/BackupReader.swift,57,call,"AES(key: key, blockMode: CBC(iv: iv)",AES,128;CBC,
+murmur/BackupReader.swift,58,step,aes.decrypt(,AES,128;CBC,
+murmur/PairingSession.swift,8,trap,name.hashValue,,,picks a colour
+murmur/PairingSession.swift,31,call,Curve25519.KeyAgreement.PrivateKey(),X25519,,
+murmur/PairingSession.swift,38,call,Curve25519.Signing.PublicKey(rawRepresentation: hello.identity),Ed25519,,
+murmur/PairingSession.swift,39,step,sender.isValidSignature(,Ed25519,,
+murmur/PairingSession.swift,43,step,ephemeral.sharedSecretFromKeyAgreement(,X25519,,
+murmur/PairingSession.swift,44,call,MLKEM768.PublicKey(rawRepresentation: hello.capsuleKey).encapsulate(),ML-KEM,768,
+murmur/PairingSession.swift,49,step,identity.signature(for:,Ed25519,,
+murmur/PairingSession.swift,60,call,HKDF<SHA256>.deriveKey(,HKDF,256;SHA-256,
+murmur/PairingSession.swift,65,call,ChaChaPoly.seal(,ChaCha20,256;Poly1305,the key has 32 bytes
+murmur/PairingSession.swift,70,call,ChaChaPoly.open(,ChaCha20,256;Poly1305,
+murmur/Podfile,8,library,pod 'CryptoSwift',,,many methods
+murmur/Podfile,10,library,pod 'Sodium',,,"libsodium for Swift, many methods"
+notes/NoteVault.swift,15,trap,hasher.combine(id),,,for sets and dictionaries
+notes/NoteVault.swift,31,call,AES.KeyWrap.wrap(SymmetricKey(size: .bits256),AES,256;KW,also makes the key that it wraps
+notes/NoteVault.swift,36,call,AES.KeyWrap.unwrap(,AES,256;KW,
+notes/NoteVault.swift,41,call,AES.GCM.seal(,AES,256;GCM,
+notes/NoteVault.swift,47,call,AES.GCM.open(,AES,256;GCM,
+notes/NoteVault.swift,53,call,CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2),PBKDF2,256;SHA-512,"310,000 rounds"
+notes/NoteVault.swift,56,outside,CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA512),,,only the hash of the call above
+notes/NoteVault.swift,60,call,SymmetricKey(data: derived),AES,256;KW,the key that wraps the other one
+notes/NoteVault.swift,67,call,CC_SHA256(,SHA-2,256,makes the key of the old file
+notes/NoteVault.swift,73,call,"CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES)",AES,256;CBC,CBC is the default of the library
+roastery/Package.swift,11,library,https://github.com/vapor/jwt.git,JWT,,
+roastery/Package.swift,12,library,https://github.com/apple/swift-crypto.git,,,many methods
+roastery/Package.swift,13,library,https://github.com/apple/swift-nio-ssl.git,TLS,,
+roastery/Package.swift,22,outside,".product(name: ""JWT"", package: ""jwt"")",,,part of a library from above
+roastery/Package.swift,23,outside,".product(name: ""Crypto"", package: ""swift-crypto"")",,,part of a library from above
+roastery/Package.swift,24,outside,".product(name: ""NIOSSL"", package: ""swift-nio-ssl"")",,,part of a library from above
+roastery/configure.swift,22,call,keys.add(ecdsa: ES256PrivateKey(pem: staffKey),ECC,P-256;SHA-256,
+roastery/configure.swift,26,call,keys.add(jwksJSON: wholesalers),,,the file with the keys decides
+roastery/configure.swift,28,outside,tlsConfiguration = try serverTLS(folder),,,hands on the settings from below
+roastery/configure.swift,34,outside,NIOSSLCertificate.fromPEMFile(,,,reads certificates that come from outside
+roastery/configure.swift,35,call,NIOSSLPrivateKey(file:,,,the file with the key decides
+roastery/configure.swift,36,outside,TLSConfiguration.makeServerConfiguration(,,,holds the settings of the next lines
+roastery/configure.swift,40,setting,tls.minimumTLSVersion = .tlsv12,TLS,1.2,
+roastery/configure.swift,41,setting,ECDHE+AESGCM,ECC,,
+roastery/configure.swift,41,setting,ECDHE+AESGCM,AES,GCM,
+roastery/configure.swift,41,name,!MD5,MD5,,turned off
+roastery/configure.swift,52,call,Bcrypt.verify(,bcrypt,,
+roastery/configure.swift,61,step,req.jwt.sign(,ECC,P-256;SHA-256,
+roastery/configure.swift,68,outside,Data(base64Encoded: $0),,,encoding
+roastery/configure.swift,71,call,HMAC<SHA256>.isValidAuthenticationCode(,HMAC,SHA-256,
+stamp/ReleaseSigner.swift,9,trap,var errorDescription: String?,,,text of the error
+stamp/ReleaseSigner.swift,18,outside,scheme = SecKeyAlgorithm.rsaSignatureMessagePSSSHA256,,,constant for a call
+stamp/ReleaseSigner.swift,25,call,"SecKeyCreateSignature(key, Self.scheme",RSA,3072;PSS;SHA-256,from a constant
+stamp/ReleaseSigner.swift,39,call,SecItemCopyMatching(,RSA,3072,the key made in createKey
+stamp/ReleaseSigner.swift,49,setting,kSecAttrKeyType: kSecAttrKeyTypeRSA,RSA,3072,
+stamp/ReleaseSigner.swift,58,call,SecKeyCreateRandomKey(,RSA,3072,
+stamp/ReleaseSigner.swift,70,call,hasher = SHA256(),SHA-2,256,
+stamp/ReleaseSigner.swift,72,step,hasher.update(data: piece),SHA-2,256,
+stamp/ReleaseSigner.swift,74,step,hasher.finalize(),SHA-2,256,
+stamp/ReleaseSigner.swift,81,call,CCHmac(CCHmacAlgorithm(kCCHmacAlgSHA1),HMAC,SHA-1,
+tram/JourneyClient.swift,25,setting,tlsMinimumSupportedProtocolVersion = .TLSv12,TLS,1.2,
+tram/JourneyClient.swift,32,call,SecureEnclave.P256.Signing.PrivateKey(dataRepresentation:,ECC,P-256,
+tram/JourneyClient.swift,40,step,deviceKey.signature(for: body),ECC,P-256;SHA-256,
+tram/JourneyClient.swift,55,call,SecTrustEvaluateWithError(,,,"checks the certificates of the server, they decide"
+tram/JourneyClient.swift,62,outside,SecTrustCopyCertificateChain(,,,only reads the certificates
+tram/JourneyClient.swift,64,call,SHA256.hash(data:,SHA-2,256,
+tram/JourneyClient.swift,71,outside,NWProtocolTLS.Options(),,,holds the settings of the next line
+tram/JourneyClient.swift,72,setting,sec_protocol_options_set_min_tls_protocol_version(,TLS,1.3,
+tram/JourneyClient.swift,77,outside,"NWParameters(tls: tls, tcp: tcp)",,,hands on the settings from above

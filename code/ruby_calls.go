@@ -76,6 +76,7 @@ var rubyCalls = func() map[string]rubyCall {
 	add("Digest.UUID", "uuid_v5", hashRule("SHA-1"), "")
 	add("Net.SSH Net.SFTP Net.SCP", "start", listed("SSH", "key_establishment"), "")
 	add("Net.SCP", "upload! download!", listed("SSH", "key_establishment"), "")
+	add("OpenSSL.SSL.SSLServer", "new", connectsTLS, "")
 	add("ActiveSupport.MessageVerifier", "new", listed("HMAC", "mac"), "")
 	add("ActiveSupport.KeyGenerator", "new", derives("PBKDF2"), "")
 
