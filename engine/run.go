@@ -20,7 +20,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.24"
+	RuleVersion = "version-three.25"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
