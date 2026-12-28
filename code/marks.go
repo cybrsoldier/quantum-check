@@ -155,9 +155,18 @@ func hasMarker(content []byte) bool {
 	}
 }
 
+// rubyNames are files of Ruby code that have no ending.
+var rubyNames = map[string]bool{
+	"Rakefile": true, "rakefile": true, "Capfile": true, "Fastfile": true,
+	"Vagrantfile": true, "Guardfile": true, "Thorfile": true, "Dangerfile": true,
+}
+
 // sourceLanguage gives the language whose lexer finds the comments of a file.
 // It is empty for server settings, where # starts a comment.
 func sourceLanguage(name string) string {
+	if rubyNames[path.Base(name)] {
+		return "ruby"
+	}
 	switch strings.ToLower(path.Ext(name)) {
 	case ".js", ".mjs", ".cjs", ".jsx":
 		return "javascript"

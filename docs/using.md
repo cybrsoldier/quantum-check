@@ -186,7 +186,7 @@ It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`
 
 ## Check Ruby code
 
-The tool reads files that end in `.rb`, `.rake` and `.ru`. It knows the OpenSSL and Digest libraries of Ruby, the gems `jwt`, `json-jwt`, `rbnacl`, `bcrypt`, `ed25519`, `scrypt`, `argon2`, `net-ssh` and others, and what Rails adds, such as `has_secure_password` and `ActiveSupport::MessageEncryptor`.
+The tool reads files that end in `.rb`, `.rake` and `.ru`, and files such as `Rakefile`, `Fastfile` and `Vagrantfile`. It knows the OpenSSL and Digest libraries of Ruby, the gems `jwt`, `json-jwt`, `rbnacl`, `bcrypt`, `ed25519`, `scrypt`, `argon2`, `net-ssh` and others, and what Rails adds, such as `has_secure_password` and `ActiveSupport::MessageEncryptor`.
 
 It follows a key or a cipher from the line that makes it to the later steps in the same file, also in an instance variable such as `@key` and in a method that gives it back:
 

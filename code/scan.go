@@ -594,6 +594,8 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 		s.run.Skip(s.locator(name), "dependency lockfile format is outside npm package-lock scope")
 		return
 	case settings:
+	case sourceLanguage(name) == "ruby": // Also a Rakefile, which has no ending.
+		scan = rubySource(s.ctx)
 	default:
 		switch strings.ToLower(path.Ext(name)) {
 		case ".js", ".mjs", ".cjs":
@@ -614,8 +616,6 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 			scan = boundedSource(withCFile(s.ctx, s.includes, name), "c")
 		case ".php":
 			scan = boundedSource(s.ctx, "php")
-		case ".rb", ".rake", ".ru":
-			scan = rubySource(s.ctx)
 		case ".swift":
 			scan = swiftSource(s.ctx)
 		case ".sol":

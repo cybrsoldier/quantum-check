@@ -5,6 +5,7 @@ package code
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -187,6 +188,25 @@ func TestRubyComments(t *testing.T) {
 		got = append(got, string(source[span[0]:span[1]]))
 	}
 	if want := "# one|=begin\ntwo\n=end|# three|# four"; !done || strings.Join(got, "|") != want {
+		t.Errorf("%q", got)
+	}
+}
+
+// Some files of Ruby code have a name and no ending.
+func TestRubyFilesWithoutEnding(t *testing.T) {
+	const line = "Digest::MD5.hexdigest(a) # it is old\n"
+	options := Defaults()
+	options.ShowPaths = true
+	run := scanFiles(t, map[string]string{
+		"Rakefile": line, "deploy/Capfile": line, "fastlane/Fastfile": line, "a.ru": line,
+		"Makefile": line, "Rakefile.txt": line, "Rakefile.bak": line,
+	}, options)
+	var got []string
+	for _, item := range run.Observations {
+		got = append(got, fmt.Sprint(item.Locator, ":", item.Line, " ", item.Algorithm))
+	}
+	slices.Sort(got)
+	if want := []string{"Rakefile:1 MD5", "a.ru:1 MD5", "deploy/Capfile:1 MD5", "fastlane/Fastfile:1 MD5"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }
