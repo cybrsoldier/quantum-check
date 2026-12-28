@@ -99,12 +99,34 @@ func goCurves(add func(path, names string, rule sourceRule)) {
 
 	// QUIC always has TLS 1.3 inside (RFC 9001). These calls are shown like the
 	// ones of crypto/tls.
-	tls := sourceRule{algorithm: "TLS", purpose: "unknown", result: engine.Unknown, reason: sourceCue("go", "TLS", 0).Reason}
-	add("github.com/quic-go/quic-go", "ListenAddr ListenAddrEarly Listen ListenEarly DialAddr DialAddrEarly Dial DialEarly", tls)
-	add("github.com/quic-go/quic-go/http3", "ListenAndServeQUIC ListenAndServeTLS", tls)
+	add("github.com/quic-go/quic-go", "ListenAddr ListenAddrEarly Listen ListenEarly DialAddr DialAddrEarly Dial DialEarly", goTLS)
+	add("github.com/quic-go/quic-go/http3", "ListenAndServeQUIC ListenAndServeTLS", goTLS)
 	for _, path := range []string{"github.com/go-ldap/ldap", "github.com/go-ldap/ldap/v3"} {
-		add(path, "DialTLS", tls)
+		add(path, "DialTLS", goTLS)
 	}
+	add("net/smtp", "SendMail", goTLS) // It takes TLS when the server offers it.
+}
+
+var goTLS = sourceRule{algorithm: "TLS", purpose: "unknown", result: engine.Unknown, reason: sourceCue("go", "TLS", 0).Reason}
+
+// goConnections are the types whose methods open a connection with TLS, and
+// goConnected the functions that give a value of such a type.
+var goConnections = map[string]map[string]bool{
+	"github.com/quic-go/quic-go.Transport": wordSet("Dial DialEarly Listen ListenEarly"),
+	"github.com/go-ldap/ldap.Conn":         wordSet("StartTLS"),
+	"github.com/go-ldap/ldap/v3.Conn":      wordSet("StartTLS"),
+	"net/smtp.Client":                      wordSet("StartTLS"),
+}
+
+var goConnected = map[string]string{
+	"github.com/go-ldap/ldap.Dial":       "github.com/go-ldap/ldap.Conn",
+	"github.com/go-ldap/ldap.DialURL":    "github.com/go-ldap/ldap.Conn",
+	"github.com/go-ldap/ldap.NewConn":    "github.com/go-ldap/ldap.Conn",
+	"github.com/go-ldap/ldap/v3.Dial":    "github.com/go-ldap/ldap/v3.Conn",
+	"github.com/go-ldap/ldap/v3.DialURL": "github.com/go-ldap/ldap/v3.Conn",
+	"github.com/go-ldap/ldap/v3.NewConn": "github.com/go-ldap/ldap/v3.Conn",
+	"net/smtp.Dial":                      "net/smtp.Client",
+	"net/smtp.NewClient":                 "net/smtp.Client",
 }
 
 // goChoices are the names in a package that choose a group or a method without

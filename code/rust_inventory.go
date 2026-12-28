@@ -120,6 +120,9 @@ var rustInventory = func() []rustType {
 		add("openssl.cipher.Cipher", name, rule, "", 0)
 	}
 	add("openssl.symm.Cipher", "from_nid", chosen("encryption"), "", 0)
+	for _, name := range strings.Fields("encrypt decrypt encrypt_aead decrypt_aead Crypter.new") {
+		add("openssl.symm."+name, "", chosen("encryption"), "cipher", 0)
+	}
 	add("openssl.ec.EcGroup", "from_curve_name", curveNamed("", 0), "nid", 0)
 	for _, name := range strings.Fields("sign.Signer sign.Verifier") {
 		add("openssl."+name, "new new_without_digest", byKey("signature"), "", 0)

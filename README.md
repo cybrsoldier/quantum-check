@@ -186,15 +186,15 @@ Then ask: *"Check this project for old cryptography."* [Other tools, and how we 
 
 | Language | How it is read | Guides for changes |
 | --- | --- | --- |
-| JavaScript and TypeScript | Node.js, Web Crypto, login tokens (JWT), `@noble/curves`, `hash-wasm` and other common packages, also for wallets | `node` |
+| JavaScript and TypeScript | Node.js, Web Crypto, login tokens (JWT), `@noble/curves`, `hash-wasm` and other common packages, also for wallets. The scripts in Vue and Svelte pages too | `node` |
 | Python | `cryptography`, `hashlib`, PyCryptodome, login tokens, `argon2`, `paramiko`, `py_ecc` and others | `python` |
 | Java | The cryptography of Java, Bouncy Castle, Tink, libsignal and JSch | `java` |
 | Kotlin | The same as in Java, what Android adds, such as its Keystore, OkHttp and Conscrypt, and cryptography-kotlin | `kotlin` |
 | Go | The standard library, `golang.org/x/crypto`, CIRCL, gnark-crypto and others | `go` |
-| C# | .NET, ASP.NET Core data protection, Bouncy Castle, the login tokens of Microsoft, jose-jwt and SSH.NET | `csharp` |
+| C# | .NET, ASP.NET Core data protection, Bouncy Castle, the login tokens of Microsoft, jose-jwt and SSH.NET, and the functions of Windows | `csharp` |
 | Rust | RustCrypto, ring, aws-lc-rs, OpenSSL, sodiumoxide, `blst` and others | `rust` |
-| C and C++ | OpenSSL, libsodium, mbedTLS, wolfSSL, GnuTLS, libgcrypt, liboqs, and the calls of Windows and Mac | `c` |
-| PHP | OpenSSL, sodium, phpseclib and login tokens | `php` |
+| C and C++ | OpenSSL, libsodium, mbedTLS, wolfSSL, GnuTLS, libgcrypt, liboqs, Qt, and the calls of Windows and Mac | `c` |
+| PHP | OpenSSL, sodium, phpseclib, login tokens and the mail of Symfony. The code in Blade pages of Laravel too | `php` |
 | Solidity | Signature checks in contracts, OpenZeppelin and Solady | |
 
 The guides `old-hashes`, `small-keys` and `signatures` help in every language. When a folder has a language that is not read yet, such as Swift or Ruby, the report says so.

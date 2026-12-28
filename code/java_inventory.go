@@ -20,9 +20,15 @@ var javaNamed = map[string]sourceRule{
 	"javax.crypto.KeyGenerator":                 chosen("key_generation"),
 	"javax.crypto.SecretKeyFactory":             chosen("key_derivation"),
 	javaCertificates:                            byKey(engine.KeyLoading),
+	javaKeyStore:                                byKey(engine.KeyLoading),
+	javaTLS:                                     connectsTLS,
 }
 
-const javaCertificates = "java.security.cert.CertificateFactory"
+const (
+	javaCertificates = "java.security.cert.CertificateFactory"
+	javaKeyStore     = "java.security.KeyStore"
+	javaTLS          = "javax.net.ssl.SSLContext"
+)
 
 // javaMade are the classes that are made with new, by their whole name. An
 // empty rule is read from the arguments.
@@ -190,8 +196,14 @@ func (s *boundSource) javaCall(path string, call sourceCall, arguments []sourceA
 	if !named {
 		return s.javaObject(strings.TrimSuffix(path, ".newInstance"), call)
 	}
-	if owner == javaCertificates {
-		return []sourceRule{javaNamed[owner]} // Its name is the format, "X.509".
+	switch owner {
+	case javaCertificates, javaKeyStore:
+		return []sourceRule{javaNamed[owner]} // Its name is the format, "X.509" or "PKCS12".
+	case javaTLS:
+		if len(arguments) == 0 || arguments[0].quoted && arguments[0].plain {
+			return nil // The name of the version is found where it stands.
+		}
+		return []sourceRule{javaNamed[owner]}
 	}
 	if rules := s.javaRules(path, arguments); len(rules) != 0 || len(arguments) == 0 {
 		return rules

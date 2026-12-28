@@ -27,7 +27,7 @@ func (s *boundSource) callsInText(token, previous sourceToken) {
 	default:
 		return
 	}
-	if len(text) < 2*width || text[len(text)-1] != text[0] || bytes.IndexByte(text, '(') < 0 {
+	if s.inTexts == textLevels || len(text) < 2*width || text[len(text)-1] != text[0] || bytes.IndexByte(text, '(') < 0 {
 		return
 	}
 	s.read += uint(len(text))
@@ -63,7 +63,9 @@ func (s *boundSource) placeEnd(from, end int) int {
 	depth := 1
 	for i := from; i < end && s.work.more(); i++ {
 		switch s.text[i] {
-		case '\'', '"', '`':
+		case '`':
+			i = templateEnd(s.work, s.text[:end], i) - 1
+		case '\'', '"':
 			i = literalEnd(s.work, s.text[:end], i, 1, false) - 1
 		case '{':
 			depth++
@@ -85,6 +87,8 @@ func (s *boundSource) callsBetween(from, to int) {
 		s.code, s.opened = slices.Clone(s.code), true // Other readers use the same mask.
 	}
 	copy(s.code[from:to], starts)
+	s.inTexts++
+	defer func() { s.inTexts-- }()
 	c := s.sourceCursor
 	c.text, c.pos, c.depth, c.peeked = s.text[:to], from, 1, false
 	last, before := sourceToken{}, ""
@@ -92,6 +96,9 @@ func (s *boundSource) callsBetween(from, to int) {
 		token := c.next()
 		if token.kind == 0 {
 			return
+		}
+		if token.kind == stringToken {
+			s.callsInText(token, last) // A text in the code of a text.
 		}
 		word := ""
 		if token.kind == wordToken {

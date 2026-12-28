@@ -84,7 +84,7 @@ func addPythonNewer(add func(module, names string, rule sourceRule)) {
 
 	add("sshtunnel.", "open_tunnel SSHTunnelForwarder", listed("SSH", "key_establishment"))
 	// The server names the hash of a login of this kind.
-	add("", "httpx.DigestAuth requests.auth.HTTPDigestAuth aiohttp.DigestAuthMiddleware", chosen("hash"))
+	add("", "httpx.DigestAuth httpx2.DigestAuth requests.auth.HTTPDigestAuth aiohttp.DigestAuthMiddleware", chosen("hash"))
 
 	const fromAccount = "from_service_account_info from_service_account_file"
 	for _, class := range []string{"google.oauth2.service_account.Credentials.", "google.oauth2.service_account.IDTokenCredentials.",

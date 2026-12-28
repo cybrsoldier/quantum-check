@@ -15,6 +15,7 @@ type phpState struct {
 	functions  map[string]string // The same for use function.
 	twice      map[string]bool   // Names that stand for more than one class.
 	namespaced bool              // So a class without use belongs to the project.
+	amazon     bool              // It uses the library for Amazon's services.
 }
 
 const (
@@ -22,6 +23,10 @@ const (
 	phpseclib2 = "phpseclib.crypt."
 	phpTokens  = "firebase.jwt."
 	phpSigners = "lcobucci.jwt.signer."
+	phpMail    = "symfony.component.mailer.transport.smtp."
+	phpAmazon  = "aws."
+
+	phpPresigned = "->createPresignedRequest" // On any object.
 )
 
 // The functions of PHP, the static methods and, after "new ", the classes that
@@ -89,6 +94,7 @@ var phpCalls = func() map[string]cCall {
 	add(phpTokens+"jwt.", "encode sign", cFromArguments, "token", 2)
 	add("new "+phpTokens, "Key", cFromArguments, "token", 1)
 	addPHPInventory(add)
+	calls[phpPresigned] = cCall{library: "php", rule: phpAmazonSigns}
 	return calls
 }()
 
@@ -117,6 +123,10 @@ func addPHPInventory(add func(library, names string, rule sourceRule, read strin
 		add("new "+library, "SSH2 SFTP SCP", listed("SSH", "key_establishment"), "", 0)
 	}
 
+	// Mail goes over TLS when the server offers it, also when nothing asks for it.
+	add("new "+phpMail, "EsmtpTransport", connectsTLS, "", 0)
+	add("new "+phpAmazon+"signature.", "SignatureV4", phpAmazonSigns, "", 0)
+
 	for size, curve := range map[string]string{"256": "p-256", "384": "p-384", "512": "p-521"} {
 		add("new "+phpSigners, "Rsa.Sha"+size, cRSASigns.padded(paddingPKCS1), "", 0)
 		add("new "+phpSigners, "Ecdsa.Sha"+size, cCurveSigns.curved(curve), "", 0)
@@ -126,6 +136,9 @@ func addPHPInventory(add func(library, names string, rule sourceRule, read strin
 	add("new "+phpSigners, "Eddsa", cEdSigns, "", 0)
 	add("new "+phpSigners, "Blake2b", listed("BLAKE2b", "mac"), "", 0)
 }
+
+// phpAmazonSigns is how requests to Amazon's services are signed.
+var phpAmazonSigns = listed("HMAC-SHA-256", "mac")
 
 // phpArguments are the names that the arguments above have, for a call that
 // gives them by name.
@@ -194,6 +207,9 @@ func (s *boundSource) collectPHP() {
 		made, called := last == "new", s.peek().kind == '('
 		switch {
 		case member:
+			if called && s.php.amazon && len(end) == len("createPresignedRequest") && strings.EqualFold(end, "createPresignedRequest") {
+				s.calls = append(s.calls, sourceCall{start: token.start, arguments: s.peek().end, name: phpPresigned})
+			}
 		case last == "function" || last == "fn":
 			if _, known := phpCalls[phpLower(name)]; known && !inClass {
 				s.hidden[phpLower(name)] = true
@@ -310,7 +326,9 @@ func (s *boundSource) phpBind(kind, alias, path string) {
 		}
 		return
 	}
-	known := strings.HasPrefix(path, "phpseclib") || strings.HasPrefix(path, "firebase") || strings.HasPrefix(path, "lcobucci")
+	known := strings.HasPrefix(path, "phpseclib") || strings.HasPrefix(path, "firebase") || strings.HasPrefix(path, "lcobucci") ||
+		strings.HasPrefix(path, phpMail) || strings.HasPrefix(path, phpAmazon)
+	s.php.amazon = s.php.amazon || strings.HasPrefix(path, phpAmazon)
 	if old, found := s.php.classes[alias]; found && old != path {
 		s.php.twice[alias] = true
 	}

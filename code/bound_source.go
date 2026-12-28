@@ -162,6 +162,7 @@ type boundSource struct {
 	sol        solidityState
 	web3       bool            // The file imports the package web3.
 	opened     bool            // The mask has places in a text open, see callsInText.
+	inTexts    int             // How many texts are around the code that is read there.
 	mails      bool            // In Python, a library is imported that has starttls.
 	signal     bool            // In Java, something of libsignal is imported.
 	declared   map[string]bool // Names of csharpNamedAlone or javaOwnNames that the file has a method for.

@@ -129,11 +129,11 @@ func TestSignalKeys(t *testing.T) {
 func TestJSchCalls(t *testing.T) {
 	const body = "class A { void b() throws Exception {\n JSch ssh = new JSch();\n ssh.addIdentity(file);\n ssh.setKnownHosts(hosts);\n Session session = ssh.getSession(user, host, 22);\n KeyPair a = KeyPair.genKeyPair(ssh, KeyPair.RSA, 2048);\n KeyPair b = KeyPair.genKeyPair(ssh, KeyPair.ECDSA, 384);\n KeyPair c = KeyPair.genKeyPair(ssh, KeyPair.ED25519);\n KeyPair d = KeyPair.genKeyPair(ssh, type);\n KeyPair e = KeyPair.load(ssh, file); } }\n"
 	checkBound(t, "Input.java", []boundCase{
-		{"JSch", "import com.jcraft.jsch.*;\n" + body, []string{"7 RSA 2048 key_generation at_risk", "8 ECC P-384 key_generation at_risk", "9 Ed25519 key_generation at_risk", "3 SSH key_establishment unknown", "4 key_loading unknown", "5 key_loading unknown", "10 key_generation unknown", "11 key_loading unknown", "6 SSH key_establishment unknown"}},
+		{"JSch", "import com.jcraft.jsch.*;\n" + body, []string{"7 RSA 2048 key_generation at_risk", "8 ECC P-384 key_generation at_risk", "9 Ed25519 key_generation at_risk", "3 SSH key_establishment unknown", "6 SSH key_establishment unknown", "4 key_loading unknown", "5 key_loading unknown", "10 key_generation unknown", "11 key_loading unknown"}},
 		{"another library", "import com.example.people.*;\nclass A { void b() { x.addIdentity(card); x.getSession(user); KeyPair.load(x); } }\n", nil},
 	})
 	checkBound(t, "Input.kt", []boundCase{
-		{"JSch", "import com.jcraft.jsch.JSch\nfun f() {\n  val ssh = JSch()\n  ssh.addIdentity(file)\n  val session = ssh.getSession(user, host, 22)\n}\n", []string{"3 SSH key_establishment unknown", "4 key_loading unknown", "5 SSH key_establishment unknown"}},
+		{"JSch", "import com.jcraft.jsch.JSch\nfun f() {\n  val ssh = JSch()\n  ssh.addIdentity(file)\n  val session = ssh.getSession(user, host, 22)\n}\n", []string{"3 SSH key_establishment unknown", "5 SSH key_establishment unknown", "4 key_loading unknown"}},
 	})
 }
 

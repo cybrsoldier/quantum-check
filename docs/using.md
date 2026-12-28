@@ -10,6 +10,8 @@ Each part stands alone, so open only the one you need. Every option and its defa
 - [Check only some files, or before each commit](#check-only-some-files-or-before-each-commit)
 - [See findings in your editor](#see-findings-in-your-editor)
 - [Check C, C++ and PHP code](#check-c-c-and-php-code)
+- [Check code in Vue, Svelte and Blade pages](#check-code-in-vue-svelte-and-blade-pages)
+- [Check Kotlin and Android code](#check-kotlin-and-android-code)
 - [BLS, FROST and other newer methods](#bls-frost-and-other-newer-methods)
 - [Constants and later steps](#constants-and-later-steps)
 - [Functions of your own](#functions-of-your-own)
@@ -173,11 +175,17 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the same file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, CommonCrypto on a Mac, or the cryptography calls of Windows. Calls that start with `mbedtls_` need no header, because no other library has such names. When a file only includes a header of your own project, such as `#include "common.h"`, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out.
+A call in C or C++ counts when the file includes a header of its library: OpenSSL, libsodium, mbedTLS, wolfSSL, liboqs, Qt, CommonCrypto on a Mac, or the cryptography calls of Windows. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out.
 
-In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, and the tokens of `firebase/php-jwt`. A call on a variable, such as `$rsa->sign($text)`, is not read. `openssl_sign` is often `unknown`, because the key decides the method.
+In PHP it reads the `openssl_`, `sodium_`, `hash` and `md5` family of functions, phpseclib 2 and 3, the tokens of `firebase/php-jwt`, the mail of Symfony and the signed addresses of Amazon. A call on a variable, such as `$rsa->sign($text)`, is mostly not read. `openssl_sign` is often `unknown`, because the key decides the method.
 
 It also lists the libraries in `composer.json`, `composer.lock` and `vcpkg.json`.
+
+## Check code in Vue, Svelte and Blade pages
+
+In a `.vue` or `.svelte` file the tool reads what is between `<script>` and `</script>`, as TypeScript. In a `.blade.php` file of Laravel it reads the PHP between `{{ }}`, `{!! !!}` and `@php`, and in the brackets of a directive such as `@if(...)`. The line in the report is the line in the page.
+
+Code in the HTML part of a Vue or Svelte page is not read, such as `@click="sign()"`, nor are Razor pages and scripts in HTML files.
 
 ## Check Kotlin and Android code
 
@@ -322,7 +330,7 @@ Not followed are constants from another file, a key that one file makes and anot
 
 Some calls can be missing without a note:
 
-- those in notebooks, Vue and Svelte files, Razor pages and scripts in HTML, because these are not read as source code
+- those in notebooks, Razor pages and scripts in HTML, because these are not read as source code
 - those of a framework that gets a whole object and calls its methods by their names, as Fire does in Python
 - those in a file that loads your function by a name that is put together, as with `importlib` or `require(name)`
 

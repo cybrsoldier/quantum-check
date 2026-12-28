@@ -209,6 +209,7 @@ type parseWork struct {
 	ctx     context.Context
 	steps   uint
 	stopped bool
+	plain   bool // A text in ` had no clear end, so its ${ } count for nothing from there on.
 	p256    bool // List server settings that name P-256 too.
 }
 
@@ -244,9 +245,84 @@ func stringEnd(work *parseWork, s []byte, start int, language string) int {
 		return cStringEnd(work, s, start)
 	case language == "php":
 		return literalEnd(work, s, start, 1, true)
+	case s[start] == '`' && (language == "typescript" || language == "javascript"):
+		return templateEnd(work, s, start)
 	}
 	width := literalWidth(work, s, start, language)
 	return literalEnd(work, s, start, width, s[start] == '`' || width == 3)
+}
+
+// textLevels is how deep texts with code in them are followed in each other.
+const textLevels = 8
+
+// templateEnd is where a text in ` ends. It can hold code in ${ }, and that
+// code can hold such a text again: `${md5(`${name}:${realm}`)}:${nonce}`.
+func templateEnd(work *parseWork, s []byte, start int) int {
+	if !work.plain {
+		if end, closed := templateCloses(work, s, start, 0); closed {
+			return end
+		}
+		work.plain = true // So a file is not looked through again from each later text.
+	}
+	return literalEnd(work, s, start, 1, true)
+}
+
+func templateCloses(work *parseWork, s []byte, start, level int) (int, bool) {
+	for i := start + 1; i < len(s) && work.more(); i++ {
+		switch {
+		case s[i] == '\\':
+			i++
+		case s[i] == '`':
+			return i + 1, true
+		case s[i] == '$' && i+1 < len(s) && s[i+1] == '{':
+			end, closed := placeCloses(work, s, i+2, level)
+			if !closed {
+				return 0, false
+			}
+			i = end
+		}
+	}
+	return 0, false
+}
+
+// placeCloses finds the bracket that ends a ${ in such a text.
+func placeCloses(work *parseWork, s []byte, from, level int) (int, bool) {
+	if level == textLevels {
+		return 0, false
+	}
+	depth, expression := 1, true
+	for i := from; i < len(s) && work.more(); i++ {
+		c := s[i]
+		switch {
+		case c == '\'' || c == '"':
+			i = literalEnd(work, s, i, 1, false) - 1
+			expression = false
+		case c == '`':
+			end, closed := templateCloses(work, s, i, level+1)
+			if !closed {
+				return 0, false
+			}
+			i, expression = end-1, false
+		case bytes.HasPrefix(s[i:], []byte("/*")):
+			i = blockCommentEnd(work, s, i+2, false) - 1
+		case bytes.HasPrefix(s[i:], []byte("//")):
+			i = sourceLineEnd(work, s, i) - 1
+		case c == '/' && expression:
+			i = regexpEnd(work, s, i) - 1
+			expression = false
+		case c == '}':
+			if depth--; depth == 0 {
+				return i, true
+			}
+			expression = false
+		case c == '{':
+			depth++
+			expression = true
+		case c != ' ' && c != '\t' && c != '\r' && c != '\n':
+			expression = strings.IndexByte("=([,:;!~?&|+-*%^<>/", c) >= 0
+		}
+	}
+	return 0, false
 }
 
 // csharpStringEnd reads "text", @"C:\path" with "" for a quote, and
@@ -512,7 +588,7 @@ func jsxBrace(poll *parseWork, s []byte, pos int, work *int) int {
 				return i + 1
 			}
 		case '"', '\'', '`':
-			next := literalEnd(poll, s, i, 1, s[i] == '`')
+			next := stringEnd(poll, s, i, "typescript")
 			*work += next - i
 			i = next
 			continue

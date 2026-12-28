@@ -6,6 +6,7 @@ import (
 	"context"
 	"go/ast"
 	"go/token"
+	"maps"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -26,7 +27,19 @@ var goTypes = func() map[string]sourceRule {
 		types["crypto/mlkem.EncapsulationKey"+size] = newMethod("ML-KEM", size, engine.KeyLoading)
 	}
 	goCurveTypes(types)
+	for name := range goConnections {
+		types[name] = sourceRule{source: name} // What it opens is found by its methods.
+	}
 	return types
+}()
+
+// goOpens is every method that opens a connection with TLS.
+var goOpens = func() map[string]bool {
+	names := map[string]bool{}
+	for _, methods := range goConnections {
+		maps.Copy(names, methods)
+	}
+	return names
 }()
 
 // A goField is a field of a struct.
@@ -205,6 +218,11 @@ func (g *goSteps) value(of ast.Expr) heldValue {
 		}
 		switch called := of.Fun.(type) {
 		case *ast.SelectorExpr:
+			if pkg, plain := called.X.(*ast.Ident); plain && !g.hidden[pkg.Name] {
+				if of := goConnected[g.imports[pkg.Name]+"."+called.Sel.Name]; of != "" {
+					return heldValue{rule: goTypes[of], known: true, fromType: true}
+				}
+			}
 			if strings.Contains(objectVerbs["go"][called.Sel.Name], derived) {
 				return g.value(called.X) // key.Public(), and ecdh.P256().GenerateKey(rand.Reader).
 			}
@@ -412,7 +430,7 @@ func (g *goSteps) call(call *ast.CallExpr) {
 		return
 	}
 	verb := method.Sel
-	if _, known := furtherVerbs["go"][verb.Name]; !known && objectVerbs["go"][verb.Name] == "" {
+	if _, known := furtherVerbs["go"][verb.Name]; !known && objectVerbs["go"][verb.Name] == "" && !goOpens[verb.Name] {
 		return
 	}
 	switch on := method.X.(type) {
@@ -438,6 +456,12 @@ func (g *goSteps) shown(value heldValue, call *ast.CallExpr, verb *ast.Ident) {
 }
 
 func (g *goSteps) show(value heldValue, call *ast.CallExpr, verb *ast.Ident) {
+	if opens := goConnections[value.rule.source]; opens != nil {
+		if opens[verb.Name] {
+			g.add(goTLS, call, verb)
+		}
+		return
+	}
 	purpose, known := furtherVerbs["go"][verb.Name]
 	shown := false
 	var rule sourceRule

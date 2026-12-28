@@ -709,6 +709,10 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 		if first.quoted && first.plain {
 			return orOtherName(hashNamed(strings.ToUpper(first.text)), "hash")
 		}
+	case "cipher":
+		if _, named := rustCalls["openssl.symm.Cipher."+first.text]; named && first.dotted {
+			return nil // encrypt(Cipher::aes_128_cbc(), ...) has the name of its method.
+		}
 	case "nid":
 		if name, named := s.rustConstant(first); named {
 			return []sourceRule{rustNid(name)}
