@@ -364,6 +364,17 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			return false
 		}
 		found = append(found, item)
+		for _, rule := range goAlso[path+"."+sel.Sel.Name] {
+			switch rule.unsure = hidden[pkg.Name]; {
+			case !rule.listed() && len(found) == limit:
+				overflow = true
+				return false
+			case !rule.listed():
+				found = append(found, rule.observation("go", line))
+			case len(inventory) <= limit:
+				inventory = append(inventory, rule.observation("go", line))
+			}
+		}
 		return true
 	})
 	if ctx.Err() == nil && !overflow {

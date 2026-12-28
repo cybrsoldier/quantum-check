@@ -670,7 +670,7 @@ func crypt(data: Data, keyData: Data, ivData: Data, operation: Int) -> Data {
         data.withUnsafeBytes { dataBytes in
             ivData.withUnsafeBytes { ivBytes in
                 keyData.withUnsafeBytes { keyBytes in
-                    CCCrypt(CCOperation(operation), #=> AES cbc encryption
+                    CCCrypt(CCOperation(operation), #=> AES 128 cbc encryption
                             CCAlgorithm(kCCAlgorithmAES),
                             options,
                             keyBytes.baseAddress, keyLength,
@@ -1950,3 +1950,121 @@ func three() {
     }
     SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 2048 key_generation!
 }
+
+=== an #if in a chain of calls
+import SwiftUI
+import CryptoKit
+struct Page: View {
+    let wide: Bool
+    var body: some View {
+        Text("a")
+        #if DEBUG
+            .onAppear { print(P256.Signing.PrivateKey()) } #=> ECC P-256 key_generation!
+        #elseif os(iOS) ||
+            os(tvOS)
+            .onAppear { print(P384.Signing.PrivateKey()) } #=> ECC P-384 key_generation!
+        #else
+            .hidden()
+        #endif
+            .onDisappear { print(P521.Signing.PrivateKey()) } #=> ECC P-521 key_generation!
+    }
+}
+
+=== an #if in the block after another one
+import SwiftUI
+import CryptoKit
+struct Page: View {
+    let wide: Bool
+    var body: some View {
+        #if os(macOS)
+        if wide {
+            Text("a")
+            #if os(macOS)
+                .onTapGesture {
+                    #if DEBUG
+                    print(P256.Signing.PrivateKey()) #=> ECC P-256 key_generation!
+                    #endif
+                }
+            #endif
+        }
+        #endif
+    }
+}
+
+=== marks that do not belong together
+import CryptoKit
+#if A
+if x {
+#else
+if y {
+#endif
+foo(P256.Signing.PrivateKey()) #=> ECC P-256 key_generation!
+}
+#endif
+#else
+
+=== a size that a function changes in a loop
+import CryptoSwift
+class Maker {
+    var bits = 0
+    func smaller() { bits = 1024 }
+    func one() {
+        bits = 2048
+        while more() {
+            _ = try? RSA(keySize: bits) #=> RSA key_generation!
+            smaller()
+        }
+    }
+    func two() {
+        bits = 2048
+        for _ in 0..<2 {
+            _ = try? RSA(keySize: bits) #=> RSA key_generation!
+            self.smaller()
+        }
+    }
+    func three() {
+        bits = 2048
+        while more() {
+            _ = try? RSA(keySize: bits) #=> RSA 2048 key_generation!
+        }
+    }
+}
+
+=== what runs later
+import CryptoSwift
+func one(legacy: Bool) {
+    var size = 2048
+    defer { _ = try? RSA(keySize: size) } #=> RSA key_generation!
+    if legacy { size = 1024 }
+}
+func two() {
+    let size = 2048
+    defer { _ = try? RSA(keySize: size) } #=> RSA 2048 key_generation!
+}
+func three() {
+    var size = 2048
+    lazy var key = try! RSA(keySize: size) #=> RSA key_generation!
+    size = 1024
+    use(key)
+}
+
+=== one of two keys
+import CryptoSwift
+import CommonCrypto
+func one(first: Bool) throws {
+    let key1 = try RSA(keySize: 2048) #=> RSA 2048 key_generation!
+    let key2 = try RSA(keySize: 3072) #=> RSA 3072 key_generation!
+    _ = try (first ? key1 : key2).sign([]) #=> RSA pkcs1v15 signature!
+    let one = first ? key1 : key2
+    _ = try one.sign([]) #=> RSA pkcs1v15 signature!
+}
+func two() {
+    CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding), key, size_t(kCCKeySizeAES128), iv, data, n, out, m, &moved) #=> AES 128 cbc encryption
+}
+
+=== keys of JWTKit by their curve
+import JWTKit
+let a = try ECDSA.PrivateKey<P256>(pem: pem) #=> ECC P-256 key_loading!
+let b = try ECDSA.PublicKey<P384>(pem: pem) #=> ECC P-384 key_loading!
+let c = ECDSA.PrivateKey<P521>() #=> ECC P-521 key_generation!
+let d = try ES256PrivateKey(pem: pem) #=> ECC P-256 key_loading!

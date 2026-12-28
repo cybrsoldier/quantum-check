@@ -86,6 +86,7 @@ var swiftOwnKeys = map[string]struct {
 }{
 	"RSAKey": {"JWTKit", cRSASigns}, "ECDSAKey": {"JWTKit", cCurveSigns}, "EdDSAKey": {"JWTKit", cCurveSigns},
 	"Insecure.RSA.PrivateKey": {"JWTKit", cRSASigns}, "Insecure.RSA.PublicKey": {"JWTKit", cRSASigns},
+	"ECDSA.PrivateKey": {"JWTKit", cCurveSigns}, "ECDSA.PublicKey": {"JWTKit", cCurveSigns}, // Its curve is in the type.
 	"EdDSA.PrivateKey": {"JWTKit", cEdSigns}, "EdDSA.PublicKey": {"JWTKit", cEdSigns},
 	"ES256PrivateKey": {"JWTKit", signsOn("p-256")}, "ES256PublicKey": {"JWTKit", signsOn("p-256")},
 	"ES384PrivateKey": {"JWTKit", signsOn("p-384")}, "ES384PublicKey": {"JWTKit", signsOn("p-384")},
@@ -135,7 +136,7 @@ func (r *swiftReader) typeObject(kind chainValue) chainValue {
 		return madeObject("key", key.rule, kind.start)
 	}
 	if key, known := swiftOwnKeys[kind.text]; known && r.has(key.library) {
-		return madeObject("key", key.rule, kind.start)
+		return madeObject("key", curveOfType(key.rule, kind), kind.start)
 	}
 	switch kind.text {
 	case "SecKey":
@@ -146,6 +147,14 @@ func (r *swiftReader) typeObject(kind chainValue) chainValue {
 		return madeObject("tokens", sourceRule{}, kind.start)
 	}
 	return chainValue{}
+}
+
+// curveOfType adds the curve of a type such as ECDSA.PrivateKey<P256>.
+func curveOfType(rule sourceRule, kind chainValue) sourceRule {
+	if len(kind.types) == 1 && strings.HasPrefix(kind.text, "ECDSA.") && swiftCurves[kind.types[0].last()] != "" {
+		return signsOn(swiftCurves[kind.types[0].last()])
+	}
+	return rule
 }
 
 // secKey is a key of Apple's Security library, whose type does not say the kind.
@@ -283,7 +292,7 @@ func (r *swiftReader) call(on chainValue, name string, list []chainArgument, sta
 					}
 				}
 			}
-			r.called++
+			r.callsOwn()
 			kind := false
 			if r.places(on.text, func(key string) bool { kind = r.defined[key]; return kind }); !kind { // A.shared.key.signature(for: d)
 				return r.anyCall(chainValue{text: on.last(), start: on.start}, name, list, start)
@@ -294,6 +303,11 @@ func (r *swiftReader) call(on chainValue, name string, list []chainArgument, sta
 	case objectValue:
 		return r.objectCall(on, name, list, start)
 	case listValue:
+		if on.class == eitherOne && len(on.items) == 2 { // (first ? one : two).sign(data)
+			if one := r.joined(on.items[0].value, on.items[1].value); one.sort == objectValue {
+				return r.objectCall(one, name, list, start)
+			}
+		}
 		if value, known := r.listCall(on, name, list, start); known {
 			return value
 		}
@@ -386,7 +400,7 @@ func (r *swiftReader) classCall(on chainValue, name string, list []chainArgument
 	if value, known := r.cryptoKit(on, name, list, start); known {
 		return value
 	}
-	if value, known := r.tokenType(path, name, list, start); known {
+	if value, known := r.tokenType(on, name, list, start); known {
 		return value
 	}
 	switch {
@@ -975,7 +989,9 @@ func (r *swiftReader) rsaText(name string, list []chainArgument, start int) (cha
 // or one of Apple's older libraries.
 func (r *swiftReader) ownCall(name string, list []chainArgument, start int) chainValue {
 	if r.written[name] {
-		r.called++ // It can set a property.
+		r.callsOwn() // It can set a property.
+	} else if swiftValues[name] && len(list) == 1 { // size_t(kCCKeySizeAES256)
+		return list[0].value
 	}
 	made, own := chainValue{}, false
 	r.places(name, func(key string) bool {
@@ -1420,14 +1436,14 @@ func (r *swiftReader) signer(name string, list []chainArgument, start int) (chai
 }
 
 // tokenType is a call of a type of a library for login tokens, or of its keys.
-func (r *swiftReader) tokenType(path, name string, list []chainArgument, start int) (chainValue, bool) {
-	nothing := chainValue{start: start}
+func (r *swiftReader) tokenType(on chainValue, name string, list []chainArgument, start int) (chainValue, bool) {
+	path, nothing := on.text, chainValue{start: start}
 	if key, known := swiftOwnKeys[path]; known && r.has(key.library) && key.library != "X509" && key.library != "NIOSSL" {
 		purpose := engine.KeyLoading
 		if name == "generate" || name == "make" || name == "init" && (len(list) == 0 || len(list) == 1 && list[0].name == "curve") {
 			purpose = "key_generation"
 		}
-		rule := key.rule
+		rule := curveOfType(key.rule, on)
 		if curve, given := argumentAt(list, -1, "curve", "for"); given && rule.algorithm == "ECC" {
 			if curve := strings.ToLower(curve.last()); curve == "ed25519" {
 				rule = cEdSigns

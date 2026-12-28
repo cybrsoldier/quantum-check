@@ -166,3 +166,15 @@ func TestDependencyInventoryDoesNotMaskPolicyFinding(t *testing.T) {
 		t.Fatalf("status=%d, expected completed at-risk status", got)
 	}
 }
+
+// A mistake in a reader costs one file, and the report says which.
+func TestFailedReader(t *testing.T) {
+	defer func(before bool) { panicsEndScan = before }(panicsEndScan)
+	panicsEndScan = false
+	run := engine.NewRun("code", "synthetic", "test")
+	s := &scanner{ctx: context.Background(), options: Defaults(), run: run, last: true}
+	s.file("shop/a.swift", nil) // Without its entry the reader cannot work.
+	if len(run.Coverage.Skipped) != 1 || run.Coverage.Skipped[0].Reason != readerFailed || run.Status(false) != 2 {
+		t.Errorf("%+v", run.Coverage.Skipped)
+	}
+}

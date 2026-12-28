@@ -518,7 +518,23 @@ func readLast(name string) bool {
 	return false
 }
 
+// readerFailed is for a mistake in a reader of this tool.
+const readerFailed = "the reader of this file failed, please report it with a small example"
+
+// file reads one file. A mistake in one of the readers costs what comes from
+// this file and not the whole report, which lists the file as not read.
 func (s *scanner) file(name string, entry os.DirEntry) {
+	if !panicsEndScan {
+		defer func() {
+			if recover() != nil {
+				s.run.Skip(s.locator(name), readerFailed)
+			}
+		}()
+	}
+	s.oneFile(name, entry)
+}
+
+func (s *scanner) oneFile(name string, entry os.DirEntry) {
 	if !s.last && s.probe == nil && len(s.inside) == 0 && (readLast(name) || s.options.Programs && !knownInput(name)) {
 		s.later = append(s.later, laterFile{name, entry})
 		return

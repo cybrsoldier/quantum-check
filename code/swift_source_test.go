@@ -263,6 +263,8 @@ func FuzzSwift(f *testing.F) {
 		"let x = #\"\\#(a ? .b : .c(1))\"# + \"\"\"\n text \\(HMAC<SHA256>.authenticationCode(for: d, using: k))\n\"\"\"\n",
 		"if let a = b as? SecKey, case .c(let d) = e { f { g, h in SecKeyCreateSignature(a, .rsaSignatureRaw, h, nil) } i: { $0 } } else { guard j else { return } }\n",
 		"var q: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeEC]; q[kSecAttrKeySizeInBits] = 256; SecKeyGeneratePair(q as CFDictionary, &a, &b)\n",
+		"var a: some View {\n T()\n #if A\n .b { c(P256.Signing.PrivateKey()) }\n #elseif os(iOS) ||\n os(tvOS)\n .d()\n #else\n .e { #if B\n f()\n #endif\n }\n #endif\n .g { h() }\n}\n#endif\n#else\n",
+		"func a() { defer { b(key) }; lazy var key = try! RSA(keySize: size); size = 1024; while c { self.d(); #if A\n e() }\n #endif\n }\n",
 	} {
 		f.Add(seed)
 	}

@@ -350,6 +350,7 @@ func (r *rubyReader) listCall(on chainValue, name string, list []chainArgument, 
 		key := list[0].value
 		if made = r.valueAt(on, key); len(list) > 1 && !hasPair(on, key.last()) {
 			switch {
+			case reaches(on, key):
 			case key.last() == "" || key.sort == unknownValue: // It can be there or not.
 				made = r.either(made, list[1].value)
 			case made.sort == unknownValue && (hasPair(on, otherPairs) || hasPair(on, otherItems)):
@@ -593,7 +594,7 @@ func (r *rubyReader) methodOf(class, name string) *chainVariable {
 // ownCall is a call of a method without anything before it.
 func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chainValue {
 	if r.written[name] {
-		r.called++ // It can set a property.
+		r.callsOwn() // It can set a property.
 	}
 	r.lends(name, list)
 	r.sends(name, list)
@@ -620,7 +621,7 @@ func (r *rubyReader) ownCall(name string, list []chainArgument, start int) chain
 		}
 	case "yield", "instance_eval", "instance_exec":
 		if name != "yield" || slices.ContainsFunc(list, func(one chainArgument) bool { return one.value.text == "self" && one.value.sort == unknownValue }) {
-			r.called++ // The block can set the properties that others can set.
+			r.callsOwn() // The block can set the properties that others can set.
 			r.keep(r.collected.outer, "yield "+r.class, chainValue{})
 		}
 	case "include", "extend", "prepend":
@@ -662,7 +663,7 @@ var rubySends = wordSet("send __send__ public_send method try")
 // sends is for send(:name), which can set a property as name can.
 func (r *rubyReader) sends(name string, list []chainArgument) {
 	if rubySends[name] && len(list) != 0 && (list[0].value.sort != textValue || r.written[list[0].value.text]) {
-		r.called++
+		r.callsOwn()
 	}
 }
 

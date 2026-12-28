@@ -2182,3 +2182,37 @@ name =~ /a
 name.split /[\/]"/
 OpenSSL::PKey::RSA.new(2048) #=> RSA 2048 key_generation!
 name.split /"/
+
+=== a size that a method changes before the next time
+class M
+  def smaller
+    @bits = 1024
+  end
+  def make
+    @bits = 2048
+    begin
+      OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+    rescue OpenSSL::PKey::PKeyError
+      smaller
+      retry
+    end
+  end
+  def more
+    @bits = 2048
+    while true
+      OpenSSL::PKey::RSA.new(@bits) #=> RSA key_generation!
+      smaller
+    end
+  end
+  def same
+    @bits = 2048
+    while true
+      OpenSSL::PKey::RSA.new(@bits) #=> RSA 2048 key_generation!
+    end
+  end
+end
+
+=== a place in a list with another value
+OpenSSL::PKey::RSA.new([1024, size].fetch(1, 4096)) #=> RSA key_generation!
+OpenSSL::PKey::RSA.new([1024, size].fetch(0, 4096)) #=> RSA 1024 key_generation!
+OpenSSL::PKey::RSA.new([1024, size].fetch(2, 4096)) #=> RSA 4096 key_generation!

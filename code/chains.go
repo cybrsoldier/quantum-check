@@ -49,6 +49,7 @@ type chainToken struct {
 	start  int
 	spaced bool         // There is room before it.
 	breaks bool         // A new statement can start here.
+	first  bool         // It is the first one in its line. Only Swift needs this.
 	plain  bool         // A text with nothing in it that has to be worked out.
 	pair   int          // For a bracket, or a word such as def, where the other end is. Zero is none.
 	inside []chainToken // The code in a text.
@@ -167,6 +168,7 @@ type keptValues struct {
 	sets    []chainSet
 	loops   map[int]int     // Parts that run again, as only their end says: where they start, and where they end.
 	alters  map[string]bool // In Ruby, methods that change a list that they get.
+	calls   []int           // Where methods of the file are called that can set a property.
 }
 
 func newKeptValues() keptValues {
@@ -200,7 +202,7 @@ func (r *chainReader) settled(one, other keptValues) bool {
 			}
 		}
 	}
-	if len(one.mixed) != len(other.mixed) || len(one.sets) != len(other.sets) || len(one.written) != len(other.written) || len(one.loops) != len(other.loops) || len(one.alters) != len(other.alters) {
+	if len(one.mixed) != len(other.mixed) || len(one.sets) != len(other.sets) || len(one.written) != len(other.written) || len(one.loops) != len(other.loops) || len(one.alters) != len(other.alters) || !slices.Equal(one.calls, other.calls) {
 		return false
 	}
 	for name, value := range one.mixed {
@@ -346,6 +348,8 @@ func (r *chainReader) readAll(tokens []chainToken, ready func(), read, deeper fu
 		r.fromOutside()
 		r.fromHeirs()
 		slices.SortStableFunc(r.collected.sets, func(a, b chainSet) int { return a.at - b.at })
+		slices.Sort(r.collected.calls)
+		r.collected.calls = slices.Compact(r.collected.calls)
 		if number >= mostReadings/2 { // Something comes and goes, so all that was found counts.
 			r.addBefore()
 		}
@@ -387,6 +391,9 @@ func (r *chainReader) addBefore() {
 		}
 	}
 	slices.SortStableFunc(r.collected.sets, func(a, b chainSet) int { return a.at - b.at })
+	r.collected.calls = append(r.collected.calls, before.calls...)
+	slices.Sort(r.collected.calls)
+	r.collected.calls = slices.Compact(r.collected.calls)
 }
 
 // forget is for a file where each time finds something else. Then only that is
@@ -743,11 +750,22 @@ func (r *chainReader) holds(known *chainVariable) chainValue {
 	return known.value
 }
 
+// callsOwn is for the call of something in the file that can set a property.
+func (r *chainReader) callsOwn() {
+	r.called++
+	if r.quiet {
+		r.collected.calls = append(r.collected.calls, r.place())
+	}
+}
+
 // again reads a part that can run several times, up to the given place. What it
 // sets can be there when it starts.
 func (r *chainReader) again(to int, read func()) {
 	loop, since := r.loop, r.since
 	r.loop = r.number()
+	if first, _ := slices.BinarySearch(r.calls, r.peek().start); first < len(r.calls) && r.calls[first] < to {
+		r.called++ // A method that it calls can have set a property the time before.
+	}
 	inside := setsBetween(r.sets, r.peek().start, to)
 	r.since = -1
 	changed := r.touched[max(since, 0):] // The loop around this one has seen the others already.
@@ -1009,8 +1027,11 @@ func (r *chainReader) maybe(read func()) {
 	r.marks = append(r.marks, chainMark{mark, r.number()})
 	r.whole = true
 	read()
-	last := r.marks[depth].at
-	r.marks, r.whole = r.marks[:depth], whole
+	last := mark
+	if depth < len(r.marks) { // After an else, its own start.
+		last, r.marks = r.marks[depth].at, r.marks[:depth]
+	}
+	r.whole = whole
 	if r.leave(last); depth == 0 {
 		r.changed = r.changed[:min(mark, len(r.changed))]
 	}

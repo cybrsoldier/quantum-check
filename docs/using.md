@@ -199,7 +199,7 @@ end
 signature = key.sign("SHA256", text)
 ```
 
-When the method comes from outside, such as from `ENV`, the call is `unknown`, and you decide. What a program puts together while it runs, as with `send(name)`, `eval` or a class that is opened again elsewhere, is not read. The code in `.erb` and `.haml` pages is not read either.
+When the method comes from outside, as in `OpenSSL::Cipher.new(ENV["CIPHER"])`, the report lists the call under "used, but the method is not clear from the code". That does not change the exit code. Only a key of a kind that nobody can see, as in `OpenSSL::PKey.read(text)`, is `unknown` and counts. What a program puts together while it runs, as with `send(name)`, `eval` or a class that is opened again elsewhere, is not read. The code in `.erb` and `.haml` pages is not read either.
 
 The libraries come from `Gemfile`, `gems.rb`, `.gemspec` files, `Gemfile.lock` and `gems.locked`.
 
@@ -308,8 +308,8 @@ Here the report puts the key under weak today, because it has only 1024 bits. It
 
 | What it reads | Where |
 | --- | --- |
-| Sizes, curves, names of hashes and TLS settings in a constant or a variable of the same file, and short lists of them | Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++ and PHP |
-| Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java, Kotlin and C#. In Rust without fields |
+| Sizes, curves, names of hashes and TLS settings in a constant or a variable of the same file, and short lists of them | Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++, PHP, Ruby and Swift |
+| Later calls on a key or an object, such as `key.sign()`, `mac.update()` or `aead.Seal()`, also when it is kept in a field such as `self.key` | Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Ruby and Swift. In Rust without fields |
 | A size or a curve that is set later, such as `maker.initialize(1024)` or `rsa.KeySize = 1024`. It is shown with the call that made the object | Java, Kotlin and C# |
 
 It takes the value of a constant only when it is clear. When the name gets two values, when a function has a parameter of the same name, or when the value comes from another file or from the environment, the report shows the call without a size. A field counts only in its own class. In Java and C# it does not count when other files can set it, as with `public int bits = 4096`, unless it is `final` or `readonly`.
@@ -414,7 +414,7 @@ Not read are the command line tools `aws`, `gcloud` and `az` in scripts, and ser
 
 ## Settings for TLS in code
 
-Code can say which versions of TLS it takes, which key exchange groups and which ciphers. The tool reads this in Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++ and PHP:
+Code can say which versions of TLS it takes, which key exchange groups and which ciphers. The tool reads this in Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++, PHP, Ruby and Swift:
 
 | In the code | In the report |
 | --- | --- |

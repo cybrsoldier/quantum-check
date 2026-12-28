@@ -21,9 +21,11 @@ type swiftReader struct {
 	itself   chainValue       // What self is in an extension of a type of a library.
 	wanted   chainValue       // The type that this function gives.
 	choices  int              // How many #if this place is in.
+	floor    int              // How many marks there were when this part started. Its #endif ends none of them.
 	lastBody bodyPlace        // What bodyEnd found last.
 	lent     []*chainVariable // Those that a call gets with an &, so it can change them.
 	wrapped  bool             // After an attribute such as @State, which can change a property.
+	lazy     bool             // After the word lazy.
 	extended chainValue       // The type of a library that this extension is for.
 }
 
@@ -36,7 +38,7 @@ func swiftSource(ctx context.Context) func([]byte, int) ([]engine.Observation, b
 		tokens, _ := swiftTokens(r.work, r.source)
 		r.breaks = sourceLineBreaks(ctx, content)
 		ready := func() {
-			r.method, r.header, r.loose, r.itself, r.lent, r.choices = "", false, true, chainValue{}, nil, 0
+			r.method, r.header, r.loose, r.itself, r.lent, r.choices, r.floor = "", false, true, chainValue{}, nil, 0, 0
 			r.wanted, r.wrapped, r.extended = chainValue{}, false, chainValue{}
 		}
 		r.readAll(tokens, ready, func() { r.statements() }, func() { r.header, r.loose = false, false; r.statements() })
@@ -71,7 +73,8 @@ var nothing = chainValue{sort: nilValue}
 // single one. In a switch, each of its parts can give it.
 func (r *swiftReader) statements() chainValue {
 	value, last := nothing, nothing
-	depth, count, cases := len(r.marks), 0, 0
+	depth, floor, count, cases := len(r.marks), r.floor, 0, 0
+	r.floor = depth
 	over := func() {
 		if count == 1 {
 			value = r.joined(value, last)
@@ -110,8 +113,10 @@ func (r *swiftReader) statements() chainValue {
 	}
 	if len(r.marks) > depth { // An #if without its end.
 		r.leave(r.marks[depth].at)
+		r.choices -= len(r.marks) - depth
 		r.marks = r.marks[:depth]
 	}
+	r.floor = floor
 	return value
 }
 
@@ -243,6 +248,11 @@ func (r *swiftReader) enumCase() {
 	}
 }
 
+// goesOn says if the line after an #if goes on when this is its last sign.
+func (r *swiftReader) goesOn(last chainToken) bool {
+	return last.sign("&&") || last.sign("||") || last.sign("(") || last.sign("!")
+}
+
 func (r *swiftReader) statement() chainValue {
 	r.depth++
 	defer func() { r.depth-- }()
@@ -263,7 +273,7 @@ func (r *swiftReader) statement() chainValue {
 	case token.text[0] == '#':
 		switch token.text {
 		case "#if", "#elseif", "#else", "#endif", "#sourceLocation", "#error", "#warning":
-			for r.at++; r.at < r.end && !r.peek().breaks; {
+			for r.at++; r.at < r.end && !r.peek().breaks && !(r.peek().first && !r.goesOn(r.tokens[r.at-1])); {
 				r.at++
 			}
 			switch token.text {
@@ -271,11 +281,11 @@ func (r *swiftReader) statement() chainValue {
 				r.marks = append(r.marks, chainMark{len(r.changed), r.number()})
 				r.choices++
 			case "#elseif", "#else":
-				if r.choices > 0 {
+				if len(r.marks) > r.floor {
 					r.turn()
 				}
 			case "#endif":
-				if r.choices > 0 && len(r.marks) != 0 {
+				if len(r.marks) > r.floor {
 					r.choices--
 					r.leave(r.marks[len(r.marks)-1].at)
 					r.marks = r.marks[:len(r.marks)-1]
@@ -317,6 +327,7 @@ func (r *swiftReader) part(token chainToken) chainValue {
 			}
 		}
 	case "let", "var":
+		r.lazy = r.at > 0 && r.tokens[r.at-1].kind == wordChain && r.tokens[r.at-1].text == "lazy"
 		r.at++
 		r.binding(token.text == "let", false)
 	case "func", "init", "subscript", "deinit":
@@ -372,8 +383,10 @@ func (r *swiftReader) part(token chainToken) chainValue {
 			}
 		}
 		read := func() { r.statements() }
-		if pair := r.peek().pair; token.text == "defer" || pair > 0 && pair+1 < r.end && r.tokens[pair+1].kind == wordChain && r.tokens[pair+1].text == "catch" {
-			read = func() { r.partly(func() { r.statements() }) } // It runs later, or only in part.
+		if pair := r.peek().pair; token.text == "defer" { // It runs at the end of the part around it.
+			read = func() { r.apart(func() { r.statements() }) }
+		} else if pair > 0 && pair+1 < r.end && r.tokens[pair+1].kind == wordChain && r.tokens[pair+1].text == "catch" {
+			read = func() { r.partly(func() { r.statements() }) } // It can stop at any place.
 		}
 		r.open(false)
 		if token.text == "repeat" {
@@ -577,8 +590,8 @@ func (r *swiftReader) conditions() {
 
 // binding reads what comes after let or var. In a condition there is one name.
 func (r *swiftReader) binding(fixed, once bool) {
-	wrapped := r.wrapped
-	r.wrapped = false
+	wrapped, lazy := r.wrapped, r.lazy
+	r.wrapped, r.lazy = false, false
 	for r.at < r.end && r.work.more() {
 		token := r.next()
 		var names []string
@@ -619,7 +632,12 @@ func (r *swiftReader) binding(fixed, once bool) {
 			}
 		} else {
 			if given {
-				if value = r.givenFor(wanted); wrapped {
+				if lazy && !r.loose { // It is made when it is used first.
+					r.apart(func() { value = r.givenFor(wanted) })
+				} else {
+					value = r.givenFor(wanted)
+				}
+				if wrapped {
 					value = swiftKind(value)
 				}
 			}

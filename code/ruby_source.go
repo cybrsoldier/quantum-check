@@ -1448,6 +1448,13 @@ func hasPair(list chainValue, name string) bool {
 	return slices.ContainsFunc(list.items, func(one chainArgument) bool { return one.name == name })
 }
 
+// reaches says if a list has something at the place that this number says.
+func reaches(list, key chainValue) bool {
+	place := key.number()
+	return list.sort == listValue && key.sort == numberValue && (key.text == "0" || place > 0) && place < len(list.items) &&
+		!slices.ContainsFunc(list.items[:place+1], func(one chainArgument) bool { return one.name != "" })
+}
+
 // elementOf finds the value for a key, or the one at a place.
 func elementOf(on, key chainValue) chainValue {
 	if on.sort != listValue {
@@ -1462,10 +1469,8 @@ func elementOf(on, key chainValue) chainValue {
 			return on.items[i].value
 		}
 	}
-	if place := key.number(); key.sort == numberValue && (key.text == "0" || place > 0) && place < len(on.items) {
-		if !slices.ContainsFunc(on.items[:place+1], func(one chainArgument) bool { return one.name != "" }) {
-			return on.items[place].value
-		}
+	if reaches(on, key) {
+		return on.items[key.number()].value
 	}
 	return chainValue{}
 }

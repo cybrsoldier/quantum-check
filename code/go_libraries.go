@@ -10,6 +10,9 @@ import (
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
+// goAlso are more methods that a call uses.
+var goAlso = map[string][]sourceRule{}
+
 // goLibraries has the calls of well known modules, and those that read
 // certificates or open SSH connections. The names are those of their own
 // documentation, 23 December 2026.
@@ -93,6 +96,9 @@ func goLibraries(add func(path, names string, rule sourceRule)) {
 	const push = "github.com/SherClockHolmes/webpush-go"
 	add(push, "GenerateVAPIDKeys", cCurveKey.curved("p-256"))
 	add(push, "SendNotification SendNotificationWithContext", cCurveAgrees.curved("p-256"))
+	for _, name := range []string{"SendNotification", "SendNotificationWithContext"} {
+		goAlso[push+"."+name] = []sourceRule{cCurveSigns.curved("p-256"), listed("AES", "encryption").sizedAs(128).in("gcm")}
+	}
 
 	// Codes for a second login step. The calls without options take SHA-1.
 	for _, path := range goOneTimePaths {

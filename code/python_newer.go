@@ -163,11 +163,13 @@ func pythonNewer(path string, arguments []sourceArgument) ([]sourceRule, bool) {
 		case kind == "ECDH" && size == "Curve25519":
 			return []sourceRule{cX25519Key}, true
 		case kind == "ECDSA" || kind == "ECDH": // EllipticCurveOID.NIST_P256
-			return []sourceRule{cCurveKey.curved(strings.ToLower(strings.Replace(size, "NIST_P", "P-", 1)))}, true
+			return []sourceRule{cCurveKey.curved(pgpyCurves.Replace(size))}, true
 		}
 	}
 	return nil, false
 }
+
+var pgpyCurves = strings.NewReplacer("NIST_P", "p-", "Brainpool_P256", "brainpoolP256r1", "Brainpool_P384", "brainpoolP384r1", "Brainpool_P512", "brainpoolP512r1", "SECP256K1", "secp256k1")
 
 // pythonGiven says if a call gets an argument that is not None.
 func pythonGiven(arguments []sourceArgument, name string, place int) bool {

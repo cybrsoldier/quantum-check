@@ -72,7 +72,7 @@ func (l *swiftLexer) add(kind chainKind, text string, start int) *chainToken {
 			breaks = false
 		}
 	}
-	l.tokens = append(l.tokens, chainToken{kind: kind, text: text, start: start, spaced: l.spaced || l.breaks, breaks: breaks})
+	l.tokens = append(l.tokens, chainToken{kind: kind, text: text, start: start, spaced: l.spaced || l.breaks, breaks: breaks, first: l.breaks})
 	l.spaced, l.breaks = false, false
 	return &l.tokens[len(l.tokens)-1]
 }

@@ -55,8 +55,8 @@ func addScriptLibraries(add func(place, names string, rule sourceRule)) {
 
 	// Codes for a second login step. All of them take SHA-1 when nothing is said.
 	add("module:otpauth.", "TOTP HOTP TOTP.generate TOTP.validate HOTP.generate HOTP.validate", sourceRule{})
-	add("module:otplib.", "generate generateSync verify verifySync", sourceRule{})
-	add("module:speakeasy.", "totp totp.verify totp.verifyDelta hotp hotp.verify hotp.verifyDelta", sourceRule{})
+	add("module:otplib.", "generate generateSync verify verifySync TOTP HOTP Authenticator", sourceRule{})
+	add("module:speakeasy.", "totp totp.verify totp.verifyDelta time hotp hotp.verify hotp.verifyDelta counter", sourceRule{})
 	for _, name := range []string{"authenticator", "totp", "hotp"} { // Until version 12, with settings of their own.
 		add("module:otplib."+name+".", "generate check checkDelta verify", sourceRule{})
 		add("module:@otplib/preset-default."+name+".", "generate check checkDelta verify", sourceRule{})

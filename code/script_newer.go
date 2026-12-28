@@ -246,7 +246,9 @@ func (s *boundSource) newerArguments(path string, call sourceCall) []sourceRule 
 	first, second := at(0), at(1)
 	switch library, name, _ := strings.Cut(path, "."); library {
 	case "module:otplib", "module:@otplib/preset-default":
-		if strings.Contains(name, ".") { // authenticator.options = { algorithm: 'sha256' } can be anywhere in the file.
+		if own := name == "TOTP" || name == "HOTP" || name == "Authenticator"; own && bytes.Contains(s.text, []byte("algorithm")) && ownOptions.Match(s.text) {
+			return []sourceRule{listed("HMAC", "mac")}
+		} else if strings.Contains(name, ".") { // authenticator.options = { algorithm: 'sha256' } can be anywhere in the file.
 			if bytes.Contains(s.text, []byte("algorithm")) && ownOptions.Match(s.text) {
 				return []sourceRule{listed("HMAC", "mac")}
 			}

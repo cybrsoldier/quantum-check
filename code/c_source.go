@@ -3,6 +3,7 @@
 package code
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -36,6 +37,21 @@ var cHeaders = []struct{ header, library string }{
 	{"wolfssl/ssl.h", "wolfssl"},
 	{"qc3cci.h", "ibmi"},                               // The cryptographic services of IBM i.
 	{"sshkey.h", "openssh"}, {"authfile.h", "openssh"}, // The key functions of OpenSSH, in its own code.
+}
+
+// nettleKeys says which headers of Nettle have the functions that start with a
+// word, where a project can have its own, such as rsa_encrypt. Some of them
+// include another one.
+var nettleKeys = map[string][]string{"rsa": {"rsa"}, "dsa": {"dsa", "ecdsa", "gostdsa"}, "ecdsa": {"ecdsa", "gostdsa"}, "gostdsa": {"gostdsa"},
+	"ed25519": {"eddsa"}, "ed448": {"eddsa"}, "curve25519": {"curve25519"}, "curve448": {"curve448"}, "slh": {"slh"}}
+
+// nettleHeader gives nettle rsa for nettle/rsa.h, and the library for others.
+func nettleHeader(header string) string {
+	name, inside := strings.CutPrefix(strings.ToLower(strings.ReplaceAll(header, "\\", "/")), "nettle/")
+	if name, _, _ = strings.Cut(strings.TrimSuffix(name, ".h"), "-"); inside && name != "" { // Also dsa-compat.h and slh-dsa.h.
+		return "nettle " + name
+	}
+	return cLibrary(header)
 }
 
 // cLibrary gives the library of a header, or nothing. Windows does not tell
@@ -763,7 +779,7 @@ func (s *boundSource) cPreprocessor(token sourceToken) bool {
 		var header string
 		header, end = cIncluded(s.text, to)
 		if library := cLibrary(header); library != "" {
-			s.headers[library] = true
+			s.headers[library], s.headers[nettleHeader(header)] = true, true
 		} else if header != "" {
 			if s.text[end-1] == '"' {
 				s.headers[ownHeader] = true
@@ -789,6 +805,11 @@ const ownHeader = "own"
 // with mbedtls_ belong to no other library, so they need no header: the file
 // can be a part of another one that has it.
 func (s *boundSource) included(name, library string) bool {
+	if kind, _, _ := strings.Cut(strings.TrimPrefix(name, "ecc_"), "_"); library == "nettle" && nettleKeys[kind] != nil {
+		return slices.ContainsFunc(nettleKeys[kind], func(header string) bool {
+			return s.headers["nettle "+header] || s.fromHeaders("nettle "+header)
+		})
+	}
 	return s.headers[library] || strings.HasPrefix(name, "mbedtls_") || s.fromHeaders(library)
 }
 
