@@ -385,8 +385,7 @@ fn g(image: Image) { image.make(1024); }
 == a.js
 const crypto = require('crypto');
 exports.f = (k) => { let size; switch (k) { case 'a': size = 1024; case 'b': size = 3072; break; default: throw new Error('x'); } return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
--> a.js:2 RSA 1024, at risk, one of several
--> a.js:2 RSA 3072, at risk, one of several
+-> a.js:2 RSA 3072, at risk
 
 === table in dead position
 == a.py

@@ -10,6 +10,7 @@ module.exports = { make };
 const { make } = require('./keys');
 make(1024, [{ strong: true }]);
 -> keys.js:4 RSA <- app.js:2
+-> keys.js:4 RSA 4096 <- app.js:2
 
 === a field that a child class sets
 == base.js
@@ -27,7 +28,7 @@ export class Strong extends Digest {
 import { Strong } from './sub.js';
 new Strong().run('x');
 -> base.js:4 ? <- app.js:2
--> base.js:4 MD5
+-> base.js:4 MD5 <- app.js:2
 
 === a field that changes later
 == base.js
@@ -64,8 +65,8 @@ export function hash(name, data) { return createHash(ALGS[name]).update(data).di
 == app.js
 import { hash } from './h.js';
 hash('a', 'x');
--> h.js:4 SHA-256
--> h.js:4 SHA-512
+-> h.js:4 SHA-256 <- app.js:2
+-> h.js:4 SHA-512 <- app.js:2
 
 === an object that changes
 == keys.js

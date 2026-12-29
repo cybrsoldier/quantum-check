@@ -1,0 +1,649 @@
+=== a constant that is written again
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sizes import KEY_SIZE
+
+def make():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== sizes.py
+KEY_SIZE = 1024
+KEY_SIZE = 3072
+-> keys.py:5 RSA 3072, at risk
+
+=== a constant that is written again with a smaller value
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sizes import KEY_SIZE
+
+def make():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== sizes.py
+KEY_SIZE = 1024
+KEY_SIZE *= 4
+-> keys.py:5 RSA 1024, at risk, one of several
+-> keys.py:5 RSA, at risk
+
+=== a constant that is written again in a branch
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sizes import KEY_SIZE
+
+def make():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== sizes.py
+KEY_SIZE = 1024
+if __name__ == "__main__":
+    KEY_SIZE = 512
+-> keys.py:5 RSA 1024, at risk
+
+=== a constant that functions of its file change
+== keys.py
+import sizes
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+def make():
+    return rsa.generate_private_key(65537, sizes.KEY_SIZE)
+== sizes.py
+import json
+
+KEY_SIZE = 1024
+
+def load(path):
+    global KEY_SIZE
+    KEY_SIZE = json.load(open(path))["bits"]
+
+def strong():
+    global KEY_SIZE
+    KEY_SIZE = 4096
+-> keys.py:5 RSA 1024, at risk, one of several
+-> keys.py:5 RSA 4096, at risk, one of several
+-> keys.py:5 RSA, at risk
+
+=== a name that functions of the file change
+== keys.py
+import json
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+KEY_SIZE = 1024
+
+def strong():
+    global KEY_SIZE
+    KEY_SIZE = 4096
+
+def make():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+-> keys.py:11 RSA 1024, at risk, one of several
+-> keys.py:11 RSA 4096, at risk, one of several
+
+=== a constant that another file changes
+== keys.ts
+import { SIZE } from './sizes';
+import * as crypto from 'crypto';
+export function make() { return crypto.generateKeyPairSync('rsa', { modulusLength: SIZE }); }
+export function other(SIZE: number) { return crypto.generateKeyPairSync('rsa', { modulusLength: SIZE }); }
+== sizes.ts
+export let SIZE = 1024;
+export function strong() { SIZE = 4096; }
+-> keys.ts:3 RSA 1024, at risk, one of several
+-> keys.ts:3 RSA 4096, at risk, one of several
+-> keys.ts:4 RSA, at risk
+
+=== a constant that is changed below
+== keys.py
+import sizes
+from cryptography.hazmat.primitives.asymmetric import rsa
+key = rsa.generate_private_key(65537, sizes.KEY_SIZE)
+== sizes.py
+KEY_SIZE = 1024
+KEY_SIZE += 2048
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA, at risk
+
+=== settings that a branch changes
+== keys.py
+import settings
+from cryptography.hazmat.primitives.asymmetric import rsa
+key = rsa.generate_private_key(65537, settings.KEY_SIZE)
+== settings.py
+import os
+
+KEY_SIZE = 1024
+
+if os.environ.get("SHOP_ENV") == "live":
+    from settings_live import *
+== settings_live.py
+KEY_SIZE = 4096
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA 4096, at risk, one of several
+
+=== settings that a later file changes
+== shop/keys.py
+from django.conf import settings
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+def make():
+    return rsa.generate_private_key(65537, settings.KEY_BITS)
+== shop/local_settings.py
+KEY_BITS = 4096
+== shop/settings.py
+KEY_BITS = 1024
+SIGN = "RS256"
+
+try:
+    from .local_settings import *
+except ImportError:
+    pass
+-> shop/keys.py:5 RSA 1024, at risk, one of several
+-> shop/keys.py:5 RSA 4096, at risk, one of several
+-> shop/settings.py:2 RSA, only named
+
+=== settings of another folder
+== shop/keys.py
+from django.conf import settings
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+def make():
+    return rsa.generate_private_key(65537, settings.KEY_BITS)
+== shop/settings/base.py
+KEY_BITS = 1024
+== shop/settings/production.py
+from .base import *
+KEY_BITS = 4096
+-> shop/keys.py:5 RSA 1024, at risk, one of several
+-> shop/keys.py:5 RSA 4096, at risk, one of several
+
+=== a class of settings that another one changes
+== app.py
+from flask import Flask
+from config import ProductionConfig
+app = Flask(__name__)
+app.config.from_object(ProductionConfig)
+== config.py
+class Config:
+    KEY_BITS = 1024
+    SIGN = "RS256"
+
+class ProductionConfig(Config):
+    KEY_BITS = 4096
+    SIGN = "ES256"
+== keys.py
+from flask import current_app
+from cryptography.hazmat.primitives.asymmetric import rsa
+import jwt
+
+def make():
+    return rsa.generate_private_key(65537, current_app.config["KEY_BITS"])
+
+def token(claims, key):
+    return jwt.encode(claims, key, algorithm=current_app.config["SIGN"])
+-> config.py:3 RSA, only named
+-> config.py:7 ECC P-256, only named
+-> keys.py:6 RSA 1024, at risk, one of several
+-> keys.py:6 RSA 4096, at risk, one of several
+-> keys.py:9 ECC P-256, at risk, one of several
+-> keys.py:9 RSA, at risk, one of several
+
+=== classes of settings
+== app.py
+from flask import Flask
+from config import LegacyConfig
+app = Flask(__name__)
+app.config.from_object(LegacyConfig)
+== config.py
+class Config:
+    HASH = "sha256"
+
+class LegacyConfig(Config):
+    HASH = "md5"
+== keys.py
+import hashlib
+from flask import current_app
+
+def digest(data):
+    return hashlib.new(current_app.config["HASH"], data)
+-> keys.py:5 MD5, one of several
+-> keys.py:5 SHA-256, one of several
+
+=== settings from the environment
+== config.py
+from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    HASH: str = "sha256"
+    KEY_BITS: int = 3072
+
+settings = Settings()
+== keys.py
+import hashlib
+from config import settings
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+def make():
+    return rsa.generate_private_key(65537, settings.KEY_BITS)
+
+def digest(data):
+    return hashlib.new(settings.HASH, data)
+-> keys.py:6 RSA 3072, at risk, one of several
+-> keys.py:6 RSA, at risk
+-> keys.py:9 ?
+-> keys.py:9 SHA-256, one of several
+
+=== a file that is named in ruby
+== bank/sizes.rb
+KEY_SIZE = 4096
+== shop/sizes.rb
+KEY_SIZE = 1024
+== shop/web/keys.rb
+require 'openssl'
+require_relative '../../bank/sizes'
+key = OpenSSL::PKey::RSA.new(KEY_SIZE)
+-> shop/web/keys.rb:3 RSA 4096, at risk
+
+=== ruby files with the same constant
+== app/bank/keys.rb
+require 'openssl'
+require_relative '../../lib/bank/sizes'
+module Bank
+  class Keys
+    def make
+      OpenSSL::PKey::RSA.new(Sizes::KEY)
+    end
+    def full
+      OpenSSL::PKey::RSA.new(Bank::Sizes::KEY)
+    end
+  end
+end
+== app/shop/sizes.rb
+module Shop
+  module Sizes
+    KEY = 1024
+  end
+end
+== lib/bank/sizes.rb
+module Bank
+  module Sizes
+    KEY = 4096
+  end
+end
+-> app/bank/keys.rb:6 RSA 4096, at risk
+-> app/bank/keys.rb:9 RSA 4096, at risk
+
+=== three programs with files of the same name
+== bank/keys.py
+from sizes import KEY_SIZE
+from cryptography.hazmat.primitives.asymmetric import rsa
+key = rsa.generate_private_key(65537, KEY_SIZE)
+== bank/sizes.py
+KEY_SIZE = 4096
+== shop/pyproject.toml
+[project]
+name = "shop"
+== shop/sizes.py
+KEY_SIZE = 1024
+== third/keys.py
+from sizes import KEY_SIZE
+from cryptography.hazmat.primitives.asymmetric import rsa
+key = rsa.generate_private_key(65537, KEY_SIZE)
+== third/pyproject.toml
+[project]
+name = "third"
+dependencies = ["sizes"]
+-> bank/keys.py:3 RSA 4096, at risk
+-> third/keys.py:3 RSA, at risk
+
+=== a module in a folder further down
+== app/keys.py
+from sizes.common import KEY_SIZE
+from cryptography.hazmat.primitives.asymmetric import rsa
+key = rsa.generate_private_key(65537, KEY_SIZE)
+== tools/vend/sizes/common.py
+KEY_SIZE = 1024
+-> app/keys.py:3 RSA 1024, at risk
+
+=== programs that share a file
+== libs/common/src/main/java/com/x/Sizes.java
+package com.x;
+public class Sizes {
+    public static final int BITS = 4096;
+}
+== services/legacy/src/main/java/com/x/Sizes.java
+package com.x;
+public class Sizes { 
+    public static final int BITS = 1024;
+}
+== services/shop/src/main/java/com/shop/Keys.java
+package com.shop;
+import com.x.Sizes;
+import java.security.KeyPairGenerator;
+public class Keys {
+    public void make() throws Exception {
+        KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+        g.initialize(Sizes.BITS);
+        g.generateKeyPair();
+    }
+}
+-> services/shop/src/main/java/com/shop/Keys.java:6 RSA, at risk
+-> services/shop/src/main/java/com/shop/Keys.java:8 RSA, at risk
+
+=== a constant of rust tests
+== Cargo.toml
+[package]
+name = "a"
+version = "0.1.0"
+== src/keys.rs
+use crate::sizes::BITS;
+use rsa::RsaPrivateKey;
+
+pub fn make(rng: &mut OsRng) -> RsaPrivateKey {
+    RsaPrivateKey::new(rng, BITS).unwrap()
+}
+== src/lib.rs
+pub mod sizes;
+pub mod keys;
+== src/sizes.rs
+#[cfg(not(test))]
+pub const BITS: usize = 3072;
+#[cfg(test)]
+pub const BITS: usize = 512;
+-> src/keys.rs:5 RSA 3072, at risk
+
+=== a backslash in a raw string of go
+== k.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"strings"
+)
+
+func clean(s string) bool { return strings.Contains(s, `\`) }
+
+func Make(old bool) (*rsa.PrivateKey, error) {
+	size := 3072
+	if old {
+		size = 1024
+	}
+	return rsa.GenerateKey(rand.Reader, size)
+}
+-> k.go:16 RSA 1024, at risk, one of several
+-> k.go:16 RSA 3072, at risk, one of several
+
+=== raw strings of go
+== k.go
+package a
+
+import (
+	"strings"
+	"fmt"
+	"os"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Make(old bool, v string) (*rsa.PrivateKey, error) {
+	size := 3072
+	if old {
+		size = 1024
+	}
+	return rsa.GenerateKey(rand.Reader, size)
+}
+
+func Init(v, want string) {
+	if strings.Contains(v, "/") || strings.Contains(v, `\`) || strings.Contains(v, "..") {
+		return
+	}
+	if _, err := os.Stat(v); err != nil {
+		return
+	}
+	if got := fmt.Sprintf("%x", v); got != want {
+		return
+	}
+}
+-> k.go:16 RSA 1024, at risk, one of several
+-> k.go:16 RSA 3072, at risk, one of several
+
+=== raw strings of go with a table
+== k.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"strings"
+)
+
+func Make(old bool, s string) (*rsa.PrivateKey, error) {
+	size := 3072
+	if old {
+		size = 1024
+	}
+	s = strings.Trim(s, `\`)
+	size = 4096
+	s = strings.Trim(s, "`")
+	return rsa.GenerateKey(rand.Reader, size)
+}
+-> k.go:17 RSA 4096, at risk
+
+=== a function that chooses and its caller
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import os
+
+def make():
+    size = 1024 if os.name == "nt" else 3072
+    return rsa.generate_private_key(65537, size)
+== orders.py
+from keys import make
+make()
+-> keys.py:6 RSA 1024, at risk, one of several
+-> keys.py:6 RSA 3072, at risk, one of several
+
+=== a function with a table and its caller
+== keys.js
+import crypto from 'crypto';
+const SIZES = { old: 1024, fresh: 3072 };
+export function make(kind) {
+  return crypto.generateKeyPairSync('rsa', { modulusLength: SIZES[kind] });
+}
+== orders.js
+import { make } from './keys.js';
+export function order(kind) { return make(kind); }
+-> keys.js:4 RSA 1024, at risk, one of several
+-> keys.js:4 RSA 3072, at risk, one of several
+
+=== files that import all names of each other
+== app/m0.py
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m1.py
+from .m0 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m10.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m11.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m2.py
+from .m0 import *
+from .m1 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m3.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m4.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m5.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m6.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m7 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m7.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m8 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m8.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m9 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/m9.py
+from .m0 import *
+from .m1 import *
+from .m2 import *
+from .m3 import *
+from .m4 import *
+from .m5 import *
+from .m6 import *
+from .m7 import *
+from .m8 import *
+from .m10 import *
+from .m11 import *
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== app/other.py
+OTHER = 1024
+-> app/m0.py:14 RSA, at risk
+-> app/m1.py:14 RSA, at risk
+-> app/m10.py:14 RSA, at risk
+-> app/m11.py:14 RSA, at risk
+-> app/m2.py:14 RSA, at risk
+-> app/m3.py:14 RSA, at risk
+-> app/m4.py:14 RSA, at risk
+-> app/m5.py:14 RSA, at risk
+-> app/m6.py:14 RSA, at risk
+-> app/m7.py:14 RSA, at risk
+-> app/m8.py:14 RSA, at risk
+-> app/m9.py:14 RSA, at risk

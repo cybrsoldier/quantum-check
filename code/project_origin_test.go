@@ -111,10 +111,10 @@ func TestDecoratorsOfAFunction(t *testing.T) {
 	const sure = "1024 app.py:2, 4096 app.py:3"
 	keys := func(text string) map[string]string { return map[string]string{"keys.py": rsa + text} }
 	checkSizes(t, "python", map[string]string{"app.py": "from keys import make\nmake(1024)\nmake(4096)\n", "tools.py": fmt.Sprintf(wraps, ""), "db.py": fmt.Sprintf(wraps, "connect(), ")}, []sizeCase{
-		{"one that adds a session", "2048, ? app.py:2 app.py:3", keys("from db import logged\n@logged\n" + session)},
-		{"one of the same file", "2048, ? app.py:2 app.py:3", keys(fmt.Sprintf(wraps, "connect(), ") + "@logged\n" + session)},
-		{"one that nobody knows", "2048, ? app.py:2 app.py:3", keys("from acme_db import provide_session\n@provide_session\n" + session)},
-		{"one of click", "2048, ? app.py:2 app.py:3", keys("import click\n@click.pass_context\n" + session)},
+		{"one that adds a session", "2048 app.py:2 app.py:3, ? app.py:2 app.py:3", keys("from db import logged\n@logged\n" + session)},
+		{"one of the same file", "2048 app.py:2 app.py:3, ? app.py:2 app.py:3", keys(fmt.Sprintf(wraps, "connect(), ") + "@logged\n" + session)},
+		{"one that nobody knows", "2048 app.py:2 app.py:3, ? app.py:2 app.py:3", keys("from acme_db import provide_session\n@provide_session\n" + session)},
+		{"one of click", "2048 app.py:2 app.py:3, ? app.py:2 app.py:3", keys("import click\n@click.pass_context\n" + session)},
 		{"a task of Celery", "?", keys("from celery import shared_task\n@shared_task(bind=True)\ndef make(self, bits):\n    return rsa.generate_private_key(65537, bits)\n")},
 		{"a task that waits", "?", map[string]string{"keys.py": rsa + "from celery import shared_task\n@shared_task(bind=True)\ndef make(self, bits):\n    return rsa.generate_private_key(65537, bits)\n", "app.py": "from keys import make\nmake.delay(1024)\n"}},
 

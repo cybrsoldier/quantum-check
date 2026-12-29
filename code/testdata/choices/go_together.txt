@@ -267,7 +267,8 @@ $algs = ['a' => 'md5', 'b' => 'sha1'];
 function f($k, $d) { global $algs; return hash($algs[$k], $d); }
 const M = ['a' => OPENSSL_ALGO_SHA1, 'b' => OPENSSL_ALGO_SHA256];
 function g($d, $k, $x) { openssl_sign($d, $s, $k, M[$x]); }
--> a.php:3 ?
+-> a.php:3 MD5, one of several
+-> a.php:3 SHA-1, one of several
 -> a.php:5 ?
 -> a.php:5 SHA-1, at risk, one of several
 

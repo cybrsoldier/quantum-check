@@ -2708,7 +2708,8 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 		}
 	}
 	for key := range several {
-		if delete(out.direct, key); out.fresh[key] != nil { // It is there with the calls that lead to it.
+		if out.fresh[key] != nil { // It is there with the calls that lead to it.
+			delete(out.direct, key)
 			out.gone[key] = true
 		}
 	}

@@ -816,7 +816,7 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		}
 		s.finish(name, file, reason, overflow, observations, inventory, named)
 	}
-	if reason == "" && !overflow && s.ctx.Err() == nil && slices.ContainsFunc(slices.Concat(observations, inventory), isOpen) && s.waits(language, content, text, values) {
+	if reason == "" && !overflow && s.ctx.Err() == nil && slices.ContainsFunc(slices.Concat(observations, inventory), isOpen) && s.waits(name, language, content, text, values) {
 		file.waited = true
 		s.waitingFound += len(observations)
 		s.waiting = append(s.waiting, waitingFile{name, finish})
@@ -907,7 +907,7 @@ func (s *scanner) chosenIn(name string, text, values []byte, language string, ou
 	if choices == nil {
 		return observations, inventory, named
 	}
-	s.chooses = true
+	s.chooses = len(choices.sites) != 0
 	script := sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx")
 	chosen := s.chosenBy(choices, slices.Concat(observations, inventory, named), cloud, !sameText(text, values), func(content []byte) []engine.Observation {
 		found, full, gap := scan(content, s.options.MaxFindings)

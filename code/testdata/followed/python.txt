@@ -463,7 +463,7 @@ from keys import make
 
 make(1024)
 -> keys.py:7 RSA <- good.py:3
--> keys.py:7 RSA 4096
+-> keys.py:7 RSA 4096 <- good.py:3
 
 === an own decorator fills in the size keyword argument
 == deco.py
@@ -489,7 +489,7 @@ from keys import make
 
 make("a")
 -> keys.py:7 RSA <- good.py:3
--> keys.py:7 RSA 4096
+-> keys.py:7 RSA 4096 <- good.py:3
 
 === relative and absolute imports when the package root is scanned
 == __init__.py
@@ -569,7 +569,7 @@ k = Keys(4096)
 k.__dict__.update(load())
 k.make()
 -> keys.py:9 RSA <- a.py:5
--> keys.py:9 RSA 4096
+-> keys.py:9 RSA 4096 <- a.py:5
 
 === vars() of an instance updated with a smaller size
 == + object
@@ -580,7 +580,7 @@ k = Keys(4096)
 vars(k).update(bits=1024)
 k.make()
 -> keys.py:9 RSA <- a.py:5
--> keys.py:9 RSA 4096
+-> keys.py:9 RSA 4096 <- a.py:5
 
 === an own registry decorator and a call by registered name
 == registry.py

@@ -24,6 +24,7 @@ type sharedFile struct {
 	test    bool
 	read    bool // Its constants are there.
 	imports *fileImports
+	later   []laterStar
 }
 
 // fileImports are the names that a file takes from others.
@@ -63,6 +64,7 @@ var (
 	javaImport    = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+(static[ \t]+)?([\w.]+)\.(\w+|\*)(?:[ \t]+as[ \t]+(\w+))?`)
 	csharpUsing   = regexp.MustCompile(`(?m)^[ \t]*(?:global[ \t]+)?using[ \t]+(static[ \t]+)?(?:(\w+)[ \t]*=[ \t]*)?([\w.]+)[ \t]*;`)
 	phpUse        = regexp.MustCompile(`(?m)^[ \t]*use[ \t]+(?:const[ \t]+)?([\w\\]+)(?:[ \t]+as[ \t]+(\w+))?[ \t]*;`)
+	rubyRequire   = regexp.MustCompile(`(?m)^[ \t]*require_relative[ \t(]*["']([^"'\n]{1,200})["']`)
 	versionFolder = regexp.MustCompile(`^v[0-9]+$`)
 )
 
@@ -333,6 +335,8 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 		each(scriptGiven, func(part func(int) string) { out.given = part(1) })
 	case "rust":
 		each(rustUse, func(part func(int) string) { out.rust("", part(1), 0) })
+	case "ruby":
+		each(rubyRequire, func(part func(int) string) { out.stars = append(out.stars, part(1)) })
 	case "go":
 		each(goImports, func(part func(int) string) {
 			for _, one := range goImport.FindAllStringSubmatch(part(1), most) {

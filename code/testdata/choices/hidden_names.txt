@@ -301,7 +301,7 @@ function q($d) { $alg = 'md5'; $n = 'alg'; $$n = 'sha256'; return hash($alg, $d)
 -> a.php:13 ?
 -> a.php:14 ?
 -> a.php:3 ?
--> a.php:4 ?
+-> a.php:4 MD5
 -> a.php:5 ?
 -> a.php:6 MD5
 -> a.php:7 ?

@@ -91,15 +91,40 @@ func Compare(old, fresh *Side) *Result {
 	if old.Format == "report" && fresh.Format == "report" {
 		pair(func(f Finding) string { return f.key })
 		if plain := !engine.KnowsChoices(old.Rules); old.Rules != fresh.Rules && (plain || !old.called) { // One finding of an older version can be several, one for each value that callers give or the code chooses from.
-			lines := map[string]int{}
+			type oldLine struct {
+				found []int       // As many as there are with the same text.
+				taken map[int]int // By the lines of the other check.
+				calls engine.KnownCalls
+			}
+			lines := map[string]*oldLine{}
 			for i, item := range old.found {
-				if name := join(item.key, item.Method); item.key != "" && lines[name] == 0 {
-					lines[name] = i + 1
+				if name := join(item.key, item.Method); item.key != "" && item.line == "" {
+					if lines[name] == nil {
+						lines[name] = &oldLine{taken: map[int]int{}}
+					}
+					lines[name].found = append(lines[name].found, i)
+					lines[name].calls.Before(item.callers, item.more)
+				}
+			}
+			for _, item := range fresh.found {
+				if line := lines[join(item.line, item.Method)]; item.line != "" && line != nil {
+					line.calls.Now(item.callers)
 				}
 			}
 			for i, item := range fresh.found {
-				if at := lines[join(item.line, item.Method)]; partner[i] == 0 && item.line != "" && at != 0 && (!old.called || !item.given) {
-					partner[i], used[at-1] = at, true
+				line := lines[join(item.line, item.Method)]
+				if item.line == "" || line == nil {
+					continue
+				}
+				at, taken := line.taken[item.Line]
+				if !taken {
+					if at = len(line.taken); at >= len(line.found) {
+						continue // One more with the same text is new.
+					}
+					line.taken[item.Line] = at
+				}
+				if partner[i] == 0 && (!old.called || line.calls.Have(item.callers, item.several)) {
+					partner[i], used[line.found[at]] = line.found[at]+1, true
 				}
 			}
 		}

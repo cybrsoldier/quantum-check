@@ -37,6 +37,11 @@ func (r *choiceReader) otherForms() {
 	}
 	if r.language == "go" { // func size() (bits int, err error)
 		for i, one := range r.blocks {
+			if end := one.params[0] - 2; one.kind == functionBlock && end > 2 && r.kind(end) == ')' && r.word(r.other(end)-1) == "func" { // func (c *Config) make()
+				if at := r.other(end) + 1; r.kind(at) == wordToken && at+1 < end {
+					give(at, codeGive{how: givesUnknown, declares: true, block: i})
+				}
+			}
 			if open := one.params[1] + 1; one.kind == functionBlock && one.params[0] > 0 && r.kind(open) == '(' {
 				for at := open + 1; at < r.closing(open, len(r.tokens)); at++ {
 					if r.kind(at-1) == '(' || r.kind(at-1) == ',' {
@@ -287,6 +292,11 @@ func (r *choiceReader) callsIt(function, at int) (yes, sure bool) {
 	class, member := r.ownerOf(function)
 	here := int(r.in[at])
 	if r.kind(at-1) != '.' { // make(bits)
+		if one := r.codeName(strings.TrimPrefix(r.word(at), "$"), ""); r.language != "php" && len(one.gives) != 0 {
+			if home := r.homeOf(one, here, at); home != 0 && !r.around(home, r.blocks[function].parent) {
+				return false, true // Here it is another function, or a parameter.
+			}
+		}
 		if !member {
 			outer := r.functionOf(r.blocks[function].parent)
 			return outer < 0 || r.around(outer, here), true

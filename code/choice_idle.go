@@ -172,12 +172,11 @@ func (r *choiceReader) bracketAround(open int) int {
 		r.outer = make([]int32, len(r.tokens))
 		var inside []int32
 		for i := range r.tokens {
+			if r.outer[i] = -1; len(inside) != 0 {
+				r.outer[i] = inside[len(inside)-1]
+			}
 			switch kind := r.kind(i); {
 			case opensBracket(kind):
-				r.outer[i] = -1
-				if len(inside) != 0 {
-					r.outer[i] = inside[len(inside)-1]
-				}
 				inside = append(inside, int32(i))
 			case kind == ')' || kind == ']' || kind == '}':
 				if at := slices.Index(inside, int32(r.other(i))); at >= 0 {

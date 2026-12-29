@@ -111,7 +111,9 @@ func (r *rubyReader) statements() chainValue {
 			case "rescue":
 				r.rescues()
 			case "ensure":
-				ensured = true
+				if ensured = true; len(r.marks) != 0 {
+					r.marks[len(r.marks)-1].sure = true
+				}
 			}
 			continue
 		}
@@ -190,6 +192,12 @@ func (r *rubyReader) statement() (value chainValue) {
 func (r *rubyReader) plainStatement() chainValue {
 	mark, first := len(r.changed), r.peek()
 	var value chainValue
+	leaving := first.kind == wordChain && first.pair == 0 && rubyEndings[first.text] && !r.after(1).sign("=") && !r.after(1).sign(".")
+	defer func() {
+		if leaving {
+			r.leaves()
+		}
+	}()
 	if equals := r.targets(); equals > 0 {
 		r.shares(equals)
 	} else {
@@ -216,7 +224,7 @@ func (r *rubyReader) plainStatement() chainValue {
 		if token.kind != wordChain || token.breaks {
 			break
 		}
-		switch token.text {
+		switch leaving = leaving && !rubyStops[token.text]; token.text {
 		case "if", "unless", "while", "until":
 			r.at++
 			r.expression()
@@ -242,6 +250,9 @@ func (r *rubyReader) plainStatement() chainValue {
 	}
 	return value
 }
+
+// rubyEndings are the words after which nothing more of a part runs.
+var rubyEndings = wordSet("return next break redo retry raise fail exit exit! abort throw")
 
 // targets finds the = of a, b = c, where several names get a value. Zero is
 // none.

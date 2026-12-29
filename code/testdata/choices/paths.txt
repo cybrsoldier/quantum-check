@@ -1,0 +1,4226 @@
+=== rust, paths 1
+== a.rs
+use rsa::RsaPrivateKey;
+fn f20(k: u8, rng: &mut R) {
+    let mut bits = 4096;
+    for i in 0..k {
+        bits = 1024;
+        if i > 5 { break; }
+        bits = 3072;
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+fn f21(k: u8, rng: &mut R) {
+    let mut bits = 4096;
+    for i in 0..k {
+        if i > 5 { bits = 1024; break; }
+        bits = 3072;
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:17 RSA 1024, at risk, one of several
+-> a.rs:17 RSA 3072, at risk, one of several
+-> a.rs:17 RSA 4096, at risk, one of several
+-> a.rs:9 RSA 1024, at risk, one of several
+-> a.rs:9 RSA 3072, at risk, one of several
+-> a.rs:9 RSA 4096, at risk, one of several
+
+=== c, paths 1
+== a.c
+#include <openssl/rsa.h>
+#include <openssl/evp.h>
+#include <openssl/ec.h>
+#ifdef OLD
+#define BITS1 1024
+#else
+#define BITS1 3072
+#endif
+int f1(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, BITS1, e, NULL); }
+#define BITS2 1024
+#undef BITS2
+#define BITS2 3072
+int f2(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, BITS2, e, NULL); }
+int f3(RSA *a, BIGNUM *e) {
+    int size3 = 1024;
+#ifndef OLD
+    size3 = 3072;
+#endif
+    return RSA_generate_key_ex(a, size3, e, NULL);
+}
+int f4(RSA *a, BIGNUM *e) {
+#ifdef OLD
+    int size4 = 1024;
+#else
+    int size4 = 3072;
+#endif
+    return RSA_generate_key_ex(a, size4, e, NULL);
+}
+static void pick(int *out, int old) { if (old) *out = 1024; else *out = 3072; }
+int f5(RSA *a, BIGNUM *e) {
+    int size5 = 2048;
+    pick(&size5, 1);
+    return RSA_generate_key_ex(a, size5, e, NULL);
+}
+int f6(RSA *a, BIGNUM *e, char **argv) {
+    int size6 = 2048;
+    sscanf(argv[1], "%d", &size6);
+    return RSA_generate_key_ex(a, size6, e, NULL);
+}
+int f7(RSA *a, BIGNUM *e, char **argv) {
+    int size7 = 2048, *p = &size7;
+    *p = atoi(argv[1]);
+    return RSA_generate_key_ex(a, size7, e, NULL);
+}
+static int size8 = 1024;
+void set8(int n) { size8 = n; }
+int f8(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, size8, e, NULL); }
+int size9 = 1024;
+int f9(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, size9, e, NULL); }
+int f10(RSA *a, BIGNUM *e, int old) {
+    int size10 = 3072;
+    if (old) { size10 = 1024; goto err; }
+    RSA_generate_key_ex(a, size10, e, NULL);
+err:
+    return 0;
+}
+int f11(RSA *a, BIGNUM *e, int old) {
+    int size11 = 3072;
+    if (old) size11 = 1024, old = 0;
+    return RSA_generate_key_ex(a, size11, e, NULL);
+}
+int f12(RSA *a, BIGNUM *e, int old) {
+    int size12;
+    if (old && (size12 = 1024)) { old = 0; } else size12 = 3072;
+    return RSA_generate_key_ex(a, size12, e, NULL);
+}
+int f13(RSA *a, BIGNUM *e, int old) {
+    int size13 = 1024;
+    while (old--) { if (old == 3) { size13 = 3072; break; } }
+    return RSA_generate_key_ex(a, size13, e, NULL);
+}
+int f14(RSA *a, BIGNUM *e, int old) {
+    int size14 = 1024;
+    do { size14 = 3072; } while (0);
+    return RSA_generate_key_ex(a, size14, e, NULL);
+}
+int f15(RSA *a, BIGNUM *e, int old) {
+    int size15 = 1024;
+    do { if (old) break; size15 = 3072; } while (0);
+    return RSA_generate_key_ex(a, size15, e, NULL);
+}
+int f16(RSA *a, BIGNUM *e, int old) {
+    int size16 = 1024;
+    do { if (old) { size16 = 2048; break; } size16 = 3072; } while (0);
+    return RSA_generate_key_ex(a, size16, e, NULL);
+}
+int f17(RSA *a, BIGNUM *e, int old) {
+    int size17 = 1024;
+    switch (old) { case 1: if (e) { size17 = 2048; break; } size17 = 3072; break; default: size17 = 4096; }
+    return RSA_generate_key_ex(a, size17, e, NULL);
+}
+int f18(RSA *a, BIGNUM *e, int old) {
+    int size18 = 1024;
+    switch (old) { case 1: size18 = 2048; if (e) break; size18 = 3072; break; default: return 0; }
+    return RSA_generate_key_ex(a, size18, e, NULL);
+}
+int f19(RSA *a, BIGNUM *e, int old) {
+    int size19 = 1024;
+    if (old) return 0; else { if (e) size19 = 2048; else return 0; }
+    return RSA_generate_key_ex(a, size19, e, NULL);
+}
+int f20(RSA *a, BIGNUM *e, int old) {
+    int size20 = old == 1 ? 1024 : old == 2 ? 2048 : 3072;
+    return RSA_generate_key_ex(a, size20, e, NULL);
+}
+int f21(RSA *a, BIGNUM *e, int old) {
+    int size21 = 1024;
+    if (size21 < 2048) size21 = 2048;
+    return RSA_generate_key_ex(a, size21, e, NULL);
+}
+int f22(RSA *a, BIGNUM *e, int old) {
+    enum { WEAK = 1024, GOOD = 3072 };
+    return RSA_generate_key_ex(a, old ? WEAK : GOOD, e, NULL);
+}
+enum sizes { SMALL_KEY = 1024, LARGE_KEY = 4096 };
+int f23(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, LARGE_KEY, e, NULL); }
+int f24(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, 1024 * 2, e, NULL); }
+int f25(RSA *a, BIGNUM *e) { int s25 = 1024; int k = s25 * 3; return RSA_generate_key_ex(a, k, e, NULL); }
+#define KSIZE(n) ((n) * 1024)
+int f26(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, KSIZE(3), e, NULL); }
+-> a.c:100 RSA 2048, at risk
+-> a.c:104 RSA 1024, at risk, one of several
+-> a.c:104 RSA 2048, at risk, one of several
+-> a.c:104 RSA 3072, at risk, one of several
+-> a.c:109 RSA 1024, at risk, one of several
+-> a.c:109 RSA 2048, at risk, one of several
+-> a.c:113 RSA, at risk
+-> a.c:116 RSA 4096, at risk
+-> a.c:117 RSA, at risk
+-> a.c:118 RSA, at risk
+-> a.c:120 RSA, at risk
+-> a.c:13 RSA, at risk
+-> a.c:19 RSA 1024, at risk, one of several
+-> a.c:19 RSA 3072, at risk, one of several
+-> a.c:27 RSA 1024, at risk, one of several
+-> a.c:27 RSA 3072, at risk, one of several
+-> a.c:33 RSA 2048, at risk, one of several
+-> a.c:33 RSA, at risk
+-> a.c:38 RSA 2048, at risk, one of several
+-> a.c:38 RSA, at risk
+-> a.c:43 RSA 2048, at risk, one of several
+-> a.c:43 RSA, at risk
+-> a.c:47 RSA 1024, at risk, one of several
+-> a.c:47 RSA, at risk
+-> a.c:49 RSA 1024, at risk
+-> a.c:53 RSA 3072, at risk
+-> a.c:60 RSA 1024, at risk, one of several
+-> a.c:60 RSA 3072, at risk, one of several
+-> a.c:65 RSA 1024, at risk, one of several
+-> a.c:65 RSA 3072, at risk, one of several
+-> a.c:70 RSA 1024, at risk, one of several
+-> a.c:70 RSA 3072, at risk, one of several
+-> a.c:75 RSA 3072, at risk
+-> a.c:80 RSA 1024, at risk, one of several
+-> a.c:80 RSA 3072, at risk, one of several
+-> a.c:85 RSA 2048, at risk, one of several
+-> a.c:85 RSA 3072, at risk, one of several
+-> a.c:9 RSA, at risk
+-> a.c:90 RSA 2048, at risk, one of several
+-> a.c:90 RSA 3072, at risk, one of several
+-> a.c:90 RSA 4096, at risk, one of several
+-> a.c:95 RSA 2048, at risk, one of several
+-> a.c:95 RSA 3072, at risk, one of several
+
+=== c, paths 2
+== a.c
+#include <openssl/rsa.h>
+#include <openssl/evp.h>
+int f1(RSA *a, BIGNUM *e, int n) {
+    int b1 = 1024;
+    switch (n) {
+    case 1: { b1 = 2048; } break;
+    case 2: { b1 = 3072; break; }
+    case 3: b1 = 4096; break;
+    }
+    return RSA_generate_key_ex(a, b1, e, NULL);
+}
+int f2(RSA *a, BIGNUM *e, int n) {
+    int b2 = 1024;
+    switch (n) {
+    case 1:
+        for (int i = 0; i < n; i++) { if (i == 3) break; b2 = 2048; }
+        break;
+    case 2:
+        while (n--) { b2 = 3072; if (n == 7) continue; b2 = 4096; }
+        break;
+    default:
+        return 0;
+    }
+    return RSA_generate_key_ex(a, b2, e, NULL);
+}
+int f3(RSA *a, BIGNUM *e, int n) {
+    int b3 = 1024;
+    if (!RAND_status()) goto err;
+    if (n) b3 = 2048;
+    else if (n > 3) { b3 = 3072; goto err; }
+    RSA_generate_key_ex(a, b3, e, NULL);
+err:
+    return b3;
+}
+int f4(RSA *a, BIGNUM *e, int n) {
+    int b4;
+    if (n) {
+        b4 = 1024;
+        if (n > 3) return 0;
+    } else {
+        b4 = 3072;
+        if (n < 0) { b4 = 0; exit(1); }
+    }
+    return RSA_generate_key_ex(a, b4, e, NULL);
+}
+int f5(RSA *a, BIGNUM *e, int n) {
+    int b5 = 1024;
+    if (n) return 0;
+    b5 = 3072;
+    return RSA_generate_key_ex(a, b5, e, NULL);
+}
+int f6(RSA *a, BIGNUM *e, int n) {
+    int b6 = 1024;
+    for (;;) {
+        if (n) { b6 = 3072; continue; }
+        RSA_generate_key_ex(a, b6, e, NULL);
+        break;
+    }
+    return 0;
+}
+int f7(RSA *a, BIGNUM *e, int n) {
+    int b7 = 1024;
+    while (n--) {
+        if (n == 3) { RSA_generate_key_ex(a, b7, e, NULL); return 1; }
+        b7 = 3072;
+    }
+    return 0;
+}
+int f8(RSA *a, BIGNUM *e, int n) {
+    int b8 = n ? 1024 : 2048;
+    if (b8 == 1024) { fprintf(stderr, "weak\n"); abort(); }
+    return RSA_generate_key_ex(a, b8, e, NULL);
+}
+int f9(RSA *a, BIGNUM *e, int n) {
+    int b9 = 1024;
+    if (n) { b9 = 2048; } else { b9 = 4096; }
+    if (n > 1) b9 = 3072;
+    return RSA_generate_key_ex(a, b9, e, NULL);
+}
+int f10(RSA *a, BIGNUM *e, int n) {
+    int b10 = 1024, c10 = 0;
+    c10 = b10 = 3072;
+    return RSA_generate_key_ex(a, b10, e, NULL) + c10;
+}
+int f11(RSA *a, BIGNUM *e, int n) {
+    int b11 = 1024;
+    b11 = n > 2 ? n > 3 ? 2048 : 3072 : 4096;
+    return RSA_generate_key_ex(a, b11, e, NULL);
+}
+int f12(RSA *a, BIGNUM *e, int n) {
+    int b12 = 1024;
+    if (n) { b12 = 2048; goto make; }
+    if (n > 2) { b12 = 3072; goto make; }
+    return 0;
+make:
+    return RSA_generate_key_ex(a, b12, e, NULL);
+}
+int f13(RSA *a, BIGNUM *e, int n) {
+    int b13 = 1024;
+    if (n > 1 &&
+        (b13 = n) > 4096) return 0;
+    return RSA_generate_key_ex(a, b13, e, NULL);
+}
+int f14(RSA *a, BIGNUM *e, int n) {
+    int b14 = 1024;
+    if (get_size(n, &b14) != 1) return 0;
+    return RSA_generate_key_ex(a, b14, e, NULL);
+}
+int f15(RSA *a, BIGNUM *e, int n) {
+    int b15[1] = { 1024 };
+    get_size(n, b15);
+    return RSA_generate_key_ex(a, b15[0], e, NULL);
+}
+int f16(RSA *a, BIGNUM *e, int n) {
+    int b16 = 1024;
+    if (n)
+#pragma warning(disable: 1234)
+        b16 = 3072;
+    return RSA_generate_key_ex(a, b16, e, NULL);
+}
+int f17(EVP_MD_CTX *c, const char *name) {
+    const EVP_MD *md = EVP_get_digestbyname(name);
+    if (md == NULL) md = EVP_get_digestbyname("MD5");
+    return EVP_DigestInit_ex(c, md, NULL);
+}
+int f18(EVP_CIPHER_CTX *c, int n, const unsigned char *k) {
+    const EVP_CIPHER *type = EVP_aes_256_cbc();
+    if (n == 1) type = EVP_des_cbc();
+    else if (n == 2) type = EVP_rc4();
+    return EVP_EncryptInit_ex(c, type, NULL, k, NULL);
+}
+-> a.c:10 RSA 1024, at risk, one of several
+-> a.c:10 RSA 2048, at risk, one of several
+-> a.c:10 RSA 3072, at risk, one of several
+-> a.c:10 RSA 4096, at risk, one of several
+-> a.c:102 RSA, at risk
+-> a.c:107 RSA 1024, at risk, one of several
+-> a.c:107 RSA, at risk
+-> a.c:112 RSA 1024, at risk, one of several
+-> a.c:112 RSA, at risk
+-> a.c:119 RSA 1024, at risk, one of several
+-> a.c:119 RSA 3072, at risk, one of several
+-> a.c:122 ?
+-> a.c:123 MD5
+-> a.c:124 ?
+-> a.c:127 AES 256 cbc
+-> a.c:128 DES
+-> a.c:129 RC4
+-> a.c:24 RSA 1024, at risk, one of several
+-> a.c:24 RSA 2048, at risk, one of several
+-> a.c:24 RSA 3072, at risk, one of several
+-> a.c:24 RSA 4096, at risk, one of several
+-> a.c:31 RSA 1024, at risk, one of several
+-> a.c:31 RSA 2048, at risk, one of several
+-> a.c:44 RSA 1024, at risk, one of several
+-> a.c:44 RSA 3072, at risk, one of several
+-> a.c:50 RSA 3072, at risk
+-> a.c:56 RSA 1024, at risk, one of several
+-> a.c:56 RSA 3072, at risk, one of several
+-> a.c:64 RSA 1024, at risk, one of several
+-> a.c:64 RSA 3072, at risk, one of several
+-> a.c:72 RSA 1024, at risk, one of several
+-> a.c:72 RSA 2048, at risk, one of several
+-> a.c:78 RSA 2048, at risk, one of several
+-> a.c:78 RSA 3072, at risk, one of several
+-> a.c:78 RSA 4096, at risk, one of several
+-> a.c:83 RSA 3072, at risk
+-> a.c:88 RSA 2048, at risk, one of several
+-> a.c:88 RSA 3072, at risk, one of several
+-> a.c:88 RSA 4096, at risk, one of several
+-> a.c:96 RSA 2048, at risk, one of several
+-> a.c:96 RSA 3072, at risk, one of several
+
+=== go, paths 1
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Old struct{ n int }
+type New struct{ n int }
+
+func (o Old) size() int { return 1024 }
+func (o New) size() int { return 3072 }
+func (o New) a() { rsa.GenerateKey(rand.Reader, o.size()) }
+func (o New) b(p Old) { rsa.GenerateKey(rand.Reader, p.size()) }
+func (o Old) make(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func (o New) make(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func use(o Old, n New) {
+	o.make(1024)
+	n.make(3072)
+}
+func size() int { return 4096 }
+func c() { rsa.GenerateKey(rand.Reader, size()) }
+func d() {
+	size := func() int { return 2048 }
+	rsa.GenerateKey(rand.Reader, size())
+}
+func gen(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func e() {
+	gen := func(bits int) { println(bits) }
+	gen(1024)
+}
+func e2() { gen(3072) }
+type Sizer interface{ size() int }
+func g(s Sizer) { rsa.GenerateKey(rand.Reader, s.size()) }
+func var1(bits ...int) { rsa.GenerateKey(rand.Reader, bits[0]) }
+func h() { var1(1024, 2048) }
+func rec(bits int) {
+	if bits < 4096 {
+		rec(bits * 2)
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func i() { rec(1024) }
+func swap(name string, bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func j() { swap("1024", 3072) }
+func inner(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func outer(bits int) { inner(bits) }
+func k() { outer(1024); outer(4096) }
+func clamp(bits int) {
+	if bits < 2048 {
+		panic("too small")
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func l() { clamp(3072); defer func() { recover() }(); clamp(1024) }
+func (o Old) field() { o.n = 3072; rsa.GenerateKey(rand.Reader, o.n) }
+func m() { o := Old{1024}; rsa.GenerateKey(rand.Reader, o.n) }
+func n() { go gen2(1024); gen2(bits()) }
+func gen2(bits int) { rsa.GenerateKey(rand.Reader, bits) }
+func bits() int { return ask() }
+-> a.go:13 RSA, at risk
+-> a.go:14 RSA, at risk
+-> a.go:15 RSA 1024, at risk
+-> a.go:16 RSA 3072, at risk
+-> a.go:22 RSA 4096, at risk
+-> a.go:25 RSA 2048, at risk
+-> a.go:27 RSA 3072, at risk
+-> a.go:27 RSA, at risk
+-> a.go:34 RSA, at risk
+-> a.go:35 RSA, at risk
+-> a.go:41 RSA 1024, at risk
+-> a.go:41 RSA, at risk
+-> a.go:44 RSA 3072, at risk
+-> a.go:46 RSA 1024, at risk
+-> a.go:46 RSA 4096, at risk
+-> a.go:53 RSA 1024, at risk
+-> a.go:53 RSA 3072, at risk
+-> a.go:56 RSA 3072, at risk
+-> a.go:57 RSA 1024, at risk
+-> a.go:59 RSA 1024, at risk
+-> a.go:59 RSA, at risk
+
+=== rust, paths 2
+== a.rs
+use rsa::RsaPrivateKey;
+struct Old { n: usize }
+struct New { n: usize }
+impl Old { const BITS: usize = 1024; fn size(&self) -> usize { 1024 } fn default_size() -> usize { 1024 } }
+impl New { const BITS: usize = 3072; fn size(&self) -> usize { 3072 } fn default_size() -> usize { 3072 }
+  fn a(&self, rng: &mut R) { RsaPrivateKey::new(rng, self.size()); }
+  fn b(&self, rng: &mut R) { RsaPrivateKey::new(rng, Self::BITS); }
+  fn c(&self, rng: &mut R) { RsaPrivateKey::new(rng, Old::BITS); }
+  fn d(&self, rng: &mut R) { RsaPrivateKey::new(rng, Self::default_size()); }
+  fn e(&self, rng: &mut R, o: Old) { RsaPrivateKey::new(rng, o.size()); }
+  fn f(&self, rng: &mut R, o: Old) { RsaPrivateKey::new(rng, o.n); }
+}
+trait Sized2 { const LEN: usize; fn make(&self, rng: &mut R) { RsaPrivateKey::new(rng, Self::LEN); } }
+impl Sized2 for Old { const LEN: usize = 1024; }
+impl Sized2 for New { const LEN: usize = 3072; }
+mod old { pub const BITS: usize = 1024; pub fn bits() -> usize { 1024 } }
+mod now { pub const BITS: usize = 3072; pub fn bits() -> usize { 3072 }
+  pub fn a(rng: &mut R) { RsaPrivateKey::new(rng, BITS); }
+  pub fn b(rng: &mut R) { RsaPrivateKey::new(rng, bits()); }
+  pub fn c(rng: &mut R) { RsaPrivateKey::new(rng, super::old::BITS); }
+}
+fn g(rng: &mut R) { RsaPrivateKey::new(rng, now::BITS); }
+fn h(rng: &mut R) { RsaPrivateKey::new(rng, now::bits()); }
+fn i(rng: &mut R) { use now::BITS; RsaPrivateKey::new(rng, BITS); }
+fn j(rng: &mut R) { const N: usize = 1024; { const N: usize = 3072; RsaPrivateKey::new(rng, N); } }
+fn k(rng: &mut R) { const N: usize = 4096; RsaPrivateKey::new(rng, N); }
+struct Conf { bits: usize, name: String }
+impl Default for Conf { fn default() -> Self { Conf { bits: 1024, name: "x".into() } } }
+fn l(rng: &mut R) { let c = Conf { bits: 3072, ..Default::default() }; RsaPrivateKey::new(rng, c.bits); }
+fn m(rng: &mut R) { let c = Conf { name: "y".into(), ..Default::default() }; RsaPrivateKey::new(rng, c.bits); }
+fn n(rng: &mut R) { let c = Conf::default(); RsaPrivateKey::new(rng, c.bits); }
+fn o<const N: usize>(rng: &mut R) { RsaPrivateKey::new(rng, N); }
+fn p(rng: &mut R) { o::<1024>(rng); }
+static mut GLOBAL: usize = 1024;
+fn q(rng: &mut R) { unsafe { GLOBAL = 3072; } RsaPrivateKey::new(rng, unsafe { GLOBAL }); }
+macro_rules! key { ($n:expr) => { RsaPrivateKey::new(&mut rng(), $n) } }
+fn r() { key!(1024); }
+-> a.rs:10 RSA, at risk
+-> a.rs:11 RSA, at risk
+-> a.rs:13 RSA, at risk
+-> a.rs:18 RSA, at risk
+-> a.rs:19 RSA, at risk
+-> a.rs:20 RSA, at risk
+-> a.rs:22 RSA, at risk
+-> a.rs:23 RSA, at risk
+-> a.rs:24 RSA, at risk
+-> a.rs:25 RSA 3072, at risk
+-> a.rs:26 RSA 4096, at risk
+-> a.rs:29 RSA 3072, at risk
+-> a.rs:30 RSA, at risk
+-> a.rs:31 RSA, at risk
+-> a.rs:32 RSA, at risk
+-> a.rs:35 RSA, at risk
+-> a.rs:36 RSA, at risk
+-> a.rs:6 RSA 3072, at risk
+-> a.rs:7 RSA 3072, at risk
+-> a.rs:8 RSA 1024, at risk
+-> a.rs:9 RSA 3072, at risk
+
+=== go, paths 2
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"sync"
+)
+
+func f13() (*rsa.PrivateKey, error) {
+	bits := 1024
+	func() {
+		bits = 3072
+	}()
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f14(once *sync.Once) (*rsa.PrivateKey, error) {
+	bits := 1024
+	once.Do(func() { bits = 3072 })
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:14 RSA 3072, at risk
+-> a.go:20 RSA 1024, at risk, one of several
+-> a.go:20 RSA 3072, at risk, one of several
+
+=== rust, paths 3
+== a.rs
+use rsa::RsaPrivateKey;
+fn f(k: Option<u8>, rng: &mut R) {
+    let mut bits = 1024;
+    k.map(|n| bits = 3072);
+    RsaPrivateKey::new(rng, bits);
+}
+fn g(k: Option<u8>, rng: &mut R) {
+    let mut bits = 1024;
+    let mut set = || { bits = 3072; };
+    if k.is_some() { set(); }
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:11 RSA 1024, at risk, one of several
+-> a.rs:11 RSA 3072, at risk, one of several
+-> a.rs:5 RSA 1024, at risk, one of several
+-> a.rs:5 RSA 3072, at risk, one of several
+
+=== csharp, paths 1
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA F() {
+    int bits = 1024;
+#if NEW
+    bits = 3072;
+#endif
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:8 RSA 1024, at risk, one of several
+-> A.cs:8 RSA 3072, at risk, one of several
+
+=== go, paths 3
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Conf struct {
+	Bits  int
+	Curve elliptic.Curve
+}
+
+func s1() {
+	c := Conf{Bits: 1024}
+	c.Bits = 3072
+	rsa.GenerateKey(rand.Reader, c.Bits)
+}
+-> a.go:18 RSA 3072, at risk
+
+=== c, paths 3
+== a.c
+#include <openssl/rsa.h>
+#include <openssl/evp.h>
+struct conf { int bits; int nid; };
+int f(RSA *a, BIGNUM *e) {
+    struct conf c = { .bits = 1024 };
+    c.bits = 3072;
+    return RSA_generate_key_ex(a, c.bits, e, NULL);
+}
+int g(RSA *a, BIGNUM *e, int old) {
+    struct conf c = { 1024, 0 };
+    if (!old) c.bits = 3072;
+    return RSA_generate_key_ex(a, c.bits, e, NULL);
+}
+int h(RSA *a, BIGNUM *e, int old) {
+    struct conf c;
+    c.bits = 1024;
+    if (!old) c.bits = 3072;
+    return RSA_generate_key_ex(a, c.bits, e, NULL);
+}
+void load(struct conf *c);
+int i(RSA *a, BIGNUM *e, int old) {
+    struct conf one = { 1024, 0 };
+    load(&one);
+    return RSA_generate_key_ex(a, one.bits, e, NULL);
+}
+-> a.c:12 RSA 1024, at risk, one of several
+-> a.c:12 RSA 3072, at risk, one of several
+-> a.c:18 RSA 1024, at risk, one of several
+-> a.c:18 RSA 3072, at risk, one of several
+-> a.c:24 RSA 1024, at risk, one of several
+-> a.c:24 RSA, at risk
+-> a.c:7 RSA 3072, at risk
+
+=== javascript, paths 1
+== a.js
+const crypto = require('crypto');
+exports.f = () => {
+  const o = { bits: 1024 };
+  o.bits = 3072;
+  return crypto.generateKeyPairSync('rsa', { modulusLength: o.bits });
+};
+-> a.js:5 RSA 3072, at risk
+
+=== swift, paths 1
+== a.swift
+import CryptoSwift
+struct Conf { var bits = 1024; var name = "x" }
+func f() throws {
+    var c = Conf()
+    c.bits = 3072
+    _ = try RSA(keySize: c.bits)
+}
+func g() throws {
+    var c = ["bits": 1024]
+    c["bits"] = 3072
+    _ = try RSA(keySize: c["bits"]!)
+}
+func h(old: Bool) throws {
+    var c = Conf(bits: 1024)
+    if !old { c.bits = 3072 }
+    _ = try RSA(keySize: c.bits)
+}
+-> a.swift:11 RSA 3072, at risk
+-> a.swift:16 RSA, at risk
+-> a.swift:6 RSA, at risk
+
+=== go, paths 4
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Conf struct {
+	Bits  int
+	Curve elliptic.Curve
+}
+
+func s1(old bool) {
+	c := Conf{Bits: 1024}
+	if !old {
+		c.Bits = 3072
+	}
+	rsa.GenerateKey(rand.Reader, c.Bits)
+}
+-> a.go:20 RSA 1024, at risk, one of several
+-> a.go:20 RSA 3072, at risk, one of several
+
+=== go, paths 5
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Conf struct {
+	Bits  int
+	Curve elliptic.Curve
+}
+
+func s5(old bool) {
+	c := Conf{Curve: elliptic.P256()}
+	if old {
+		c.Curve = elliptic.P224()
+	}
+	ecdsa.GenerateKey(c.Curve, rand.Reader)
+}
+-> a.go:20 ECC P-224, at risk, one of several
+-> a.go:20 ECC P-256, at risk, one of several
+
+=== go, paths 6
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Conf struct {
+	Bits  int
+	Curve elliptic.Curve
+}
+
+func Load(path string, c *Conf) error { c.Bits = 4096; return nil }
+func s6(old bool) {
+	conf := Conf{Bits: 1024}
+	if err := Load("a.json", &conf); err != nil {
+		return
+	}
+	rsa.GenerateKey(rand.Reader, conf.Bits)
+}
+-> a.go:21 RSA 1024, at risk, one of several
+-> a.go:21 RSA, at risk
+
+=== go, paths 7
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Conf struct {
+	Bits  int
+	Curve elliptic.Curve
+}
+
+func s7(o *Conf) {
+	if o == nil {
+		o = &Conf{Bits: 3072}
+	}
+	rsa.GenerateKey(rand.Reader, o.Bits)
+}
+-> a.go:19 RSA 3072, at risk, one of several
+-> a.go:19 RSA, at risk
+
+=== go, paths 8
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Conf struct {
+	Bits  int
+	Curve elliptic.Curve
+}
+
+type Option func(*Conf)
+func WithBits(n int) Option { return func(c *Conf) { c.Bits = n } }
+func New(opts ...Option) {
+	c := &Conf{Bits: 1024}
+	for _, o := range opts {
+		o(c)
+	}
+	rsa.GenerateKey(rand.Reader, c.Bits)
+}
+-> a.go:22 RSA 1024, at risk, one of several
+-> a.go:22 RSA, at risk
+
+=== go, paths 9
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+type Conf struct {
+	Bits  int
+	Curve elliptic.Curve
+}
+
+type Signer struct { conf Conf }
+func (s *Signer) make() {
+	c := s.conf
+	rsa.GenerateKey(rand.Reader, c.Bits)
+	rsa.GenerateKey(rand.Reader, s.conf.Bits)
+}
+func other() {
+	conf := Conf{Bits: 1024}
+	println(conf.Bits)
+}
+-> a.go:18 RSA, at risk
+-> a.go:19 RSA, at risk
+
+=== c, paths 4
+== a.c
+#include <openssl/rsa.h>
+#include <openssl/evp.h>
+int f(RSA *a, BIGNUM *e, int n) {
+    int bits = 2048;
+    switch (n) {
+    case 1:
+        bits = 1024;
+        /* fall through */
+    case 2:
+        return RSA_generate_key_ex(a, bits, e, NULL);
+    case 3:
+        bits = 3072;
+        break;
+    default:
+        bits = 4096;
+    }
+    return RSA_generate_key_ex(a, bits, e, NULL);
+}
+int g(RSA *a, BIGNUM *e, int n) {
+    int bits;
+    switch (n) {
+    case 1:
+        bits = 1024;
+    case 2:
+        bits = 3072;
+        break;
+    default:
+        bits = 4096;
+    }
+    return RSA_generate_key_ex(a, bits, e, NULL);
+}
+EVP_MD_CTX *h(int n) {
+    const EVP_MD *md = NULL;
+    EVP_MD_CTX *c = EVP_MD_CTX_new();
+    switch (n) {
+    case 1:
+        md = EVP_sha1();
+    case 2:
+        if (!md) md = EVP_sha256();
+        EVP_DigestInit_ex(c, md, NULL);
+    }
+    return c;
+}
+-> a.c:10 RSA 1024, at risk, one of several
+-> a.c:10 RSA 2048, at risk, one of several
+-> a.c:17 RSA 3072, at risk, one of several
+-> a.c:17 RSA 4096, at risk, one of several
+-> a.c:30 RSA 3072, at risk, one of several
+-> a.c:30 RSA 4096, at risk, one of several
+-> a.c:37 SHA-1
+-> a.c:39 SHA-256
+
+=== go, paths 10
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"errors"
+)
+
+func f2(n int) (*rsa.PrivateKey, error) {
+	bits := 0
+	switch {
+	case n > 3:
+		bits = 1024
+		fallthrough
+	case n > 2:
+		bits = 3072
+	default:
+		bits = 4096
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f3(n int) (*rsa.PrivateKey, error) {
+	bits := 2048
+	switch n {
+	case 1:
+		bits = 1024
+		fallthrough
+	case 2:
+		return rsa.GenerateKey(rand.Reader, bits)
+	}
+	return nil, errors.New("x")
+}
+-> a.go:20 RSA 3072, at risk, one of several
+-> a.go:20 RSA 4096, at risk, one of several
+-> a.go:30 RSA 1024, at risk, one of several
+-> a.go:30 RSA 2048, at risk, one of several
+
+=== javascript, paths 2
+== a.js
+const crypto = require('crypto');
+exports.f = (n) => {
+  let alg = 'sha256';
+  switch (n) {
+    case 1:
+      alg = 'md5';
+    case 2:
+      return crypto.createHash(alg);
+  }
+};
+-> a.js:8 MD5, one of several
+-> a.js:8 SHA-256, one of several
+
+=== java, paths 1
+== A.java
+import java.security.*;
+class A { void f() throws Exception {
+  KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+  for (int bits = 1024; bits <= 4096; bits += 1024) {
+    g.initialize(bits);
+    g.generateKeyPair();
+  }
+} }
+== a.c
+#include <openssl/rsa.h>
+void a(RSA *r, BIGNUM *e) {
+    for (int bits = 1024; bits <= 4096; bits *= 2)
+        RSA_generate_key_ex(r, bits, e, 0);
+}
+void b(RSA *r, BIGNUM *e) {
+    int size;
+    for (size = 1024; size <= 4096; size += 1024)
+        RSA_generate_key_ex(r, size, e, 0);
+}
+void c(RSA *r, BIGNUM *e) {
+    int len = 1024;
+    while (len < 4096) len <<= 1;
+    RSA_generate_key_ex(r, len, e, 0);
+}
+void d(RSA *r, BIGNUM *e) {
+    int wide = 1024;
+    for (; wide < 4096; wide = next(wide)) ;
+    RSA_generate_key_ex(r, wide, e, 0);
+}
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func a() {
+	for bits := 1024; bits <= 4096; bits *= 2 {
+		rsa.GenerateKey(rand.Reader, bits)
+	}
+}
+func b() {
+	for size := 1024; size <= 4096; size += 1024 {
+		rsa.GenerateKey(rand.Reader, size)
+	}
+}
+== a.js
+const crypto = require('crypto');
+for (let bits = 1024; bits <= 4096; bits *= 2) {
+  crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+-> A.java:3 RSA, at risk
+-> A.java:5 RSA 1024, at risk, one of several
+-> A.java:6 RSA 1024, at risk, one of several
+-> A.java:6 RSA, at risk
+-> a.c:14 RSA 1024, at risk, one of several
+-> a.c:14 RSA, at risk
+-> a.c:19 RSA 1024, at risk, one of several
+-> a.c:19 RSA, at risk
+-> a.c:4 RSA 1024, at risk, one of several
+-> a.c:4 RSA, at risk
+-> a.c:9 RSA 1024, at risk, one of several
+-> a.c:9 RSA, at risk
+-> a.go:10 RSA 1024, at risk, one of several
+-> a.go:10 RSA, at risk
+-> a.go:15 RSA 1024, at risk, one of several
+-> a.go:15 RSA, at risk
+-> a.js:3 RSA 1024, at risk, one of several
+-> a.js:3 RSA, at risk
+
+=== go, paths 11
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"errors"
+	"fmt"
+	"os"
+)
+
+func f1(old bool) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if !old {
+		bits = 3072
+		return rsa.GenerateKey(rand.Reader, bits)
+	}
+	bits = 4096
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f2(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	switch {
+	case n > 3:
+		bits = 2048
+		fallthrough
+	case n > 2:
+		bits = 3072
+	default:
+		bits = 4096
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f3(n int) (*rsa.PrivateKey, error) {
+	bits := 2048
+	switch n {
+	case 1:
+		bits = 1024
+		fallthrough
+	case 2:
+		return rsa.GenerateKey(rand.Reader, bits)
+	}
+	return nil, errors.New("x")
+}
+
+func f4(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if n > 1 {
+		bits := 3072
+		fmt.Println(bits)
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f5(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	defer func() { bits = 2048 }()
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f6(ns []int) {
+	bits := 1024
+	for range ns {
+		rsa.GenerateKey(rand.Reader, bits)
+		bits = 2048
+	}
+}
+
+func f7(ns []int) {
+	bits := 1024
+outer:
+	for _, a := range ns {
+		for _, b := range ns {
+			if a == b {
+				bits = 2048
+				continue outer
+			}
+			bits = 4096
+			if a > b {
+				bits = 3072
+				break outer
+			}
+		}
+		bits = 8192
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f8(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if n > 1 {
+		bits = 2048
+		goto done
+	}
+	bits = 3072
+done:
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func setBits(p *int) { *p = 4096 }
+
+func f9() (*rsa.PrivateKey, error) {
+	bits := 1024
+	setBits(&bits)
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f11(old bool) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if old {
+		fmt.Println("x")
+		os.Exit(1)
+	} else {
+		bits = 4096
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f12(old bool) (*rsa.PrivateKey, error) {
+	var bits int
+	if old {
+		bits = 1024
+	} else if len(os.Args) > 3 {
+		return nil, errors.New("x")
+	} else {
+		bits = 4096
+	}
+	if bits == 1024 {
+		bits = 2048
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f14() (*rsa.PrivateKey, error) {
+	bits := 1024
+	set := func() { bits = 3072 }
+	set()
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f15(n int) (*rsa.PrivateKey, error) {
+	bits, name := 1024, "x"
+	if n > 2 {
+		bits, name = 3072, "y"
+	}
+	fmt.Println(name)
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f16(n int) (*rsa.PrivateKey, error) {
+	bits, other := 1024, 4096
+	bits, other = other, bits
+	fmt.Println(other)
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f17(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	for i := 0; i < 2; i++ {
+		bits = 2048
+		if i == n {
+			break
+		}
+		bits = 3072
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f18(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	for {
+		bits = 2048
+		if n > 3 {
+			break
+		}
+		n++
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:106 RSA 1024, at risk, one of several
+-> a.go:106 RSA, at risk
+-> a.go:117 RSA 4096, at risk
+-> a.go:132 RSA 1024, at risk, one of several
+-> a.go:132 RSA 2048, at risk, one of several
+-> a.go:132 RSA 4096, at risk, one of several
+-> a.go:139 RSA 1024, at risk, one of several
+-> a.go:139 RSA 3072, at risk, one of several
+-> a.go:148 RSA 1024, at risk, one of several
+-> a.go:148 RSA 3072, at risk, one of several
+-> a.go:15 RSA 3072, at risk
+-> a.go:155 RSA 4096, at risk
+-> a.go:167 RSA 1024, at risk, one of several
+-> a.go:167 RSA 2048, at risk, one of several
+-> a.go:167 RSA 3072, at risk, one of several
+-> a.go:179 RSA 2048, at risk
+-> a.go:18 RSA 4096, at risk
+-> a.go:32 RSA 3072, at risk, one of several
+-> a.go:32 RSA 4096, at risk, one of several
+-> a.go:42 RSA 1024, at risk, one of several
+-> a.go:42 RSA 2048, at risk, one of several
+-> a.go:53 RSA 1024, at risk
+-> a.go:59 RSA 1024, at risk
+-> a.go:65 RSA 1024, at risk, one of several
+-> a.go:65 RSA 2048, at risk, one of several
+-> a.go:87 RSA 1024, at risk, one of several
+-> a.go:87 RSA 2048, at risk, one of several
+-> a.go:87 RSA 3072, at risk, one of several
+-> a.go:87 RSA 8192, at risk, one of several
+-> a.go:98 RSA 2048, at risk, one of several
+-> a.go:98 RSA 3072, at risk, one of several
+
+=== go, paths 12
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"errors"
+	"fmt"
+	"os"
+)
+
+func f1(old bool) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if !old {
+		bits = 3072
+		return rsa.GenerateKey(rand.Reader, bits)
+	}
+	bits = 4096
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f2(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	switch {
+	case n > 3:
+		bits = 2048
+		fallthrough
+	case n > 2:
+		bits = 3072
+	default:
+		bits = 4096
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f3(n int) (*rsa.PrivateKey, error) {
+	bits := 2048
+	switch n {
+	case 1:
+		bits = 1024
+		fallthrough
+	case 2:
+		return rsa.GenerateKey(rand.Reader, bits)
+	}
+	return nil, errors.New("x")
+}
+
+func f4(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if n > 1 {
+		bits := 3072
+		fmt.Println(bits)
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f5(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	defer func() { bits = 2048 }()
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f6(ns []int) {
+	bits := 1024
+	for range ns {
+		rsa.GenerateKey(rand.Reader, bits)
+		bits = 2048
+	}
+}
+
+func f7(ns []int) {
+	bits := 1024
+outer:
+	for _, a := range ns {
+		for _, b := range ns {
+			if a == b {
+				bits = 2048
+				continue outer
+			}
+			bits = 4096
+			if a > b {
+				bits = 3072
+				break outer
+			}
+		}
+		bits = 8192
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f8(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if n > 1 {
+		bits = 2048
+		goto done
+	}
+	bits = 3072
+done:
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f11(old bool) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if old {
+		fmt.Println("x")
+		os.Exit(1)
+	} else {
+		bits = 4096
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f12(old bool) (*rsa.PrivateKey, error) {
+	var bits int
+	if old {
+		bits = 1024
+	} else if len(os.Args) > 3 {
+		return nil, errors.New("x")
+	} else {
+		bits = 4096
+	}
+	if bits == 1024 {
+		bits = 2048
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f14() (*rsa.PrivateKey, error) {
+	bits := 1024
+	set := func() { bits = 3072 }
+	set()
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f15(n int) (*rsa.PrivateKey, error) {
+	bits, name := 1024, "x"
+	if n > 2 {
+		bits, name = 3072, "y"
+	}
+	fmt.Println(name)
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f16(n int) (*rsa.PrivateKey, error) {
+	bits, other := 1024, 4096
+	bits, other = other, bits
+	fmt.Println(other)
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f17(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	for i := 0; i < 2; i++ {
+		bits = 2048
+		if i == n {
+			break
+		}
+		bits = 3072
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+
+func f18(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	for {
+		bits = 2048
+		if n > 3 {
+			break
+		}
+		n++
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:109 RSA 4096, at risk
+-> a.go:124 RSA 1024, at risk, one of several
+-> a.go:124 RSA 2048, at risk, one of several
+-> a.go:124 RSA 4096, at risk, one of several
+-> a.go:131 RSA 1024, at risk, one of several
+-> a.go:131 RSA 3072, at risk, one of several
+-> a.go:140 RSA 1024, at risk, one of several
+-> a.go:140 RSA 3072, at risk, one of several
+-> a.go:147 RSA 4096, at risk
+-> a.go:15 RSA 3072, at risk
+-> a.go:159 RSA 1024, at risk, one of several
+-> a.go:159 RSA 2048, at risk, one of several
+-> a.go:159 RSA 3072, at risk, one of several
+-> a.go:171 RSA 2048, at risk
+-> a.go:18 RSA 4096, at risk
+-> a.go:32 RSA 3072, at risk, one of several
+-> a.go:32 RSA 4096, at risk, one of several
+-> a.go:42 RSA 1024, at risk, one of several
+-> a.go:42 RSA 2048, at risk, one of several
+-> a.go:53 RSA 1024, at risk
+-> a.go:59 RSA 1024, at risk
+-> a.go:65 RSA 1024, at risk, one of several
+-> a.go:65 RSA 2048, at risk, one of several
+-> a.go:87 RSA 1024, at risk, one of several
+-> a.go:87 RSA 2048, at risk, one of several
+-> a.go:87 RSA 3072, at risk, one of several
+-> a.go:87 RSA 8192, at risk, one of several
+-> a.go:98 RSA 2048, at risk, one of several
+-> a.go:98 RSA 3072, at risk, one of several
+
+=== go, paths 13
+== cmd/main.go
+package main
+
+import (
+	"example.com/tills/keys"
+	"example.com/tills/old"
+)
+
+func main() {
+	keys.Make(1024)
+	keys.Make(3072)
+	keys.Make2(0)
+	keys.Make2(1024)
+	keys.Make3(1024)
+	keys.Make3(3072)
+	keys.Make4(1024)
+	keys.E(old.Bits)
+}
+== go.mod
+module example.com/tills
+
+go 1.22
+== keys/keys.go
+package keys
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+
+	"example.com/tills/old"
+	sizes "example.com/tills/now"
+)
+
+const Bits = 2048
+
+func A() { rsa.GenerateKey(rand.Reader, Bits) }
+func B() { rsa.GenerateKey(rand.Reader, old.Bits) }
+func C() { rsa.GenerateKey(rand.Reader, sizes.Bits) }
+func D() { rsa.GenerateKey(rand.Reader, Other) }
+func E(Bits int) { rsa.GenerateKey(rand.Reader, Bits) }
+func F() { rsa.GenerateKey(rand.Reader, old.Pick(1)) }
+func G() { rsa.GenerateKey(rand.Reader, old.Var) }
+func H(old *thing) { rsa.GenerateKey(rand.Reader, old.Bits) }
+func Make(size int) { rsa.GenerateKey(rand.Reader, size) }
+func Make2(size int) {
+	if size == 0 {
+		size = 2048
+	}
+	rsa.GenerateKey(rand.Reader, size)
+}
+func Make3(size int) {
+	if size < 2048 {
+		size = 2048
+	}
+	rsa.GenerateKey(rand.Reader, size)
+}
+func Make4(size int) {
+	size = 4096
+	rsa.GenerateKey(rand.Reader, size)
+}
+type thing struct{ Bits int }
+== keys/more.go
+package keys
+
+const Other = 4096
+== now/now.go
+package now
+
+const Bits = 3072
+== old/old.go
+package old
+
+const Bits = 1024
+
+var Var = 1024
+
+func Pick(n int) int { return Bits }
+-> keys/keys.go:13 RSA 2048, at risk
+-> keys/keys.go:14 RSA 1024, at risk
+-> keys/keys.go:15 RSA 3072, at risk
+-> keys/keys.go:16 RSA 4096, at risk
+-> keys/keys.go:17 RSA, at risk
+-> keys/keys.go:18 RSA, at risk
+-> keys/keys.go:19 RSA 1024, at risk, one of several
+-> keys/keys.go:19 RSA, at risk
+-> keys/keys.go:20 RSA, at risk
+-> keys/keys.go:21 RSA 1024, at risk
+-> keys/keys.go:21 RSA 3072, at risk
+-> keys/keys.go:26 RSA 1024, at risk
+-> keys/keys.go:26 RSA 2048, at risk
+-> keys/keys.go:32 RSA 2048, at risk, one of several
+-> keys/keys.go:32 RSA, at risk
+-> keys/keys.go:36 RSA 4096, at risk
+
+=== c, paths 5
+== a.c
+#include <openssl/rsa.h>
+#include <openssl/evp.h>
+int f(RSA *a, BIGNUM *e, int n) {
+    int bits = 1024;
+    if (n > 1) {
+        bits = 2048;
+        goto done;
+    }
+    bits = 3072;
+done:
+    return RSA_generate_key_ex(a, bits, e, NULL);
+}
+int g(RSA *a, BIGNUM *e, int n) {
+    int bits = 1024;
+    if (n > 1)
+        goto done;
+    bits = 3072;
+done:
+    return RSA_generate_key_ex(a, bits, e, NULL);
+}
+int h(RSA *a, BIGNUM *e, int n) {
+    int bits = 1024;
+again:
+    RSA_generate_key_ex(a, bits, e, NULL);
+    bits = 3072;
+    if (n-- > 1)
+        goto again;
+    return 0;
+}
+-> a.c:11 RSA 2048, at risk, one of several
+-> a.c:11 RSA 3072, at risk, one of several
+-> a.c:19 RSA 1024, at risk, one of several
+-> a.c:19 RSA 3072, at risk, one of several
+-> a.c:24 RSA 1024, at risk, one of several
+-> a.c:24 RSA 3072, at risk, one of several
+
+=== go, paths 14
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+)
+
+const (
+	Small = 1024
+	Large = 3072
+)
+
+var (
+	usual = 3072
+	other int = 4096
+	table = map[string]int{"a": 1024, "b": 2048}
+)
+
+func f(old bool) {
+	rsa.GenerateKey(rand.Reader, Large)
+	rsa.GenerateKey(rand.Reader, usual)
+	rsa.GenerateKey(rand.Reader, other)
+	rsa.GenerateKey(rand.Reader, table["a"])
+}
+func SetOld() { usual = 1024 }
+func g(old bool) {
+	var (
+		bits = 3072
+		name = "x"
+	)
+	if old {
+		bits, name = 1024, "y"
+	}
+	_ = name
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func h(old bool) {
+	const (
+		Large = 1024
+	)
+	rsa.GenerateKey(rand.Reader, Large)
+}
+func init() { table["c"] = 8192 }
+func i(k string) {
+	n, ok := table[k]
+	if !ok {
+		n = 4096
+	}
+	rsa.GenerateKey(rand.Reader, n)
+}
+func j(k string) {
+	n := table[k]
+	switch v := any(n).(type) {
+	case int:
+		n = v
+	}
+	rsa.GenerateKey(rand.Reader, n)
+}
+func k(b *pem.Block) {
+	key, err := x509.ParsePKCS1PrivateKey(b.Bytes)
+	bits := key.N.BitLen()
+	if err != nil {
+		bits = 1024
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func l(ch chan int) {
+	bits := 1024
+	select {
+	case bits = <-ch:
+	default:
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func m(ch chan int) {
+	bits := 1024
+	select {
+	case n := <-ch:
+		bits = n
+	case <-ch:
+		return
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func n2(list []int) {
+	size := 1024
+	for _, size = range list {
+	}
+	rsa.GenerateKey(rand.Reader, size)
+}
+func o(list []int) {
+	size := 1024
+	for size < 3000 {
+		size += 1024
+	}
+	rsa.GenerateKey(rand.Reader, size)
+}
+func p(list []int) {
+	large := 1024
+	for large = 2048; large < 5000; large *= 2 {
+		rsa.GenerateKey(rand.Reader, large)
+	}
+}
+-> a.go:103 RSA 2048, at risk, one of several
+-> a.go:103 RSA, at risk
+-> a.go:22 RSA 3072, at risk
+-> a.go:23 RSA 1024, at risk, one of several
+-> a.go:23 RSA 3072, at risk, one of several
+-> a.go:24 RSA 4096, at risk
+-> a.go:25 RSA 1024, at risk
+-> a.go:37 RSA 1024, at risk, one of several
+-> a.go:37 RSA 3072, at risk, one of several
+-> a.go:43 RSA 1024, at risk
+-> a.go:51 RSA 4096, at risk, one of several
+-> a.go:51 RSA, at risk
+-> a.go:59 RSA 1024, at risk, one of several
+-> a.go:59 RSA 2048, at risk, one of several
+-> a.go:59 RSA 8192, at risk, one of several
+-> a.go:59 RSA, at risk
+-> a.go:62 RSA, at risk
+-> a.go:67 RSA 1024, at risk, one of several
+-> a.go:67 RSA, at risk
+-> a.go:75 RSA 1024, at risk, one of several
+-> a.go:75 RSA, at risk
+-> a.go:85 RSA, at risk
+-> a.go:91 RSA 1024, at risk, one of several
+-> a.go:91 RSA, at risk
+-> a.go:98 RSA 1024, at risk, one of several
+-> a.go:98 RSA, at risk
+
+=== c, paths 6
+== a.c
+#include <openssl/rsa.h>
+int f3(RSA *a, BIGNUM *e) {
+    int size3 = 1024;
+#ifndef OLD
+    size3 = 3072;
+#endif
+    return RSA_generate_key_ex(a, size3, e, NULL);
+}
+-> a.c:7 RSA 1024, at risk, one of several
+-> a.c:7 RSA 3072, at risk, one of several
+
+=== c, paths 7
+== a.c
+#include <openssl/rsa.h>
+int f4(RSA *a, BIGNUM *e) {
+#ifdef OLD
+    int size4 = 1024;
+#else
+    int size4 = 3072;
+#endif
+    return RSA_generate_key_ex(a, size4, e, NULL);
+}
+-> a.c:8 RSA 1024, at risk, one of several
+-> a.c:8 RSA 3072, at risk, one of several
+
+=== c, paths 8
+== a.c
+#include <openssl/rsa.h>
+int f4(RSA *a, BIGNUM *e) {
+#ifdef OLD
+    int size4 = 3072;
+#else
+    int size4 = 1024;
+#endif
+    return RSA_generate_key_ex(a, size4, e, NULL);
+}
+-> a.c:8 RSA 1024, at risk, one of several
+-> a.c:8 RSA 3072, at risk, one of several
+
+=== c, paths 9
+== a.c
+#include <openssl/evp.h>
+int f(EVP_MD_CTX *c) {
+    const EVP_MD *md = EVP_sha256();
+#ifdef USE_MD5
+    md = EVP_md5();
+#endif
+    return EVP_DigestInit_ex(c, md, NULL);
+}
+int g(EVP_PKEY_CTX *c) {
+    int nid = NID_X9_62_prime256v1;
+#ifdef USE_P384
+    nid = NID_secp384r1;
+#endif
+    return EVP_PKEY_CTX_set_ec_paramgen_curve_nid(c, nid);
+}
+-> a.c:14 ECC P-256, at risk, one of several
+-> a.c:14 ECC P-384, at risk, one of several
+-> a.c:3 SHA-256
+-> a.c:5 MD5
+
+=== c, paths 10
+== a.c
+#include <openssl/rsa.h>
+#ifdef OLD
+#define BITS1 1024
+#else
+#define BITS1 3072
+#endif
+int f1(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, BITS1, e, NULL); }
+-> a.c:7 RSA, at risk
+
+=== go, paths 15
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"os"
+	"strconv"
+)
+
+func A(old bool, n int) {
+	bits := 3072
+	if old { bits = 1024 }
+	rsa.GenerateKey(rand.Reader, bits); rsa.GenerateKey(rand.Reader, n)
+}
+func B(old bool) {
+	m, _ := strconv.Atoi(os.Args[1])
+	bits := 3072
+	if old { bits = 1024 }
+	rsa.GenerateKey(rand.Reader, bits); rsa.GenerateKey(rand.Reader, m); rsa.GenerateKey(rand.Reader, 2048)
+}
+func C(old bool, c elliptic.Curve) {
+	d := elliptic.P256()
+	if old { d = elliptic.P224() }
+	ecdsa.GenerateKey(d, rand.Reader); ecdsa.GenerateKey(c, rand.Reader)
+}
+func D(old bool) {
+	bits := 3072
+	if old {
+		bits = 1024
+	}
+	rsa.GenerateKey(
+		rand.Reader,
+		bits,
+	)
+}
+== b.rb
+require "openssl"
+def a(old, n)
+  bits = old ? 1024 : 3072
+  OpenSSL::PKey::RSA.new(bits); OpenSSL::PKey::RSA.new(n)
+end
+def b(old, n)
+  bits = old ? 1024 : 3072
+  one = OpenSSL::PKey::RSA.new(bits)
+  two = OpenSSL::PKey::RSA.new(n)
+  one.sign("MD5", "x")
+  [one, two]
+end
+== c.swift
+import CryptoSwift
+func a(old: Bool, n: Int) throws {
+    let bits = old ? 1024 : 3072
+    _ = try RSA(keySize: bits); _ = try RSA(keySize: n)
+}
+== d.rs
+use rsa::RsaPrivateKey;
+fn a(old: bool, n: usize, rng: &mut R) {
+    let bits = if old { 1024 } else { 3072 };
+    RsaPrivateKey::new(rng, bits); RsaPrivateKey::new(rng, n);
+}
+== e.c
+#include <openssl/rsa.h>
+void a(RSA *r, BIGNUM *e, int old, int n) {
+    int bits = old ? 1024 : 3072;
+    RSA_generate_key_ex(r, bits, e, 0); RSA_generate_key_ex(r, n, e, 0);
+}
+-> a.go:15 RSA 1024, at risk, one of several
+-> a.go:15 RSA 3072, at risk, one of several
+-> a.go:15 RSA, at risk
+-> a.go:21 RSA 1024, at risk, one of several
+-> a.go:21 RSA 2048, at risk
+-> a.go:21 RSA 3072, at risk, one of several
+-> a.go:21 RSA, at risk
+-> a.go:26 ECC P-224, at risk, one of several
+-> a.go:26 ECC P-256, at risk, one of several
+-> a.go:26 ECC, at risk
+-> a.go:33 RSA 1024, at risk, one of several
+-> a.go:33 RSA 3072, at risk, one of several
+-> b.rb:10 MD5, at risk
+-> b.rb:10 RSA 1024, at risk, one of several
+-> b.rb:10 RSA 3072, at risk, one of several
+-> b.rb:4 RSA 1024, at risk, one of several
+-> b.rb:4 RSA 3072, at risk, one of several
+-> b.rb:4 RSA, at risk
+-> b.rb:8 RSA 1024, at risk, one of several
+-> b.rb:8 RSA 3072, at risk, one of several
+-> b.rb:9 RSA, at risk
+-> c.swift:4 RSA 1024, at risk, one of several
+-> c.swift:4 RSA 3072, at risk, one of several
+-> c.swift:4 RSA, at risk
+-> d.rs:4 RSA 1024, at risk, one of several
+-> d.rs:4 RSA 3072, at risk, one of several
+-> d.rs:4 RSA, at risk
+-> e.c:4 RSA 1024, at risk, one of several
+-> e.c:4 RSA 3072, at risk, one of several
+-> e.c:4 RSA, at risk
+
+=== rust, paths 4
+== a.rs
+use rsa::RsaPrivateKey;
+fn f18(k: u8, rng: &mut R) {
+    let mut bits = 1024;
+    match k {
+        1 => bits = 2048,
+        2 => bits = 3072,
+        _ => {}
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+fn f19(k: u8, rng: &mut R) {
+    let bits;
+    match k {
+        1 => bits = 3072,
+        2 => bits = 1024,
+        _ => bits = 4096,
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+fn f20(k: u8, rng: &mut R) {
+    let mut bits = 1024;
+    match k {
+        1 => println!("one"),
+        2 => bits = 3072,
+        _ => return,
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+fn f21(k: u8, rng: &mut R) {
+    let mut bits = 3072;
+    match k {
+        1 => return,
+        2 => bits = 1024,
+        _ => {}
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+fn f22(k: u8, rng: &mut R) {
+    let mut bits = 3072;
+    match k {
+        1 => { return; }
+        2 => { bits = 1024; }
+        _ => {}
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:18 RSA 1024, at risk, one of several
+-> a.rs:18 RSA 3072, at risk, one of several
+-> a.rs:18 RSA 4096, at risk, one of several
+-> a.rs:27 RSA 1024, at risk, one of several
+-> a.rs:27 RSA 3072, at risk, one of several
+-> a.rs:36 RSA 1024, at risk, one of several
+-> a.rs:36 RSA 3072, at risk, one of several
+-> a.rs:45 RSA 1024, at risk, one of several
+-> a.rs:45 RSA 3072, at risk, one of several
+-> a.rs:9 RSA 1024, at risk, one of several
+-> a.rs:9 RSA 2048, at risk, one of several
+-> a.rs:9 RSA 3072, at risk, one of several
+
+=== go, paths 16
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func f7(ns []int) {
+	bits := 1024
+outer:
+	for _, a := range ns {
+		for _, b := range ns {
+			if a == b {
+				bits = 2048
+				break outer
+			}
+		}
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func f8(ns []int) {
+	bits := 1024
+outer:
+	for _, a := range ns {
+		for _, b := range ns {
+			if a == b {
+				bits = 2048
+				continue outer
+			}
+		}
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:19 RSA 1024, at risk, one of several
+-> a.go:19 RSA 2048, at risk, one of several
+-> a.go:32 RSA 1024, at risk, one of several
+-> a.go:32 RSA 2048, at risk, one of several
+
+=== ruby, paths 1
+== a.rb
+require "openssl"
+def f1(old)
+  bits = 1024
+  return OpenSSL::PKey::RSA.new(bits) if old
+  bits = 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f2(old)
+  bits = 1024
+  raise "x" if old
+  bits = 3072 unless old
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f3(old)
+  if old
+    bits = 1024
+    raise "x"
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f4(old)
+  case old
+  when 1 then bits = 1024
+  when 2 then return
+  when 3 then bits = 2048
+  else bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f5(old)
+  bits = old == 1 ? 1024 : old == 2 ? 2048 : 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f6(list)
+  list.each do |n|
+    bits = 1024
+    next if n > 3
+    bits = 3072
+    OpenSSL::PKey::RSA.new(bits)
+  end
+end
+def f7(list)
+  bits = 1024
+  list.each do |n|
+    bits = 2048
+    break if n > 3
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f8(list)
+  bits = 1024
+  begin
+    bits = 2048
+    list.fetch(1)
+    bits = 3072
+  rescue IndexError
+    puts "x"
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f9(list)
+  bits = 1024
+  begin
+    list.fetch(1)
+  ensure
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f10(bits = 1024)
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f11(bits: 1024)
+  bits = 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f12(opts = {})
+  bits = opts[:bits] || 1024
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f13(opts = {})
+  opts = { bits: 1024 }.merge(opts)
+  OpenSSL::PKey::RSA.new(opts[:bits])
+end
+def f14(opts = {})
+  bits = 1024
+  bits ||= 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f15(old)
+  bits = nil
+  bits = 1024 if old
+  bits ||= 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f16(list)
+  [1024, 3072].each { |b| OpenSSL::PKey::RSA.new(b) }
+  [["a", 1024], ["b", 3072]].each { |n, b| OpenSSL::PKey::RSA.new(b) }
+  { a: 1024, b: 3072 }.each { |n, b| OpenSSL::PKey::RSA.new(b) }
+  { a: 1024, b: 3072 }.each_value { |b| OpenSSL::PKey::RSA.new(b) }
+  [1024, 3072].map { |b| OpenSSL::PKey::RSA.new(b * 2) }
+  [1024, 3072].reject { |b| b < 2048 }.each { |b| OpenSSL::PKey::RSA.new(b) }
+end
+def f17
+  bits = yield
+  bits = 1024 if bits.nil?
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f18(old)
+  bits = if old then 1024 else 3072 end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f19(old)
+  bits = 3072
+  set = lambda { bits = 1024 }
+  set.call if old
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f20(old)
+  until old
+    bits = 1024
+    old = bits
+  end
+  bits = 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f21(kind)
+  case kind
+  in { bits: Integer => bits } then nil
+  in { old: true } then bits = 1024
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f22(kind)
+  size = { old: 1024, new: 3072 }[kind] || raise("x")
+  OpenSSL::PKey::RSA.new(size)
+end
+def f23(kind)
+  size = { old: 1024, new: 3072 }.fetch(kind, 4096)
+  OpenSSL::PKey::RSA.new(size)
+end
+def f24(kind)
+  size = { old: 1024, new: 3072 }.fetch(:new)
+  OpenSSL::PKey::RSA.new(size)
+end
+-> a.rb:100 RSA 1024, at risk, one of several
+-> a.rb:100 RSA 3072, at risk, one of several
+-> a.rb:101 RSA, at risk
+-> a.rb:102 RSA, at risk
+-> a.rb:103 RSA, at risk
+-> a.rb:104 RSA 2048, at risk, one of several
+-> a.rb:104 RSA 6144, at risk, one of several
+-> a.rb:105 RSA, at risk
+-> a.rb:110 RSA 1024, at risk, one of several
+-> a.rb:110 RSA, at risk
+-> a.rb:114 RSA 1024, at risk, one of several
+-> a.rb:114 RSA 3072, at risk, one of several
+-> a.rb:12 RSA 1024, at risk, one of several
+-> a.rb:12 RSA 3072, at risk, one of several
+-> a.rb:120 RSA 1024, at risk, one of several
+-> a.rb:120 RSA 3072, at risk, one of several
+-> a.rb:128 RSA 3072, at risk
+-> a.rb:135 RSA 1024, at risk, one of several
+-> a.rb:135 RSA, at risk
+-> a.rb:139 RSA 1024, at risk, one of several
+-> a.rb:139 RSA 3072, at risk, one of several
+-> a.rb:143 RSA 1024, at risk, one of several
+-> a.rb:143 RSA 3072, at risk, one of several
+-> a.rb:143 RSA 4096, at risk, one of several
+-> a.rb:147 RSA 3072, at risk
+-> a.rb:21 RSA 3072, at risk
+-> a.rb:30 RSA 1024, at risk, one of several
+-> a.rb:30 RSA 2048, at risk, one of several
+-> a.rb:30 RSA 3072, at risk, one of several
+-> a.rb:34 RSA 1024, at risk, one of several
+-> a.rb:34 RSA 2048, at risk, one of several
+-> a.rb:34 RSA 3072, at risk, one of several
+-> a.rb:4 RSA 1024, at risk
+-> a.rb:41 RSA 3072, at risk
+-> a.rb:51 RSA 1024, at risk, one of several
+-> a.rb:51 RSA 2048, at risk, one of several
+-> a.rb:51 RSA 3072, at risk, one of several
+-> a.rb:6 RSA 3072, at risk
+-> a.rb:62 RSA 1024, at risk, one of several
+-> a.rb:62 RSA 2048, at risk, one of several
+-> a.rb:62 RSA 3072, at risk, one of several
+-> a.rb:71 RSA 3072, at risk
+-> a.rb:74 RSA 1024, at risk, one of several
+-> a.rb:74 RSA, at risk
+-> a.rb:78 RSA 3072, at risk
+-> a.rb:82 RSA 1024, at risk, one of several
+-> a.rb:82 RSA, at risk
+-> a.rb:86 RSA, at risk
+-> a.rb:91 RSA 1024, at risk, one of several
+-> a.rb:91 RSA 3072, at risk, one of several
+-> a.rb:97 RSA 1024, at risk, one of several
+-> a.rb:97 RSA 3072, at risk, one of several
+
+=== ruby, paths 2
+== a.rb
+require "openssl"
+class Old
+  BITS = 1024
+  def make = OpenSSL::PKey::RSA.new(BITS)
+  def size = 1024
+end
+class New
+  BITS = 3072
+  def make = OpenSSL::PKey::RSA.new(BITS)
+  def size = 3072
+  def two = OpenSSL::PKey::RSA.new(size)
+  def three = OpenSSL::PKey::RSA.new(Old::BITS)
+  def four = OpenSSL::PKey::RSA.new(Old.new.size)
+end
+class Base
+  def bits = 1024
+  def make = OpenSSL::PKey::RSA.new(bits)
+end
+class Heir < Base
+  def bits = 3072
+end
+class Signer
+  attr_accessor :size
+  def initialize(old)
+    @size = 1024
+    @size = 3072 unless old
+  end
+  def make = OpenSSL::PKey::RSA.new(@size)
+end
+class Signer2
+  def initialize(size = 1024)
+    @size = size
+  end
+  def make = OpenSSL::PKey::RSA.new(@size)
+end
+class Signer3
+  def initialize
+    @size = 1024
+  end
+  def strong!
+    @size = 3072
+  end
+  def make
+    @size = 4096
+    OpenSSL::PKey::RSA.new(@size)
+    strong!
+    OpenSSL::PKey::RSA.new(@size)
+  end
+end
+module Sizes
+  SMALL = 1024
+  LARGE = 4096
+  ALL = [SMALL, LARGE].freeze
+end
+def a(i) = OpenSSL::PKey::RSA.new(Sizes::ALL[i])
+def b(i) = OpenSSL::PKey::RSA.new(Sizes::ALL.last)
+def c(i) = OpenSSL::PKey::RSA.new(Sizes::ALL.max)
+def d(i) = Sizes::ALL.each { OpenSSL::PKey::RSA.new(_1) }
+def e(i) = Sizes::ALL.each { OpenSSL::PKey::RSA.new(it) }
+def f(name) = OpenSSL::Digest.new(name)
+f("MD5")
+f("SHA256")
+def g(name)
+  name = "SHA256" if name == "MD5"
+  OpenSSL::Digest.new(name)
+end
+g("SHA512")
+-> a.rb:11 RSA 3072, at risk
+-> a.rb:12 RSA 1024, at risk
+-> a.rb:13 RSA, at risk
+-> a.rb:17 RSA 1024, at risk, one of several
+-> a.rb:17 RSA 3072, at risk, one of several
+-> a.rb:28 RSA 1024, at risk, one of several
+-> a.rb:28 RSA 3072, at risk, one of several
+-> a.rb:34 RSA 1024, at risk, one of several
+-> a.rb:34 RSA, at risk
+-> a.rb:4 RSA 1024, at risk
+-> a.rb:45 RSA 4096, at risk
+-> a.rb:47 RSA 1024, at risk, one of several
+-> a.rb:47 RSA 3072, at risk, one of several
+-> a.rb:47 RSA 4096, at risk, one of several
+-> a.rb:55 RSA 1024, at risk, one of several
+-> a.rb:55 RSA 4096, at risk, one of several
+-> a.rb:56 RSA 4096, at risk
+-> a.rb:57 RSA, at risk
+-> a.rb:58 RSA 1024, at risk, one of several
+-> a.rb:58 RSA 4096, at risk, one of several
+-> a.rb:59 RSA 1024, at risk, one of several
+-> a.rb:59 RSA 4096, at risk, one of several
+-> a.rb:60 ?
+-> a.rb:60 MD5, one of several
+-> a.rb:60 SHA-256, one of several
+-> a.rb:65 ?
+-> a.rb:65 SHA-256, one of several
+-> a.rb:65 SHA-512, one of several
+-> a.rb:9 RSA 3072, at risk
+
+=== ruby, paths 3
+== a.rb
+require "openssl"
+def f1(n)
+  bits = 1024
+  loop do
+    bits = 3072
+    break if n
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f2(n)
+  begin
+    bits = 1024
+    n -= 1
+  end while n > 0
+  bits = 3072 if n == 0
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f3(n)
+  tries = 0
+  bits = 4096
+  begin
+    OpenSSL::PKey::RSA.new(bits)
+  rescue OpenSSL::PKey::RSAError
+    bits = 2048
+    tries += 1
+    retry if tries < 3
+  end
+end
+def f4(n)
+  a, bits = n ? [1, 1024] : [2, 3072]
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f5(n)
+  bits = [1024, 3072].find { |b| b > n }
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f6(n)
+  bits = [1024, 3072].max
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f7(n)
+  bits = 1024 and return if n
+  bits = 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f8(n)
+  bits = 1024
+  (bits = 3072) unless n
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f9(n)
+  bits = 1024
+  n && (bits = 3072)
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f10(n)
+  bits = 1024
+  n or bits = 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f11(n)
+  bits = 1024
+  bits = 3072 while n.next?
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f12(n)
+  bits = 1024
+  1.upto(3) { bits = 3072 }
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f13(n)
+  bits = 1024
+  [3072].each { |v| bits = v }
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f14(n)
+  bits = 1024
+  bits += 1024 if n
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f15(n)
+  bits = 1024
+  bits, n = n, bits
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f16(n)
+  bits = 1024
+  bits = Integer(n) rescue 3072
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f17(n)
+  if n
+    if n > 1
+      bits = 1024
+    else
+      bits = 2048
+    end
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f18(n)
+  bits = 1024
+  if n
+    bits = 2048
+    if n > 2
+      bits = 3072
+    end
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f19(n)
+  case
+  when n > 3 then bits = 1024
+  when n > 2 then bits = 2048
+  when n > 1 then bits = 4096
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f20(n)
+  alg = n.legacy? ? "MD5" : "SHA256"
+  alg = "SHA512" if n.fips?
+  OpenSSL::Digest.new(alg)
+  OpenSSL::Digest.digest(alg, "x")
+end
+def f21(n)
+  opts = { bits: 1024, name: "x" }
+  opts = opts.merge(bits: 3072) if n
+  OpenSSL::PKey::RSA.new(opts[:bits])
+end
+def f22(n)
+  opts = { bits: 1024, name: "x" }
+  opts.delete(:bits)
+  opts[:bits] ||= 3072
+  OpenSSL::PKey::RSA.new(opts[:bits])
+end
+def f23(bits:, name: "x")
+  OpenSSL::PKey::RSA.new(bits)
+end
+f23(bits: 1024)
+f23(name: "y", bits: 3072)
+def f24(name, bits)
+  OpenSSL::PKey::RSA.new(bits)
+end
+f24(1024, 3072)
+def f25(*sizes)
+  sizes.each { |s| OpenSSL::PKey::RSA.new(s) }
+end
+f25(1024, 3072)
+def f26(n)
+  return 1024 if n
+  3072
+end
+OpenSSL::PKey::RSA.new(f26(true))
+def f27(n)
+  return unless n
+  n > 3 ? 1024 : 3072
+end
+OpenSSL::PKey::RSA.new(f27(true))
+def f28(n)
+  bits = 1024
+  define_method(:x) { bits = 3072 }
+  x
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:101 RSA 1024, at risk, one of several
+-> a.rb:101 RSA 2048, at risk, one of several
+-> a.rb:101 RSA 3072, at risk, one of several
+-> a.rb:111 RSA 1024, at risk, one of several
+-> a.rb:111 RSA 2048, at risk, one of several
+-> a.rb:111 RSA 3072, at risk, one of several
+-> a.rb:119 RSA 1024, at risk, one of several
+-> a.rb:119 RSA 2048, at risk, one of several
+-> a.rb:119 RSA 4096, at risk, one of several
+-> a.rb:124 MD5, one of several
+-> a.rb:124 SHA-256, one of several
+-> a.rb:124 SHA-512, one of several
+-> a.rb:125 MD5, one of several
+-> a.rb:125 SHA-256, one of several
+-> a.rb:125 SHA-512, one of several
+-> a.rb:130 RSA 1024, at risk, one of several
+-> a.rb:130 RSA 3072, at risk, one of several
+-> a.rb:136 RSA 3072, at risk, one of several
+-> a.rb:136 RSA, at risk
+-> a.rb:139 RSA 1024, at risk, one of several
+-> a.rb:139 RSA 3072, at risk, one of several
+-> a.rb:139 RSA, at risk
+-> a.rb:144 RSA 3072, at risk, one of several
+-> a.rb:144 RSA, at risk
+-> a.rb:148 RSA, at risk
+-> a.rb:155 RSA 1024, at risk, one of several
+-> a.rb:155 RSA 3072, at risk, one of several
+-> a.rb:16 RSA 1024, at risk, one of several
+-> a.rb:16 RSA 3072, at risk, one of several
+-> a.rb:160 RSA 1024, at risk, one of several
+-> a.rb:160 RSA 3072, at risk, one of several
+-> a.rb:165 RSA 1024, at risk, one of several
+-> a.rb:165 RSA 3072, at risk, one of several
+-> a.rb:22 RSA 2048, at risk, one of several
+-> a.rb:22 RSA 4096, at risk, one of several
+-> a.rb:31 RSA 1024, at risk, one of several
+-> a.rb:31 RSA 3072, at risk, one of several
+-> a.rb:35 RSA 1024, at risk, one of several
+-> a.rb:35 RSA 3072, at risk, one of several
+-> a.rb:39 RSA, at risk
+-> a.rb:44 RSA 3072, at risk
+-> a.rb:49 RSA 1024, at risk, one of several
+-> a.rb:49 RSA 3072, at risk, one of several
+-> a.rb:54 RSA 1024, at risk, one of several
+-> a.rb:54 RSA 3072, at risk, one of several
+-> a.rb:59 RSA 1024, at risk, one of several
+-> a.rb:59 RSA 3072, at risk, one of several
+-> a.rb:64 RSA 1024, at risk, one of several
+-> a.rb:64 RSA 3072, at risk, one of several
+-> a.rb:69 RSA 1024, at risk, one of several
+-> a.rb:69 RSA 3072, at risk, one of several
+-> a.rb:74 RSA 1024, at risk, one of several
+-> a.rb:74 RSA 3072, at risk, one of several
+-> a.rb:79 RSA 1024, at risk, one of several
+-> a.rb:79 RSA 2048, at risk, one of several
+-> a.rb:8 RSA 1024, at risk, one of several
+-> a.rb:8 RSA 3072, at risk, one of several
+-> a.rb:84 RSA, at risk
+-> a.rb:89 RSA 3072, at risk, one of several
+-> a.rb:89 RSA, at risk
+
+=== ruby, paths 4
+== a.rb
+require "openssl"
+def f4(old)
+  case old
+  when 1 then bits = 1024
+  when 2 then return
+  else bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f5(old)
+  case old
+  when 1
+    bits = 1024
+  when 2
+    raise ArgumentError
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f6(old)
+  case old
+  when 1
+    bits = 1024
+  when 2
+    puts "x"
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f7(old)
+  if old == 1
+    bits = 1024
+  elsif old == 2
+    return
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:19 RSA 1024, at risk, one of several
+-> a.rb:19 RSA 3072, at risk, one of several
+-> a.rb:30 RSA 1024, at risk, one of several
+-> a.rb:30 RSA 3072, at risk, one of several
+-> a.rb:40 RSA 1024, at risk, one of several
+-> a.rb:40 RSA 3072, at risk, one of several
+-> a.rb:8 RSA 1024, at risk, one of several
+-> a.rb:8 RSA 3072, at risk, one of several
+
+=== ruby, paths 5
+== a.rb
+require "openssl"
+def a(old)
+  bits = 2048
+  case old
+  when 1
+    bits = 1024
+  when 2
+    puts "x"
+  when 3
+    bits = 4096
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def b(old)
+  bits = 2048
+  case old
+  when 1
+    puts "x"
+  when 2
+    bits = 1024
+  when 3
+    bits = 4096
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def c(old)
+  bits = 1024
+  case old
+  when 1
+    bits = 2048
+  when 2
+    bits = 4096
+  when 3
+    puts "x"
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def d(old)
+  bits = 1024
+  case old
+  when 1
+    bits = 2048
+  else
+    puts "x"
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def e(old)
+  bits = 1024
+  if old
+    puts "x"
+  else
+    bits = 2048
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f(old)
+  bits = 1024
+  if old == 1
+    bits = 2048
+  elsif old == 2
+    puts "x"
+  elsif old == 3
+    puts "y"
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def g(old)
+  curve = "secp256k1"
+  case old
+  when 1
+    curve = "secp224r1"
+  when 2
+    log
+  else
+    curve = "secp384r1"
+  end
+  OpenSSL::PKey::EC.generate(curve)
+end
+def h(old)
+  case old
+  when "a"
+    alg = "MD5"
+  when "b"
+    alg = "SHA1"
+  when "c"
+    log
+  else
+    alg = "SHA256"
+  end
+  OpenSSL::Digest.new(alg)
+end
+-> a.rb:12 RSA 1024, at risk, one of several
+-> a.rb:12 RSA 2048, at risk, one of several
+-> a.rb:12 RSA 4096, at risk, one of several
+-> a.rb:24 RSA 1024, at risk, one of several
+-> a.rb:24 RSA 2048, at risk, one of several
+-> a.rb:24 RSA 4096, at risk, one of several
+-> a.rb:36 RSA 1024, at risk, one of several
+-> a.rb:36 RSA 2048, at risk, one of several
+-> a.rb:36 RSA 4096, at risk, one of several
+-> a.rb:46 RSA 1024, at risk, one of several
+-> a.rb:46 RSA 2048, at risk, one of several
+-> a.rb:55 RSA 1024, at risk, one of several
+-> a.rb:55 RSA 2048, at risk, one of several
+-> a.rb:68 RSA 1024, at risk, one of several
+-> a.rb:68 RSA 2048, at risk, one of several
+-> a.rb:68 RSA 3072, at risk, one of several
+-> a.rb:80 ECC P-224, at risk, one of several
+-> a.rb:80 ECC P-384, at risk, one of several
+-> a.rb:80 ECC secp256k1, at risk, one of several
+-> a.rb:93 MD5, one of several
+-> a.rb:93 SHA-1, one of several
+-> a.rb:93 SHA-256, one of several
+
+=== ruby, paths 6
+== a.rb
+require "openssl"
+def a(kind)
+  case kind
+  when :till
+    bits = 1024
+  when :shop
+    bits = 2048
+  else
+    bits = 4096
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def b(kind)
+  case kind
+  when :till
+    bits = 1024
+  when :shop
+    bits = 2048
+  when :bank
+    bits = 4096
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def c(kind)
+  bits = case kind
+  when :till
+    1024
+  when :shop
+    2048
+  else
+    4096
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:11 RSA 1024, at risk, one of several
+-> a.rb:11 RSA 2048, at risk, one of several
+-> a.rb:11 RSA 4096, at risk, one of several
+-> a.rb:22 RSA 1024, at risk, one of several
+-> a.rb:22 RSA 2048, at risk, one of several
+-> a.rb:22 RSA 4096, at risk, one of several
+-> a.rb:33 RSA 1024, at risk, one of several
+-> a.rb:33 RSA 2048, at risk, one of several
+-> a.rb:33 RSA 4096, at risk, one of several
+
+=== ruby, paths 7
+== a.rb
+require "openssl"
+def f1(old)
+  if old
+    bits = 1024
+    raise ArgumentError, "too old"
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f2(old)
+  bits = 3072
+  if old
+    bits = 1024
+    return OpenSSL::PKey::RSA.new(bits)
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def f3(list)
+  list.each do |old|
+    bits = 3072
+    if old
+      bits = 1024
+      next
+    end
+    OpenSSL::PKey::RSA.new(bits)
+  end
+end
+def f4(old)
+  bits = 3072
+  unless old.nil?
+    bits = 1024
+    abort "no"
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:15 RSA 1024, at risk
+-> a.rb:17 RSA 3072, at risk
+-> a.rb:26 RSA 3072, at risk
+-> a.rb:35 RSA 3072, at risk
+-> a.rb:9 RSA 3072, at risk
+
+=== rust, paths 5
+== a.rs
+use rsa::RsaPrivateKey;
+use ring::digest;
+enum Kind { Old, New(usize), Other }
+fn f1(k: Kind, rng: &mut R) {
+    let a1 = match k { Kind::Old => 1024, Kind::New(n) => n, Kind::Other => return };
+    RsaPrivateKey::new(rng, a1);
+}
+fn f2(k: Option<usize>, rng: &mut R) {
+    let a2 = k.unwrap_or(1024);
+    RsaPrivateKey::new(rng, a2);
+}
+fn f3(k: Option<usize>, rng: &mut R) {
+    let a3 = if let Some(n) = k { n } else { 1024 };
+    RsaPrivateKey::new(rng, a3);
+}
+fn f4(k: Option<usize>, rng: &mut R) {
+    let Some(a4) = k else { return };
+    RsaPrivateKey::new(rng, a4);
+}
+fn f5(k: u8, rng: &mut R) {
+    let mut a5 = 1024;
+    loop { a5 = 3072; if k > 1 { break; } }
+    RsaPrivateKey::new(rng, a5);
+}
+fn f6(k: u8, rng: &mut R) {
+    let a6 = loop { if k > 1 { break 1024; } break 3072; };
+    RsaPrivateKey::new(rng, a6);
+}
+fn f7(k: u8, rng: &mut R) {
+    let a7 = 'x: { if k > 1 { break 'x 1024; } 3072 };
+    RsaPrivateKey::new(rng, a7);
+}
+fn f8(k: u8, rng: &mut R) {
+    let mut a8 = 1024;
+    let mut set = || a8 = 3072;
+    set();
+    RsaPrivateKey::new(rng, a8);
+}
+fn f9(k: u8, rng: &mut R) {
+    let mut a9 = 1024;
+    let p = &mut a9;
+    *p = 3072;
+    RsaPrivateKey::new(rng, a9);
+}
+fn size10(k: u8) -> Result<usize, String> {
+    if k > 3 { return Err("x".into()); }
+    if k > 2 { return Ok(1024); }
+    Ok(3072)
+}
+fn f10(k: u8, rng: &mut R) -> Result<(), String> {
+    let a10 = size10(k)?;
+    RsaPrivateKey::new(rng, a10);
+    Ok(())
+}
+fn f11(k: u8, rng: &mut R) {
+    let a11 = 1024;
+    let a11 = a11 * 2;
+    RsaPrivateKey::new(rng, a11);
+}
+fn f12(k: u8, rng: &mut R) {
+    let a12 = 1024;
+    let a12 = if k > 1 { a12 } else { 3072 };
+    RsaPrivateKey::new(rng, a12);
+}
+fn f13(k: u8, rng: &mut R) {
+    let (a13, b13) = (1024, 3072);
+    RsaPrivateKey::new(rng, b13);
+}
+fn f14(k: u8, rng: &mut R) {
+    let (a14, b14) = match k { 1 => (1024, "x"), _ => (3072, "y") };
+    RsaPrivateKey::new(rng, a14);
+}
+const SIZES: [usize; 3] = [1024, 2048, 4096];
+fn f15(k: usize, rng: &mut R) {
+    RsaPrivateKey::new(rng, SIZES[2]);
+    RsaPrivateKey::new(rng, SIZES[k]);
+    for s in &SIZES[1..] { RsaPrivateKey::new(rng, *s); }
+    for s in SIZES.iter().skip(1) { RsaPrivateKey::new(rng, *s); }
+    for s in SIZES.iter().filter(|s| **s > 1024) { RsaPrivateKey::new(rng, *s); }
+}
+#[cfg(test)]
+const SIZE16: usize = 1024;
+#[cfg(not(test))]
+const SIZE16: usize = 3072;
+fn f16(rng: &mut R) { RsaPrivateKey::new(rng, SIZE16); }
+fn f17(k: u8, rng: &mut R) {
+    let a17;
+    if k > 1 { a17 = 1024; } else if k > 2 { unreachable!() } else { a17 = 3072; }
+    RsaPrivateKey::new(rng, a17);
+}
+fn f18(k: u8, rng: &mut R) {
+    let mut a18 = 1024;
+    match k { 1 => a18 = 2048, 2 => { a18 = 3072 } _ => {} }
+    RsaPrivateKey::new(rng, a18);
+}
+fn f19(k: u8, rng: &mut R) {
+    let mut a19 = 1024;
+    match k { 1 => a19 = 2048, x if x > 7 => a19 = 3072, n => panic!("{n}") }
+    RsaPrivateKey::new(rng, a19);
+}
+fn f20(k: u8, rng: &mut R) {
+    let mut a20 = 1024;
+    while k > 2 { a20 = 2048; if k > 5 { continue; } a20 = 3072; }
+    RsaPrivateKey::new(rng, a20);
+}
+fn f21(rng: &mut R) {
+    let a21 = { let a = 1024; a + 1024 };
+    RsaPrivateKey::new(rng, a21);
+}
+fn f22(old: bool, d: &[u8]) {
+    let a22: &'static digest::Algorithm = if old { &digest::SHA1_FOR_LEGACY_USE_ONLY } else { &digest::SHA512 };
+    let a22 = &digest::SHA256;
+    digest::digest(a22, d);
+}
+fn f23(k: Option<usize>, rng: &mut R) {
+    if let Some(a23) = k { RsaPrivateKey::new(rng, a23); }
+    let a23 = 1024;
+    if let Some(a23) = k { RsaPrivateKey::new(rng, a23); }
+    RsaPrivateKey::new(rng, a23);
+}
+fn f24(k: Option<usize>, rng: &mut R) {
+    let a24 = 1024;
+    match k { Some(a24) => { RsaPrivateKey::new(rng, a24); }
+        None => { RsaPrivateKey::new(rng, a24); } }
+}
+-> a.rs:10 RSA 1024, at risk, one of several
+-> a.rs:10 RSA, at risk
+-> a.rs:104 RSA 1024, at risk, one of several
+-> a.rs:104 RSA 2048, at risk, one of several
+-> a.rs:104 RSA 3072, at risk, one of several
+-> a.rs:108 RSA, at risk
+-> a.rs:113 SHA-256
+-> a.rs:116 RSA, at risk
+-> a.rs:118 RSA, at risk
+-> a.rs:119 RSA 1024, at risk
+-> a.rs:123 RSA, at risk
+-> a.rs:124 RSA, at risk
+-> a.rs:14 RSA, at risk
+-> a.rs:18 RSA, at risk
+-> a.rs:23 RSA 3072, at risk
+-> a.rs:27 RSA, at risk
+-> a.rs:31 RSA, at risk
+-> a.rs:37 RSA 3072, at risk
+-> a.rs:43 RSA 1024, at risk, one of several
+-> a.rs:43 RSA, at risk
+-> a.rs:52 RSA, at risk
+-> a.rs:58 RSA, at risk
+-> a.rs:6 RSA 1024, at risk, one of several
+-> a.rs:6 RSA, at risk
+-> a.rs:63 RSA 1024, at risk, one of several
+-> a.rs:63 RSA 3072, at risk, one of several
+-> a.rs:67 RSA, at risk
+-> a.rs:71 RSA, at risk
+-> a.rs:75 RSA 4096, at risk
+-> a.rs:76 RSA 1024, at risk, one of several
+-> a.rs:76 RSA 2048, at risk, one of several
+-> a.rs:76 RSA 4096, at risk, one of several
+-> a.rs:77 RSA, at risk
+-> a.rs:78 RSA, at risk
+-> a.rs:79 RSA, at risk
+-> a.rs:85 RSA 3072, at risk
+-> a.rs:89 RSA 1024, at risk, one of several
+-> a.rs:89 RSA 3072, at risk, one of several
+-> a.rs:94 RSA 1024, at risk, one of several
+-> a.rs:94 RSA 2048, at risk, one of several
+-> a.rs:94 RSA 3072, at risk, one of several
+-> a.rs:99 RSA 2048, at risk, one of several
+-> a.rs:99 RSA 3072, at risk, one of several
+
+=== go, paths 17
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func m(ch, quit chan int) {
+	bits := 1024
+	select {
+	case n := <-ch:
+		bits = n
+	case <-quit:
+		return
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:16 RSA, at risk
+
+=== c, paths 11
+== a.c
+#include <openssl/rsa.h>
+#include <openssl/evp.h>
+int f(RSA *a, RSA *b, BIGNUM *e, int n) {
+    int bits = 3072;
+    if (n > 1) {
+        int bits = 1024;
+        RSA_generate_key_ex(a, bits, e, NULL);
+    }
+    return RSA_generate_key_ex(b, bits, e, NULL);
+}
+int g(RSA *a, RSA *b, BIGNUM *e, int n) {
+    int bits = 3072;
+    {
+        int bits = 1024;
+        RSA_generate_key_ex(a, bits, e, NULL);
+    }
+    return RSA_generate_key_ex(b, bits, e, NULL);
+}
+-> a.c:15 RSA 1024, at risk
+-> a.c:17 RSA 3072, at risk
+-> a.c:7 RSA 1024, at risk
+-> a.c:9 RSA 3072, at risk
+
+=== go, paths 18
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"fmt"
+)
+
+func f4(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	if n > 1 {
+		bits := 3072
+		fmt.Println(bits)
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:15 RSA 1024, at risk
+
+=== go, paths 19
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func Tills(n int) (a, b *rsa.PrivateKey, err error) {
+	bits := 3072
+	if n > 1 {
+		bits := 1024
+		a, err = rsa.GenerateKey(rand.Reader, bits)
+	}
+	b, err = rsa.GenerateKey(rand.Reader, bits)
+	return a, b, err
+}
+-> a.go:12 RSA 1024, at risk
+-> a.go:14 RSA 3072, at risk
+
+=== java, paths 2
+== A.java
+import java.security.*;
+class A {
+  KeyPair f(int n) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    if (n > 1) {
+        int bits = 1024;
+        System.out.println(bits);
+    }
+    int bits = 3072;
+    g.initialize(bits);
+    return g.generateKeyPair();
+  }
+}
+-> A.java:11 RSA 3072, at risk
+-> A.java:4 RSA 3072, at risk
+
+=== javascript, paths 3
+== a.js
+const crypto = require('crypto');
+exports.f = (n) => {
+  let bits = 3072;
+  if (n > 1) {
+    let bits = 1024;
+    crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+  }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+};
+-> a.js:6 RSA 1024, at risk
+-> a.js:8 RSA 3072, at risk
+
+=== ruby, paths 8
+== a.rb
+require "openssl"
+def f(list)
+  bits = 3072
+  list.each do |n; bits|
+    bits = 1024
+    puts bits
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:8 RSA 3072, at risk
+
+=== rust, paths 6
+== a.rs
+use rsa::RsaPrivateKey;
+fn f(n: u8, rng: &mut R) {
+    let bits = 3072;
+    if n > 1 {
+        let bits = 1024;
+        RsaPrivateKey::new(rng, bits);
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+fn g(n: u8, rng: &mut R) {
+    let bits = 3072;
+    {
+        let bits = 1024;
+        RsaPrivateKey::new(rng, bits);
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+fn h(n: u8, rng: &mut R) {
+    let bits = 3072;
+    let wide = { let bits = 1024; bits * 2 };
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:14 RSA 1024, at risk
+-> a.rs:16 RSA 3072, at risk
+-> a.rs:21 RSA 3072, at risk
+-> a.rs:6 RSA 1024, at risk
+-> a.rs:8 RSA 3072, at risk
+
+=== swift, paths 2
+== a.swift
+import CryptoSwift
+func f(n: Int) throws {
+    let bits = 3072
+    if n > 1 {
+        let bits = 1024
+        _ = try RSA(keySize: bits)
+    }
+    do {
+        let bits = 2048
+        _ = try RSA(keySize: bits)
+    }
+    _ = try RSA(keySize: bits)
+}
+-> a.swift:10 RSA 2048, at risk
+-> a.swift:12 RSA 3072, at risk
+-> a.swift:6 RSA 1024, at risk
+
+=== swift, paths 3
+== a.swift
+import CryptoSwift
+import CryptoKit
+import Security
+import CommonCrypto
+func f1(n: Int) throws {
+    var bits = 1024
+    repeat { bits = 3072 } while n > 3
+    _ = try RSA(keySize: bits)
+}
+func f2(n: Int) throws {
+    var bits = 1024
+    do { try check(n); bits = 3072 } catch { print(error) }
+    _ = try RSA(keySize: bits)
+}
+func f3(n: Int) throws {
+    let bits: Int
+    do { try check(n); bits = 3072 } catch { bits = 1024 }
+    _ = try RSA(keySize: bits)
+}
+func f4(n: Int) throws {
+    var bits = 1024
+    guard n > 3 else { bits = 2048; _ = try RSA(keySize: bits); return }
+    _ = try RSA(keySize: bits)
+}
+func f5(n: Int?) throws {
+    let bits = n.map { $0 * 1024 } ?? 1024
+    _ = try RSA(keySize: bits)
+}
+func f6(n: Int) throws {
+    let (name, bits) = n > 3 ? ("a", 1024) : ("b", 3072)
+    _ = try RSA(keySize: bits); print(name)
+}
+func f7(n: Int) throws {
+    let sizes = [1024, 2048, 3072]
+    _ = try RSA(keySize: sizes[2])
+    _ = try RSA(keySize: sizes[n])
+    _ = try RSA(keySize: sizes.last!)
+    _ = try RSA(keySize: sizes.max()!)
+}
+func f8(n: String) throws {
+    let sizes = ["old": 1024, "new": 3072]
+    _ = try RSA(keySize: sizes["new"]!)
+    _ = try RSA(keySize: sizes[n]!)
+    _ = try RSA(keySize: sizes[n, default: 4096])
+    _ = try RSA(keySize: sizes[n] ?? 4096)
+}
+func f9(n: Int) throws {
+    var bits = 1024
+    if n > 1 {
+        bits = 2048
+    } else if n > 2 {
+        return
+    } else {
+        bits = 3072
+    }
+    _ = try RSA(keySize: bits)
+}
+func f10(n: Int) throws {
+    var bits = 1024 { didSet { print("x") } }
+    if n > 1 { bits = 3072 }
+    _ = try RSA(keySize: bits)
+}
+func f11(kind: String, d: Data) -> Data {
+    var out = Data()
+    switch kind {
+    case "md5": out = Data(Insecure.MD5.hash(data: d))
+    case "sha1": out = Data(Insecure.SHA1.hash(data: d))
+    default: out = Data(SHA256.hash(data: d))
+    }
+    return out
+}
+func size(_ n: Int) -> Int {
+    if n > 1 { return 1024 }
+    guard n > 0 else { return 2048 }
+    return 3072
+}
+func f12(n: Int) throws { _ = try RSA(keySize: size(n)) }
+func size2(_ n: Int) -> Int { n > 1 ? 1024 : 3072 }
+func f13(n: Int) throws { _ = try RSA(keySize: size2(n)) }
+func size3(_ n: Int) -> Int {
+    switch n {
+    case 1: return 1024
+    case 2: return 2048
+    case 3: return 3072
+    default: return 4096
+    }
+}
+func f14(n: Int) throws { _ = try RSA(keySize: size3(n)) }
+func f15(bits: Int) throws { _ = try RSA(keySize: bits) }
+func f16() throws { try f15(bits: 1024); try f15(bits: 3072) }
+extension Int { var strong: Int { 4096 } }
+func f17() throws { _ = try RSA(keySize: 1.strong) }
+func f18(kind: Int) throws {
+    let bits: Int
+    if kind == 1 { bits = 1024 }
+    else if kind == 2 { bits = 2048 }
+    else { preconditionFailure() }
+    _ = try RSA(keySize: bits)
+}
+func f19(kind: Int) -> SecKey? {
+    let type: CFString
+    let size: Int
+    switch kind {
+    case 1: type = kSecAttrKeyTypeRSA; size = 1024
+    case 2: type = kSecAttrKeyTypeECSECPrimeRandom; size = 256
+    default: type = kSecAttrKeyTypeRSA; size = 3072
+    }
+    return SecKeyCreateRandomKey([kSecAttrKeyType: type, kSecAttrKeySizeInBits: size] as CFDictionary, nil)
+}
+-> a.swift:108 ECC P-256, at risk, one of several
+-> a.swift:108 RSA 1024, at risk, one of several
+-> a.swift:108 RSA 3072, at risk, one of several
+-> a.swift:13 RSA 1024, at risk, one of several
+-> a.swift:13 RSA 3072, at risk, one of several
+-> a.swift:18 RSA 1024, at risk, one of several
+-> a.swift:18 RSA 3072, at risk, one of several
+-> a.swift:22 RSA 2048, at risk
+-> a.swift:23 RSA 1024, at risk
+-> a.swift:27 RSA 1024, at risk, one of several
+-> a.swift:27 RSA, at risk
+-> a.swift:31 RSA, at risk
+-> a.swift:35 RSA 3072, at risk
+-> a.swift:36 RSA, at risk
+-> a.swift:37 RSA 1024, at risk, one of several
+-> a.swift:37 RSA 2048, at risk, one of several
+-> a.swift:37 RSA 3072, at risk, one of several
+-> a.swift:38 RSA, at risk
+-> a.swift:42 RSA 3072, at risk
+-> a.swift:43 RSA, at risk
+-> a.swift:44 RSA 4096, at risk, one of several
+-> a.swift:44 RSA, at risk
+-> a.swift:45 RSA 4096, at risk, one of several
+-> a.swift:45 RSA, at risk
+-> a.swift:56 RSA 2048, at risk, one of several
+-> a.swift:56 RSA 3072, at risk, one of several
+-> a.swift:61 RSA 1024, at risk, one of several
+-> a.swift:61 RSA 3072, at risk, one of several
+-> a.swift:66 MD5
+-> a.swift:67 SHA-1
+-> a.swift:68 SHA-256
+-> a.swift:77 RSA 1024, at risk, one of several
+-> a.swift:77 RSA 2048, at risk, one of several
+-> a.swift:77 RSA 3072, at risk, one of several
+-> a.swift:79 RSA 1024, at risk, one of several
+-> a.swift:79 RSA 3072, at risk, one of several
+-> a.swift:8 RSA 3072, at risk
+-> a.swift:88 RSA 1024, at risk, one of several
+-> a.swift:88 RSA 2048, at risk, one of several
+-> a.swift:88 RSA 3072, at risk, one of several
+-> a.swift:88 RSA 4096, at risk, one of several
+-> a.swift:89 RSA 1024, at risk, one of several
+-> a.swift:89 RSA 3072, at risk, one of several
+-> a.swift:89 RSA, at risk
+-> a.swift:92 RSA, at risk
+-> a.swift:98 RSA 1024, at risk, one of several
+-> a.swift:98 RSA 2048, at risk, one of several
+
+=== swift, paths 4
+== a.swift
+import CryptoSwift
+func f1(old: Bool) throws {
+    var bits = 3072
+    if old {
+        bits = 1024
+        throw E.old
+    }
+    _ = try RSA(keySize: bits)
+}
+func f2(old: Bool) throws {
+    var bits = 3072
+    if old {
+        bits = 1024
+        return
+    }
+    _ = try RSA(keySize: bits)
+}
+func f3(old: Bool) throws {
+    let bits: Int
+    switch old {
+    case true:
+        bits = 1024
+        fatalError("no")
+    default:
+        bits = 3072
+    }
+    _ = try RSA(keySize: bits)
+}
+func f4(old: Int) throws {
+    let bits: Int
+    switch old {
+    case 1: bits = 1024
+    case 2: return
+    default: bits = 3072
+    }
+    _ = try RSA(keySize: bits)
+}
+func f5(old: Int) throws {
+    var bits = 2048
+    switch old {
+    case 1:
+        bits = 1024
+        fallthrough
+    case 2:
+        bits = 3072
+    default: break
+    }
+    _ = try RSA(keySize: bits)
+}
+func f6(old: Int) throws {
+    var bits = 2048
+    switch old {
+    case 1:
+        bits = 1024
+        fallthrough
+    case 2:
+        _ = try RSA(keySize: bits)
+    default: break
+    }
+}
+func f7(list: [Int]) throws {
+    var bits = 1024
+    for n in list {
+        bits = 2048
+        if n > 3 { break }
+        bits = 3072
+    }
+    _ = try RSA(keySize: bits)
+}
+func f8(list: [Int]) throws {
+    var bits = 1024
+    defer { bits = 4096 }
+    _ = try RSA(keySize: bits)
+}
+func f9(old: Bool) throws {
+    var bits = 1024
+    let set = { bits = 3072 }
+    if !old { set() }
+    _ = try RSA(keySize: bits)
+}
+func grow(_ n: inout Int) { n = 3072 }
+func f10(old: Bool) throws {
+    var bits = 1024
+    grow(&bits)
+    _ = try RSA(keySize: bits)
+}
+func f11(o: Int?) throws {
+    let bits = o ?? 1024
+    _ = try RSA(keySize: bits)
+}
+func f12(o: Int?) throws {
+    guard let size = o, size > 1024 else { return }
+    _ = try RSA(keySize: size)
+}
+func f13(o: Bool) throws {
+    let bits = if o { 1024 } else { 3072 }
+    _ = try RSA(keySize: bits)
+}
+func f14(o: Int) throws {
+    let bits = switch o { case 1: 1024; case 2: 2048; default: 3072 }
+    _ = try RSA(keySize: bits)
+}
+func f15(o: Int) throws {
+    let bits = { () -> Int in if o > 1 { return 1024 }; return 3072 }()
+    _ = try RSA(keySize: bits)
+}
+func f16(o: Int) throws {
+    for bits in [1024, 3072] { _ = try RSA(keySize: bits) }
+    for bits in [1024, 3072] where bits > 2048 { _ = try RSA(keySize: bits) }
+    try [1024, 3072].forEach { _ = try RSA(keySize: $0) }
+    for (_, bits) in ["a": 1024, "b": 3072] { _ = try RSA(keySize: bits) }
+    for (name, bits) in [("a", 1024), ("b", 3072)] { _ = try RSA(keySize: bits) }
+}
+func f17(bits: Int = 1024) throws { _ = try RSA(keySize: bits) }
+func f18(old: Bool) throws {
+    var bits = 1024
+#if DEBUG
+    bits = 3072
+#endif
+    _ = try RSA(keySize: bits)
+}
+func f19(old: Bool) throws {
+#if DEBUG
+    let bits = 1024
+#else
+    let bits = 3072
+#endif
+    _ = try RSA(keySize: bits)
+}
+-> a.swift:101 RSA 1024, at risk, one of several
+-> a.swift:101 RSA 2048, at risk, one of several
+-> a.swift:101 RSA 3072, at risk, one of several
+-> a.swift:105 RSA 1024, at risk, one of several
+-> a.swift:105 RSA 3072, at risk, one of several
+-> a.swift:108 RSA 1024, at risk, one of several
+-> a.swift:108 RSA 3072, at risk, one of several
+-> a.swift:109 RSA 1024, at risk, one of several
+-> a.swift:109 RSA 3072, at risk, one of several
+-> a.swift:110 RSA, at risk
+-> a.swift:111 RSA, at risk
+-> a.swift:112 RSA, at risk
+-> a.swift:114 RSA 1024, at risk, one of several
+-> a.swift:114 RSA, at risk
+-> a.swift:120 RSA 1024, at risk, one of several
+-> a.swift:120 RSA 3072, at risk, one of several
+-> a.swift:128 RSA 1024, at risk, one of several
+-> a.swift:128 RSA 3072, at risk, one of several
+-> a.swift:16 RSA 3072, at risk
+-> a.swift:27 RSA 3072, at risk
+-> a.swift:36 RSA 1024, at risk, one of several
+-> a.swift:36 RSA 3072, at risk, one of several
+-> a.swift:48 RSA 2048, at risk, one of several
+-> a.swift:48 RSA 3072, at risk, one of several
+-> a.swift:57 RSA 1024, at risk, one of several
+-> a.swift:57 RSA 2048, at risk, one of several
+-> a.swift:68 RSA 1024, at risk, one of several
+-> a.swift:68 RSA 2048, at risk, one of several
+-> a.swift:68 RSA 3072, at risk, one of several
+-> a.swift:73 RSA 1024, at risk
+-> a.swift:79 RSA 1024, at risk, one of several
+-> a.swift:79 RSA 3072, at risk, one of several
+-> a.swift:8 RSA 3072, at risk
+-> a.swift:85 RSA, at risk
+-> a.swift:89 RSA 1024, at risk, one of several
+-> a.swift:89 RSA, at risk
+-> a.swift:93 RSA, at risk
+-> a.swift:97 RSA 1024, at risk, one of several
+-> a.swift:97 RSA 3072, at risk, one of several
+
+=== swift, paths 5
+== a.swift
+import CryptoSwift
+func a(old: Int) throws {
+    var bits = 2048
+    switch old {
+    case 1: bits = 3072
+    default: break
+    }
+    _ = try RSA(keySize: bits)
+}
+func b(old: Int) throws {
+    var bits = 2048
+    switch old {
+    case 1: bits = 3072
+    case 2: print("x")
+    case 3: bits = 1024
+    default: print("x")
+    }
+    _ = try RSA(keySize: bits)
+}
+func c(old: Int) throws {
+    var bits = 1024
+    switch old {
+    case 1: bits = 3072
+    case 2: print("x")
+    default: bits = 4096
+    }
+    _ = try RSA(keySize: bits)
+}
+func d(old: Int) throws {
+    var bits = 1024
+    if old == 1 { bits = 3072 }
+    else if old == 2 { print("x") }
+    else { bits = 4096 }
+    _ = try RSA(keySize: bits)
+}
+func e(old: Int) throws {
+    let bits: Int
+    switch old {
+    case 1: bits = 1024
+    case 2: throw E.bad
+    default: bits = 4096
+    }
+    _ = try RSA(keySize: bits)
+}
+-> a.swift:18 RSA 1024, at risk, one of several
+-> a.swift:18 RSA 2048, at risk, one of several
+-> a.swift:18 RSA 3072, at risk, one of several
+-> a.swift:27 RSA 1024, at risk, one of several
+-> a.swift:27 RSA 3072, at risk, one of several
+-> a.swift:27 RSA 4096, at risk, one of several
+-> a.swift:34 RSA 1024, at risk, one of several
+-> a.swift:34 RSA 3072, at risk, one of several
+-> a.swift:34 RSA 4096, at risk, one of several
+-> a.swift:43 RSA 1024, at risk, one of several
+-> a.swift:43 RSA 4096, at risk, one of several
+-> a.swift:8 RSA 2048, at risk, one of several
+-> a.swift:8 RSA 3072, at risk, one of several
+
+=== swift, paths 6
+== a.swift
+import CryptoSwift
+func a(kind: Int) throws {
+    var bits = 0
+    switch kind {
+    case 1: bits = 1024
+    case 2: bits = 2048
+    default: bits = 4096
+    }
+    _ = try RSA(keySize: bits)
+}
+func b(kind: Int) throws {
+    let bits: Int
+    switch kind {
+    case 1: bits = 1024
+    case 2: bits = 2048
+    default: bits = 4096
+    }
+    _ = try RSA(keySize: bits)
+}
+-> a.swift:18 RSA 1024, at risk, one of several
+-> a.swift:18 RSA 2048, at risk, one of several
+-> a.swift:18 RSA 4096, at risk, one of several
+-> a.swift:9 RSA 1024, at risk, one of several
+-> a.swift:9 RSA 2048, at risk, one of several
+-> a.swift:9 RSA 4096, at risk, one of several
+
+=== go, paths 20
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func f16(n int) (*rsa.PrivateKey, error) {
+	bits, other := 1024, 4096
+	bits, other = other, bits
+	println(other)
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+func f17(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	for i := 0; i < 2; i++ {
+		bits = 2048
+		if i == n {
+			break
+		}
+		bits = 3072
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+func f18(n int) (*rsa.PrivateKey, error) {
+	bits := 1024
+	for {
+		bits = 2048
+		if n > 3 {
+			break
+		}
+		n++
+	}
+	return rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:12 RSA 4096, at risk
+-> a.go:23 RSA 1024, at risk, one of several
+-> a.go:23 RSA 2048, at risk, one of several
+-> a.go:23 RSA 3072, at risk, one of several
+-> a.go:34 RSA 2048, at risk
+
+=== java, paths 3
+== A.java
+import java.security.*;
+class A { MessageDigest f(String n) throws Exception {
+  String alg = "MD5";
+  try { check(n); alg = "SHA-256"; } catch (IllegalStateException e) { log(e); }
+  return MessageDigest.getInstance(alg);
+} }
+== a.cpp
+#include <openssl/rsa.h>
+int z(RSA *r, BIGNUM *e) {
+  int z1 = 1024;
+  try { risky(); z1 = 3072; } catch (const std::exception &x) { }
+  return RSA_generate_key_ex(r, z1, e, nullptr);
+}
+int y(RSA *r, BIGNUM *e) {
+  int y1 = 1024;
+  try { y1 = std::stoi(getenv("BITS")); } catch (const std::exception &x) { }
+  return RSA_generate_key_ex(r, y1, e, nullptr);
+}
+int x(RSA *r, BIGNUM *e) {
+  int x1;
+  try { risky(); x1 = 3072; } catch (const std::exception &x) { x1 = 1024; }
+  return RSA_generate_key_ex(r, x1, e, nullptr);
+}
+== a.js
+const crypto = require('crypto');
+exports.f = (n) => {
+  let alg = 'md5';
+  try { alg = JSON.parse(n).alg; } catch (e) { }
+  return crypto.createHash(alg);
+};
+exports.g = (n) => {
+  let alg = 'md5';
+  try { check(n); alg = 'sha256'; } catch (e) { console.log(e); }
+  return crypto.createHash(alg);
+};
+-> A.java:5 MD5, one of several
+-> A.java:5 SHA-256, one of several
+-> a.cpp:10 RSA 1024, at risk, one of several
+-> a.cpp:10 RSA, at risk
+-> a.cpp:15 RSA 1024, at risk, one of several
+-> a.cpp:15 RSA 3072, at risk, one of several
+-> a.cpp:5 RSA 1024, at risk, one of several
+-> a.cpp:5 RSA 3072, at risk, one of several
+-> a.js:10 MD5, one of several
+-> a.js:10 SHA-256, one of several
+-> a.js:5 ?
+-> a.js:5 MD5, one of several
+
+=== go, paths 21
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func f(old bool) {
+	var bits int = 3072
+	if old {
+		bits = 1024
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func g(old bool) {
+	var bits int = 3072
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+const Size int = 3072
+
+func h(old bool) {
+	rsa.GenerateKey(rand.Reader, Size)
+}
+
+var Usual int = 3072
+
+func i(old bool) {
+	if old {
+		Usual = 1024
+	}
+	rsa.GenerateKey(rand.Reader, Usual)
+}
+func j(old bool) {
+	bits := 1024
+	{
+		var bits int = 4096
+		_ = bits
+	}
+	var other, size int = 2048, 3072
+	_ = other
+	rsa.GenerateKey(rand.Reader, size)
+}
+func k(old bool) {
+	var bits int
+	bits = 3072
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func l(old bool) {
+	bits := 1024
+	if !old {
+		var bits int = 4096
+		rsa.GenerateKey(rand.Reader, bits)
+	}
+	_ = bits
+}
+-> a.go:13 RSA 1024, at risk, one of several
+-> a.go:13 RSA 3072, at risk, one of several
+-> a.go:17 RSA 3072, at risk
+-> a.go:23 RSA 3072, at risk
+-> a.go:32 RSA 1024, at risk, one of several
+-> a.go:32 RSA 3072, at risk, one of several
+-> a.go:42 RSA 3072, at risk
+-> a.go:47 RSA 3072, at risk
+-> a.go:53 RSA 4096, at risk
+
+=== javascript, paths 4
+== a.js
+const crypto = require('crypto');
+exports.sum = (text, data) => {
+  let alg = 'md5';
+  try { check(text); alg = 'sha256'; } catch (e) { console.log(e); }
+  return crypto.createHash(alg).update(data);
+};
+-> a.js:5 MD5, one of several
+-> a.js:5 SHA-256, one of several
+
+=== ruby, paths 9
+== a.rb
+require "openssl"
+def digest(old)
+  if old
+    alg = "MD5"
+    raise ArgumentError, "#{alg} is not allowed"
+  else
+    alg = "SHA256"
+  end
+  OpenSSL::Digest.new(alg)
+end
+-> a.rb:9 SHA-256
+
+=== swift, paths 7
+== a.swift
+import CryptoSwift
+func f(old: Bool) throws {
+    let bits: Int
+    if old {
+        bits = 1024
+        throw Bad.old
+    } else {
+        bits = 3072
+    }
+    _ = try RSA(keySize: bits)
+}
+-> a.swift:10 RSA 3072, at risk
+
+=== rust, paths 7
+== a.rs
+use ring::digest;
+fn f(d: &[u8]) {
+    let alg = &digest::SHA256;
+    {
+        let alg = &digest::SHA1_FOR_LEGACY_USE_ONLY;
+        check(alg);
+    }
+    digest::digest(alg, d);
+}
+-> a.rs:8 SHA-256
+
+=== c, paths 12
+== a.c
+#include <openssl/evp.h>
+#include <stdio.h>
+const EVP_MD *f(int old) {
+    const char *name = "SHA256";
+    if (old) {
+        const char *name = "MD5";
+        printf("the till still asks for %s\n", name);
+    }
+    return EVP_get_digestbyname(name);
+}
+-> a.c:9 SHA-256
+
+=== ruby, paths 10
+== a.rb
+require "openssl"
+def digest(partner)
+  case partner
+  when :till
+    alg = "MD5"
+  when :shop
+    alg = "SHA256"
+  else
+    alg = "SHA512"
+  end
+  OpenSSL::Digest.new(alg)
+end
+-> a.rb:11 MD5, one of several
+-> a.rb:11 SHA-256, one of several
+-> a.rb:11 SHA-512, one of several
+
+=== c, paths 13
+== a.c
+#include <openssl/evp.h>
+const EVP_MD *f(void) {
+    const char *name = "MD5";
+#ifdef MODERN
+    name = "SHA256";
+#endif
+    return EVP_get_digestbyname(name);
+}
+-> a.c:7 MD5, one of several
+-> a.c:7 SHA-256, one of several
+
+=== rust, paths 8
+== a.rs
+use ring::digest;
+fn f(kind: u8, d: &[u8]) {
+    let alg;
+    match kind {
+        1 => alg = &digest::SHA1_FOR_LEGACY_USE_ONLY,
+        2 => alg = &digest::SHA384,
+        _ => alg = &digest::SHA256,
+    }
+    digest::digest(alg, d);
+}
+-> a.rs:9 SHA-1, one of several
+-> a.rs:9 SHA-256, one of several
+-> a.rs:9 SHA-384, one of several
+
+=== c, paths 14
+== a.c
+#include <openssl/evp.h>
+const EVP_MD *f(int old) {
+    const char *name = NULL;
+    do {
+        if (old) { name = "MD5"; break; }
+        name = "SHA256";
+    } while (0);
+    return EVP_get_digestbyname(name);
+}
+const EVP_MD *g(int old) {
+    const char *hash = NULL;
+    if (old) { hash = "MD5"; goto done; }
+    hash = "SHA256";
+done:
+    return EVP_get_digestbyname(hash);
+}
+const EVP_MD *h(int old) {
+    const char *own = "SHA256";
+    switch (old) {
+    case 1: own = "MD5"; /* fall through */
+    case 2: return EVP_get_digestbyname(own);
+    }
+    return NULL;
+}
+-> a.c:15 MD5, one of several
+-> a.c:15 SHA-256, one of several
+-> a.c:21 MD5, one of several
+-> a.c:21 SHA-256, one of several
+-> a.c:8 MD5, one of several
+-> a.c:8 SHA-256, one of several
+
+=== go, paths 22
+== a.go
+package a
+
+import (
+	"crypto/tls"
+	"log"
+)
+
+func Config(probe bool) *tls.Config {
+	min := uint16(tls.VersionTLS13)
+	if probe {
+		min := uint16(tls.VersionTLS10)
+		log.Printf("the old till offers %x", min)
+	}
+	return &tls.Config{MinVersion: min}
+}
+
+=== go, paths 23
+== a.go
+package a
+
+import "crypto/tls"
+
+type settings struct{ min uint16 }
+
+func Config() *tls.Config {
+	s := settings{min: tls.VersionTLS10}
+	s.min = tls.VersionTLS13
+	return &tls.Config{MinVersion: s.min}
+}
+-> a.go:10 TLS 1.3
+
+=== c, paths 15
+== a.c
+#include <openssl/ssl.h>
+struct settings { int min; };
+int config(SSL_CTX *ctx, int probe) {
+    int min = TLS1_3_VERSION;
+    if (probe) {
+        int min = TLS1_VERSION;
+        printf("the old till offers %x\n", min);
+    }
+    return SSL_CTX_set_min_proto_version(ctx, min);
+}
+-> a.c:9 TLS 1.3
+
+=== go, paths 24
+== a.go
+package a
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+)
+
+type conf struct{ curve elliptic.Curve }
+
+func f(old bool) {
+	c := conf{curve: elliptic.P256()}
+	if old {
+		c.curve = elliptic.P224()
+	}
+	ecdsa.GenerateKey(c.curve, rand.Reader)
+}
+func g(kind int) {
+	var curve elliptic.Curve = elliptic.P384()
+	if kind == 1 {
+		curve = elliptic.P224()
+	}
+	ecdsa.GenerateKey(curve, rand.Reader)
+}
+-> a.go:16 ECC P-224, at risk, one of several
+-> a.go:16 ECC P-256, at risk, one of several
+-> a.go:23 ECC P-224, at risk, one of several
+-> a.go:23 ECC P-384, at risk, one of several
+
+=== rust, paths 9
+== a.rs
+use ring::{digest, signature, rand};
+fn f(kind: u8, d: &[u8]) {
+    let mut alg = &digest::SHA256;
+    if kind == 1 { let alg = &digest::SHA1_FOR_LEGACY_USE_ONLY; digest::digest(alg, d); }
+    digest::digest(alg, d);
+    alg = &digest::SHA512;
+    digest::digest(alg, d);
+}
+fn g(kind: u8, rng: &dyn rand::SecureRandom) {
+    let alg = match kind {
+        1 => &signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+        _ => &signature::ECDSA_P384_SHA384_FIXED_SIGNING,
+    };
+    signature::EcdsaKeyPair::generate_pkcs8(alg, rng);
+}
+-> a.rs:14 ECC P-256, at risk, one of several
+-> a.rs:14 ECC P-384, at risk, one of several
+-> a.rs:4 SHA-1
+-> a.rs:5 SHA-256
+-> a.rs:7 SHA-512
+
+=== branches without a body
+== a.c
+#include <openssl/rsa.h>
+int a(RSA *r, BIGNUM *e, int k) { int bits = 1024; switch (k) { case 1: break; default: bits = 3072; } return RSA_generate_key_ex(r, bits, e, 0); }
+int b(RSA *r, BIGNUM *e, int k) { int bits = 1024; if (k) ; else bits = 3072; return RSA_generate_key_ex(r, bits, e, 0); }
+int c(RSA *r, BIGNUM *e, int k) { int bits = 1024; if (k) { } else { bits = 3072; } return RSA_generate_key_ex(r, bits, e, 0); }
+int d(RSA *r, BIGNUM *e, int k) { int bits = 1024; if (k) { bits = 2048; } else ; return RSA_generate_key_ex(r, bits, e, 0); }
+== a.cs
+using System.Security.Cryptography;
+class A {
+  RSA a(int kind) { int bits = 1024; switch (kind) { case 1: break; default: bits = 3072; break; } return RSA.Create(bits); }
+  RSA b(int kind) { int bits = 1024; if (kind == 1) { } else { bits = 3072; } return RSA.Create(bits); }
+  RSA c(int kind) { int bits = 1024; if (kind == 1) ; else bits = 3072; return RSA.Create(bits); }
+}
+== a.java
+import java.security.KeyPairGenerator;
+class A {
+  void a(int kind) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    int bits = 1024;
+    switch (kind) { case 1 -> {} default -> bits = 3072; }
+    g.initialize(bits);
+  }
+  void b(int kind) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    int bits = 1024;
+    if (kind == 1) {} else { bits = 3072; }
+    g.initialize(bits);
+  }
+  void c(int kind) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    int bits = 1024;
+    if (kind == 1) ; else bits = 3072;
+    g.initialize(bits);
+  }
+  void d(int kind) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    int bits = 1024;
+    switch (kind) { case 1: break; default: bits = 3072; }
+    g.initialize(bits);
+  }
+}
+== a.js
+import crypto from 'crypto';
+export function a(kind) {
+  let bits = 1024;
+  switch (kind) { case 1: break; default: bits = 3072; }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+export function b(kind) {
+  let bits = 1024;
+  if (kind) {} else { bits = 3072; }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+export function c(kind) {
+  let bits = 1024;
+  if (kind) ; else bits = 3072;
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+== a.kt
+import java.security.KeyPairGenerator
+fun a(kind: Int) {
+  val g = KeyPairGenerator.getInstance("RSA")
+  var bits = 1024
+  when (kind) { 1 -> {} else -> bits = 3072 }
+  g.initialize(bits)
+}
+fun b(kind: Int) {
+  val g = KeyPairGenerator.getInstance("RSA")
+  var bits = 1024
+  if (kind == 1) {} else { bits = 3072 }
+  g.initialize(bits)
+}
+== a.php
+<?php
+function a($kind) {
+  $algo = 'md5';
+  switch ($kind) { case 1: break; default: $algo = 'sha1'; }
+  return hash($algo, 'x');
+}
+function b($kind) {
+  $algo = 'md5';
+  if ($kind) : else : $algo = 'sha1'; endif;
+  return hash($algo, 'x');
+}
+function c($kind) {
+  $algo = 'md5';
+  if ($kind) {} else { $algo = 'sha1'; }
+  return hash($algo, 'x');
+}
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def a(kind):
+    bits = 1024
+    match kind:
+        case 1: pass
+        case _: bits = 3072
+    return rsa.generate_private_key(65537, bits)
+def b(kind):
+    bits = 1024
+    if kind: pass
+    else: bits = 3072
+    return rsa.generate_private_key(65537, bits)
+== a.rb
+require "openssl"
+def a(kind)
+  bits = 1024
+  case kind
+  when 1
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+def b(kind)
+  bits = 1024
+  if kind
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+== a.rs
+use rsa::RsaPrivateKey;
+fn a(kind: u8, rng: &mut R) {
+    let mut bits = 1024;
+    match kind { 1 => {} _ => bits = 3072 }
+    RsaPrivateKey::new(rng, bits);
+}
+fn b(kind: u8, rng: &mut R) {
+    let mut bits = 1024;
+    match kind { 1 => (), _ => { bits = 3072; } }
+    RsaPrivateKey::new(rng, bits);
+}
+fn c(kind: u8, rng: &mut R) {
+    let mut bits = 1024;
+    if kind == 1 {} else { bits = 3072; }
+    RsaPrivateKey::new(rng, bits);
+}
+== a.swift
+import CryptoSwift
+func a(kind: Int) throws {
+  var bits = 1024
+  switch kind { case 1: break; default: bits = 3072 }
+  _ = try RSA(keySize: bits)
+}
+func b(kind: Int) throws {
+  var bits = 1024
+  if kind == 1 { } else { bits = 3072 }
+  _ = try RSA(keySize: bits)
+}
+-> a.c:2 RSA 1024, at risk, one of several
+-> a.c:2 RSA 3072, at risk, one of several
+-> a.c:3 RSA 1024, at risk, one of several
+-> a.c:3 RSA 3072, at risk, one of several
+-> a.c:4 RSA 1024, at risk, one of several
+-> a.c:4 RSA 3072, at risk, one of several
+-> a.c:5 RSA 1024, at risk, one of several
+-> a.c:5 RSA 2048, at risk, one of several
+-> a.cs:3 RSA 1024, at risk, one of several
+-> a.cs:3 RSA 3072, at risk, one of several
+-> a.cs:4 RSA 1024, at risk, one of several
+-> a.cs:4 RSA 3072, at risk, one of several
+-> a.cs:5 RSA 1024, at risk, one of several
+-> a.cs:5 RSA 3072, at risk, one of several
+-> a.java:10 RSA 1024, at risk, one of several
+-> a.java:10 RSA 3072, at risk, one of several
+-> a.java:16 RSA 1024, at risk, one of several
+-> a.java:16 RSA 3072, at risk, one of several
+-> a.java:22 RSA 1024, at risk, one of several
+-> a.java:22 RSA 3072, at risk, one of several
+-> a.java:4 RSA 1024, at risk, one of several
+-> a.java:4 RSA 3072, at risk, one of several
+-> a.js:10 RSA 1024, at risk, one of several
+-> a.js:10 RSA 3072, at risk, one of several
+-> a.js:15 RSA 1024, at risk, one of several
+-> a.js:15 RSA 3072, at risk, one of several
+-> a.js:5 RSA 1024, at risk, one of several
+-> a.js:5 RSA 3072, at risk, one of several
+-> a.kt:3 RSA 1024, at risk, one of several
+-> a.kt:3 RSA 3072, at risk, one of several
+-> a.kt:9 RSA 1024, at risk, one of several
+-> a.kt:9 RSA 3072, at risk, one of several
+-> a.php:10 MD5, one of several
+-> a.php:10 SHA-1, one of several
+-> a.php:15 MD5, one of several
+-> a.php:15 SHA-1, one of several
+-> a.php:5 MD5, one of several
+-> a.php:5 SHA-1, one of several
+-> a.py:12 RSA 1024, at risk, one of several
+-> a.py:12 RSA 3072, at risk, one of several
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 3072, at risk, one of several
+-> a.rb:17 RSA 1024, at risk, one of several
+-> a.rb:17 RSA 3072, at risk, one of several
+-> a.rb:9 RSA 1024, at risk, one of several
+-> a.rb:9 RSA 3072, at risk, one of several
+-> a.rs:10 RSA 1024, at risk, one of several
+-> a.rs:10 RSA 3072, at risk, one of several
+-> a.rs:15 RSA 1024, at risk, one of several
+-> a.rs:15 RSA 3072, at risk, one of several
+-> a.rs:5 RSA 1024, at risk, one of several
+-> a.rs:5 RSA 3072, at risk, one of several
+-> a.swift:10 RSA 1024, at risk, one of several
+-> a.swift:10 RSA 3072, at risk, one of several
+-> a.swift:5 RSA 1024, at risk, one of several
+-> a.swift:5 RSA 3072, at risk, one of several
+
+=== cases of go without a body
+== a.go
+package a
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+)
+
+func l(ch chan int) {
+	bits := 1024
+	select {
+	case bits = <-ch:
+	default:
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+func m(ch chan int) {
+	bits := 1024
+	select {
+	case bits = <-ch:
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+func n(ch chan int) {
+	bits := 1024
+	select {
+	case bits := <-ch:
+		rsa.GenerateKey(rand.Reader, bits)
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+func o(kind int) {
+	bits := 1024
+	switch kind {
+	case 1:
+	default:
+		bits = 3072
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+func p(kind int) {
+	bits := 1024
+	switch kind {
+	case 1:
+		bits = 2048
+	case 2:
+		fallthrough
+	default:
+		bits = 3072
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+
+func q(kind int) {
+	bits := 1024
+	switch kind {
+	case 1:
+		bits = 2048
+	default:
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:14 RSA 1024, at risk, one of several
+-> a.go:14 RSA, at risk
+-> a.go:22 RSA, at risk
+-> a.go:29 RSA, at risk
+-> a.go:31 RSA 1024, at risk
+-> a.go:41 RSA 1024, at risk, one of several
+-> a.go:41 RSA 3072, at risk, one of several
+-> a.go:54 RSA 2048, at risk, one of several
+-> a.go:54 RSA 3072, at risk, one of several
+-> a.go:64 RSA 1024, at risk, one of several
+-> a.go:64 RSA 2048, at risk, one of several

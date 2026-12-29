@@ -131,8 +131,8 @@ func main() {
 	keys.Make("default")
 }
 -> keys/keys.go:5 ECC P-256 named
--> keys/keys.go:12 ECC P-224
--> keys/keys.go:12 ECC P-384
+-> keys/keys.go:12 ECC P-224 <- main.go:6
+-> keys/keys.go:12 ECC P-384 <- main.go:6
 
 === a method as a value
 == go.mod

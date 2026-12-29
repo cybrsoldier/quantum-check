@@ -1,0 +1,3904 @@
+=== cs same class two namespaces
+== a/Sizes.cs
+namespace Shop { public static class Sizes { public const int Bits = 1024; } }
+== b/Sizes.cs
+namespace Bank { public static class Sizes { public const int Bits = 4096; } }
+== b/Use.cs
+using System.Security.Cryptography;
+namespace Bank { class Use { RSA M() { return RSA.Create(Sizes.Bits); } } }
+-> b/Use.cs:2 RSA, at risk
+
+=== java same package class
+== a/Sizes.java
+package a;
+public class Sizes { public static final String ALG = "MD5"; }
+== b/Sizes.java
+package b;
+public class Sizes { public static final String ALG = "SHA-256"; }
+== b/Use.java
+package b;
+import java.security.*;
+class Use { byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(Sizes.ALG).digest(x); } }
+-> b/Use.java:3 SHA-256
+
+=== java same simple class name
+== a/Sizes.java
+package a;
+public class Sizes { public static final String ALG = "MD5"; }
+== b/Sizes.java
+package b;
+public class Sizes { public static final String ALG = "SHA-256"; }
+== c/Use.java
+package c;
+import b.Sizes;
+import java.security.*;
+class Use { byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(Sizes.ALG).digest(x); } }
+-> c/Use.java:4 SHA-256
+
+=== java static import
+== a/Sizes.java
+package a;
+public class Sizes { public static final String ALG = "MD5"; }
+== b/Names.java
+package b;
+public class Names { public static final String ALG = "SHA-256"; }
+== c/Use.java
+package c;
+import static b.Names.ALG;
+import java.security.*;
+class Use { byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(ALG).digest(x); } }
+-> c/Use.java:4 SHA-256
+
+=== js config env ternary
+== config.js
+module.exports = {
+  cipher: process.env.OLD ? 'des-ede3-cbc' : 'aes-256-gcm',
+}
+== use.js
+const crypto = require('crypto')
+const config = require('./config')
+exports.e = (k, iv) => crypto.createCipheriv(config.cipher, k, iv)
+-> use.js:3 ?
+-> use.js:3 AES 256 gcm, one of several
+
+=== js config nested same key
+== config.js
+module.exports = {
+  old: { cipher: 'des-ede3-cbc' },
+  now: { cipher: 'aes-256-gcm' },
+}
+== use.js
+const crypto = require('crypto')
+const config = require('./config')
+exports.e = (k, iv) => crypto.createCipheriv(config.now.cipher, k, iv)
+-> use.js:3 ?
+
+=== js require two dirs
+== bank/config.js
+module.exports = { cipher: 'aes-256-gcm' }
+== bank/use.js
+const crypto = require('crypto')
+const config = require('./config')
+exports.e = (k, iv) => crypto.createCipheriv(config.cipher, k, iv)
+== shop/config.js
+module.exports = { cipher: 'des-ede3-cbc' }
+== shop/use.js
+const crypto = require('crypto')
+const config = require('./config')
+exports.e = (k, iv) => crypto.createCipheriv(config.cipher, k, iv)
+-> bank/use.js:3 ?
+-> shop/use.js:3 ?
+
+=== kt const other file
+== a/Names.kt
+package a
+const val ALG = "MD5"
+== b/Names.kt
+package b
+const val ALG = "SHA-256"
+== b/Use.kt
+package b
+import java.security.MessageDigest
+fun d(x: ByteArray) = MessageDigest.getInstance(ALG).digest(x)
+-> b/Use.kt:3 SHA-256
+
+=== kt object other file
+== a/Names.kt
+package a
+object Names { const val ALG = "MD5" }
+== b/Use.kt
+package b
+import a.Names
+import java.security.MessageDigest
+fun d(x: ByteArray) = MessageDigest.getInstance(Names.ALG).digest(x)
+-> b/Use.kt:4 MD5
+
+=== php config laravel
+== app/Use.php
+<?php
+class Use1 { function d($x) { return hash(config('jwt.algo'), $x); } }
+== config/jwt.php
+<?php
+return [
+    'algo' => env('JWT_ALGO', 'md5'),
+    'old' => [ 'algo' => 'sha1' ],
+];
+-> app/Use.php:2 ?
+-> app/Use.php:2 MD5, one of several
+
+=== py config or
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+import hashlib
+def make():
+    return rsa.generate_private_key(65537, settings.BITS)
+def d():
+    return hashlib.new(settings.NAME)
+== settings.py
+import os
+BITS = int(os.environ.get("BITS") or 1024)
+NAME = os.getenv("CONFIG_NAME", "x") + "-md5"
+-> keys.py:5 RSA 1024, at risk, one of several
+-> keys.py:5 RSA, at risk
+-> keys.py:7 ?
+
+=== py config ternary
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+import jwt
+def make():
+    return rsa.generate_private_key(65537, settings.BITS)
+def sign(c, k):
+    return jwt.encode(c, k, settings.ALG)
+== settings.py
+import os
+BITS = 1024 if os.environ.get("OLD") else 4096
+ALG = "HS256" if os.environ.get("OLD") else "RS256"
+-> keys.py:5 RSA, at risk
+-> keys.py:7 ?
+-> settings.py:3 HMAC-SHA-256, only named
+-> settings.py:3 RSA, only named
+
+=== py import in other function
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def other():
+    from settings import BITS
+    return BITS
+def make(BITS):
+    return rsa.generate_private_key(65537, BITS)
+== settings.py
+BITS = 1024
+-> keys.py:6 RSA, at risk
+
+=== py local import shadow
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from settings import BITS
+BITS = 4096
+def make():
+    return rsa.generate_private_key(65537, BITS)
+== settings.py
+BITS = 1024
+-> keys.py:5 RSA 4096, at risk
+
+=== py outside class same names
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from settings import New
+def make():
+    return rsa.generate_private_key(65537, New.BITS)
+== settings.py
+class Old:
+    BITS = 1024
+class New:
+    BITS = 4096
+-> keys.py:4 RSA 4096, at risk
+
+=== py outside if
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from settings import BITS
+def make():
+    return rsa.generate_private_key(65537, BITS)
+== settings.py
+import os
+if os.environ.get("OLD"):
+    BITS = 1024
+else:
+    BITS = 4096
+-> keys.py:4 RSA 1024, at risk, one of several
+-> keys.py:4 RSA 4096, at risk, one of several
+
+=== py outside loaded
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from settings import BITS
+def make():
+    return rsa.generate_private_key(65537, BITS)
+== settings.py
+from local import *
+BITS = 1024
+try:
+    from local_settings import *
+except ImportError:
+    pass
+-> keys.py:4 RSA 1024, at risk, one of several
+-> keys.py:4 RSA, at risk
+
+=== py outside overwritten in settings
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+def make():
+    return rsa.generate_private_key(65537, settings.BITS)
+== settings.py
+BITS = 1024
+BITS = 4096
+-> keys.py:4 RSA 4096, at risk
+
+=== py outside subclass
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from settings import Prod, Dev
+def make():
+    return rsa.generate_private_key(65537, Prod.BITS)
+def dev():
+    return rsa.generate_private_key(65537, Dev.BITS)
+== settings.py
+class Base:
+    BITS = 1024
+class Prod(Base):
+    BITS = 4096
+class Dev(Base):
+    pass
+-> keys.py:4 RSA 4096, at risk
+-> keys.py:6 RSA, at risk
+
+=== py two programs same module name
+== bank/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+def make():
+    return rsa.generate_private_key(65537, settings.BITS)
+== bank/settings.py
+BITS = 4096
+== shop/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+def make():
+    return rsa.generate_private_key(65537, settings.BITS)
+== shop/settings.py
+BITS = 1024
+-> bank/keys.py:4 RSA 4096, at risk
+-> shop/keys.py:4 RSA 1024, at risk
+
+=== ts enum other file
+== kinds.ts
+export enum Kind { Old = 'md5', New = 'sha256' }
+== use.ts
+import { createHash } from 'crypto'
+import { Kind } from './kinds'
+export const d = (x: string) => createHash(Kind.New).update(x).digest()
+export const e = (k: Kind, x: string) => createHash(k).update(x).digest()
+-> use.ts:3 ?
+-> use.ts:4 ?
+
+=== cs other lib class same name
+== a/Algs.cs
+namespace Shop.Old { public static class Sizes { public const int Bits = 1024; } }
+== c/Use.cs
+using System.Security.Cryptography;
+using Vendor.Lib;
+namespace Bank { class Use { RSA M() { return RSA.Create(Sizes.Bits); } } }
+-> c/Use.cs:3 RSA, at risk
+
+=== java nested classes
+== a/Algs.java
+package a;
+public class Algs {
+  public static class Old { public static final String NAME = "MD5"; }
+  public static class New { public static final String NAME = "SHA-256"; }
+}
+== c/Use.java
+package c;
+import a.Algs;
+import java.security.*;
+class Use { byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(Algs.New.NAME).digest(x); } }
+-> c/Use.java:4 SHA-256
+
+=== java other lib class same name
+== a/Algs.java
+package a;
+public class Algs { public static final String NAME = "MD5"; }
+== c/Use.java
+package c;
+import org.vendor.Algs;
+import java.security.*;
+class Use { byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(Algs.NAME).digest(x); } }
+-> c/Use.java:4 ?
+
+=== java static field not final two files
+== a/Algs.java
+package a;
+public class Algs {
+  public static String NAME = "MD5";
+  public static void setup(String n) { NAME = n; }
+}
+== c/Use.java
+package c;
+import a.Algs;
+import java.security.*;
+class Use { byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(Algs.NAME).digest(x); } }
+-> c/Use.java:4 ?
+-> c/Use.java:4 MD5, one of several
+
+=== js config object changed
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+const settings = require('./settings')
+exports.make = () => generateKeyPairSync('rsa', { modulusLength: settings.modulusLength })
+== settings.js
+module.exports = {
+  modulusLength: 1024,
+}
+if (process.env.STRONG) module.exports.modulusLength = 4096
+-> keys.js:3 RSA 1024, at risk
+
+=== js config object changed 2
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+const settings = require('./settings')
+exports.make = () => generateKeyPairSync('rsa', { modulusLength: settings.size })
+== settings.js
+const config = {
+  size: 1024,
+}
+if (process.env.STRONG) config.size = 4096
+module.exports = config
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA 4096, at risk, one of several
+
+=== js config object changed 3
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+const settings = require('./settings')
+exports.make = () => generateKeyPairSync('rsa', { modulusLength: settings.size })
+== local.js
+module.exports = {
+  size: 4096,
+}
+== settings.js
+module.exports = {
+  size: 1024,
+  ...require('./local'),
+}
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA, at risk
+
+=== js let exported changed
+== keys.js
+import { generateKeyPairSync } from 'crypto'
+import { SIZE } from './settings.js'
+export const make = () => generateKeyPairSync('rsa', { modulusLength: SIZE })
+== settings.js
+export let SIZE = 1024
+export function configure(n) { SIZE = n }
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA, at risk
+
+=== kt other lib class same name
+== a/Algs.kt
+package a
+object Algs { const val NAME = "MD5" }
+== c/Use.kt
+package c
+import org.vendor.Algs
+import java.security.MessageDigest
+fun d(x: ByteArray) = MessageDigest.getInstance(Algs.NAME).digest(x)
+-> c/Use.kt:4 ?
+
+=== php one namespace known other vendor
+== src/Old/Algs.php
+<?php
+namespace App\Old;
+class Algs { const NAME = 'md5'; }
+== src/Use1.php
+<?php
+namespace App;
+use Vendor\Lib\Algs;
+class Use1 { function d($x) { return hash(Algs::NAME, $x); } }
+-> src/Use1.php:4 ?
+
+=== php two namespaces
+== src/New/Algs.php
+<?php
+namespace App\New;
+class Algs { const NAME = 'sha256'; }
+== src/Old/Algs.php
+<?php
+namespace App\Old;
+class Algs { const NAME = 'md5'; }
+== src/Use1.php
+<?php
+namespace App;
+use App\New\Algs;
+class Use1 { function d($x) { return hash(Algs::NAME, $x); } }
+-> src/Use1.php:4 SHA-256
+
+=== py config later assigned lower
+== keys.py
+import hashlib
+from settings import Config
+def d(x):
+    return hashlib.new(Config.alg, x)
+== settings.py
+class Config:
+    alg = "md5"
+Config.alg = "sha256"
+-> keys.py:4 MD5, one of several
+-> keys.py:4 SHA-256, one of several
+
+=== py dict get default
+== a.py
+import hashlib
+OPTS = {"alg": "sha256"}
+def d(x):
+    return hashlib.new(OPTS.get("alg", "md5"), x)
+-> a.py:4 ?
+-> a.py:4 MD5, one of several
+-> a.py:4 SHA-256, one of several
+
+=== py django settings override
+== shop/settings/base.py
+JWT_ALG = "HS256"
+== shop/settings/prod.py
+from .base import *
+JWT_ALG = "RS256"
+== shop/tokens.py
+import jwt
+from django.conf import settings
+def t(c, k):
+    return jwt.encode(c, k, algorithm=settings.JWT_ALG)
+-> shop/settings/base.py:1 HMAC-SHA-256, only named
+-> shop/settings/prod.py:2 RSA, only named
+-> shop/tokens.py:4 HMAC-SHA-256, only named, one of several
+-> shop/tokens.py:4 RSA, at risk, one of several
+
+=== py dotted module two
+== app.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from lib.b import sizes
+def make():
+    return rsa.generate_private_key(65537, sizes.BITS)
+== lib/a/sizes.py
+BITS = 1024
+== lib/b/sizes.py
+BITS = 4096
+-> app.py:4 RSA 4096, at risk
+
+=== py global setter other file
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+def make():
+    return rsa.generate_private_key(65537, settings.BITS)
+== settings.py
+BITS = 1024
+def configure(bits):
+    global BITS
+    BITS = bits
+-> keys.py:4 RSA 1024, at risk, one of several
+-> keys.py:4 RSA, at risk
+
+=== py third party module same name
+== app/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from constants import BITS
+def make():
+    return rsa.generate_private_key(65537, BITS)
+== tools/constants.py
+BITS = 1024
+-> app/keys.py:4 RSA, at risk
+
+=== py third party module same tail
+== app/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from vendorlib.sizes import BITS
+def make():
+    return rsa.generate_private_key(65537, BITS)
+== tools/sizes.py
+BITS = 1024
+-> app/keys.py:4 RSA, at risk
+
+=== ts duplicate table keys
+== keys.ts
+import { generateKeyPairSync } from 'crypto'
+import { sizes } from './settings'
+export const make = () => generateKeyPairSync('rsa', { modulusLength: sizes.bank.size })
+== settings.ts
+export const sizes = {
+  shop: { size: 1024 },
+  bank: { size: 4096 },
+}
+-> keys.ts:3 RSA, at risk
+
+=== ts duplicate table keys multi
+== keys.ts
+import { generateKeyPairSync } from 'crypto'
+import { sizes } from './settings'
+export const make = () => generateKeyPairSync('rsa', { modulusLength: sizes.bank.size })
+== settings.ts
+export const sizes = {
+  shop: {
+    size: 1024,
+  },
+  bank: {
+    size: 4096,
+  },
+}
+-> keys.ts:3 RSA 4096, at risk
+
+=== js destructured inner
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(items, log) {
+  const type = 'ml-dsa-65'
+  for (const { type } of items) log(type)
+  return generateKeyPairSync(type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:5 ?
+
+=== js loop body
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(items, log) {
+  const type = 'ml-dsa-65'
+  for (const item of items) {
+    const type = item.old ? 'rsa' : 'ec'
+    log(type)
+  }
+  return generateKeyPairSync(type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:8 ML-DSA 65
+
+=== js switch case block
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(kind, log) {
+  const type = 'ml-dsa-65'
+  switch (kind) {
+    case 'old': { const type = 'rsa'; log(type); break }
+  }
+  return generateKeyPairSync(type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:7 ML-DSA 65
+
+=== js for of outer var
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(works) {
+  let type = 'ml-dsa-65'
+  for (type of ['rsa', 'ec']) {
+    if (works(type)) break
+  }
+  return generateKeyPairSync(type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:7 ECC, at risk, one of several
+-> a.js:7 RSA, at risk, one of several
+
+=== php foreach outer var
+== a.php
+<?php
+function d($x, $ok) {
+  $alg = 'sha256';
+  foreach (['md5', 'sha1'] as $alg) { if ($ok($alg)) break; }
+  return hash($alg, $x);
+}
+-> a.php:5 MD5, one of several
+-> a.php:5 SHA-1, one of several
+
+=== py for else
+== a.py
+import hashlib
+def d(x, ok):
+    alg = "sha256"
+    for alg in ("md5", "sha1"):
+        if ok(alg):
+            break
+    else:
+        alg = "sha512"
+    return hashlib.new(alg, x)
+-> a.py:9 MD5, one of several
+-> a.py:9 SHA-1, one of several
+-> a.py:9 SHA-512, one of several
+
+=== py for only
+== a.py
+import hashlib
+def d(x, ok):
+    for alg in ("md5", "sha1"):
+        if ok(alg):
+            break
+    else:
+        alg = "sha512"
+    return hashlib.new(alg, x)
+-> a.py:8 MD5, one of several
+-> a.py:8 SHA-1, one of several
+-> a.py:8 SHA-512, one of several
+
+=== java abstract with one
+== A.java
+import java.security.*;
+abstract class A {
+  protected abstract String type();
+  KeyPair make() throws Exception { return KeyPairGenerator.getInstance(type()).generateKeyPair(); }
+}
+class B extends A { protected String type() { return "RSA"; } }
+class C extends A { protected String type() { return "ML-DSA-65"; } }
+-> A.java:4 ?
+-> A.java:7 ML-DSA 65, only named
+
+=== java other file
+== OldSigner.java
+class OldSigner extends Signer { @Override protected String type() { return "RSA"; } }
+== Signer.java
+import java.security.*;
+class Signer {
+  protected String type() { return "ML-DSA-65"; }
+  KeyPair make() throws Exception { return KeyPairGenerator.getInstance(type()).generateKeyPair(); }
+}
+-> Signer.java:3 ML-DSA 65, only named
+-> Signer.java:4 ?
+-> Signer.java:4 ML-DSA 65, one of several
+
+=== ts abstract
+== a.ts
+import { generateKeyPairSync } from 'crypto'
+export class A { protected type(): string { return 'ml-dsa-65' } make() { return generateKeyPairSync(this.type() as any) } }
+export class B extends A { protected type(): string { return 'rsa' } }
+-> a.ts:2 ?
+
+=== js setter compare
+== a.js
+const crypto = require('crypto')
+let alg = 'sha256'
+exports.configure = (name) => { alg = name }
+exports.d = (x) => crypto.createHash(alg).update(x).digest()
+-> a.js:4 ?
+-> a.js:4 SHA-256, one of several
+
+=== py lower global
+== a.py
+import hashlib
+alg = "sha256"
+def configure(name):
+    global alg
+    alg = name
+def d(x):
+    return hashlib.new(alg, x)
+-> a.py:7 ?
+-> a.py:7 SHA-256, one of several
+
+=== py nonlocal unknown
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+BITS = 4096
+def configure(bits):
+    global BITS
+    BITS = bits
+def make():
+    return rsa.generate_private_key(65537, BITS)
+-> a.py:7 RSA 4096, at risk, one of several
+-> a.py:7 RSA, at risk
+
+=== js immediate foreach reversed
+== a.js
+const { generateKeyPairSync } = require('crypto')
+exports.both = (names) => {
+  let type = 'ml-dsa-65'
+  const now = names.map((n) => generateKeyPairSync(type))
+  type = 'rsa'
+  const old = names.map((n) => generateKeyPairSync(type))
+  return { old, now }
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:4 ML-DSA 65
+-> a.js:6 RSA, at risk
+
+=== kt callback
+== A.kt
+import java.security.MessageDigest
+fun d(xs: List<ByteArray>): List<List<ByteArray>> {
+    var alg = "MD5"
+    val a = xs.map { x -> MessageDigest.getInstance(alg).digest(x) }
+    alg = "SHA-256"
+    val b = xs.map { x -> MessageDigest.getInstance(alg).digest(x) }
+    return listOf(a, b)
+}
+-> A.kt:4 MD5
+-> A.kt:6 SHA-256
+
+=== py comprehension lambda
+== a.py
+import hashlib
+def d(xs):
+    alg = "md5"
+    a = list(map(lambda x: hashlib.new(alg, x).digest(), xs))
+    alg = "sha256"
+    b = list(map(lambda x: hashlib.new(alg, x).digest(), xs))
+    return a, b
+-> a.py:4 MD5
+-> a.py:6 SHA-256
+
+=== java yield in if
+== A.java
+import java.security.*;
+class A {
+  KeyPair make(int k, boolean old) throws Exception {
+    String alg = switch (k) {
+      case 1 -> {
+        if (old) { yield "RSA"; }
+        yield "ML-DSA-65";
+      }
+      default -> "ML-DSA-87";
+    };
+    return KeyPairGenerator.getInstance(alg).generateKeyPair();
+  }
+}
+-> A.java:11 ML-DSA 65, one of several
+-> A.java:11 ML-DSA 87, one of several
+-> A.java:11 RSA, at risk, one of several
+-> A.java:7 ML-DSA 65, only named
+-> A.java:9 ML-DSA 87, only named
+
+=== php by ref own fn
+== a.php
+<?php
+function strongest(array $have, string &$alg): void {
+  if (in_array('sha512', $have)) { $alg = 'sha512'; }
+}
+function d($x) {
+  $alg = 'md5';
+  strongest(hash_algos(), $alg);
+  return hash($alg, $x);
+}
+-> a.php:8 ?
+-> a.php:8 MD5, one of several
+
+=== php reference var
+== a.php
+<?php
+function d($x) {
+  $alg = 'md5';
+  $ref = &$alg;
+  $ref = 'sha256';
+  return hash($alg, $x);
+}
+-> a.php:6 ?
+-> a.php:6 MD5, one of several
+
+=== js param hides function
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function type() { return 'rsa' }
+function make(type) { return generateKeyPairSync(type()) }
+make(() => 'ml-dsa-65')
+module.exports = { type }
+-> a.js:3 ?
+-> a.js:4 ML-DSA 65, only named
+
+=== kt param hides function
+== A.kt
+import java.security.MessageDigest
+fun pick() = "MD5"
+fun d(x: ByteArray, pick: () -> String) = MessageDigest.getInstance(pick()).digest(x)
+-> A.kt:3 ?
+
+=== py param hides function
+== a.py
+import hashlib
+def pick():
+    return "md5"
+def d(x, pick):
+    return hashlib.new(pick(), x)
+-> a.py:5 ?
+
+=== cs field default ctor
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private int bits = 1024;
+  public A() { bits = 4096; }
+  RSA Make() { return RSA.Create(bits); }
+}
+-> A.cs:5 RSA 4096, at risk
+
+=== do while js
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(ask) {
+  let type = 'rsa'
+  for (;;) { type = 'ml-dsa-65'; if (ask()) break }
+  return generateKeyPairSync(type)
+}
+-> a.js:4 ML-DSA 65, only named
+-> a.js:5 ML-DSA 65
+
+=== js dict entry
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(ask) {
+  const o = {}
+  o['type'] = 'rsa'
+  o['type'] = 'ml-dsa-65'
+  return generateKeyPairSync(o['type'])
+}
+-> a.js:5 ML-DSA 65, only named
+-> a.js:6 ?
+
+=== js field default ctor
+== a.js
+const { generateKeyPairSync } = require('crypto')
+class K {
+  type = 'rsa'
+  constructor() { this.type = 'ml-dsa-65' }
+  make() { return generateKeyPairSync(this.type) }
+}
+-> a.js:4 ML-DSA 65, only named
+-> a.js:5 ML-DSA 65
+
+=== js finally
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(ask) {
+  let type = 'rsa'
+  try { ask() } finally { type = 'ml-dsa-65' }
+  return generateKeyPairSync(type)
+}
+-> a.js:4 ML-DSA 65, only named
+-> a.js:5 ML-DSA 65
+
+=== js return in loop
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(items) {
+  let type = 'ml-dsa-65'
+  for (const item of items) {
+    if (item.ok) return generateKeyPairSync(type)
+    if (item.bad) { type = 'rsa'; break }
+  }
+  return null
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:5 ML-DSA 65
+
+=== js this set right before
+== a.js
+const { generateKeyPairSync } = require('crypto')
+class K {
+  old() { this.type = 'rsa'; return generateKeyPairSync(this.type) }
+  now() { this.type = 'ml-dsa-65'; return generateKeyPairSync(this.type) }
+}
+-> a.js:3 RSA, at risk
+-> a.js:4 ML-DSA 65
+
+=== js this twice
+== a.js
+const { generateKeyPairSync } = require('crypto')
+class K {
+  constructor() { this.type = 'rsa'; this.type = 'ml-dsa-65' }
+  make() { return generateKeyPairSync(this.type) }
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:4 ML-DSA 65
+
+=== js throw after set in try
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(items) {
+  let type
+  try {
+    type = 'rsa'
+    throw new Error(type)
+  } catch (e) { type = 'ml-dsa-65' }
+  return generateKeyPairSync(type)
+}
+-> a.js:7 ML-DSA 65, only named
+-> a.js:8 ML-DSA 65
+
+=== py self set right before
+== a.py
+import hashlib
+class K:
+    def old(self, x):
+        self.alg = "md5"
+        return hashlib.new(self.alg, x)
+    def now(self, x):
+        self.alg = "sha256"
+        return hashlib.new(self.alg, x)
+-> a.py:5 MD5
+-> a.py:8 SHA-256
+
+=== rsa sizes while loop
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(ask):
+    bits = 0
+    while bits < 2048:
+        bits = int(ask())
+    return rsa.generate_private_key(65537, bits)
+-> a.py:6 RSA, at risk
+
+=== while true js
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(ask) {
+  let type = 'rsa'
+  while (true) { type = 'ml-dsa-65'; if (ask()) break }
+  return generateKeyPairSync(type)
+}
+-> a.js:4 ML-DSA 65, only named
+-> a.js:5 ML-DSA 65
+
+=== js inline cond
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(old) {
+  const o = { bits: 4096 }
+  if (old) { o.bits = 1024 }
+  return generateKeyPairSync('rsa', { modulusLength: o.bits })
+}
+-> a.js:5 RSA 1024, at risk, one of several
+-> a.js:5 RSA 4096, at risk, one of several
+
+=== js other object function
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(user) {
+  const o = { type: 'ml-dsa-65' }
+  Object.assign(o, user)
+  return generateKeyPairSync(o.type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:5 ?
+-> a.js:5 ML-DSA 65, one of several
+
+=== java static
+== Keys.java
+import java.security.*;
+class Keys { KeyPair make() throws Exception { return KeyPairGenerator.getInstance(Settings.type).generateKeyPair(); } }
+== Settings.java
+public class Settings {
+  public static String type = "RSA";
+  static { if (System.getenv("STRONG") != null) type = "ML-DSA-65"; }
+}
+-> Keys.java:2 ML-DSA 65, one of several
+-> Keys.java:2 RSA, at risk, one of several
+-> Settings.java:3 ML-DSA 65, only named
+
+=== java static same file
+== Keys.java
+import java.security.*;
+class Settings {
+  public static String type = "RSA";
+  static { if (System.getenv("STRONG") != null) type = "ML-DSA-65"; }
+}
+class Keys { KeyPair make() throws Exception { return KeyPairGenerator.getInstance(Settings.type).generateKeyPair(); } }
+-> Keys.java:4 ML-DSA 65, only named
+-> Keys.java:6 ?
+
+=== js changed below
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+const settings = require('./settings')
+exports.make = () => generateKeyPairSync(settings.type)
+== settings.js
+const config = {
+  type: 'rsa',
+}
+if (process.env.STRONG) config.type = 'ml-dsa-65'
+module.exports = config
+-> keys.js:3 ML-DSA 65, one of several
+-> keys.js:3 RSA, at risk, one of several
+-> settings.js:4 ML-DSA 65, only named
+
+=== js same file
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+const settings = { type: 'rsa' }
+if (process.env.STRONG) settings.type = 'ml-dsa-65'
+exports.make = () => generateKeyPairSync(settings.type)
+-> keys.js:3 ML-DSA 65, only named
+-> keys.js:4 ML-DSA 65, one of several
+-> keys.js:4 RSA, at risk, one of several
+
+=== js spread local
+== keys.js
+const { generateKeyPairSync } = require('crypto')
+const settings = require('./settings')
+exports.make = () => generateKeyPairSync(settings.type)
+== local.js
+module.exports = {
+  type: 'ml-dsa-65',
+}
+== settings.js
+module.exports = {
+  type: 'rsa',
+  ...require('./local'),
+}
+-> keys.js:3 ?
+-> keys.js:3 RSA, at risk, one of several
+-> local.js:2 ML-DSA 65, only named
+
+=== py settings same name twice
+== keys.py
+import paramiko
+import settings
+def load(p):
+    return getattr(paramiko, settings.TYPE).from_private_key_file(p)
+== settings.py
+TYPE = "RSAKey"
+TYPE = "Ed25519Key"
+
+=== cs array index
+== A.cs
+using System.Security.Cryptography;
+class A {
+  static readonly int[] Sizes = { 1024, 4096 };
+  RSA One() { return RSA.Create(Sizes[1]); }
+}
+-> A.cs:4 RSA 4096, at risk
+
+=== cs dictionary
+== A.cs
+using System.Collections.Generic;
+using System.Security.Cryptography;
+class A {
+  static readonly Dictionary<string, int> Sizes = new() { ["a"] = 1024, ["b"] = 4096 };
+  RSA One(string k) { return RSA.Create(Sizes[k]); }
+  RSA Two(string k) { return RSA.Create(Sizes.TryGetValue(k, out var v) ? v : 2048); }
+}
+-> A.cs:5 RSA 1024, at risk, one of several
+-> A.cs:5 RSA 4096, at risk, one of several
+-> A.cs:6 RSA 2048, at risk, one of several
+-> A.cs:6 RSA, at risk
+
+=== cs named args
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private RSA Make(int other, int bits) { return RSA.Create(bits); }
+  public RSA One() { return Make(bits: 4096, other: 1024); }
+}
+-> A.cs:3 RSA 4096, at risk
+
+=== cs nested block shadows
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA One(bool x) {
+    if (x) { int bits = 1024; System.Console.WriteLine(bits); }
+    else { int bits = 4096; return RSA.Create(bits); }
+    return null;
+  }
+}
+-> A.cs:5 RSA 4096, at risk
+
+=== cs null op
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA Make(int? s) { return RSA.Create(s ?? 2048); }
+}
+-> A.cs:3 RSA 2048, at risk, one of several
+-> A.cs:3 RSA, at risk
+
+=== cs object field conditional
+== A.cs
+using System.Security.Cryptography;
+class Opts { public int Bits; }
+class A {
+  RSA Make(bool old) {
+    var o = new Opts { Bits = 4096 };
+    if (old) o.Bits = 1024;
+    return RSA.Create(o.Bits);
+  }
+}
+-> A.cs:7 RSA 1024, at risk, one of several
+-> A.cs:7 RSA 4096, at risk, one of several
+
+=== cs optional param
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private RSA Make(int bits = 1024) { return RSA.Create(bits); }
+  public RSA One() { return Make(4096); }
+}
+-> A.cs:3 RSA 4096, at risk
+
+=== cs overload
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private RSA Make(int bits) { return RSA.Create(bits); }
+  private RSA Make(string bits) { return RSA.Create(int.Parse(bits)); }
+  public RSA One() { return Make(4096); }
+}
+-> A.cs:3 RSA, at risk
+-> A.cs:4 RSA, at risk
+
+=== cs param changed in method
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private RSA Make(int bits) { bits = 4096; return RSA.Create(bits); }
+  public RSA One() { return Make(1024); }
+}
+-> A.cs:3 RSA 4096, at risk
+
+=== cs param of private method
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private RSA Make(int bits) { return RSA.Create(bits); }
+  public RSA One() { return Make(1024); }
+  public RSA Two() { return Make(4096); }
+}
+-> A.cs:3 RSA 1024, at risk
+-> A.cs:3 RSA 4096, at risk
+
+=== cs private property default
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private int Bits { get; set; } = 2048;
+  RSA Make() { return RSA.Create(Bits); }
+}
+-> A.cs:4 RSA, at risk
+
+=== cs property default
+== A.cs
+using System.Security.Cryptography;
+class A {
+  public int Bits { get; set; } = 2048;
+  RSA Make() { return RSA.Create(Bits); }
+}
+-> A.cs:4 RSA, at risk
+
+=== cs property default ctor
+== A.cs
+using System.Security.Cryptography;
+class A {
+  public int Bits { get; set; } = 1024;
+  public A() { Bits = 4096; }
+  RSA Make() { return RSA.Create(Bits); }
+}
+-> A.cs:5 RSA 4096, at risk
+
+=== cs static readonly in two classes
+== A.cs
+using System.Security.Cryptography;
+class Old { public const int Bits = 1024; }
+class New { public const int Bits = 4096; }
+class A { RSA One() { return RSA.Create(New.Bits); } }
+-> A.cs:4 RSA 4096, at risk
+
+=== cs switch expr
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA Make(string s) {
+    int bits = s switch { "old" => 1024, "new" or "now" => 4096, _ => throw new System.Exception() };
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:5 RSA 1024, at risk, one of several
+-> A.cs:5 RSA 4096, at risk, one of several
+
+=== cs try default
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA Make(string s) {
+    int bits = 1024;
+    try { bits = int.Parse(s); } catch (System.FormatException) { }
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:6 RSA 1024, at risk, one of several
+-> A.cs:6 RSA, at risk
+
+=== cs try two
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA Make(System.Action s) {
+    int bits = 1024;
+    try { s(); bits = 4096; } catch (System.FormatException) { }
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:6 RSA 1024, at risk, one of several
+-> A.cs:6 RSA 4096, at risk, one of several
+
+=== cs tryparse
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA Make(string s) {
+    if (!int.TryParse(s, out int bits)) bits = 2048;
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:5 RSA 2048, at risk, one of several
+-> A.cs:5 RSA, at risk
+
+=== cs using block
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA Make(object gate) {
+    int bits = 1024;
+    lock (gate) { bits = 4096; }
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:6 RSA 4096, at risk
+
+=== cs using block2
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA Make(System.IDisposable gate) {
+    int bits = 1024;
+    using (gate) { bits = 4096; }
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:6 RSA 4096, at risk
+
+=== cs with record
+== A.cs
+using System.Security.Cryptography;
+record Opts(int Bits);
+class A {
+  RSA Make() {
+    var a = new Opts(1024);
+    var b = a with { Bits = 4096 };
+    return RSA.Create(b.Bits);
+  }
+}
+-> A.cs:7 RSA, at risk
+
+=== java array
+== A.java
+import java.security.*;
+class A {
+  static final String[] ALGS = {"MD5", "SHA-256"};
+  byte[] make(byte[] d) throws Exception {
+    return MessageDigest.getInstance(ALGS[1]).digest(d);
+  }
+}
+-> A.java:5 SHA-256
+
+=== java ctor param
+== A.java
+import java.security.*;
+class A {
+  private final String alg;
+  A(String alg) { this.alg = alg; }
+  static A old() { return new A("MD5"); }
+  static A now() { return new A("SHA-256"); }
+  byte[] make(byte[] d) throws Exception {
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:5 MD5
+-> A.java:6 SHA-256
+-> A.java:8 ?
+
+=== java enum getter
+== A.java
+import java.security.*;
+enum Kind { OLD("MD5"), NEW("SHA-256"); private final String alg; Kind(String alg) { this.alg = alg; } String alg() { return alg; } }
+class A {
+  byte[] make(Kind kind, byte[] d) throws Exception {
+    return MessageDigest.getInstance(kind.alg()).digest(d);
+  }
+}
+-> A.java:5 ?
+
+=== java enum local
+== A.java
+import java.security.*;
+enum Kind { OLD("MD5"), NEW("SHA-256"); final String alg; Kind(String alg) { this.alg = alg; } }
+class A {
+  byte[] make(byte[] d) throws Exception {
+    Kind kind = Kind.NEW;
+    return MessageDigest.getInstance(kind.alg).digest(d);
+  }
+}
+-> A.java:6 MD5, one of several
+-> A.java:6 SHA-256, one of several
+
+=== java enum one
+== A.java
+import java.security.*;
+enum Kind { OLD("MD5"), NEW("SHA-256"); final String alg; Kind(String alg) { this.alg = alg; } }
+class A {
+  byte[] make(byte[] d) throws Exception {
+    return MessageDigest.getInstance(Kind.NEW.alg).digest(d);
+  }
+}
+-> A.java:5 ?
+
+=== java field ctor
+== A.java
+import java.security.*;
+class A {
+  private String alg = "MD5";
+  A() { this.alg = "SHA-256"; }
+  byte[] make(byte[] d) throws Exception {
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:6 MD5
+-> A.java:6 SHA-256
+
+=== java field ctor plain
+== A.java
+import java.security.*;
+class A {
+  private String alg = "MD5";
+  A() { alg = "SHA-256"; }
+  byte[] make(byte[] d) throws Exception {
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:6 SHA-256
+
+=== java lambda param
+== A.java
+import java.security.*;
+import java.util.function.*;
+class A {
+  private static final String alg = "MD5";
+  Function<String, MessageDigest> f = alg -> { try { return MessageDigest.getInstance(alg); } catch (Exception e) { throw new RuntimeException(e); } };
+}
+-> A.java:5 ?
+
+=== java local map put
+== A.java
+import java.security.*;
+import java.util.*;
+class A {
+  byte[] make(String k, byte[] d) throws Exception {
+    Map<String, String> names = new HashMap<>();
+    names.put("a", "MD5");
+    names.put("a", "SHA-256");
+    return MessageDigest.getInstance(names.get("a")).digest(d);
+  }
+}
+-> A.java:8 ?
+
+=== java local shadows field
+== A.java
+import java.security.*;
+class A {
+  private String alg = "MD5";
+  byte[] make(byte[] d, String s) throws Exception {
+    String alg = s;
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:6 ?
+
+=== java map
+== A.java
+import java.security.*;
+import java.util.*;
+class A {
+  static final Map<String, String> NAMES = Map.of("a", "MD5", "b", "SHA-256");
+  byte[] make(String k, byte[] d) throws Exception {
+    return MessageDigest.getInstance(NAMES.get(k)).digest(d);
+  }
+}
+-> A.java:6 MD5, one of several
+-> A.java:6 SHA-256, one of several
+
+=== java other object
+== A.java
+import java.security.*;
+class Cfg { String alg = "MD5"; }
+class Other { String alg = "SHA-256"; }
+class A {
+  byte[] make(byte[] d) throws Exception {
+    Other o = new Other();
+    return MessageDigest.getInstance(o.alg).digest(d);
+  }
+}
+-> A.java:7 ?
+
+=== java record
+== A.java
+import java.security.*;
+record Suite(String name, String alg) {}
+class A {
+  byte[] make(byte[] d) throws Exception {
+    Suite old = new Suite("a", "MD5");
+    Suite now = new Suite("b", "SHA-256");
+    System.out.println(old);
+    return MessageDigest.getInstance(now.alg()).digest(d);
+  }
+}
+-> A.java:8 SHA-256
+
+=== java setter
+== A.java
+import java.security.*;
+class A {
+  private String alg = "SHA-256";
+  public void setAlg(String alg) { this.alg = alg; }
+  byte[] make(byte[] d) throws Exception {
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:6 ?
+-> A.java:6 SHA-256, one of several
+
+=== java static nested same field
+== A.java
+import java.security.*;
+class A {
+  private String alg = "SHA-256";
+  static class B { private String alg = "MD5"; void set() { alg = "SHA-1"; } }
+  byte[] make(byte[] d) throws Exception {
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:6 SHA-256
+
+=== java switch expr
+== A.java
+import java.security.*;
+class A {
+  byte[] make(int k, byte[] d) throws Exception {
+    String alg = switch (k) { case 1 -> "MD5"; case 2 -> { log(); yield "SHA-256"; } default -> throw new IllegalStateException(); };
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:5 MD5, one of several
+-> A.java:5 SHA-256, one of several
+
+=== java switch expr yield two
+== A.java
+import java.security.*;
+class A {
+  byte[] make(int k, boolean o, byte[] d) throws Exception {
+    String alg = switch (k) { case 1 -> { if (o) { yield "MD5"; } yield "SHA-1"; } default -> "SHA-256"; };
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:5 MD5, one of several
+-> A.java:5 SHA-1, one of several
+-> A.java:5 SHA-256, one of several
+
+=== java switch fallthrough
+== A.java
+import java.security.*;
+class A {
+  byte[] make(int k, byte[] d) throws Exception {
+    String alg;
+    switch (k) {
+      case 1: alg = "MD5";
+      case 2: alg = "SHA-256"; break;
+      default: alg = "SHA-512";
+    }
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:10 SHA-256, one of several
+-> A.java:10 SHA-512, one of several
+
+=== java try default
+== A.java
+import java.security.*;
+class A {
+  KeyPair make(String s) throws Exception {
+    int bits = 1024;
+    try {
+      bits = Integer.parseInt(s);
+    } catch (NumberFormatException e) { }
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    g.initialize(bits);
+    return g.generateKeyPair();
+  }
+}
+-> A.java:10 RSA 1024, at risk, one of several
+-> A.java:10 RSA, at risk
+-> A.java:8 RSA 1024, at risk, one of several
+-> A.java:8 RSA, at risk
+
+=== java try two
+== A.java
+import java.security.*;
+class A {
+  byte[] make(Runnable r, byte[] d) throws Exception {
+    String alg = "MD5";
+    try {
+      r.run();
+      alg = "SHA-256";
+    } catch (RuntimeException e) { }
+    return MessageDigest.getInstance(alg).digest(d);
+  }
+}
+-> A.java:9 MD5, one of several
+-> A.java:9 SHA-256, one of several
+
+=== js array destructure
+== a.js
+const crypto = require('crypto')
+const [OLD, NEW] = ['md5', 'sha256']
+exports.d = (x) => crypto.createHash(NEW).update(x).digest()
+-> a.js:3 ?
+
+=== js arrow param shadows
+== a.js
+const crypto = require('crypto')
+const cipher = 'des-ede3-cbc'
+const make = (cipher, k, iv) => crypto.createCipheriv(cipher, k, iv)
+module.exports = { make }
+-> a.js:3 ?
+
+=== js class field ctor
+== a.js
+const crypto = require('crypto')
+class K {
+  cipher = 'des-ede3-cbc'
+  constructor() { this.cipher = 'aes-256-gcm' }
+  make(k, iv) { return crypto.createCipheriv(this.cipher, k, iv) }
+}
+-> a.js:5 AES 256 gcm
+
+=== js destructure default
+== a.js
+const crypto = require('crypto')
+function make({ bits = 2048 } = {}) {
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits })
+}
+make({ bits: 1024 })
+-> a.js:3 RSA 1024, at risk
+
+=== js fallthrough
+== a.js
+const crypto = require('crypto')
+function make(kind) {
+  let h
+  switch (kind) {
+    case 'a': h = 'aes-128-gcm'
+    case 'b': h = 'aes-256-gcm'; break
+    default: h = 'aes-192-gcm'
+  }
+  return crypto.createCipheriv(h, kind.k, kind.iv)
+}
+-> a.js:9 AES 192 gcm, one of several
+-> a.js:9 AES 256 gcm, one of several
+
+=== js for of block shadow
+== a.js
+const crypto = require('crypto')
+function make(k, iv, list) {
+  const cipher = 'aes-256-gcm'
+  for (const one of list) { const cipher = 'des-ede3-cbc'; one(cipher) }
+  return crypto.createCipheriv(cipher, k, iv)
+}
+-> a.js:5 AES 256 gcm
+
+=== js for of const shadow
+== a.js
+const crypto = require('crypto')
+function make(k, iv, list) {
+  const cipher = 'aes-256-gcm'
+  for (const cipher of ['des-ede3-cbc', 'aes-128-cbc']) list.push(cipher)
+  return crypto.createCipheriv(cipher, k, iv)
+}
+-> a.js:5 AES 256 gcm
+
+=== js later overwritten global
+== a.js
+const crypto = require('crypto')
+let cipher = 'des-ede3-cbc'
+function strong() { cipher = 'aes-256-gcm' }
+exports.make = (k, iv) => crypto.createCipheriv(cipher, k, iv)
+-> a.js:4 3DES cbc, one of several
+-> a.js:4 AES 256 gcm, one of several
+
+=== js nested function param
+== a.js
+const crypto = require('crypto')
+const cipher = 'des-ede3-cbc'
+function outer(k, iv) {
+  return [1].map((cipher) => crypto.createCipheriv(cipher, k, iv))
+}
+-> a.js:4 ?
+
+=== js object field overwritten
+== a.js
+const crypto = require('crypto')
+function make(f) {
+  const opts = { modulusLength: 1024 }
+  opts.modulusLength = 4096
+  return crypto.generateKeyPairSync('rsa', { modulusLength: opts.modulusLength })
+}
+-> a.js:5 RSA 4096, at risk
+
+=== js object passed overwritten
+== a.js
+const crypto = require('crypto')
+function make(f) {
+  const opts = { modulusLength: 1024 }
+  opts.modulusLength = 4096
+  return crypto.generateKeyPairSync('rsa', opts)
+}
+-> a.js:5 RSA, at risk
+
+=== js or assign
+== a.js
+const crypto = require('crypto')
+function make(cipher, k, iv) {
+  cipher ||= 'des-ede3-cbc'
+  return crypto.createCipheriv(cipher, k, iv)
+}
+-> a.js:4 ?
+
+=== js or default
+== a.js
+const crypto = require('crypto')
+function make(opts, k, iv) {
+  const cipher = opts.cipher || 'des-ede3-cbc'
+  return crypto.createCipheriv(cipher, k, iv)
+}
+-> a.js:4 3DES cbc, one of several
+-> a.js:4 ?
+
+=== js shadow in block
+== a.js
+const crypto = require('crypto')
+function make(f) {
+  const cipher = 'aes-256-gcm'
+  {
+    const cipher = 'des-ede3-cbc'
+    f(cipher)
+  }
+  return crypto.createCipheriv(cipher, f.key, f.iv)
+}
+-> a.js:8 ?
+
+=== js shadow in if
+== a.js
+const crypto = require('crypto')
+function make(old) {
+  let bits = 4096
+  if (old) {
+    let bits = 1024
+    console.log(bits)
+  }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits })
+}
+-> a.js:8 RSA 4096, at risk
+
+=== js shadow in try
+== a.js
+const crypto = require('crypto')
+function make(f) {
+  const bits = 4096
+  try {
+    const bits = 1024
+    f(bits)
+  } catch (e) {}
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits })
+}
+-> a.js:8 RSA 4096, at risk
+
+=== js spread
+== a.js
+const crypto = require('crypto')
+const base = { modulusLength: 1024, publicExponent: 65537 }
+function make(f) {
+  const opts = { ...base, modulusLength: 4096 }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: opts.modulusLength })
+}
+-> a.js:5 RSA 4096, at risk
+
+=== js spread override
+== a.js
+const crypto = require('crypto')
+function make(user) {
+  const opts = { modulusLength: 4096, ...user }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: opts.modulusLength })
+}
+-> a.js:4 RSA 4096, at risk, one of several
+-> a.js:4 RSA, at risk
+
+=== js throw in if
+== a.js
+const crypto = require('crypto')
+function make(kind, k, iv) {
+  let cipher
+  if (kind === 'old') { cipher = 'des-ede3-cbc'; throw new Error(cipher) }
+  else cipher = 'aes-256-gcm'
+  return crypto.createCipheriv(cipher, k, iv)
+}
+-> a.js:6 AES 256 gcm
+
+=== js try default
+== a.js
+const crypto = require('crypto')
+function make(f) {
+  let bits = 1024
+  try {
+    bits = f()
+  } catch (e) {}
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits })
+}
+-> a.js:7 RSA 1024, at risk, one of several
+-> a.js:7 RSA, at risk
+
+=== js try two
+== a.js
+const crypto = require('crypto')
+function make(f) {
+  let cipher = 'des-ede3-cbc'
+  try {
+    f()
+    cipher = 'aes-256-gcm'
+  } catch (e) {}
+  return crypto.createCipheriv(cipher, f.key, f.iv)
+}
+-> a.js:8 3DES cbc, one of several
+-> a.js:8 AES 256 gcm, one of several
+
+=== js undefined check
+== a.js
+const crypto = require('crypto')
+function make(cipher, k, iv) {
+  if (!cipher) cipher = 'aes-256-gcm'
+  return crypto.createCipheriv(cipher, k, iv)
+}
+-> a.js:4 ?
+-> a.js:4 AES 256 gcm, one of several
+
+=== kt also
+== A.kt
+import java.security.MessageDigest
+fun make(d: ByteArray): ByteArray {
+    var alg = "MD5"
+    d.also { alg = "SHA-256" }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:5 SHA-256
+
+=== kt apply size
+== A.kt
+import java.security.KeyPairGenerator
+fun make(old: Boolean) = KeyPairGenerator.getInstance("RSA").apply { initialize(if (old) 1024 else 4096) }.generateKeyPair()
+-> A.kt:2 RSA 1024, at risk, one of several
+-> A.kt:2 RSA 4096, at risk, one of several
+
+=== kt companion
+== A.kt
+import java.security.MessageDigest
+class Old { companion object { const val ALG = "MD5" } }
+class New { companion object { const val ALG = "SHA-256" }
+    fun make(d: ByteArray) = MessageDigest.getInstance(ALG).digest(d)
+    fun two(d: ByteArray) = MessageDigest.getInstance(Old.ALG).digest(d)
+}
+-> A.kt:4 SHA-256
+-> A.kt:5 MD5
+
+=== kt companion same file top
+== A.kt
+import java.security.MessageDigest
+const val ALG = "MD5"
+class New {
+    fun make(d: ByteArray) = MessageDigest.getInstance(ALG).digest(d)
+    companion object { const val ALG = "SHA-256" }
+}
+-> A.kt:4 SHA-256
+
+=== kt data class
+== A.kt
+import java.security.MessageDigest
+data class Cfg(val name: String = "x", val alg: String = "SHA-256")
+fun make(d: ByteArray): ByteArray {
+    val old = Cfg(alg = "MD5")
+    val now = Cfg("b")
+    println(old)
+    return MessageDigest.getInstance(now.alg).digest(d)
+}
+-> A.kt:7 ?
+
+=== kt data class copy
+== A.kt
+import java.security.MessageDigest
+data class Cfg(val name: String, val alg: String)
+fun make(d: ByteArray): ByteArray {
+    val old = Cfg("a", "MD5")
+    val now = old.copy(alg = "SHA-256")
+    return MessageDigest.getInstance(now.alg).digest(d)
+}
+-> A.kt:6 SHA-256
+
+=== kt elvis
+== A.kt
+import java.security.MessageDigest
+fun make(alg: String?, d: ByteArray): ByteArray {
+    return MessageDigest.getInstance(alg ?: "MD5").digest(d)
+}
+-> A.kt:3 ?
+-> A.kt:3 MD5, one of several
+
+=== kt elvis return
+== A.kt
+import java.security.MessageDigest
+val NAMES = mapOf("a" to "MD5", "b" to "SHA-256")
+fun make(k: String, d: ByteArray): ByteArray? {
+    val alg = NAMES[k] ?: return null
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:5 MD5, one of several
+-> A.kt:5 SHA-256, one of several
+
+=== kt enum
+== A.kt
+import java.security.MessageDigest
+enum class Kind(val alg: String) { OLD("MD5"), NEW("SHA-256") }
+fun make(k: Kind, d: ByteArray) = MessageDigest.getInstance(k.alg).digest(d)
+fun two(d: ByteArray) = MessageDigest.getInstance(Kind.NEW.alg).digest(d)
+-> A.kt:3 MD5, one of several
+-> A.kt:3 SHA-256, one of several
+-> A.kt:4 ?
+
+=== kt for
+== A.kt
+import java.security.MessageDigest
+fun make(d: ByteArray) {
+    for (alg in listOf("MD5", "SHA-256")) MessageDigest.getInstance(alg).digest(d)
+    listOf("SHA-1", "SHA-512").forEach { MessageDigest.getInstance(it).digest(d) }
+}
+-> A.kt:3 MD5, one of several
+-> A.kt:3 SHA-256, one of several
+-> A.kt:4 ?
+
+=== kt if block value
+== A.kt
+import java.security.MessageDigest
+fun make(old: Boolean, d: ByteArray): ByteArray {
+    val alg = if (old) {
+        println("old")
+        "MD5"
+    } else if (d.isEmpty()) {
+        return d
+    } else {
+        "SHA-256"
+    }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:11 MD5, one of several
+-> A.kt:11 SHA-256, one of several
+
+=== kt if value
+== A.kt
+import java.security.MessageDigest
+fun make(old: Boolean, d: ByteArray): ByteArray {
+    val alg = if (old) "MD5" else "SHA-256"
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:4 MD5, one of several
+-> A.kt:4 SHA-256, one of several
+
+=== kt let it
+== A.kt
+import java.security.MessageDigest
+fun make(d: ByteArray): ByteArray? {
+    return "MD5".let { MessageDigest.getInstance(it).digest(d) }
+}
+-> A.kt:3 MD5
+
+=== kt let shadow it
+== A.kt
+import java.security.MessageDigest
+fun make(k: String?, d: ByteArray): ByteArray? {
+    val alg = "MD5"
+    return k?.let { alg -> MessageDigest.getInstance(alg).digest(d) }
+}
+-> A.kt:4 ?
+
+=== kt named args
+== A.kt
+import java.security.KeyPairGenerator
+fun make(days: Int, bits: Int = 2048) = KeyPairGenerator.getInstance("RSA").apply { initialize(bits) }
+fun one() = make(bits = 4096, days = 1024)
+-> A.kt:2 RSA, at risk
+
+=== kt run block
+== A.kt
+import java.security.MessageDigest
+fun make(old: Boolean, d: ByteArray): ByteArray {
+    val alg = run { val alg = "MD5"; println(alg); "SHA-256" }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:4 ?
+
+=== kt shadow block
+== A.kt
+import java.security.MessageDigest
+fun make(old: Boolean, d: ByteArray): ByteArray {
+    val alg = "SHA-256"
+    if (old) { val alg = "MD5"; println(alg) }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:5 SHA-256
+
+=== kt takeIf
+== A.kt
+import java.security.MessageDigest
+fun make(old: Boolean, d: ByteArray): ByteArray {
+    val alg = "MD5".takeIf { old } ?: "SHA-256"
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:4 ?
+-> A.kt:4 SHA-256, one of several
+
+=== kt try value
+== A.kt
+import java.security.MessageDigest
+fun make(s: () -> String, d: ByteArray): ByteArray {
+    val alg = try { s(); "SHA-256" } catch (e: Exception) { "MD5" }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:4 MD5, one of several
+-> A.kt:4 SHA-256, one of several
+
+=== kt try var
+== A.kt
+import java.security.MessageDigest
+fun make(s: () -> Unit, d: ByteArray): ByteArray {
+    var alg = "MD5"
+    try { s(); alg = "SHA-256" } catch (e: Exception) { }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:5 MD5, one of several
+-> A.kt:5 SHA-256, one of several
+
+=== kt when stmt
+== A.kt
+import java.security.MessageDigest
+fun make(k: Int, d: ByteArray): ByteArray {
+    var alg: String
+    when { k == 1 -> alg = "MD5"
+        k == 2 -> { alg = "SHA-1" }
+        else -> alg = "SHA-256" }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:7 MD5, one of several
+-> A.kt:7 SHA-1, one of several
+-> A.kt:7 SHA-256, one of several
+
+=== kt when value
+== A.kt
+import java.security.MessageDigest
+fun make(k: Int, d: ByteArray): ByteArray {
+    val alg = when (k) {
+        1, 2 -> "MD5"
+        in 3..5 -> { println(k); "SHA-1" }
+        6 -> throw IllegalStateException()
+        else -> "SHA-256"
+    }
+    return MessageDigest.getInstance(alg).digest(d)
+}
+-> A.kt:9 MD5, one of several
+-> A.kt:9 SHA-1, one of several
+-> A.kt:9 SHA-256, one of several
+
+=== cs lambda before change
+== A.cs
+using System.Linq;
+using System.Security.Cryptography;
+class A {
+  object Make(string[] names) {
+    int bits = 1024;
+    var a = names.Select(n => RSA.Create(bits)).ToList();
+    bits = 4096;
+    return new { a, b = RSA.Create(bits) };
+  }
+}
+-> A.cs:6 RSA 1024, at risk
+-> A.cs:8 RSA 4096, at risk
+
+=== cs static mutable other file
+== Cfg.cs
+public static class Cfg { public static int Bits = 1024; }
+== Main.cs
+public class Program { public static void Main() { Cfg.Bits = 4096; new Use().M(); } }
+== Use.cs
+using System.Security.Cryptography;
+class Use { public RSA M() { return RSA.Create(Cfg.Bits); } }
+-> Use.cs:2 RSA 1024, at risk, one of several
+-> Use.cs:2 RSA 4096, at risk, one of several
+
+=== java inherited overriding method
+== A.java
+import java.security.*;
+abstract class A {
+  protected String alg() { return "MD5"; }
+  byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(alg()).digest(x); }
+}
+class B extends A { @Override protected String alg() { return "SHA-256"; } }
+-> A.java:4 ?
+-> A.java:4 MD5, one of several
+
+=== java overriding other file
+== A.java
+import java.security.*;
+public class A {
+  protected String alg() { return "SHA-256"; }
+  byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(alg()).digest(x); }
+}
+== B.java
+class B extends A { @Override protected String alg() { return "MD5"; } }
+-> A.java:4 ?
+-> A.java:4 SHA-256, one of several
+
+=== java static mutable other file
+== Cfg.java
+public class Cfg { public static String alg = "MD5"; }
+== Main.java
+public class Main { public static void main(String[] a) throws Exception { Cfg.alg = "SHA-256"; new Use().d(new byte[0]); } }
+== Use.java
+import java.security.*;
+class Use { byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(Cfg.alg).digest(x); } }
+-> Use.java:2 MD5, one of several
+-> Use.java:2 SHA-256, one of several
+
+=== js callback before change
+== a.js
+const crypto = require('crypto')
+exports.both = (items) => {
+  let alg = 'md5'
+  const a = items.map((x) => crypto.createHash(alg).update(x).digest('hex'))
+  alg = 'sha256'
+  const b = items.map((x) => crypto.createHash(alg).update(x).digest('hex'))
+  return [a, b]
+}
+-> a.js:4 MD5
+-> a.js:6 SHA-256
+
+=== js callback before change sizes
+== a.js
+const crypto = require('crypto')
+function both(names) {
+  let bits = 1024
+  names.forEach((n) => { names[n] = crypto.generateKeyPairSync('rsa', { modulusLength: bits }) })
+  bits = 4096
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits })
+}
+-> a.js:4 RSA 1024, at risk
+-> a.js:6 RSA 4096, at risk
+
+=== js class override
+== a.js
+const crypto = require('crypto')
+class A {
+  alg() { return 'sha256' }
+  d(x) { return crypto.createHash(this.alg()).update(x).digest() }
+}
+class B extends A { alg() { return 'md5' } }
+module.exports = { A, B }
+-> a.js:4 ?
+-> a.js:4 SHA-256, one of several
+
+=== kt apply on config
+== A.kt
+import java.security.MessageDigest
+class Cfg { var alg = "MD5" }
+fun make(x: ByteArray): ByteArray {
+    val cfg = Cfg().apply { alg = "SHA-256" }
+    return MessageDigest.getInstance(cfg.alg).digest(x)
+}
+-> A.kt:5 ?
+
+=== kt getter
+== A.kt
+import java.security.MessageDigest
+class A(val old: Boolean) {
+    private val alg: String get() = if (old) "MD5" else "SHA-256"
+    fun d(x: ByteArray) = MessageDigest.getInstance(alg).digest(x)
+}
+-> A.kt:4 MD5, one of several
+-> A.kt:4 SHA-256, one of several
+
+=== kt init block
+== A.kt
+import java.security.MessageDigest
+class A(old: Boolean) {
+    private var alg = "MD5"
+    init { alg = "SHA-256" }
+    fun d(x: ByteArray) = MessageDigest.getInstance(alg).digest(x)
+}
+-> A.kt:5 SHA-256
+
+=== kt lateinit by lazy
+== A.kt
+import java.security.MessageDigest
+class A(old: Boolean) {
+    private val alg by lazy { if (old) "MD5" else "SHA-256" }
+    fun d(x: ByteArray) = MessageDigest.getInstance(alg).digest(x)
+}
+-> A.kt:4 MD5, one of several
+-> A.kt:4 SHA-256, one of several
+
+=== kt val overridden
+== A.kt
+import java.security.MessageDigest
+open class A {
+    open val alg = "MD5"
+    fun d(x: ByteArray) = MessageDigest.getInstance(alg).digest(x)
+}
+class B : A() { override val alg = "SHA-256" }
+-> A.kt:4 ?
+
+=== php class override
+== a.php
+<?php
+class A { protected $alg = 'sha256'; function d($x) { return hash($this->alg, $x); } }
+class B extends A { protected $alg = 'md5'; }
+-> a.php:2 ?
+-> a.php:2 SHA-256, one of several
+
+=== php static late
+== a.php
+<?php
+class A { const ALG = 'sha256'; function d($x) { return hash(static::ALG, $x); } }
+class B extends A { const ALG = 'md5'; }
+-> a.php:2 ?
+-> a.php:2 SHA-256, one of several
+
+=== php trait
+== a.php
+<?php
+trait T { private $alg = 'md5'; function d($x) { return hash($this->alg, $x); } }
+class B { use T; function __construct() { $this->alg = 'sha256'; } }
+-> a.php:2 ?
+-> a.php:2 MD5, one of several
+
+=== py class override attr other file
+== a.py
+import hashlib
+class A:
+    ALG = "sha256"
+    def d(self, x):
+        return hashlib.new(self.ALG, x)
+== b.py
+from a import A
+class B(A):
+    ALG = "md5"
+-> a.py:5 ?
+-> a.py:5 SHA-256
+
+=== py class override method
+== a.py
+import hashlib
+class A:
+    def alg(self):
+        return "sha256"
+    def d(self, x):
+        return hashlib.new(self.alg(), x)
+class B(A):
+    def alg(self):
+        return "md5"
+-> a.py:6 ?
+-> a.py:6 SHA-256, one of several
+
+=== py list slice
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZES = [1024, 2048, 4096]
+def d():
+    return [rsa.generate_private_key(65537, s) for s in SIZES[1:]]
+def e():
+    return rsa.generate_private_key(65537, SIZES[-1])
+-> a.py:4 RSA, at risk
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 2048, at risk, one of several
+-> a.py:6 RSA 4096, at risk, one of several
+
+=== py module function called between
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+BITS = 1024
+def make():
+    return rsa.generate_private_key(65537, BITS)
+old = make()
+BITS = 4096
+new = make()
+-> a.py:4 RSA 1024, at risk, one of several
+-> a.py:4 RSA 4096, at risk, one of several
+
+=== py nested tables
+== a.py
+import hashlib
+SUITES = {"old": {"hash": "md5"}, "new": {"hash": "sha256"}}
+def d(x):
+    return hashlib.new(SUITES["new"]["hash"], x)
+def e(x, k):
+    return hashlib.new(SUITES[k]["hash"], x)
+-> a.py:4 SHA-256
+-> a.py:6 MD5, one of several
+-> a.py:6 SHA-256, one of several
+
+=== cs hash name
+== A.cs
+using System.Security.Cryptography;
+class A {
+  byte[] S(RSA rsa, byte[] d, bool old) {
+    var name = old ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA256;
+    return rsa.SignData(d, name, RSASignaturePadding.Pkcs1);
+  }
+}
+-> A.cs:5 RSA, at risk
+
+=== cs null assign
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA S(int? bits) { bits ??= 2048; return RSA.Create(bits.Value); }
+}
+-> A.cs:3 RSA, at risk
+
+=== cs object init
+== A.cs
+using System.Security.Cryptography;
+class Opts { public int Bits = 1024; }
+class A {
+  RSA Make() { var o = new Opts { Bits = 4096 }; return RSA.Create(o.Bits); }
+  RSA Two() { var o = new Opts(); return RSA.Create(o.Bits); }
+  RSA Three(Opts o) { return RSA.Create(o.Bits); }
+}
+-> A.cs:4 RSA 4096, at risk
+-> A.cs:5 RSA, at risk
+-> A.cs:6 RSA, at risk
+
+=== java builder field
+== A.java
+import java.security.*;
+class A {
+  static class Cfg { String alg = "MD5"; Cfg alg(String a) { this.alg = a; return this; } }
+  byte[] d(byte[] x) throws Exception {
+    Cfg c = new Cfg().alg("SHA-256");
+    return MessageDigest.getInstance(c.alg).digest(x);
+  }
+}
+-> A.java:6 ?
+
+=== java field set from outside
+== A.java
+import java.security.*;
+class A {
+  static class Cfg { String alg = "MD5"; }
+  byte[] d(byte[] x) throws Exception {
+    Cfg c = new Cfg();
+    c.alg = "SHA-256";
+    return MessageDigest.getInstance(c.alg).digest(x);
+  }
+}
+-> A.java:7 SHA-256
+
+=== java labeled continue
+== A.java
+import java.security.*;
+class A {
+  void d(byte[][] xs, int k) throws Exception {
+    outer:
+    for (byte[] x : xs) {
+      String alg = "SHA-256";
+      for (byte b : x) {
+        if (b == k) { alg = "MD5"; continue outer; }
+      }
+      MessageDigest.getInstance(alg).digest(x);
+    }
+  }
+}
+-> A.java:10 SHA-256
+
+=== js async then
+== a.js
+const crypto = require('crypto')
+let alg = 'sha256'
+function set(name) { alg = name }
+module.exports = { set, d: (x) => crypto.createHash(alg).update(x).digest() }
+-> a.js:4 ?
+-> a.js:4 SHA-256, one of several
+
+=== js exports setter object
+== a.js
+const crypto = require('crypto')
+const state = { alg: 'sha256' }
+module.exports = { set(name) { state.alg = name }, d: (x) => crypto.createHash(state.alg).update(x).digest() }
+-> a.js:3 ?
+-> a.js:3 SHA-256, one of several
+
+=== js object alias
+== a.js
+const crypto = require('crypto')
+function d(x) {
+  const o = { alg: 'sha256' }
+  const p = o
+  p.alg = 'md5'
+  return crypto.createHash(o.alg).update(x).digest()
+}
+-> a.js:6 ?
+-> a.js:6 SHA-256, one of several
+
+=== js object assign
+== a.js
+const crypto = require('crypto')
+const defaults = { alg: 'sha256' }
+function d(x, user) {
+  const o = { alg: 'sha256' }
+  Object.assign(o, user)
+  return crypto.createHash(o.alg).update(x).digest()
+}
+-> a.js:6 ?
+-> a.js:6 SHA-256, one of several
+
+=== js object passed to function
+== a.js
+const crypto = require('crypto')
+const { weaken } = require('./weaken')
+function d(x) {
+  const o = { alg: 'sha256' }
+  weaken(o)
+  return crypto.createHash(o.alg).update(x).digest()
+}
+== weaken.js
+exports.weaken = (o) => { o.alg = 'md5' }
+-> a.js:6 SHA-256
+
+=== kt return label
+== A.kt
+import java.security.MessageDigest
+fun d(xs: List<ByteArray>, k: Int) {
+    xs.forEach { x ->
+        var alg = "SHA-256"
+        if (k == 1) { alg = "MD5"; return@forEach }
+        MessageDigest.getInstance(alg).digest(x)
+    }
+}
+-> A.kt:6 SHA-256
+
+=== php foreach by ref
+== a.php
+<?php
+function d($x, $user) {
+  $o = array_merge(['alg' => 'sha256'], $user);
+  return hash($o['alg'], $x);
+}
+function e($x, $user) {
+  $o = ['alg' => 'sha256'];
+  $o = array_merge($o, $user);
+  return hash($o['alg'], $x);
+}
+function f($x, $user) {
+  $o = $user + ['alg' => 'sha256'];
+  return hash($o['alg'], $x);
+}
+-> a.php:13 ?
+-> a.php:4 ?
+-> a.php:9 ?
+
+=== php object attr set after
+== a.php
+<?php
+class O { public $alg; function __construct($alg) { $this->alg = $alg; } }
+function d($x) {
+  $o = new O('md5');
+  $o->alg = 'sha256';
+  return hash($o->alg, $x);
+}
+-> a.php:6 SHA-256
+
+=== py dict alias update
+== a.py
+import hashlib
+def d(x, user):
+    o = {"alg": "sha256"}
+    o.update(user)
+    return hashlib.new(o["alg"], x)
+def e(x, user):
+    o = {"alg": "sha256"}
+    o |= user
+    return hashlib.new(o["alg"], x)
+def f(x, user):
+    o = {"alg": "sha256", **user}
+    return hashlib.new(o["alg"], x)
+def g(x, user):
+    o = {**user, "alg": "sha256"}
+    return hashlib.new(o["alg"], x)
+-> a.py:12 ?
+-> a.py:12 SHA-256, one of several
+-> a.py:15 ?
+-> a.py:15 SHA-256, one of several
+-> a.py:5 ?
+-> a.py:5 SHA-256, one of several
+-> a.py:9 ?
+
+=== py object attr cond
+== a.py
+import hashlib
+class O:
+    def __init__(self, alg):
+        self.alg = alg
+def d(x, old):
+    o = O("sha256")
+    if old:
+        o.alg = "md5"
+    return hashlib.new(o.alg, x)
+-> a.py:9 MD5, one of several
+-> a.py:9 SHA-256, one of several
+
+=== py object attr set after
+== a.py
+import hashlib
+class O:
+    def __init__(self, alg="md5"):
+        self.alg = alg
+def d(x):
+    o = O("md5")
+    o.alg = "sha256"
+    return hashlib.new(o.alg, x)
+-> a.py:8 SHA-256
+
+=== ts union type
+== a.ts
+import { createHash } from 'crypto'
+export function d(x: string, old: boolean) {
+  let alg: 'md5' | 'sha256' = 'sha256'
+  if (old) alg = 'md5'
+  return createHash(alg).update(x).digest()
+}
+-> a.ts:5 MD5, one of several
+-> a.ts:5 SHA-256, one of several
+
+=== cs goto case
+== A.cs
+using System.Security.Cryptography;
+class A {
+  RSA D(int k) {
+    int bits = 2048;
+    switch (k) { case 1: bits = 1024; goto case 2; case 2: bits = 4096; break; }
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:6 RSA 1024, at risk, one of several
+-> A.cs:6 RSA 2048, at risk, one of several
+-> A.cs:6 RSA 4096, at risk, one of several
+
+=== cs local after foreach shadow siblings
+== A.cs
+using System.Security.Cryptography;
+class A {
+  void D(int[] xs) {
+    foreach (var bits in new[] { 1024, 2048 }) { System.Console.WriteLine(bits); }
+    { int bits = 4096; RSA.Create(bits); }
+    for (int bits = 512; bits < 1024; bits += 256) { System.Console.WriteLine(bits); }
+  }
+}
+-> A.cs:5 RSA 4096, at risk
+
+=== java if else in ctor
+== A.java
+import java.security.*;
+class A {
+  private final String alg;
+  A(boolean old) { if (old) { alg = "MD5"; } else { alg = "SHA-256"; } }
+  byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(alg).digest(x); }
+}
+-> A.java:5 MD5, one of several
+-> A.java:5 SHA-256, one of several
+
+=== java local var after inner class
+== A.java
+import java.security.*;
+class A {
+  byte[] d(byte[] x) throws Exception {
+    String alg = "SHA-256";
+    Runnable r = new Runnable() { String alg = "MD5"; public void run() { System.out.println(alg); } };
+    r.run();
+    return MessageDigest.getInstance(alg).digest(x);
+  }
+}
+-> A.java:7 SHA-256
+
+=== java returns in lambda
+== A.java
+import java.security.*;
+import java.util.*;
+class A {
+  private static String pick(List<String> l) {
+    l.stream().map(s -> { return "MD5"; }).count();
+    Runnable r = new Runnable() { public void run() { String x = name(); } String name() { return "SHA-1"; } };
+    return "SHA-256";
+  }
+  static byte[] d(byte[] x) throws Exception { return MessageDigest.getInstance(pick(new ArrayList<>())).digest(x); }
+}
+-> A.java:9 SHA-256
+
+=== js async pick
+== a.js
+const crypto = require('crypto')
+async function pick() { return 'md5' }
+exports.d = async (x) => crypto.createHash(await pick()).update(x).digest()
+-> a.js:3 MD5
+
+=== js function implicit undefined
+== a.js
+const crypto = require('crypto')
+function pick(k) {
+  switch (k) { case 1: return 'md5'; case 2: return 'sha256' }
+  throw new Error('no')
+}
+exports.d = (x, o) => crypto.createHash(pick(o)).update(x).digest()
+-> a.js:6 MD5, one of several
+-> a.js:6 SHA-256, one of several
+
+=== js function returns via var
+== a.js
+const crypto = require('crypto')
+function pick(old) {
+  let r = 'sha256'
+  if (old) r = 'md5'
+  return r
+}
+exports.d = (x, o) => crypto.createHash(pick(o)).update(x).digest()
+-> a.js:7 MD5, one of several
+-> a.js:7 SHA-256, one of several
+
+=== js function shadowed by param
+== a.js
+const crypto = require('crypto')
+function pick() { return 'md5' }
+function d(x, pick) { return crypto.createHash(pick()).update(x).digest() }
+module.exports = { pick, d }
+-> a.js:3 ?
+
+=== js local function param hides const fn
+== a.js
+const crypto = require('crypto')
+function outer(x) {
+  const pick = () => 'sha256'
+  return crypto.createHash(pick()).update(x).digest()
+}
+function other() {
+  const pick = () => 'md5'
+  return pick()
+}
+module.exports = { outer, other }
+-> a.js:4 SHA-256
+
+=== js returns in nested callback
+== a.js
+const crypto = require('crypto')
+function pick(list) {
+  list.forEach((one) => { return 'md5' })
+  return 'sha256'
+}
+exports.d = (x) => crypto.createHash(pick([1])).update(x).digest()
+-> a.js:6 SHA-256
+
+=== kt if expr nested when subject
+== A.kt
+import java.security.MessageDigest
+fun d(x: ByteArray, k: Int, old: Boolean): ByteArray {
+    val alg = when { old && k > 1 -> if (k == 2) "MD5" else return x
+        else -> "SHA-256" }
+    return MessageDigest.getInstance(alg).digest(x)
+}
+-> A.kt:5 MD5, one of several
+-> A.kt:5 SHA-256, one of several
+
+=== kt sealed when object
+== A.kt
+import java.security.MessageDigest
+sealed class K(val alg: String) { object Old : K("MD5"); object New : K("SHA-256") }
+fun d(x: ByteArray, k: K) = MessageDigest.getInstance(k.alg).digest(x)
+fun e(x: ByteArray) = MessageDigest.getInstance(K.New.alg).digest(x)
+-> A.kt:3 ?
+-> A.kt:4 ?
+
+=== kt string template
+== A.kt
+import java.security.MessageDigest
+fun d(x: ByteArray, old: Boolean) = MessageDigest.getInstance("SHA-${if (old) 1 else 256}").digest(x)
+-> A.kt:2 ?
+
+=== py env narrowing in
+== a.py
+import hashlib
+ALLOWED = ("sha256", "sha512")
+def d(x, alg="md5"):
+    if alg not in ALLOWED:
+        alg = "sha256"
+    return hashlib.new(alg, x)
+-> a.py:6 ?
+-> a.py:6 MD5, one of several
+-> a.py:6 SHA-256, one of several
+
+=== py function shadowed by import
+== a.py
+import hashlib
+from names import pick
+class T:
+    def pick(self):
+        return "md5"
+def d(x):
+    return hashlib.new(pick(), x)
+== names.py
+def pick():
+    return "sha256"
+-> a.py:7 ?
+
+=== py redefinition of function
+== a.py
+import hashlib
+def pick():
+    return "md5"
+def pick():
+    return "sha256"
+def d(x):
+    return hashlib.new(pick(), x)
+-> a.py:7 ?
+
+=== py same function name in other class via self
+== a.py
+import hashlib
+class A:
+    def alg(self): return "md5"
+class B:
+    def __init__(self, a): self.a = a
+    def d(self, x): return hashlib.new(self.a.alg(), x)
+    def e(self, x): return hashlib.new(self.alg(), x)
+    def alg(self): return "sha256"
+-> a.py:6 ?
+-> a.py:7 SHA-256
+
+=== py two funcs same name different scope
+== a.py
+import hashlib
+def one(x):
+    def pick():
+        return "md5"
+    return hashlib.new(pick(), x)
+def two(x):
+    def pick():
+        return "sha256"
+    return hashlib.new(pick(), x)
+-> a.py:5 MD5
+-> a.py:9 SHA-256
+
+=== py unreachable return
+== a.py
+import hashlib
+def pick():
+    return "sha256"
+    return "md5"
+def d(x):
+    return hashlib.new(pick(), x)
+-> a.py:6 SHA-256
+
+=== ts class generic field
+== a.ts
+import { createHash } from 'crypto'
+export class A { protected alg = 'md5' }
+export class B { protected alg = 'sha256'; d(x: string) { return createHash(this.alg).update(x).digest() } }
+-> a.ts:3 SHA-256
+
+=== php array overwritten
+== a.php
+<?php
+function make($d) {
+  $o = ['alg' => 'md5'];
+  $o['alg'] = 'sha256';
+  return hash($o['alg'], $d);
+}
+-> a.php:5 SHA-256
+
+=== php by ref
+== a.php
+<?php
+function pick(&$alg) { $alg = 'sha256'; }
+function make($d) { $alg = 'md5'; pick($alg); return hash($alg, $d); }
+-> a.php:3 ?
+-> a.php:3 MD5, one of several
+
+=== php callers
+== a.php
+<?php
+function make($alg, $d) { return hash($alg, $d); }
+make('md5', 'x'); make('sha256', 'x');
+-> a.php:2 ?
+-> a.php:2 MD5, one of several
+-> a.php:2 SHA-256, one of several
+
+=== php closure use
+== a.php
+<?php
+function make($d) {
+  $alg = 'sha256';
+  $f = function($d) use ($alg) { return hash($alg, $d); };
+  $alg = 'md5';
+  return $f($d);
+}
+-> a.php:4 SHA-256
+
+=== php const self
+== a.php
+<?php
+class Old { const ALG = 'md5'; }
+class K extends Old { const ALG = 'sha256';
+  function make($d) { return hash(self::ALG, $d); }
+  function two($d) { return hash(parent::ALG, $d); }
+}
+-> a.php:4 SHA-256
+-> a.php:5 ?
+
+=== php elvis
+== a.php
+<?php
+function make($d, $alg = null) {
+  return hash($alg ?: 'md5', $d);
+}
+-> a.php:3 ?
+-> a.php:3 MD5, one of several
+
+=== php enum
+== a.php
+<?php
+enum Alg: string { case Old = 'md5'; case New = 'sha256';
+  public function bits(): int { return 1; } }
+function make(Alg $a, $d) { return hash($a->value, $d); }
+function two($d) { return hash(Alg::New->value, $d); }
+-> a.php:4 MD5, one of several
+-> a.php:4 SHA-256, one of several
+-> a.php:5 ?
+
+=== php foreach outer
+== a.php
+<?php
+function make($d) {
+  $alg = 'sha256';
+  foreach (['md5'] as $x) { echo hash($alg, $x); }
+  foreach (['md5', 'crc32b'] as $alg) { echo $alg; }
+}
+-> a.php:4 SHA-256
+
+=== php global var function
+== a.php
+<?php
+$alg = 'md5';
+function make($d) { global $alg; return hash($alg, $d); }
+$alg = 'sha256';
+echo make('x');
+-> a.php:3 SHA-256
+
+=== php list
+== a.php
+<?php
+function make($d) {
+  [$old, $new] = ['md5', 'sha256'];
+  return hash($new, $d);
+}
+-> a.php:4 ?
+
+=== php loop last
+== a.php
+<?php
+function make($d) {
+  foreach (['md5', 'sha256'] as $alg) { if (in_array($alg, hash_algos())) break; }
+  return hash($alg, $d);
+}
+-> a.php:4 MD5, one of several
+-> a.php:4 SHA-256, one of several
+
+=== php match
+== a.php
+<?php
+function make($d, $k) {
+  $alg = match(true) { $k > 3 => 'sha256', $k > 1, $k < 0 => 'md5', default => throw new Exception() };
+  return hash($alg, $d);
+}
+-> a.php:4 MD5, one of several
+-> a.php:4 SHA-256, one of several
+
+=== php null assign
+== a.php
+<?php
+function make($d, $alg = null) {
+  $alg ??= 'md5';
+  return hash($alg, $d);
+}
+-> a.php:4 ?
+
+=== php object field cond
+== a.php
+<?php
+function make($d, $old) {
+  $o = new stdClass();
+  $o->alg = 'sha256';
+  if ($old) { $o->alg = 'md5'; }
+  return hash($o->alg, $d);
+}
+-> a.php:6 MD5, one of several
+-> a.php:6 SHA-256, one of several
+
+=== php prop overwritten
+== a.php
+<?php
+class K {
+  private $alg = 'md5';
+  function __construct() { $this->alg = 'sha256'; }
+  function make($d) { return hash($this->alg, $d); }
+}
+-> a.php:5 SHA-256
+
+=== php static var
+== a.php
+<?php
+function make($d) { static $alg = 'md5'; $r = hash($alg, $d); $alg = 'sha256'; return $r; }
+-> a.php:2 MD5, one of several
+-> a.php:2 SHA-256, one of several
+
+=== php switch
+== a.php
+<?php
+function make($d, $k) {
+  switch ($k) {
+    case 1: $alg = 'md5'; break;
+    case 2: $alg = 'sha1'; break;
+    default: return null;
+  }
+  return hash($alg, $d);
+}
+-> a.php:8 MD5, one of several
+-> a.php:8 SHA-1, one of several
+
+=== php try two
+== a.php
+<?php
+function make($f, $d) {
+  $alg = 'md5';
+  try { $f(); $alg = 'sha256'; } catch (Exception $e) {}
+  return hash($alg, $d);
+}
+-> a.php:5 MD5, one of several
+-> a.php:5 SHA-256, one of several
+
+=== py ctor overwritten
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    bits = 1024
+    def __init__(self):
+        self.bits = 4096
+    def make(self):
+        return rsa.generate_private_key(65537, self.bits)
+-> a.py:7 RSA 4096, at risk
+
+=== py ctor twice
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def make(self):
+        self.bits = 1024
+        self.bits = 4096
+        return rsa.generate_private_key(65537, self.bits)
+-> a.py:6 RSA 4096, at risk
+
+=== py dict changed after the call
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    opts = {"bits": 4096}
+    key = rsa.generate_private_key(65537, opts["bits"])
+    opts["bits"] = 1024
+    return key, opts
+-> a.py:4 RSA 4096, at risk
+
+=== py early return
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(old):
+    bits = 1024
+    if old:
+        return rsa.generate_private_key(65537, bits)
+    bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:5 RSA 1024, at risk
+-> a.py:7 RSA 4096, at risk
+
+=== py enum value
+== a.py
+import hashlib
+from enum import Enum
+class Algo(Enum):
+    OLD = "md5"
+    NEW = "sha256"
+def d():
+    return hashlib.new(Algo.NEW.value)
+-> a.py:7 ?
+
+=== py except value
+== a.py
+import hashlib
+def d(data, fips):
+    try:
+        h = hashlib.md5
+    except AttributeError:
+        h = hashlib.sha256
+    return h(data)
+-> a.py:7 MD5, one of several
+-> a.py:7 SHA-256, one of several
+
+=== py finally overwrites
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    bits = 1024
+    try:
+        f()
+    finally:
+        bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:8 RSA 4096, at risk
+
+=== py for else after if
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(old, items):
+    bits = 1024
+    if old:
+        bits = 2048
+    for one in items:
+        if one:
+            break
+    else:
+        bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:11 RSA 1024, at risk, one of several
+-> a.py:11 RSA 2048, at risk, one of several
+-> a.py:11 RSA 4096, at risk, one of several
+
+=== py if else in loop continue
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(items):
+    for one in items:
+        bits = 4096
+        if one.old:
+            bits = 1024
+            continue
+        yield rsa.generate_private_key(65537, bits)
+-> a.py:8 RSA 4096, at risk
+
+=== py import fallback
+== a.py
+try:
+    from hashlib import sha256 as digest
+except ImportError:
+    from hashlib import sha1 as digest
+def d(data):
+    return digest(data)
+-> a.py:6 SHA-1
+-> a.py:6 SHA-256
+
+=== py kwargs
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(old):
+    opts = {"public_exponent": 65537, "key_size": 1024 if old else 4096}
+    return rsa.generate_private_key(**opts)
+-> a.py:4 RSA, at risk
+
+=== py kwargs overwritten
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    opts = {"public_exponent": 65537, "key_size": 1024}
+    opts["key_size"] = 4096
+    return rsa.generate_private_key(**opts)
+-> a.py:5 RSA, at risk
+
+=== py local dict overwritten
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    opts = {"bits": 1024}
+    opts["bits"] = 4096
+    return rsa.generate_private_key(65537, opts["bits"])
+-> a.py:5 RSA 4096, at risk
+
+=== py nested function shadow
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    bits = 4096
+    def inner():
+        bits = 1024
+        return bits
+    inner()
+    return rsa.generate_private_key(65537, bits)
+-> a.py:8 RSA 4096, at risk
+
+=== py star args
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+ARGS = (65537, 1024)
+def d():
+    return rsa.generate_private_key(*ARGS)
+-> a.py:4 RSA, at risk
+
+=== py try default
+== a.py
+import os
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    bits = 1024
+    try:
+        bits = int(os.environ["BITS"])
+    except KeyError:
+        pass
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 1024, at risk, one of several
+-> a.py:9 RSA, at risk
+
+=== py try two known
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    bits = 1024
+    try:
+        f()
+        bits = 4096
+    except OSError:
+        pass
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 1024, at risk, one of several
+-> a.py:9 RSA 4096, at risk, one of several
+
+=== py try used in except
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    bits = 1024
+    try:
+        f()
+        bits = 4096
+        f()
+    except OSError:
+        return rsa.generate_private_key(65537, bits)
+    return None
+-> a.py:9 RSA 1024, at risk, one of several
+-> a.py:9 RSA 4096, at risk, one of several
+
+=== py two on a line
+== a.py
+import sys
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(old, n):
+    bits = 1024 if old else 4096
+    return rsa.generate_private_key(65537, bits), rsa.generate_private_key(65537, int(sys.argv[1]))
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA 4096, at risk, one of several
+-> a.py:5 RSA, at risk
+
+=== py unpack
+== a.py
+import hashlib
+def d(old):
+    name, size = ("md5", 16) if old else ("sha256", 32)
+    return hashlib.new(name)
+-> a.py:4 ?
+
+=== py while true
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(ok):
+    bits = 1024
+    while True:
+        bits = 4096
+        if ok():
+            break
+    return rsa.generate_private_key(65537, bits)
+-> a.py:8 RSA 4096, at risk
+
+=== py with overwrites
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(lock):
+    bits = 1024
+    with lock:
+        bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:6 RSA 4096, at risk
+
+=== py assert guard
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(kind):
+    if kind == "old":
+        bits = 1024
+        assert False
+    else:
+        bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:8 RSA 1024, at risk, one of several
+-> a.py:8 RSA 4096, at risk, one of several
+
+=== py class method local shadow
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+bits = 4096
+class A:
+    bits = 1024
+    def make(self):
+        return rsa.generate_private_key(65537, bits)
+-> a.py:6 RSA 4096, at risk
+
+=== py classmethod cls
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    BITS = 1024
+    @classmethod
+    def make(cls):
+        return rsa.generate_private_key(65537, cls.BITS)
+-> a.py:6 RSA 1024, at risk
+
+=== py comprehension own name
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    bits = 4096
+    names = [str(bits) for bits in (1024, 2048)]
+    return rsa.generate_private_key(65537, bits), names
+-> a.py:5 RSA 4096, at risk
+
+=== py dataclass
+== a.py
+from dataclasses import dataclass
+from cryptography.hazmat.primitives.asymmetric import rsa
+@dataclass
+class Cfg:
+    name: str
+    bits: int = 1024
+def make():
+    cfg = Cfg("a", bits=4096)
+    return rsa.generate_private_key(65537, cfg.bits)
+def two():
+    cfg = Cfg("a")
+    return rsa.generate_private_key(65537, cfg.bits)
+-> a.py:12 RSA, at risk
+-> a.py:9 RSA 4096, at risk
+
+=== py decorator arg
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import functools
+def sized(bits):
+    def deco(f):
+        @functools.wraps(f)
+        def inner(*a):
+            return f(rsa.generate_private_key(65537, bits), *a)
+        return inner
+    return deco
+@sized(1024)
+def one(k): return k
+@sized(4096)
+def two(k): return k
+-> a.py:7 RSA 1024, at risk
+-> a.py:7 RSA 4096, at risk
+
+=== py generator pairs
+== a.py
+import hashlib
+def pick():
+    yield "md5"
+    yield "sha256"
+def d(x):
+    return [hashlib.new(n, x) for n in pick()]
+-> a.py:6 ?
+
+=== py global changed
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+BITS = 4096
+def weaker():
+    global BITS
+    BITS = 1024
+def make():
+    return rsa.generate_private_key(65537, BITS)
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 4096, at risk, one of several
+
+=== py if none
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(bits=None):
+    if bits is None:
+        bits = 4096
+    return rsa.generate_private_key(65537, bits)
+def one():
+    return make(1024)
+def two():
+    return make()
+-> a.py:5 RSA 1024, at risk
+-> a.py:5 RSA 4096, at risk
+
+=== py inherit init
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    bits = 1024
+    def make(self):
+        return rsa.generate_private_key(65537, self.bits)
+class B(A):
+    bits = 4096
+    def two(self):
+        return rsa.generate_private_key(65537, self.bits)
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA, at risk
+-> a.py:9 RSA 4096, at risk
+
+=== py lambda own param
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    bits = 1024
+    f = lambda bits: rsa.generate_private_key(65537, bits)
+    return f(4096), bits
+-> a.py:4 RSA, at risk
+
+=== py loop none default
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(items):
+    bits = 4096
+    for one in items:
+        if one == "old":
+            bits = 1024
+    return rsa.generate_private_key(65537, bits)
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 4096, at risk, one of several
+
+=== py loop var after
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(ok):
+    for bits in (1024, 4096):
+        if ok(bits):
+            break
+    return rsa.generate_private_key(65537, bits)
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 4096, at risk, one of several
+
+=== py loop var filtered before
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(ok):
+    bits = 1024
+    for bits in (2048, 4096):
+        pass
+    return rsa.generate_private_key(65537, bits)
+-> a.py:6 RSA 2048, at risk, one of several
+-> a.py:6 RSA 4096, at risk, one of several
+
+=== py match
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(kind):
+    match kind:
+        case "old" | "older":
+            bits = 1024
+        case "new":
+            bits = 4096
+        case _:
+            raise ValueError(kind)
+    return rsa.generate_private_key(65537, bits)
+-> a.py:10 RSA 1024, at risk, one of several
+-> a.py:10 RSA 4096, at risk, one of several
+
+=== py match default before
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(kind):
+    bits = 1024
+    match kind:
+        case "a":
+            bits = 2048
+        case other:
+            bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 2048, at risk, one of several
+-> a.py:9 RSA 4096, at risk, one of several
+
+=== py mutable default
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(bits=None):
+    bits = bits or 2048
+    return rsa.generate_private_key(65537, bits)
+def one():
+    return make(1024)
+-> a.py:4 RSA 1024, at risk
+
+=== py nonlocal
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(old):
+    bits = 4096
+    def weaker():
+        nonlocal bits
+        bits = 1024
+    if old:
+        weaker()
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 1024, at risk, one of several
+-> a.py:9 RSA 4096, at risk, one of several
+
+=== py return function unknown
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import os
+def size():
+    if os.environ.get("X"):
+        return int(os.environ["X"])
+    return 2048
+def make():
+    return rsa.generate_private_key(65537, size())
+-> a.py:8 RSA 2048, at risk, one of several
+-> a.py:8 RSA, at risk
+
+=== py return none falls
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def size(kind):
+    if kind == 1:
+        return 1024
+def make(k):
+    return rsa.generate_private_key(65537, size(k) or 4096)
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 4096, at risk, one of several
+
+=== py try else
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    try:
+        f()
+    except OSError:
+        bits = 1024
+    else:
+        bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 1024, at risk, one of several
+-> a.py:9 RSA 4096, at risk, one of several
+
+=== py try except all assign
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    bits = 2048
+    try:
+        f()
+        bits = 4096
+    except OSError:
+        bits = 1024
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 1024, at risk, one of several
+-> a.py:9 RSA 4096, at risk, one of several
+
+=== py try return in try
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    bits = 1024
+    try:
+        return f()
+    except OSError:
+        bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:8 RSA 4096, at risk
+
+=== py try return in try 2
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    try:
+        bits = 1024
+        return f(bits)
+    except OSError:
+        pass
+    bits = 4096
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 4096, at risk
+
+=== py try return in try 3
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(f):
+    bits = 4096
+    try:
+        bits = 1024
+        return f(bits)
+    except OSError:
+        pass
+    return rsa.generate_private_key(65537, bits)
+-> a.py:9 RSA 1024, at risk
+
+=== py two classes same field
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    def __init__(self):
+        self.bits = 1024
+class B:
+    def __init__(self):
+        self.bits = 4096
+    def make(self, a):
+        print(a.bits)
+        return rsa.generate_private_key(65537, self.bits)
+def make(a: A, b: B):
+    return rsa.generate_private_key(65537, b.bits)
+-> a.py:10 RSA 4096, at risk
+-> a.py:12 RSA, at risk
+
+=== py while next round
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(items):
+    bits = 4096
+    for one in items:
+        yield rsa.generate_private_key(65537, bits)
+        bits = 1024
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA 4096, at risk, one of several
+
+=== py while next round return
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(items):
+    bits = 4096
+    for one in items:
+        k = rsa.generate_private_key(65537, bits)
+        bits = 1024
+        return k
+-> a.py:5 RSA 4096, at risk
+
+=== jwt js field first
+== a.js
+const jwt = require('jsonwebtoken')
+function sign(claims, key, old) {
+  const opts = { algorithm: 'HS256' }
+  if (old) opts.algorithm = 'RS256'
+  return jwt.sign(claims, key, { algorithm: opts.algorithm })
+}
+-> a.js:4 RSA, at risk
+-> a.js:5 HMAC-SHA-256, only named, one of several
+-> a.js:5 RSA, only named, one of several
+
+=== jwt js field first reversed
+== a.js
+const jwt = require('jsonwebtoken')
+function sign(claims, key, old) {
+  const opts = { algorithm: 'RS256' }
+  opts.algorithm = 'HS256'
+  return jwt.sign(claims, key, { algorithm: opts.algorithm })
+}
+-> a.js:3 RSA, at risk
+-> a.js:5 HMAC-SHA-256, only named
+
+=== jwt js shadow
+== a.js
+const jwt = require('jsonwebtoken')
+function sign(claims, key, old) {
+  const alg = 'HS256'
+  if (old) {
+    const alg = 'RS256'
+    console.log(alg)
+  }
+  return jwt.sign(claims, key, { algorithm: alg })
+}
+-> a.js:5 RSA, at risk
+-> a.js:8 HMAC-SHA-256, only named
+
+=== jwt js shadow try
+== a.js
+const jwt = require('jsonwebtoken')
+function sign(claims, key, old) {
+  const alg = 'HS256'
+  try {
+    const alg = 'RS256'
+    console.log(alg)
+  } catch (e) {}
+  return jwt.sign(claims, key, { algorithm: alg })
+}
+-> a.js:5 RSA, at risk
+-> a.js:8 HMAC-SHA-256, only named
+
+=== jwt js switch fallthrough
+== a.js
+const jwt = require('jsonwebtoken')
+function sign(claims, key, kind) {
+  let alg
+  switch (kind) {
+    case 'a': alg = 'RS256'
+    case 'b': alg = 'HS256'; break
+    default: alg = 'HS512'
+  }
+  return jwt.sign(claims, key, { algorithm: alg })
+}
+-> a.js:5 RSA, at risk
+-> a.js:9 HMAC-SHA-256, only named, one of several
+-> a.js:9 HMAC-SHA-512, only named, one of several
+
+=== jwt php byref
+== a.php
+<?php
+use Firebase\JWT\JWT;
+function pick(&$alg) { $alg = 'RS256'; }
+function sign($claims, $key) {
+  $alg = 'HS256';
+  pick($alg);
+  return JWT::encode($claims, $key, $alg);
+}
+-> a.php:3 RSA, only named
+-> a.php:7 ?
+-> a.php:7 HMAC-SHA-256, one of several
+
+=== jwt php closure
+== a.php
+<?php
+use Firebase\JWT\JWT;
+function sign($claims, $key) {
+  $alg = 'HS256';
+  $f = function() use ($alg, $claims, $key) { return JWT::encode($claims, $key, $alg); };
+  $alg = 'RS256';
+  return [$f(), $alg];
+}
+-> a.php:5 HMAC-SHA-256
+-> a.php:6 RSA, only named
+
+=== jwt py dict
+== a.py
+import jwt
+def sign(claims, key):
+    opts = {"alg": "RS256"}
+    opts["alg"] = "HS256"
+    return jwt.encode(claims, key, algorithm=opts["alg"])
+-> a.py:3 RSA, at risk
+-> a.py:5 HMAC-SHA-256, only named
+
+=== jwt py field
+== a.py
+import jwt
+class S:
+    alg = "RS256"
+    def __init__(self):
+        self.alg = "HS256"
+    def sign(self, claims, key):
+        return jwt.encode(claims, key, algorithm=self.alg)
+-> a.py:3 RSA, at risk
+-> a.py:7 HMAC-SHA-256, only named
+
+=== jwt py for
+== a.py
+import jwt
+def sign(claims, key, load):
+    alg = "HS256"
+    for alg in ("RS256", "ES256"):
+        if load(alg):
+            break
+    return jwt.encode(claims, key, algorithm=alg)
+-> a.py:3 HMAC-SHA-256, only named
+-> a.py:7 ECC P-256, at risk, one of several
+-> a.py:7 RSA, at risk, one of several
+
+=== jwt py global
+== a.py
+import jwt
+ALG = "HS256"
+def use_old():
+    global ALG
+    ALG = "RS256"
+def sign(claims, key):
+    return jwt.encode(claims, key, algorithm=ALG)
+-> a.py:5 RSA, at risk
+-> a.py:7 HMAC-SHA-256, only named, one of several
+-> a.py:7 RSA, only named, one of several
+
+=== jwt py loop next
+== a.py
+import jwt
+def sign(claims, keys):
+    alg = "HS256"
+    for key in keys:
+        token = jwt.encode(claims, key, algorithm=alg)
+        alg = "RS256"
+        return token
+-> a.py:5 HMAC-SHA-256, only named
+-> a.py:6 RSA, at risk
+
+=== jwt py overwritten in with
+== a.py
+import jwt
+def sign(claims, key, lock):
+    alg = "RS256"
+    with lock:
+        alg = "HS256"
+    return jwt.encode(claims, key, algorithm=alg)
+-> a.py:3 RSA, at risk
+-> a.py:6 HMAC-SHA-256, only named
+
+=== jwt py try
+== a.py
+import jwt
+def sign(claims, key, load):
+    alg = "RS256"
+    try:
+        load()
+        alg = "HS256"
+    except OSError:
+        pass
+    return jwt.encode(claims, key, algorithm=alg)
+-> a.py:3 RSA, at risk
+-> a.py:9 HMAC-SHA-256, only named, one of several
+-> a.py:9 RSA, only named, one of several
+
+=== cs override
+== A.cs
+using System.Security.Cryptography;
+class Base { protected virtual int Bits() { return 4096; } public RSA M() { return RSA.Create(Bits()); } }
+class Old : Base { protected override int Bits() { return 1024; } }
+-> A.cs:2 RSA 4096, at risk, one of several
+-> A.cs:2 RSA, at risk
+
+=== cs override prop
+== A.cs
+using System.Security.Cryptography;
+class Base { protected virtual int Bits => 4096; public RSA M() { return RSA.Create(Bits); } }
+class Old : Base { protected override int Bits => 1024; }
+-> A.cs:2 RSA, at risk
+
+=== java pqc fallthrough
+== A.java
+import java.security.*;
+class A {
+  KeyPair make(int k) throws Exception {
+    String alg;
+    switch (k) {
+      case 1: alg = "RSA";
+      case 2: alg = "ML-DSA-65"; break;
+      default: alg = "ML-DSA-87";
+    }
+    return KeyPairGenerator.getInstance(alg).generateKeyPair();
+  }
+}
+-> A.java:10 ML-DSA 65, one of several
+-> A.java:10 ML-DSA 87, one of several
+-> A.java:7 ML-DSA 65, only named
+-> A.java:8 ML-DSA 87, only named
+
+=== java pqc field default
+== A.java
+import java.security.*;
+class A {
+  private String alg = "RSA";
+  A() { this.alg = "ML-DSA-65"; }
+  KeyPair make() throws Exception { return KeyPairGenerator.getInstance(alg).generateKeyPair(); }
+}
+-> A.java:4 ML-DSA 65, only named
+-> A.java:5 ML-DSA 65
+-> A.java:5 RSA, at risk
+
+=== java pqc override
+== A.java
+import java.security.*;
+class Signer {
+  protected String type() { return "ML-DSA-65"; }
+  KeyPair make() throws Exception { return KeyPairGenerator.getInstance(type()).generateKeyPair(); }
+}
+class OldSigner extends Signer { @Override protected String type() { return "RSA"; } }
+-> A.java:3 ML-DSA 65, only named
+-> A.java:4 ?
+-> A.java:4 ML-DSA 65, one of several
+
+=== java pqc try
+== A.java
+import java.security.*;
+class A {
+  KeyPair make() throws Exception {
+    String alg = "RSA";
+    try {
+      Signature.getInstance("ML-DSA-65");
+      alg = "ML-DSA-65";
+    } catch (NoSuchAlgorithmException e) { }
+    return KeyPairGenerator.getInstance(alg).generateKeyPair();
+  }
+}
+-> A.java:6 ML-DSA 65
+-> A.java:7 ML-DSA 65, only named
+-> A.java:9 ML-DSA 65, one of several
+-> A.java:9 RSA, at risk, one of several
+
+=== js pqc callback
+== a.js
+const { generateKeyPairSync } = require('crypto')
+exports.both = (names) => {
+  let type = 'rsa'
+  const old = names.map((n) => [n, generateKeyPairSync(type)])
+  type = 'ml-dsa-65'
+  const now = names.map((n) => [n, generateKeyPairSync(type)])
+  return { old, now }
+}
+-> a.js:4 RSA, at risk
+-> a.js:5 ML-DSA 65, only named
+-> a.js:6 ML-DSA 65
+
+=== js pqc field
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(old) {
+  const o = { type: 'ml-dsa-65' }
+  if (old) o.type = 'rsa'
+  return generateKeyPairSync(o.type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:5 ML-DSA 65, one of several
+-> a.js:5 RSA, at risk, one of several
+
+=== js pqc field 2
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make() {
+  const o = { type: 'rsa' }
+  o.type = 'ml-dsa-65'
+  return generateKeyPairSync(o.type)
+}
+-> a.js:4 ML-DSA 65, only named
+-> a.js:5 ML-DSA 65
+
+=== js pqc override
+== a.js
+const { generateKeyPairSync } = require('crypto')
+class Signer {
+  type() { return 'ml-dsa-65' }
+  make() { return generateKeyPairSync(this.type()) }
+}
+class OldSigner extends Signer { type() { return 'rsa' } }
+module.exports = { Signer, OldSigner }
+-> a.js:3 ML-DSA 65, only named
+-> a.js:4 ?
+-> a.js:4 ML-DSA 65, one of several
+
+=== js pqc shadow
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(old) {
+  const type = 'ml-dsa-65'
+  if (old) {
+    const type = 'rsa'
+    console.log(type)
+  }
+  return generateKeyPairSync(type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:8 ML-DSA 65
+
+=== js pqc shadow try
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(log) {
+  const type = 'ml-dsa-65'
+  try {
+    const type = 'rsa'
+    log(type)
+  } catch (e) {}
+  return generateKeyPairSync(type)
+}
+-> a.js:3 ML-DSA 65, only named
+-> a.js:8 ML-DSA 65
+
+=== js pqc try
+== a.js
+const { generateKeyPairSync } = require('crypto')
+function make(probe) {
+  let type = 'rsa'
+  try {
+    probe('ml-dsa-65')
+    type = 'ml-dsa-65'
+  } catch (e) { console.warn('no ML-DSA here') }
+  return generateKeyPairSync(type)
+}
+-> a.js:5 ML-DSA 65, only named
+-> a.js:8 ML-DSA 65, one of several
+-> a.js:8 RSA, at risk, one of several
+
+=== kt override method
+== A.kt
+import java.security.MessageDigest
+open class Base { protected open fun alg() = "SHA-256"
+  fun d(x: ByteArray) = MessageDigest.getInstance(alg()).digest(x) }
+class Old : Base() { override fun alg() = "MD5" }
+-> A.kt:3 ?
+-> A.kt:3 SHA-256, one of several
+
+=== kt pqc shadow
+== A.kt
+import java.security.KeyPairGenerator
+fun make(old: Boolean): Any {
+    val alg = "ML-DSA-65"
+    if (old) { val alg = "RSA"; println(alg) }
+    return KeyPairGenerator.getInstance(alg).generateKeyPair()
+}
+-> A.kt:3 ML-DSA 65, only named
+-> A.kt:5 ML-DSA 65
+
+=== kt pqc try
+== A.kt
+import java.security.KeyPairGenerator
+import java.security.Signature
+fun make(): Any {
+    var alg = "RSA"
+    try { Signature.getInstance("ML-DSA-65"); alg = "ML-DSA-65" } catch (e: Exception) { }
+    return KeyPairGenerator.getInstance(alg).generateKeyPair()
+}
+-> A.kt:5 ML-DSA 65
+-> A.kt:6 ML-DSA 65, one of several
+-> A.kt:6 RSA, at risk, one of several
+
+=== php override method
+== a.php
+<?php
+class Base { protected function alg() { return 'sha256'; } function d($x) { return hash($this->alg(), $x); } }
+class Old extends Base { protected function alg() { return 'md5'; } }
+-> a.php:2 ?
+-> a.php:2 SHA-256, one of several
+
+=== py for shadows
+== a.py
+import hashlib
+def d(x, ok):
+    alg = "sha256"
+    for alg in ("md5", "sha1"):
+        if ok(alg):
+            break
+    return hashlib.new(alg, x)
+-> a.py:7 MD5, one of several
+-> a.py:7 SHA-1, one of several
+
+=== py paramiko
+== a.py
+import paramiko
+def load(path, ok):
+    kind = "RSAKey"
+    with ok:
+        kind = "Ed25519Key"
+    return getattr(paramiko, kind).from_private_key_file(path)
+-> a.py:6 Ed25519, at risk

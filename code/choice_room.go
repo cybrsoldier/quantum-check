@@ -11,6 +11,8 @@ import (
 // comes from its settings.
 type choiceBounds struct {
 	bytes  int             // What all the readings of the file may have together.
+	steps  int             // How many steps the search for the values may have.
+	tokens int             // How many words and signs the file may have. Larger ones are generated or packed code.
 	places int             // How many places with choices are looked at.
 	late   func() bool     // There is no more time for choices.
 	took   func(time.Time) // Counts the time since then.
@@ -21,7 +23,8 @@ type choiceBounds struct {
 const choiceShare = 4
 
 func (o Options) choiceBounds() choiceBounds {
-	return choiceBounds{bytes: int(min(o.MaxFileBytes, 1<<40)), places: o.MaxFindings, late: func() bool { return false }, took: func(time.Time) {}}
+	size := int(min(o.MaxFileBytes, 1<<40))
+	return choiceBounds{bytes: size, steps: size / 2, tokens: size / 16, places: o.MaxFindings, late: func() bool { return false }, took: func(time.Time) {}}
 }
 
 func (s *scanner) choiceBounds() choiceBounds {
@@ -35,11 +38,12 @@ func (s *scanner) choiceBounds() choiceBounds {
 type choiceGap byte
 
 const (
-	noGap         choiceGap = iota
-	choicesFull             // The findings had no room.
-	choicesCut              // Too much to read.
-	choicesLate             // No time.
-	choicesFailed           // An error of this program.
+	noGap          choiceGap = iota
+	choicesFull              // The findings had no room.
+	choicesCut               // Too much to read.
+	choicesLate              // No time.
+	choicesFailed            // An error of this program.
+	choicesOutside           // Too many files or names to look into the others.
 )
 
 // leaves notes that the values of a file are left out.
@@ -63,6 +67,7 @@ func (c *sharedConstants) notes() (notes []string) {
 		{choicesCut, "not all of the values that the code chooses from were tried, because there are too many of them. The calls are there without the others. Set how much is tried with --max-file-bytes and --max-findings."},
 		{choicesLate, "not all of the values that the code chooses from were tried, because this may take a quarter of the time. The calls are there without the others. Give the check more time with --timeout."},
 		{choicesFailed, "the methods that the code chooses from were left out, because of an error in this program. The calls are there without them. Please report it with a small example."},
+		{choicesOutside, "not all of the values that stand in other files were looked for, because there are too many files or names. The calls are there without them. Set how much is looked at with --max-total-bytes."},
 	} {
 		if count := len(c.left[gap.why]); count == 1 {
 			notes = append(notes, "In 1 file, "+gap.text)

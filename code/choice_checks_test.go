@@ -65,7 +65,18 @@ func TestMarksAtTheValues(t *testing.T) {
 		"Ruby": {map[string]string{"a.rb": "require \"openssl\"\ndef f(old)\n  size = 3072" + mark + ": till\n  size = 1024 if old" + mark + ": till\n  OpenSSL::PKey::RSA.new(size)\nend\n"},
 			"a.rb:5 RSA 1024 ignored: till, a.rb:5 RSA 3072 ignored: till"},
 		"Ruby, one": {map[string]string{"a.rb": "require \"openssl\"\ndef f(old)\n  size = 3072\n  size = 1024 if old" + mark + ": till\n  OpenSSL::PKey::RSA.new(size)\nend\n"},
-			"a.rb:5 RSA 1024, a.rb:5 RSA 3072"},
+			"a.rb:5 RSA 1024 ignored: till, a.rb:5 RSA 3072"},
+		"a table of Ruby": {map[string]string{"a.rb": "require \"openssl\"\nSIZES = {\n  \"a\" => 1024," + mark + ": till\n  \"b\" => 3072\n}\ndef f(kind)\n  OpenSSL::PKey::RSA.new(SIZES[kind])\nend\n"},
+			"a.rb:7 RSA 1024 ignored: till, a.rb:7 RSA 3072"},
+		"another file of Ruby": {map[string]string{"a.rb": "require \"openssl\"\nrequire_relative \"sizes\"\nOpenSSL::PKey::RSA.new(Sizes::OLD)\n", "sizes.rb": "module Sizes\n  OLD = 1024" + mark + ": till\nend\n"},
+			"a.rb:3 RSA 1024 ignored: till"},
+		"a branch of Swift": {map[string]string{"a.swift": "import CryptoSwift\nfunc make(old: Bool) throws {\n  var size = 3072\n  if old {\n    size = 1024 // quantum-check: ignore: till\n  }\n  _ = try RSA(keySize: size)\n}\n"},
+			"a.swift:7 RSA 1024 ignored: till, a.swift:7 RSA 3072"},
+		"two files for two systems": {map[string]string{"go.mod": "module example.test/a\n", "keys.go": "package a\n\nimport (\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc Make() { rsa.GenerateKey(rand.Reader, Size) }\n",
+			"sizes_linux.go": "package a\n\nconst Size = 1024 // quantum-check: ignore: till\n", "sizes_windows.go": "package a\n\nconst Size = 1024\n"},
+			"keys.go:8 RSA 1024"},
+		"two branches of another file": {map[string]string{"a.py": rsa + "from sizes import SIZE\nrsa.generate_private_key(65537, SIZE)\n", "sizes.py": "import os\nif os.name == 'nt':\n    SIZE = 1024" + mark + ": till\nelse:\n    SIZE = 1024" + mark + ": shop\n"},
+			"a.py:3 RSA 1024 ignored: till"},
 	} {
 		shown := Defaults()
 		shown.ShowPaths = true
@@ -150,6 +161,109 @@ func TestChoicesWithABaseline(t *testing.T) {
 		run.Observations = slices.DeleteFunc(run.Observations, func(item engine.Observation) bool { return !*item.New })
 		if got := checkOf(run); got != one.want {
 			t.Errorf("%s: %q is new, want %q", title, got, one.want)
+		}
+	}
+}
+
+// A line that did not change is not new when its callers go away, or when an
+// older version saw the calls and not what they give. One more line with the
+// same text is, and so is a call with another size.
+func TestCallsWithABaseline(t *testing.T) {
+	const rsa = "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+	const table = rsa + "SIZES = {\"a\": 1024, \"b\": 3072}\ndef make(kind):\n    return rsa.generate_private_key(65537, SIZES[kind])\n"
+	const branch = rsa + "def make(bits, old=False):\n    size = bits\n    if old:\n        size = 1024\n    return rsa.generate_private_key(65537, size)\n"
+	const twice = rsa + "def one(old):\n    size = 1024 if old else 3072\n    return rsa.generate_private_key(65537, size)\n"
+	shown := Defaults()
+	shown.ShowPaths = true
+	read := func(run *engine.Run, change func(map[string]any)) *engine.Baseline {
+		t.Helper()
+		data, err := json.Marshal(run)
+		var report map[string]any
+		if err == nil {
+			err = json.Unmarshal(data, &report)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(report)
+		if data, err = json.Marshal(report); err != nil {
+			t.Fatal(err)
+		}
+		baseline, err := engine.ReadBaseline(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return baseline
+	}
+	older := func(report map[string]any) { // As version 0.18.0 writes it, with the calls and without a size.
+		report["rules"] = "version-three.26"
+		lines, callers := map[string]map[string]any{}, map[string][]any{}
+		for _, one := range report["observations"].([]any) {
+			item := one.(map[string]any)
+			key, found := item["line_key"].(string)
+			if !found {
+				key = item["match_key"].(string)
+			}
+			place := key + fmt.Sprint(item["line"])
+			if lines[place] == nil {
+				lines[place], item["match_key"] = item, key
+				delete(item, "line_key")
+				delete(item, "key_bits")
+				delete(item, "one_of_several")
+			}
+			if calls, found := item["callers"].([]any); found && len(calls) > len(callers[place]) {
+				callers[place], lines[place]["callers"] = calls, calls
+			}
+		}
+		var kept []any
+		for _, item := range lines {
+			kept = append(kept, item)
+		}
+		report["observations"] = kept
+	}
+	same := func(map[string]any) {}
+	for title, one := range map[string]struct {
+		before, after map[string]string
+		older         string
+		same          string
+	}{
+		"nothing":             {map[string]string{"keys.py": branch, "shop.py": "from keys import make\nmake(3072)\n"}, nil, "", ""},
+		"the callers go away": {map[string]string{"keys.py": table, "shop.py": "from keys import make\nmake(\"b\")\n"}, map[string]string{"shop.py": "x = 1\n"}, "", ""},
+		"a new caller": {map[string]string{"keys.py": branch, "shop.py": "from keys import make\nmake(3072)\n"}, map[string]string{"bank.py": "from keys import make\nmake(2048)\n"},
+			"keys.py:6 RSA 2048 new", "keys.py:6 RSA 2048 new"},
+		"the callers move": {map[string]string{"keys.py": branch, "shop.py": "from keys import make\nmake(3072)\n"}, map[string]string{"shop.py": "from keys import make\n\n\nmake(3072)\n"}, "", ""},
+		"one more line": {map[string]string{"keys.py": twice}, map[string]string{"keys.py": twice + strings.Replace(strings.TrimPrefix(twice, rsa), "one", "two", 1)},
+			"keys.py:7 RSA 1024 new, keys.py:7 RSA 3072 new", "keys.py:7 RSA 1024 new, keys.py:7 RSA 3072 new"},
+		"a function that is called now": {map[string]string{"keys.py": twice}, map[string]string{"shop.py": "from keys import one\none(True)\n"}, "", ""},
+	} {
+		files := maps.Clone(one.before)
+		maps.Copy(files, one.after)
+		for i, want := range []string{one.older, one.same} {
+			run := scanFiles(t, files, shown)
+			run.CompareWith(read(scanFiles(t, one.before, shown), []func(map[string]any){older, same}[i]))
+			run.Observations = slices.DeleteFunc(run.Observations, func(item engine.Observation) bool { return !*item.New })
+			if got := checkOf(run); got != want {
+				t.Errorf("%s, %s: %q is new, want %q", title, []string{"older version", "same version"}[i], got, want)
+			}
+		}
+	}
+}
+
+// The calls of a function are listed with each of the sizes that it chooses
+// from, although they do not say which one.
+func TestCallsOfAFunctionThatChooses(t *testing.T) {
+	shown := Defaults()
+	shown.ShowPaths = true
+	run := scanFiles(t, map[string]string{
+		"keys.py": "import os\nfrom cryptography.hazmat.primitives.asymmetric import rsa\n\ndef make():\n    size = 1024 if os.name == \"nt\" else 3072\n    return rsa.generate_private_key(65537, size)\n",
+		"shop.py": "from keys import make\nmake()\n",
+	}, shown)
+	if len(run.Observations) != 2 {
+		t.Fatalf("got %s", checkOf(run))
+	}
+	for _, item := range run.Observations {
+		if len(item.Callers) != 1 || item.Callers[0] != (engine.Caller{Locator: "shop.py", Line: 2}) || !item.OneOfSeveral {
+			t.Errorf("RSA %d is called from %v", item.Bits, item.Callers)
 		}
 	}
 }

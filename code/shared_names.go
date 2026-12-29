@@ -19,6 +19,7 @@ type outsideNames struct {
 	own     *fileImports
 	found   map[string]outsideFound // What was looked for already.
 	headers map[string]bool         // The headers that a file of C includes, also through others.
+	seen    map[string]bool         // What was looked into for the name that is looked for now.
 }
 
 type outsideFound struct {
@@ -60,7 +61,21 @@ func (o *outsideNames) imports() *fileImports {
 
 // of gives the same for another file.
 func (o *outsideNames) of(file string) *outsideNames {
-	return &outsideNames{shared: o.shared, family: o.family, file: file, test: o.test, own: o.shared.importsOf(file)}
+	return &outsideNames{shared: o.shared, family: o.family, file: file, test: o.test, own: o.shared.importsOf(file), seen: o.seen}
+}
+
+// again says if a file was looked into for this name already. Files that hand
+// on all names of each other would be read without end.
+func (o *outsideNames) again(file string, way []string, name string) bool {
+	at := file + "\x00" + strings.Join(way, ".") + "\x00" + name
+	if o.shared.looks++; o.seen[at] || o.shared.looks > o.shared.mostLooks() || o.shared.scan != nil && o.shared.scan.ctx.Err() != nil {
+		return true
+	}
+	if o.seen == nil {
+		o.seen = map[string]bool{}
+	}
+	o.seen[at] = true
+	return false
 }
 
 // values gives what a name such as KEY_SIZE, Names.SIZE or config.jwt.algorithm
@@ -83,6 +98,7 @@ func (o *outsideNames) values(parts []string, use nameUse) (values []outsideValu
 
 func (o *outsideNames) look(parts []string, use nameUse, depth int) (values []outsideValue, whole bool) {
 	o.shared.project()
+	o.seen = map[string]bool{}
 	name, way := parts[len(parts)-1], parts[:len(parts)-1]
 	var found []outsideConstant
 	switch {
@@ -103,7 +119,8 @@ func (o *outsideNames) look(parts []string, use nameUse, depth int) (values []ou
 	default:
 		found = o.class(way, name)
 	}
-	if o.shared.looks > mostSharedLooks {
+	if o.shared.looks > o.shared.mostLooks() {
+		o.shared.leaves(o.file, choicesOutside)
 		return nil, false
 	}
 	whole = true
@@ -112,7 +129,11 @@ func (o *outsideNames) look(parts []string, use nameUse, depth int) (values []ou
 		if text != "" && sharedPath.MatchString(text) && !strings.HasSuffix(text, ")") && !(text[0] >= '0' && text[0] <= '9') {
 			text, open = o.beside(one, depth)
 		}
-		if whole = whole && !open && text != ""; text == "" || slices.ContainsFunc(values, func(other outsideValue) bool { return other.text == text }) {
+		if whole = whole && !open && text != ""; text == "" {
+			continue
+		}
+		if at := slices.IndexFunc(values, func(other outsideValue) bool { return other.text == text }); at >= 0 { // Each of the lines needs a mark.
+			values[at].mark = bothMarks(values[at].mark, one.mark)
 			continue
 		}
 		if values = append(values, outsideValue{text, one.file, one.line, one.mark}); len(values) > mostOutside {
@@ -174,17 +195,17 @@ func (o *outsideNames) in(file string, way []string, name string) (found []outsi
 		return nil
 	}
 	for _, one := range o.shared.named[o.family+"\x00"+name] {
-		if o.shared.looks++; o.shared.looks > mostSharedLooks {
+		if o.shared.looks++; o.shared.looks > o.shared.mostLooks() {
 			return nil
 		}
 		if one.test && !o.test {
 			continue
 		}
-		if one.file == file && !one.put && one.stands(way) || one.put && len(way) == 0 && o.of(one.file).module(one.owner) == file {
+		if one.file == file && one.stands(way) {
 			found = append(found, one)
 		}
 	}
-	return found
+	return o.changedLater(found, file, way, name)
 }
 
 // put gives what other files give a class of this one: Keys.SIZE = 1024.
@@ -192,19 +213,14 @@ func (o *outsideNames) put(way []string, name string) (found []outsideConstant) 
 	if len(way) != 1 {
 		return nil
 	}
-	for _, one := range o.shared.named[o.family+"\x00"+name] {
-		if o.shared.looks++; o.shared.looks > mostSharedLooks {
+	for _, one := range o.shared.changing[o.family+"\x00"+name] {
+		if o.shared.looks++; o.shared.looks > o.shared.mostLooks() {
 			return nil
 		}
-		if !one.put || one.file == o.file || one.test && !o.test || len(found) > mostOutside {
+		if one.file == o.file || !o.test && o.shared.files[one.file].test || len(found) > mostOutside {
 			continue
 		}
-		other := o.of(one.file)
-		from, known := other.imports().names[one.owner]
-		if !known || from.name != way[0] && !(from.name == givenByFile && one.owner == way[0]) {
-			continue
-		}
-		if o.family == "python" && o.file == other.pythonFile(from.module) || o.family == "script" && o.file == other.scriptFile(from.module) {
+		if o.gives(one, o.file, way) {
 			one.open = true // It has its own value, too.
 			found = append(found, one)
 		}
@@ -323,10 +339,13 @@ func (o *outsideNames) pythonNames(way []string, name string, depth int) []outsi
 
 // member looks into a file, and then where that file has the name from.
 func (o *outsideNames) member(file string, way []string, name string, depth int) []outsideConstant {
-	if file == "" || file == o.file {
+	if file == "" || file == o.file || o.again(file, way, name) {
 		return nil
 	}
 	if found := o.in(file, way, name); len(found) != 0 {
+		if o.family == "python" && len(way) == 0 {
+			return o.broughtLater(found, file, name)
+		}
 		return found
 	}
 	other := o.of(file)
@@ -486,7 +505,7 @@ func (o *outsideNames) header(way []string, name string) (found []outsideConstan
 		list = o.shared.named[o.family+"\x00"+name]
 	}
 	for _, one := range list {
-		if o.shared.looks++; o.shared.looks > mostSharedLooks {
+		if o.shared.looks++; o.shared.looks > o.shared.mostLooks() {
 			return nil
 		}
 		if one.file != o.file && o.headers[one.file] && one.stands(way) {
@@ -587,7 +606,7 @@ func (o *outsideNames) rustWay(parts []string, depth int) []outsideConstant {
 			}
 		}
 	}
-	if file == "" || file == o.file {
+	if file == "" || file == o.file || o.again(file, rest, name) {
 		return nil
 	}
 	if found := o.in(file, rest, name); len(found) != 0 {
@@ -711,7 +730,7 @@ func (o *outsideNames) class(way []string, name string) []outsideConstant {
 			}
 		}
 	}
-	return o.nearest(name, func(one outsideConstant) bool {
+	return o.changedClass(o.nearest(name, func(one outsideConstant) bool {
 		if !packs {
 			return one.stands(way) || len(way) == 1 && sameOwner(way[0], one.owner)
 		}
@@ -729,7 +748,7 @@ func (o *outsideNames) class(way []string, name string) []outsideConstant {
 			}
 			return one.owner == at.way[len(at.way)-1]
 		})
-	}, false)
+	}, false), name)
 }
 
 // usings gives the namespaces that all files of C# see.
@@ -745,13 +764,15 @@ func (o *outsideNames) usings() []string {
 // is, unless any will do.
 func (o *outsideNames) nearest(name string, fits func(outsideConstant) bool, any bool) (found []outsideConstant) {
 	best := -1
+	var all []outsideConstant
 	for _, one := range o.shared.named[o.family+"\x00"+name] {
-		if o.shared.looks++; o.shared.looks > mostSharedLooks {
+		if o.shared.looks++; o.shared.looks > o.shared.mostLooks() {
 			return nil
 		}
 		if one.file == o.file || one.test && !o.test || !fits(one) {
 			continue
 		}
+		all = append(all, one)
 		shared := sharedFolders(path.Dir(o.file), path.Dir(one.file))
 		if shared > best {
 			found, best = nil, shared
@@ -760,12 +781,10 @@ func (o *outsideNames) nearest(name string, fits func(outsideConstant) bool, any
 			found = append(found, one)
 		}
 	}
-	for _, one := range found {
-		if !any && path.Dir(one.file) != path.Dir(found[0].file) && one.value != found[0].value {
-			return nil
-		}
+	if any {
+		return found
 	}
-	return found
+	return o.clear(all, found)
 }
 
 // loose finds a setting by the name of its object or file only, where the code
@@ -773,12 +792,20 @@ func (o *outsideNames) nearest(name string, fits func(outsideConstant) bool, any
 // in the same program.
 func (o *outsideNames) loose(way []string, name string) []outsideConstant {
 	last := way[len(way)-1]
-	return o.nearest(name, func(one outsideConstant) bool {
-		if one.put || !o.sameProgram(one.file) {
+	found := o.withHeirs(o.nearest(name, func(one outsideConstant) bool {
+		if !o.sameProgram(one.file) {
 			return false
 		}
 		return sameOwner(last, one.owner) || one.owner == "" && (sameOwner(last, stemOf(one.file)) || sameOwner(last, path.Base(path.Dir(one.file))))
-	}, true)
+	}, true), name)
+	if o.family == "python" {
+		for _, one := range slices.Clone(found) {
+			if one.owner == "" {
+				found = o.broughtLater(found, one.file, name)
+			}
+		}
+	}
+	return found
 }
 
 // configFile finds config('jwt.algo') in config/jwt.php.
@@ -797,15 +824,17 @@ var programFiles = wordSet("package.json composer.json pyproject.toml setup.py s
 // sameProgram says if a file is in the program of this one, or in the folders
 // above it.
 func (o *outsideNames) sameProgram(file string) bool {
-	program := func(name string) string {
-		for folder := path.Dir(name); ; folder = path.Dir(folder) {
-			if o.shared.programs[folder] || folder == "." || folder == "/" {
-				return folder
-			}
+	other := o.program(file)
+	return other == "." || other == o.program(o.file) || strings.HasPrefix(o.file, other+"/")
+}
+
+// program is the folder of the program or the library that a file is in.
+func (o *outsideNames) program(name string) string {
+	for folder := path.Dir(name); ; folder = path.Dir(folder) {
+		if o.shared.programs[folder] || folder == "." || folder == "/" {
+			return folder
 		}
 	}
-	other := program(file)
-	return other == "." || other == program(o.file) || strings.HasPrefix(o.file, other+"/")
 }
 
 // inFile says if the file has such a constant too, which its reader knows then.

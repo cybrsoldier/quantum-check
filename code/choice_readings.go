@@ -4,9 +4,11 @@ package code
 
 import (
 	"bytes"
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -18,6 +20,7 @@ type fileChoices struct {
 	sites   []choiceSite
 	room    int
 	late    func() bool
+	took    func(time.Time)
 	gap     choiceGap   // Not all places, or not all of their values, are looked at.
 	sure    choiceTrack // The places with only one value, which they have in all readings.
 	tracks  []choiceTrack
@@ -46,7 +49,7 @@ type choiceGroup struct {
 // only gives the choices in the lines that are near, and those outside of every
 // function, which can be used anywhere. Without near, it gives all.
 func (f *fileChoices) only(near func(line int) bool) *fileChoices {
-	kept := &fileChoices{content: f.content, room: f.room, late: f.late, gap: f.gap, marks: f.marks}
+	kept := &fileChoices{content: f.content, room: f.room, late: f.late, took: f.took, gap: f.gap, marks: f.marks}
 	line, at := 1, 0
 	for _, site := range f.sites {
 		line += bytes.Count(f.content[at:site.start], []byte("\n"))
@@ -218,35 +221,70 @@ func (f *fileChoices) line(at int) int {
 	return 1 + sort.SearchInts(f.breaks, at)
 }
 
-// near gives the places of a track whose values a call in this line can have:
-// those in the line itself, or else those of the function around it.
-func (f *fileChoices) near(track *choiceTrack, line int) (found []nearPlace) {
-	var all, around []nearPlace
-	size := 0
+// A placeMap has the places of a track by their lines.
+type placeMap struct {
+	all    []nearPlace
+	inLine map[int][]nearPlace // Those that stand in a line.
+	parts  []placePart         // The functions with places. One comes before those in it.
+}
+
+// A placePart is a function with places.
+type placePart struct {
+	first, last int // Its lines.
+	wide        int
+	around      int // The one around it, or -1.
+	places      []nearPlace
+}
+
+func (f *fileChoices) places(track *choiceTrack) *placeMap {
+	m := &placeMap{inLine: map[int][]nearPlace{}}
+	var bounds [][2]int
+	of := map[[2]int][]nearPlace{}
 	for i := range track.groups {
 		for which, at := range track.groups[i].sites {
 			site, place := f.sites[at], nearPlace{&track.groups[i], which}
-			all = append(all, place)
-			if f.line(site.start) <= line && line <= f.line(site.end-1) {
-				found = append(found, place)
+			m.all = append(m.all, place)
+			for line := f.line(site.start); line <= f.line(site.end-1); line++ {
+				m.inLine[line] = append(m.inLine[line], place)
 			}
-			if line < f.line(site.around[0]) || line > f.line(site.around[1]-1) {
-				continue
+			if of[site.around] == nil {
+				bounds = append(bounds, site.around)
 			}
-			if wide := site.around[1] - site.around[0]; size == 0 || wide < size {
-				around, size = []nearPlace{place}, wide
-			} else if wide == size {
-				around = append(around, place)
-			}
+			of[site.around] = append(of[site.around], place)
 		}
 	}
-	switch {
-	case len(found) != 0:
-		return found
-	case len(around) != 0:
-		return around
+	slices.SortFunc(bounds, func(a, b [2]int) int { return cmp.Or(a[0]-b[0], b[1]-a[1]) })
+	var open []int
+	for i, one := range bounds {
+		for len(open) != 0 && bounds[open[len(open)-1]][1] <= one[0] {
+			open = open[:len(open)-1]
+		}
+		part := placePart{first: f.line(one[0]), last: f.line(one[1] - 1), wide: one[1] - one[0], around: -1, places: of[one]}
+		if len(open) != 0 {
+			part.around = open[len(open)-1]
+		}
+		m.parts, open = append(m.parts, part), append(open, i)
 	}
-	return all
+	return m
+}
+
+// near gives the places whose values a call in this line can have: those in the
+// line itself, or else those of the function around it.
+func (m *placeMap) near(line int) []nearPlace {
+	if found := m.inLine[line]; len(found) != 0 {
+		return found
+	}
+	at, _ := slices.BinarySearchFunc(m.parts, line+1, func(part placePart, line int) int { return part.first - line })
+	best := -1
+	for at--; at >= 0; at = m.parts[at].around {
+		if m.parts[at].last >= line && (best < 0 || m.parts[at].wide < m.parts[best].wide) {
+			best = at
+		}
+	}
+	if best < 0 {
+		return m.all
+	}
+	return m.parts[best].places
 }
 
 // A nearPlace is one of the places of a group.
@@ -285,15 +323,6 @@ func (f *fileChoices) read(first []engine.Observation, constants bool, again fun
 
 // compare does it for one track, and gives its last reading.
 func (f *fileChoices) compare(c *comparison, track *choiceTrack, again func([]byte) []engine.Observation) []engine.Observation {
-	places := map[int][]nearPlace{}
-	near := func(line int) []nearPlace {
-		found, looked := places[line]
-		if !looked {
-			found = f.near(track, line)
-			places[line] = found
-		}
-		return found
-	}
 	readings := make([][]engine.Observation, 0, track.turns)
 	for turn := range track.turns {
 		if f.late != nil && f.late() {
@@ -306,6 +335,10 @@ func (f *fileChoices) compare(c *comparison, track *choiceTrack, again func([]by
 	if len(readings) == 0 {
 		return nil
 	}
+	if f.took != nil {
+		defer f.took(time.Now())
+	}
+	near := f.places(track).near
 	c.compare(readings, func(turn, line int) (stand []standing) { // Where the values of this reading are.
 		for _, place := range near(line) {
 			for _, at := range place.group.alike[turn%len(place.group.turns)] {

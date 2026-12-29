@@ -285,7 +285,7 @@ func (r *swiftReader) statement() chainValue {
 			}
 			switch token.text {
 			case "#if":
-				r.marks = append(r.marks, chainMark{at: len(r.changed), from: len(r.changed), part: r.number()})
+				r.marks = append(r.marks, chainMark{at: len(r.changed), from: len(r.changed), part: r.number(), loop: r.loop})
 				r.choices++
 			case "#elseif", "#else":
 				if turn := partTurn; len(r.marks) > r.floor {
@@ -394,7 +394,7 @@ func (r *swiftReader) part(token chainToken) chainValue {
 		}
 		read := func() { r.statements() }
 		if pair := r.peek().pair; token.text == "defer" { // It runs at the end of the part around it.
-			read = func() { r.apart(func() { r.statements() }) }
+			read = func() { r.afterwards(func() { r.statements() }) }
 		} else if pair > 0 && pair+1 < r.end && r.tokens[pair+1].kind == wordChain && r.tokens[pair+1].text == "catch" {
 			read = func() { r.partly(func() { r.statements() }) } // It can stop at any place.
 		}
@@ -421,6 +421,9 @@ func (r *swiftReader) part(token chainToken) chainValue {
 		r.at++
 		r.turn(stopsTurn)
 	case "return", "throw", "yield":
+		if token.text != "yield" {
+			defer r.leaves()
+		}
 		if r.at++; next.breaks || next.closes() || next.sign(";") || next.kind == wordChain && next.text == "case" {
 			return nothing
 		}
@@ -433,7 +436,18 @@ func (r *swiftReader) part(token chainToken) chainValue {
 			r.at++
 		}
 	case "break", "continue", "fallthrough", "in":
-		r.at++
+		if r.at++; token.text == "continue" {
+			r.leaves()
+		} else if token.text == "fallthrough" && len(r.marks) != 0 {
+			top := &r.marks[len(r.marks)-1]
+			top.falls = top.begun
+		}
+	case "fatalError", "preconditionFailure", "exit", "abort":
+		value := r.expression()
+		if next.sign("(") {
+			r.leaves()
+		}
+		return value
 	default:
 		return r.expression()
 	}
@@ -497,7 +511,7 @@ func (r *swiftReader) forEach() {
 		}
 		r.header = header
 	}
-	r.body(func() { r.maybe(func() { r.statements() }) })
+	r.body(func() { r.maybeAgain(func() { r.statements() }) })
 	r.close()
 }
 
@@ -546,7 +560,7 @@ func (r *swiftReader) condition() chainValue {
 		r.open(false)
 		r.again(r.bodyEnd(), func() {
 			r.conditions()
-			r.body(func() { r.maybe(func() { r.statements() }) })
+			r.body(func() { r.maybeAgain(func() { r.statements() }) })
 		})
 		r.close()
 		return value

@@ -4,7 +4,6 @@ package code
 
 import (
 	"bytes"
-	"slices"
 	"strings"
 )
 
@@ -24,13 +23,16 @@ type codeBlock struct {
 	name     string // Of a function or a class.
 	from, to int    // Its tokens.
 	parent   int
-	chain    int    // The branches of one if or switch have the same one.
-	leaves   bool   // It ends with return or throw, so what it sets is not seen after it.
-	skips    int    // It ends with break or continue, which leave this block.
-	again    bool   // That was continue.
-	label    int    // It ends with goto, and this is the token of the label there.
+	chain    int // The branches of one if or switch have the same one.
+	part     blockPart
+	head     int    // Where the part of a loop starts that runs in each round, with its condition.
+	step     [2]int // The last part of for (a; b; c).
+	label    string // The name of a loop, for break and continue.
 	one      bool   // A case of a switch, which break leaves.
-	turns    bool   // The body of do, which runs once or more.
+	falls    bool   // The code goes on from its end in the next case.
+	ever     bool   // Only break ends this loop.
+	always   bool   // It runs once or more, as with do.
+	once     bool   // It runs once, as with do { ... } while (0).
 	params   [2]int // The bracket with the parameters of a function.
 	returns  [][2]int
 }
@@ -45,11 +47,28 @@ const (
 	classBlock
 )
 
-// A codeChain has the branches of one if or switch.
+type blockPart byte
+
+const (
+	tryPart blockPart = iota
+	catchPart
+	elsePart
+	finallyPart
+)
+
+// A codeChain has the blocks that belong together.
 type codeChain struct {
-	branches int
-	whole    bool // One of them runs in every case, as with else.
+	sort  groupKind
+	whole bool // One of them runs in every case, as with else.
 }
+
+type groupKind byte
+
+const (
+	pickChain groupKind = iota // The branches of one if or switch.
+	tryChain
+	loopChain // A loop with else.
+)
 
 // A codeGive is a place where a name gets a value.
 type codeGive struct {
@@ -58,8 +77,11 @@ type codeGive struct {
 	from, to int // The tokens of the value, or of the list that it is one of.
 	column   int // Which parameter it is, or which part of a row. Below zero is the row itself.
 	block    int
+	done     int  // The token after the statement, when that is not the end of the value.
 	declares bool // The name is a new one here.
-	guarded  bool // It is between #if and #endif.
+	hoisted  bool // It is one for the whole function: var name in JavaScript.
+	guarded  bool // The value from before can stay, as between #if and #endif.
+	entry    bool // It is for a part of what the name holds.
 	closed   bool // No other file can change it.
 	outer    bool // The name is one from around the function: global size
 	typed    int  // Where the type of a parameter stands, when it is a name.
@@ -77,10 +99,8 @@ const (
 )
 
 const (
-	deepestBlock = 100     // Blocks and brackets in each other. Deeper ones are not looked into.
-	mostTokens   = 1 << 21 // Of a file. Larger ones are generated or packed code.
-	mostLooks    = 1 << 24 // Steps for the values of one file. Very few files need so many.
-	mostLinks    = 64      // Names and calls after each other, as in a.b().c().
+	deepestBlock = 100 // Blocks and brackets in each other. Deeper ones are not looked into.
+	mostLinks    = 64  // Names and calls after each other, as in a.b().c().
 )
 
 // choiceReader knows the blocks of a file, and where each name gets a value.
@@ -88,6 +108,7 @@ type choiceReader struct {
 	values    *valueReader // For what says something about a method.
 	work      *parseWork
 	language  string
+	bounds    choiceBounds
 	text      []byte
 	tokens    []sourceToken
 	pair      []int32      // For a bracket, where the other end is.
@@ -97,14 +118,23 @@ type choiceReader struct {
 	blocks    []codeBlock
 	chains    []codeChain
 	gives     map[string][]codeGive
-	changed   map[string]bool // Lists that get other values later.
-	touched   map[string]bool // Names that get another value in a way that is not followed, as with i++ and &size.
+	changed   map[string]bool         // Lists that get other values later.
+	touched   map[string][]int        // Where names get another value in a way that is not followed, as with i++ and &size.
+	setters   map[string][]laterOwner // Where a part of an object gets a value, by its name.
+	shares    map[homeName]*codeShare
+	replacing map[homeName]bool // The fields that the makers of a class give another value.
 	later     map[string][]laterEntry
 	functions map[string][]int
 	imported  map[string]bool
 	brings    []codeGive // The names that imports of Python give.
 	assigned  [][2]int   // Values that a part of an object gets: config.MinVersion = version.
-	branched  [][2]int   // Between #if and #endif in C.
+	branched  [][2]int   // Between #if and #endif, when that does not fit in the blocks.
+	groups    []codeGroup
+	jumps     []codeJump
+	loopLabel string       // The one before the statement that is read now.
+	atOnce    map[int]bool // Functions that a call such as map or forEach gets.
+	ways      *codeWays
+	tracked   map[[2]string]*codeName
 	looks     int
 	members   map[int][]int         // The branches of a chain.
 	fields    map[string][][]string // What a class takes when it is made, with the names of its fields.
@@ -127,6 +157,8 @@ var (
 	leavingCall = wordSet("exit die abort panic _exit _Exit quick_exit unreachable todo unimplemented process.exit process.abort sys.exit os.Exit os._exit os.abort System.exit Environment.Exit " +
 		"Environment.FailFast exitProcess std.process.exit std.exit std.abort log.Fatal log.Fatalf log.Fatalln log.Panic log.Panicf log.Panicln")
 	eachCalls   = wordSet("map forEach filter some every flatMap find Select ForEach Any All for_each filter_map flat_map any all")
+	atOnceCalls = wordSet("run let also apply with use repeat withLock reduce sort sortBy sorted Where SelectMany OrderBy Aggregate and_then unwrap_or_else map_err or_else fold " +
+		"array_map array_filter array_walk array_reduce usort uasort uksort reduceRight findIndex findLast flatMap forEachIndexed mapIndexed computeIfAbsent map filter max min any all")
 	noValueName = wordSet("null None nil undefined NULL nullptr false true False True throw raise panic unreachable unimplemented todo die exit abort Err default Nothing")
 )
 
@@ -146,16 +178,18 @@ func (r *choiceReader) typeOf(from, to int) (name string) {
 	return name
 }
 
-func newChoiceReader(values *valueReader, language string) *choiceReader {
-	r := &choiceReader{values: values, work: values.work, language: language, text: values.text, bodies: map[int]bool{}, gives: map[string][]codeGive{},
-		changed: map[string]bool{}, touched: map[string]bool{}, later: map[string][]laterEntry{}, functions: map[string][]int{}, imported: map[string]bool{}, blocks: []codeBlock{{}}, chains: []codeChain{{}}}
+func newChoiceReader(values *valueReader, language string, bounds choiceBounds) *choiceReader {
+	r := &choiceReader{values: values, work: values.work, language: language, bounds: bounds, text: values.text, bodies: map[int]bool{}, gives: map[string][]codeGive{},
+		changed: map[string]bool{}, touched: map[string][]int{}, later: map[string][]laterEntry{}, functions: map[string][]int{}, imported: map[string]bool{}, blocks: []codeBlock{{}}, chains: []codeChain{{}}, atOnce: map[int]bool{}}
 	r.outside, r.known = outsideOf(values.work.ctx), map[[3]int]pieces{}
 	if !r.readTokens(values.sourceCursor) {
 		return nil
 	}
+	r.readGroups()
 	for i := range r.tokens {
 		if word := r.word(i); word != "" && r.touches(i) {
-			r.touched[strings.TrimPrefix(word, "$")] = true
+			word = strings.TrimPrefix(word, "$")
+			r.touched[word] = append(r.touched[word], i)
 		}
 	}
 	r.in = make([]int32, len(r.tokens)+1)
@@ -170,6 +204,7 @@ func newChoiceReader(values *valueReader, language string) *choiceReader {
 	}
 	r.fill(0, len(r.in), 0)
 	r.otherForms()
+	r.givenAway()
 	return r
 }
 
@@ -185,35 +220,109 @@ func (r *choiceReader) touches(i int) bool {
 	case "csharp":
 		return before == "ref"
 	case "c", "go":
-		return r.kind(i-1) == '&' && (r.kind(i-2) == '(' || r.kind(i-2) == ',') && (r.kind(i+1) == ',' || r.kind(i+1) == ')')
+		if r.language == "c" && r.kind(i-1) == '=' && r.kind(i-2) == wordToken && r.kind(i-3) == '&' && (r.kind(i-4) == wordToken || r.kind(i-4) == '>') && strings.IndexByte(";,", r.kind(i+1)) >= 0 {
+			return r.word(i-5) != "const" // int &other = size;
+		}
+		return r.kind(i-1) == '&' && (strings.IndexByte("(,={:", r.kind(i-2)) >= 0 || before == "return") && strings.IndexByte(",);}", r.kind(i+1)) >= 0 ||
+			r.language == "go" && r.kind(i-1) == '&' && r.kind(i-2) == '=' && r.breaks(i+1)
+	case "php": // &$name, also of a parameter.
+		return r.kind(i-1) == '&' && strings.IndexByte("(,=>", r.kind(i-2)) >= 0
 	}
 	return false
+}
+
+// givenAway finds the names that a call of a function in this file can change,
+// as in void grow(int &bits).
+func (r *choiceReader) givenAway() {
+	if r.language != "c" && r.language != "php" {
+		return
+	}
+	columns := map[string][]int{}
+	for _, one := range r.blocks {
+		if one.kind != functionBlock || one.name == "" || one.params[0] <= 0 {
+			continue
+		}
+		for i, part := range r.split(one.params[0]+1, one.params[1]) {
+			at := r.parameterName(part[0], part[1])
+			if at > part[0] && r.kind(at-1) == '&' && !r.has(part[0], at, "const") {
+				columns[one.name] = append(columns[one.name], i)
+			}
+		}
+	}
+	if len(columns) == 0 {
+		return
+	}
+	for i := range r.tokens {
+		if known := columns[r.word(i)]; r.kind(i+1) == '(' && len(known) != 0 {
+			parts := r.split(i+2, r.closing(i+1, len(r.tokens)))
+			for _, column := range known {
+				if column < len(parts) && parts[column][1]-parts[column][0] == 1 {
+					name := strings.TrimPrefix(r.word(parts[column][0]), "$")
+					r.touched[name] = append(r.touched[name], parts[column][0])
+				}
+			}
+		}
+	}
+}
+
+// readGroups finds the parts between #if and #endif. The mask leaves out these
+// lines.
+func (r *choiceReader) readGroups() {
+	if r.language != "c" && r.language != "csharp" {
+		return
+	}
+	content := r.values.content
+	var open []codeGroup
+	next := 0 // The token after the line.
+	for at := 0; at < len(content) && r.work.more(); {
+		end := len(content)
+		if stop := bytes.IndexByte(content[at:], '\n'); stop >= 0 {
+			end = at + stop
+		}
+		line := bytes.TrimLeft(content[at:end], " \t")
+		at = end + 1
+		if len(line) == 0 || line[0] != '#' {
+			continue
+		}
+		for next < len(r.tokens) && r.tokens[next].start < end {
+			next++
+		}
+		from, to := cWord(line, 1)
+		word, last := string(line[from:to]), len(open)-1
+		never := false
+		if from, to = cWord(line, to); word == "if" || word == "elif" {
+			never = string(line[from:to]) == "0" && len(bytes.TrimSpace(line[to:])) == 0
+		}
+		switch {
+		case word == "if" || word == "ifdef" || word == "ifndef":
+			open = append(open, codeGroup{bounds: []int{next}, never: []bool{never}})
+		case last < 0:
+		case word == "else" || strings.HasPrefix(word, "elif"):
+			open[last].bounds, open[last].never = append(open[last].bounds, next), append(open[last].never, never)
+			open[last].whole = open[last].whole || word == "else"
+		case word == "endif":
+			open[last].bounds = append(open[last].bounds, next)
+			if one := open[last]; one.bounds[0] < next {
+				r.groups = append(r.groups, one)
+			}
+			open = open[:last]
+		}
+	}
 }
 
 // readTokens keeps all tokens of the file, and which brackets belong together.
 func (r *choiceReader) readTokens(c sourceCursor) bool {
 	var open []int
-	from := -1 // Where the part between #if and #endif starts.
-	level := 0
 	for {
 		token := c.next()
 		if token.kind == 0 {
 			break
 		}
-		if len(r.tokens) == mostTokens {
+		if len(r.tokens) == r.bounds.tokens {
 			return false
 		}
 		if token.kind == '#' && r.language == "c" && lineStart(r.text, token.start) {
-			switch word := c.word(c.peek()); {
-			case strings.HasPrefix(word, "if"):
-				if level++; level == 1 {
-					from = len(r.tokens)
-				}
-			case word == "endif":
-				if level = max(0, level-1); level == 0 && from >= 0 {
-					r.branched, from = append(r.branched, [2]int{from, len(r.tokens)}), -1
-				}
-			}
+			c.peek()
 			end := bytes.IndexByte(r.text[token.start:], '\n')
 			if end < 0 {
 				break
@@ -297,6 +406,9 @@ func (r *choiceReader) arrowed(i int) bool {
 
 // assigns says if a token is a = that gives a name its value.
 func (r *choiceReader) assigns(i int) bool {
+	if i < 0 || i >= len(r.tokens) {
+		return false
+	}
 	token := r.tokens[i]
 	if token.kind != '=' || r.kind(i+1) == '=' && r.joined(i, '=', '=') || r.arrow(i) || token.start == 0 {
 		return false
@@ -337,17 +449,14 @@ func (r *choiceReader) fill(from, to, block int) {
 	}
 }
 
-func (r *choiceReader) newChain() int {
-	r.chains = append(r.chains, codeChain{})
+func (r *choiceReader) newChain(sort groupKind) int {
+	r.chains = append(r.chains, codeChain{sort: sort})
 	return len(r.chains) - 1
 }
 
 // child reads a part of the file as a block of its own.
 func (r *choiceReader) child(block codeBlock, level int) int {
 	made := r.newBlock(block)
-	if block.chain != 0 {
-		r.chains[block.chain].branches++
-	}
 	if block.kind == functionBlock && block.name != "" {
 		r.functions[block.name] = append(r.functions[block.name], made)
 	}
@@ -369,34 +478,68 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 	switch r.kind(i) {
 	case ';', ',', ')', ']', '}':
 		return i + 1
-	case '{':
-		r.bodies[i] = true
-		if level < deepestBlock {
-			r.statements(i+1, r.closing(i, end), block, level+1)
-		}
-		return r.closing(i, end) + 1
+	case '{': // A name can be a new one in it.
+		return r.body(i, end, codeBlock{kind: fileBlock, parent: block}, level)
 	case wordToken:
 	default:
 		return r.plain(i, end, block, level)
 	}
-	switch word := r.word(i); word {
+	if next := r.labelled(i, block); next > i {
+		return next
+	}
+	defer func(label string) { r.loopLabel = label }(r.loopLabel)
+	word := r.word(i)
+	if word != "for" && word != "foreach" && word != "while" && word != "loop" && word != "do" && word != "switch" && word != "select" {
+		r.loopLabel = ""
+	}
+	switch word {
 	case "if":
 		return r.branches(i, end, block, level)
 	case "for", "foreach", "while", "loop":
 		return r.loop(i, end, block, level)
-	case "do", "try", "finally", "unsafe", "else":
-		if word == "do" && r.kind(i+1) == '{' {
-			return r.body(i+1, end, codeBlock{kind: fileBlock, parent: block, turns: true}, level)
+	case "do":
+		if r.language != "go" && r.language != "rust" {
+			return r.loop(i, end, block, level)
 		}
+	case "try":
+		if r.language != "go" && r.language != "rust" && (r.kind(i+1) == '{' || r.kind(i+1) == '(') {
+			return r.attempt(i, end, block, level)
+		}
+		return i + 1
+	case "finally", "unsafe", "else":
 		return i + 1 // What follows runs here.
 	case "catch":
-		return r.body(r.header(i+1, end, block, level), end, codeBlock{kind: branchBlock, parent: block, chain: r.newChain()}, level)
+		return r.body(r.header(i+1, end, block, level), end, codeBlock{kind: branchBlock, parent: block}, level)
 	case "switch", "select", "match":
 		if r.language == "php" && word == "match" || (word == "match" || word == "select") && r.language != "rust" && r.language != "go" {
 			break
 		}
-		if at := r.header(i+1, end, block, level); r.kind(at) == '{' {
-			return r.cases(at, end, block, level)
+		next := 0
+		if r.scoped(i, end, block, func(block int) int {
+			at := r.header(i+1, end, block, level)
+			if next = at; r.kind(at) == '{' {
+				next = r.cases(at, end, block, level)
+				return next
+			}
+			next = 0
+			return at
+		}); next > 0 {
+			return next
+		}
+	case "var", "const":
+		if r.language == "go" && r.kind(i+1) == '(' { // var ( a = 1; b = 2 )
+			to := r.closing(i+1, end)
+			for from := i + 2; from < to && r.work.more(); {
+				if r.kind(from) == ';' {
+					from++
+					continue
+				}
+				stop := r.stop(from, to)
+				r.inside(from, stop, block, level+1)
+				r.declare(from, stop, block, word == "const")
+				from = max(stop, from+1)
+			}
+			return to + 1
 		}
 	case "using", "lock", "synchronized", "fixed", "with":
 		if r.kind(i+1) == '(' {
@@ -418,17 +561,20 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 			r.inside(i+1, stop, block, level+1)
 		}
 		if word == "return" {
-			r.blocks[block].leaves = true
+			r.jumps = append(r.jumps, codeJump{kind: returnJump, at: stop, block: block, target: r.leftBy(block)})
 		}
 		return stop
 	case "throw", "raise":
-		r.blocks[block].leaves = true
+		next := r.plain(i, end, block, level)
+		r.jumps = append(r.jumps, codeJump{kind: stopJump, at: next, block: block})
+		return next
 	case "break", "continue":
-		if r.kind(i+1) != wordToken || r.breaks(i+1) { // And not break outer;
-			r.skip(block, word == "continue")
-		}
+		return r.skip(i, end, block, word == "continue")
 	case "goto":
-		r.blocks[block].label = i + 1
+		if r.kind(i+1) == wordToken && r.word(i+1) != "case" && r.word(i+1) != "default" {
+			r.jumps = append(r.jumps, codeJump{kind: gotoJump, at: i + 2, block: block, label: r.word(i + 1)})
+			return i + 2
+		}
 	case "import", "use", "package", "from":
 		if level == 0 || r.blocks[block].kind != functionBlock {
 			stop := r.stop(i, end)
@@ -444,10 +590,126 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 			}
 		}
 	}
-	if r.leavingAt(i) {
-		r.blocks[block].leaves = true
+	leaves := r.leavingAt(i)
+	next := r.plain(i, end, block, level)
+	if leaves {
+		r.jumps = append(r.jumps, codeJump{kind: stopJump, at: next, block: block})
 	}
-	return r.plain(i, end, block, level)
+	return next
+}
+
+// labelled reads the name before a statement: again: and 'outer: in Rust.
+func (r *choiceReader) labelled(i, block int) (next int) {
+	if r.kind(i+1) != ':' || r.kind(i+2) == ':' || r.joined(i+1, ':', '=') || r.word(i) == "case" || r.word(i) == "default" || r.blocks[block].kind == classBlock || block == 0 && r.language == "c" {
+		return i
+	}
+	if r.language == "java" || r.language == "typescript" || r.language == "rust" || r.language == "go" || r.language == "csharp" {
+		r.loopLabel = r.word(i)
+	}
+	r.jumps = append(r.jumps, codeJump{kind: labelPlace, at: i + 2, block: block, label: r.word(i)})
+	return i + 2
+}
+
+// scoped reads a statement whose head can have names of its own, as in
+// for (int i = 0; ...).
+func (r *choiceReader) scoped(i, end, block int, read func(block int) int) int {
+	from, to := i+1, end
+	if r.kind(from) == '(' && r.language != "go" {
+		from, to = from+1, r.closing(from, end)
+	}
+	own := false
+	for at := from; at < to && r.kind(at) != '{' && !own && at < from+longestForm; at++ {
+		if own = r.assigns(at); opensBracket(r.kind(at)) {
+			at = r.closing(at, to)
+		}
+	}
+	if !own || !blockScoped[r.language] {
+		return read(block)
+	}
+	made := r.newBlock(codeBlock{kind: fileBlock, parent: block, from: i, to: end})
+	next := read(made)
+	r.blocks[made].to = next
+	r.fill(i, next, made)
+	return next
+}
+
+// attempt reads try, with all that belongs to it.
+func (r *choiceReader) attempt(i, end, block, level int) int {
+	if r.kind(i+1) == '(' { // try (Reader in = open()) { in Java
+		made := r.newBlock(codeBlock{kind: fileBlock, parent: block, from: i, to: end})
+		to := r.closing(i+1, end)
+		for _, part := range r.semicolons(i+2, to) {
+			r.inside(part[0], part[1], made, level+1)
+			r.finish(part[0], part[1], made)
+		}
+		next := r.parts(to+1, end, made, level)
+		r.blocks[made].to = next
+		r.fill(i, next, made)
+		return next
+	}
+	return r.parts(i+1, end, block, level)
+}
+
+// parts reads the body of try, and catch and finally after it.
+func (r *choiceReader) parts(i, end, block, level int) int {
+	if r.kind(i) != '{' {
+		return i
+	}
+	chain := r.newChain(tryChain)
+	i = r.body(i, end, codeBlock{kind: fileBlock, parent: block, chain: chain, part: tryPart}, level)
+	for i < end {
+		switch r.word(i) {
+		case "catch":
+			at := i + 1
+			if r.kind(at) == '(' { // The name belongs to the block.
+				at = r.closing(at, end) + 1
+			}
+			if r.word(at) == "when" && r.kind(at+1) == '(' {
+				at = r.closing(at+1, end) + 1
+			}
+			if r.kind(at) != '{' {
+				return i
+			}
+			r.caught(i+1, at, len(r.blocks))
+			i = r.body(at, end, codeBlock{kind: fileBlock, parent: block, chain: chain, part: catchPart}, level)
+		case "finally":
+			if r.kind(i+1) != '{' {
+				return i
+			}
+			i = r.body(i+1, end, codeBlock{kind: fileBlock, parent: block, chain: chain, part: finallyPart}, level)
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// caught notes the name of what a catch gets.
+func (r *choiceReader) caught(from, to, block int) {
+	last := -1
+	for i := from; i < to && r.kind(i) != ')'; i++ {
+		if r.kind(i) == wordToken {
+			last = i
+		}
+	}
+	if last > from {
+		r.give(r.word(last), codeGive{how: givesUnknown, at: last, block: block, declares: true})
+	}
+}
+
+func (r *choiceReader) semicolons(from, to int) (parts [][2]int) {
+	start := from
+	for i := from; i < to; i++ {
+		if r.kind(i) == ';' {
+			parts, start = append(parts, [2]int{start, i}), i+1
+		} else if opensBracket(r.kind(i)) {
+			i = r.closing(i, to)
+		}
+	}
+	if start < to {
+		parts = append(parts, [2]int{start, to})
+	}
+	return parts
 }
 
 // leavingAt says if a statement ends the program, as os.Exit(1) does.
@@ -468,19 +730,58 @@ func (r *choiceReader) leavingAt(i int) bool {
 	return leavingCall[name] || r.language == "go" && (strings.HasSuffix(name, ".Fatal") || strings.HasSuffix(name, ".Fatalf") || strings.HasSuffix(name, ".Fatalln"))
 }
 
-// skip notes that a block ends with break or continue.
-func (r *choiceReader) skip(block int, again bool) {
-	for at := block; at > 0; at = r.blocks[at].parent {
-		switch one := r.blocks[at]; {
-		case one.kind == functionBlock || one.kind == classBlock:
-			return
-		case one.kind == loopBlock || one.turns || one.one && !again:
-			if at != block { // Else it is the end of the loop or the case itself.
-				r.blocks[block].skips, r.blocks[block].again = at, again
-			}
-			return
+// skip reads break and continue, and finds the loop or the case that they are
+// for.
+func (r *choiceReader) skip(i, end, block int, again bool) int {
+	next, label, levels := i+1, "", 1
+	switch {
+	case r.language == "java" && r.kind(next) == '@':
+		next++
+	case r.language == "rust" && r.kind(next) == '\'':
+		next++
+	}
+	if r.kind(next) == wordToken && !r.breaks(next) {
+		if word := r.word(next); word[0] >= '0' && word[0] <= '9' { // break 2; in PHP
+			levels = max(1, int(word[0]-'0'))
+			next++
+		} else if r.language != "rust" || next > i+1 {
+			label = word
+			next++
 		}
 	}
+	jump := codeJump{kind: breakJump, block: block, target: -1}
+	if again {
+		jump.kind = againJump
+	}
+	for at := block; at > 0 && jump.target < 0; at = r.blocks[at].parent {
+		one := r.blocks[at]
+		switch {
+		case one.kind == functionBlock || one.kind == classBlock:
+			at = 0
+		case label != "":
+			if one.label == label {
+				jump.target = at
+			}
+		case one.kind == loopBlock || one.one && (!again || r.language == "php"):
+			if levels--; levels == 0 {
+				jump.target = at
+			}
+		}
+	}
+	next = max(next, r.stop(next, end)) // break value; in Rust.
+	jump.at = next
+	r.jumps = append(r.jumps, jump)
+	return next
+}
+
+// leftBy gives the function that return leaves, or -1.
+func (r *choiceReader) leftBy(block int) int {
+	for ; block > 0; block = r.blocks[block].parent {
+		if kind := r.blocks[block].kind; kind == functionBlock || kind == classBlock {
+			return block
+		}
+	}
+	return 0
 }
 
 // functionOf finds the function that a block is in.
@@ -570,9 +871,6 @@ func (r *choiceReader) body(i, end int, block codeBlock, level int) int {
 		return stop
 	}
 	made := r.newBlock(block)
-	if block.chain != 0 {
-		r.chains[block.chain].branches++
-	}
 	next := i + 1
 	if level < deepestBlock && i < end {
 		next = r.statement(i, end, made, level+1)
@@ -584,7 +882,11 @@ func (r *choiceReader) body(i, end int, block codeBlock, level int) int {
 
 // branches reads if, else if and else.
 func (r *choiceReader) branches(i, end, block, level int) int {
-	chain := r.newChain()
+	return r.scoped(i, end, block, func(block int) int { return r.branchesIn(i, end, block, level) })
+}
+
+func (r *choiceReader) branchesIn(i, end, block, level int) int {
+	chain := r.newChain(pickChain)
 	for {
 		at := r.body(r.header(i+1, end, block, level), end, codeBlock{kind: branchBlock, parent: block, chain: chain}, level)
 		for r.kind(at) == ';' && r.word(at+1) == "else" {
@@ -608,22 +910,109 @@ func (r *choiceReader) branches(i, end, block, level int) int {
 
 // loop reads a loop, and the name that gets each value of a list.
 func (r *choiceReader) loop(i, end, block, level int) int {
-	at := r.header(i+1, end, block, level)
-	from, to := i+1, at
-	if r.kind(from) == '(' {
-		from, to = from+1, r.closing(from, end)
+	return r.scoped(i, end, block, func(block int) int { return r.loopIn(i, end, block, level) })
+}
+
+func (r *choiceReader) loopIn(i, end, block, level int) int {
+	made := codeBlock{kind: loopBlock, parent: block, label: r.loopLabel}
+	r.loopLabel = ""
+	if r.word(i) == "do" {
+		made.always = true
+		next := len(r.blocks)
+		at := r.body(i+1, end, made, level)
+		if r.word(at) != "while" {
+			return at
+		}
+		to := r.header(at+1, end, block, level)
+		if from := at + 2; r.kind(at+1) == '(' && to-1 > from {
+			r.blocks[next].once = to-1 == from+1 && (r.word(from) == "0" || r.word(from) == "false")
+			r.blocks[next].ever = r.isTrue(from, to-1)
+		}
+		return to
 	}
-	made := codeBlock{kind: loopBlock, parent: block}
+	from, to := i+1, 0
+	if r.language == "go" || r.language == "rust" {
+		for to = from; to < end && r.kind(to) != '{'; to++ {
+			if kind := r.kind(to); kind == '(' || kind == '[' {
+				r.inside(to+1, r.closing(to, end), block, level+1)
+				to = r.closing(to, end)
+			} else if r.word(to) == "range" && r.language == "go" && (r.kind(to+1) == '[' || r.word(to+1) == "map") { // range []int{1024, 2048}
+				for to++; to < end && r.kind(to) != '{'; to++ {
+				}
+				to = r.closing(to, end)
+			}
+		}
+		if to == end {
+			return end
+		}
+	} else if to = r.header(from, end, block, level); r.kind(from) == '(' {
+		from, to = from+1, to-1
+	}
 	next := len(r.blocks) // The number that the block of the body gets.
-	r.eachIn(from, to, next)
-	r.finish(from, min(r.stop(from, to), to), block)
+	each := r.eachIn(from, to, next)
+	first := r.stop(from, to) // Of for (a; b; c), or the whole head.
+	made.head = from
+	switch {
+	case each:
+		made.head = 0
+		made.always = r.holdsList(from, to)
+	case r.kind(first) == ';' && first < to:
+		r.finish(from, first, block)
+		made.head = first + 1
+		second := r.stop(first+1, to)
+		made.ever = second == first+1 || r.isTrue(first+1, second)
+		if second+1 < to {
+			made.step = [2]int{second + 1, to}
+			r.finish(second+1, to, next)
+		}
+	default:
+		r.finish(from, to, block)
+		made.ever = r.word(i) == "loop" || from == to && r.language == "go" || r.isTrue(from, to)
+	}
+	at := to
+	if r.language != "go" && r.language != "rust" && r.kind(i+1) == '(' {
+		at++
+	}
 	return r.body(at, end, made, level)
 }
 
+// isTrue says if a condition always holds.
+func (r *choiceReader) isTrue(from, to int) bool {
+	return to == from+1 && (r.word(from) == "true" || r.word(from) == "1" || r.word(from) == "True" || r.word(from) == "TRUE")
+}
+
+// holdsList says if the head of a loop has a list written in it, with something
+// in it. Then the loop runs once or more.
+func (r *choiceReader) holdsList(from, to int) bool {
+	for i := from; i < to; i++ {
+		switch word := r.word(i); {
+		case word == "in" || word == "of" || word == "as" || word == "range" || r.kind(i) == ':' && r.kind(i+1) != '=' && r.kind(i+1) != ':':
+			if word == "as" {
+				return opensBracket(r.kind(from)) && r.closing(from, to) == i-1 && i-1 > from+1
+			}
+			open := i + 1
+			if r.language == "go" {
+				open = r.other(to - 1) // []int{1024, 2048}
+			}
+			return opensBracket(r.kind(open)) && r.closing(open, to) == to-1 && to-1 > open+1
+		}
+	}
+	return false
+}
+
 // eachIn reads for name in list, in all its forms.
-func (r *choiceReader) eachIn(from, to, block int) {
+func (r *choiceReader) eachIn(from, to, block int) (found bool) {
 	add := func(names [2]int, list [2]int, pairs bool) {
+		found = true
 		column := -1
+		// Else the name keeps its last value after the loop.
+		own, hoisted := r.language != "python" && r.language != "php", false
+		if r.language == "typescript" {
+			first := r.word(names[0])
+			own, hoisted = first == "const" || first == "let" || first == "await" || first == "using" || first == "var", first == "var"
+		} else if r.language == "go" {
+			own = r.kind(names[1]) == ':'
+		}
 		if pairs {
 			column = 0
 		}
@@ -640,7 +1029,7 @@ func (r *choiceReader) eachIn(from, to, block int) {
 					if i+1 < names[1] && (r.kind(i+1) == ',' || r.kind(i+1) == '=') && column < 0 {
 						column = 0
 					}
-					r.give(word, codeGive{how: givesEach, at: i, from: list[0], to: list[1], column: column, block: block, declares: true})
+					r.give(word, codeGive{how: givesEach, at: i, from: list[0], to: list[1], column: column, block: block, declares: own, hoisted: hoisted})
 				}
 			}
 		}
@@ -650,34 +1039,38 @@ func (r *choiceReader) eachIn(from, to, block int) {
 		switch {
 		case r.language == "php" && word == "as":
 			add([2]int{i + 1, to}, [2]int{from, i}, false)
-			return
+			return found
 		case (word == "in" || word == "of" && r.language == "typescript") && r.language != "php" && r.language != "java" && r.language != "c":
 			add([2]int{from, i}, [2]int{i + 1, to}, false)
-			return
+			return found
 		case word == "range" && r.language == "go":
 			names := i - 1
 			for names > from && (r.kind(names) == '=' || r.kind(names) == ':') {
 				names--
 			}
 			add([2]int{from, names + 1}, [2]int{i + 1, to}, true)
-			return
+			return found
 		case r.kind(i) == ':' && (r.language == "java" || r.language == "c") && r.kind(i+1) != ':' && r.kind(i-1) == wordToken:
 			add([2]int{i - 1, i}, [2]int{i + 1, to}, false)
-			return
+			return found
 		case r.kind(i) == ';' || r.kind(i) == '(':
-			return
+			return found
 		}
 	}
+	return found
 }
 
 // cases reads the body of a switch.
 func (r *choiceReader) cases(at, end, block, level int) int {
 	r.bodies[at] = true
 	to := r.closing(at, end)
-	chain := r.newChain()
+	chain := r.newChain(pickChain)
+	r.chains[chain].whole = r.language == "go" && r.word(at-1) == "select" // It waits for one of them.
 	if level >= deepestBlock {
 		return to + 1
 	}
+	label := r.loopLabel
+	r.loopLabel = ""
 	if r.language == "rust" {
 		for i := at + 1; i < to; {
 			arrow := i
@@ -693,7 +1086,11 @@ func (r *choiceReader) cases(at, end, block, level int) int {
 			if arrow == i+1 && (r.word(i) == "_" || strings.ToLower(r.word(i)) == r.word(i)) {
 				r.chains[chain].whole = true
 			}
-			next := r.body(arrow+2, to, codeBlock{kind: branchBlock, parent: block, chain: chain}, level)
+			last := to
+			if r.kind(arrow+2) != '{' && !longArm[r.word(arrow+2)] { // 1 => bits = 1024,
+				last = r.valueEnd(arrow+2, to)
+			}
+			next := r.body(arrow+2, last, codeBlock{kind: branchBlock, parent: block, chain: chain}, level)
 			for r.kind(next) == ',' {
 				next++
 			}
@@ -712,13 +1109,16 @@ func (r *choiceReader) cases(at, end, block, level int) int {
 		}
 		other := r.word(i) == "default"
 		from := i + 1
-		for ; from < to && r.kind(from) != ':' && !r.arrow(from); from++ {
+		for ; from < to && (r.kind(from) != ':' || r.joined(from, ':', '=')) && !r.arrow(from); from++ {
 			if kind := r.kind(from); kind == '(' || kind == '[' || kind == '{' {
 				from = r.closing(from, to)
 			}
 		}
+		head := from
+		falls := r.language == "c" || r.language == "typescript" || r.language == "php" || r.language == "java"
 		if r.arrow(from) {
 			from++
+			falls = false
 		}
 		from++
 		next := from
@@ -728,15 +1128,26 @@ func (r *choiceReader) cases(at, end, block, level int) int {
 			}
 			next++
 		}
-		if next = min(next, to); next > from {
-			if r.chains[chain].whole = r.chains[chain].whole || other; from < next {
-				r.child(codeBlock{kind: branchBlock, parent: block, chain: chain, from: from, to: next, one: true}, level)
+		if next = min(next, to); next > from || r.language == "go" && next == from { // In Go a case without a body does nothing.
+			if r.chains[chain].whole = r.chains[chain].whole || other; from <= next {
+				if r.language == "go" {
+					last := next - 1
+					for last > from && r.kind(last) == ';' {
+						last--
+					}
+					falls = r.word(last) == "fallthrough"
+					r.finish(i+1, head, len(r.blocks)) // case size := <-sizes:
+				}
+				r.child(codeBlock{kind: branchBlock, parent: block, chain: chain, from: from, to: next, one: true, falls: falls, label: label}, level)
 			}
 		}
 		i = max(next, i+1)
 	}
 	return to + 1
 }
+
+// longArm are the words that start an arm of a match without a comma after it.
+var longArm = wordSet("if match loop while for unsafe")
 
 // plain reads any other statement: a value for a name, a call, a function or a
 // class.
@@ -835,7 +1246,7 @@ func (r *choiceReader) opens(start, at int) (params [2]int, name string, kind bl
 	bracket := -1
 	for i := start; i < at; i++ {
 		word := r.word(i)
-		if classLike[word] && r.kind(i-1) != '.' && strings.IndexByte("=(.:,", r.kind(i+1)) < 0 {
+		if classLike[word] && !(word == "object" && r.language == "csharp") && r.kind(i-1) != '.' && strings.IndexByte("=(.:,", r.kind(i+1)) < 0 {
 			if r.language == "go" || r.language == "c" && r.kind(i+1) == '{' {
 				return params, "", fileBlock // The type of a list, or of a name.
 			}
@@ -870,7 +1281,9 @@ func (r *choiceReader) opens(start, at int) (params [2]int, name string, kind bl
 			return [2]int{i, r.closing(i, at)}, name, functionBlock
 		}
 		if kind := r.kind(i); kind == '(' || kind == '[' || kind == '{' {
-			if open := r.closing(i, at) + 1; kind == '[' && r.language == "c" && r.kind(open) == '(' && (i == start || r.kind(i-1) == '=' || r.word(i-1) == "return") {
+			if open := r.closing(i, at) + 1; kind == '[' && r.language == "c" && open == at && (i == start || r.kind(i-1) == '=' || r.word(i-1) == "return") {
+				return params, r.givenName(start, i), functionBlock // [&] {
+			} else if kind == '[' && r.language == "c" && r.kind(open) == '(' && (i == start || r.kind(i-1) == '=' || r.word(i-1) == "return") {
 				return [2]int{open, r.closing(open, at)}, r.givenName(start, i), functionBlock // [&](int bits) {
 			}
 			if kind == '(' && r.kind(i-1) == wordToken && !noFunction[r.word(i-1)] && r.word(i-2) != "new" {
@@ -999,6 +1412,9 @@ func (r *choiceReader) short(params [2]int, arrow, from, end, block, level, star
 	if level < deepestBlock {
 		r.inside(from, to, made, level+1)
 	}
+	if r.kind(from) == wordToken && r.top(from, to, r.assigns) > from { // name => size = 4096
+		r.finish(from, to, made)
+	}
 	r.fill(from, to, made)
 	return max(arrow+1, to-1)
 }
@@ -1102,6 +1518,9 @@ func (r *choiceReader) closure(bar, end, block, level, start, first int) int {
 // names.
 func (r *choiceReader) eachCall(params [2]int, first, block int) {
 	call := first - 1 // The bracket of map(.
+	if name := r.word(call - 1); r.kind(call) == '(' && (atOnceCalls[name] || eachCalls[name] && r.kind(call-2) == '.') {
+		r.atOnce[block] = true
+	}
 	if params[0] < 0 || r.kind(call) != '(' || !eachCalls[r.word(call-1)] || r.kind(call-2) != '.' {
 		return
 	}
@@ -1152,7 +1571,6 @@ func (r *choiceReader) give(name string, one codeGive) {
 	if name == "" || name == "_" {
 		return
 	}
-	one.guarded = slices.ContainsFunc(r.branched, func(part [2]int) bool { return one.at >= part[0] && one.at < part[1] })
 	r.gives[name] = append(r.gives[name], one)
 }
 
@@ -1286,6 +1704,11 @@ func (r *choiceReader) target(from, to int) (name string, at int, plain bool) {
 
 // finish reads a whole statement for names that get a value.
 func (r *choiceReader) finish(from, to, block int) {
+	if r.language == "go" && (r.word(from) == "var" || r.word(from) == "const") && r.kind(from+1) != '(' {
+		r.declare(from+1, to, block, r.word(from) == "const")
+		return
+	}
+	first := from
 	for from < to && r.work.more() {
 		equals := -1
 		for i := from; i < to && equals < 0; i++ {
@@ -1299,6 +1722,15 @@ func (r *choiceReader) finish(from, to, block int) {
 			}
 		}
 		if equals < 0 {
+			if part := r.valueEnd(from, to); first != from && part < to && r.kind(part) == ',' { // int a = 1, b, c = 2;
+				r.oneMore(from, part, first, block)
+				from = part + 1
+				continue
+			}
+			if first != from {
+				r.oneMore(from, to, first, block)
+				return
+			}
 			r.withoutValue(from, to, block)
 			return
 		}
@@ -1308,11 +1740,52 @@ func (r *choiceReader) finish(from, to, block int) {
 		if !many {
 			end = r.valueEnd(value, to)
 		}
-		r.assign(from, equals, value, end, block)
+		r.assign(first, from, equals, value, end, to, block)
 		if end >= to || r.kind(end) != ',' {
 			return
 		}
 		from = end + 1 // int a = 1, b = 2;
+	}
+}
+
+// oneMore reads the other names of let size = 1, name. The first token is where
+// the statement starts.
+func (r *choiceReader) oneMore(from, to, first, block int) {
+	for from < to && (r.kind(from) == '*' || r.kind(from) == '&') {
+		from++
+	}
+	if to == from+1 && r.kind(from) == wordToken && (declaring[r.word(first)] || r.kind(first) == wordToken && r.kind(first+1) == wordToken) {
+		r.give(r.word(from), codeGive{how: givesNothing, at: from, block: block, declares: true, hoisted: r.word(first) == "var" && r.language == "typescript", closed: r.onlyHere(first, from)})
+		return
+	}
+	r.withoutValue(from, to, block)
+}
+
+// declare reads what is after var and const in Go: name, other Type = 1, 2.
+func (r *choiceReader) declare(from, to, block int, fixed bool) {
+	equals := r.top(from, to, r.assigns)
+	left := to
+	if equals >= 0 {
+		left = equals
+	}
+	var names []int
+	for i := from; i < left && r.kind(i) == wordToken; i += 2 {
+		if names = append(names, i); r.kind(i+1) != ',' {
+			break
+		}
+	}
+	var values [][2]int
+	if equals >= 0 {
+		values = r.split(equals+1, to)
+	}
+	for i, at := range names {
+		one := codeGive{how: givesUnknown, at: at, block: block, declares: true, closed: true, done: to, column: -1}
+		if len(values) == len(names) {
+			one.how, one.from, one.to = givesValue, values[i][0], values[i][1]
+		} else if equals < 0 && !fixed {
+			one.how = givesNothing
+		}
+		r.give(r.word(at), one)
 	}
 }
 
@@ -1322,11 +1795,22 @@ var listChanges = wordSet("append extend insert update setdefault pop push unshi
 func (r *choiceReader) withoutValue(from, to, block int) {
 	for i := from; i < to; i++ {
 		if r.kind(i) == '=' && r.kind(i+1) != '=' && !r.arrow(i) && i > from && r.kind(i-1) != wordToken { // bits += 1024
-			for back := i - 1; back >= from; back-- {
-				if r.kind(back) == wordToken {
-					r.give(r.word(back), codeGive{how: givesUnknown, at: back, block: block})
-					break
+			back := i - 1
+			for back > from && r.kind(back) != wordToken && r.kind(back) != ']' {
+				back--
+			}
+			switch {
+			case r.kind(back) == ']': // sizes[i] *= 2
+				if open := r.other(back); open > from {
+					r.changed[strings.TrimPrefix(r.word(open-1), "$")] = true
 				}
+			case r.kind(back-1) != '.' || back-1 <= from:
+				r.give(r.word(back), codeGive{how: givesUnknown, at: back, done: to, block: block})
+			case ownWords[strings.TrimPrefix(r.word(back-2), "$")]:
+				r.give("."+r.word(back), codeGive{how: givesUnknown, at: back, done: to, block: block})
+			case back == from+2:
+				name := strings.TrimPrefix(r.word(from), "$")
+				r.later[name] = append(r.later[name], laterEntry{codeEntry: codeEntry{key: r.word(back)}, how: givesUnknown, block: block, at: back, same: true})
 			}
 			return
 		}
@@ -1342,8 +1826,8 @@ func (r *choiceReader) withoutValue(from, to, block int) {
 			}
 			declares = declares || declaring[word] && r.language != "java" && r.language != "csharp" || word == "global" || word == "nonlocal"
 			last = i
-			if r.language == "go" && i > from && r.word(from) == "var" || r.language == "typescript" && declares && !declaring[word] {
-				r.give(word, codeGive{how: givesNothing, at: i, block: block, declares: true})
+			if (r.language == "typescript" || r.language == "rust") && declares && !declaring[word] && word != "mut" {
+				r.give(word, codeGive{how: givesNothing, at: i, block: block, declares: true, hoisted: r.language == "typescript" && r.word(from) == "var"})
 				return
 			}
 		case kind == '.' || kind == '*' || kind == '&' || kind == ',' || kind == '?' || kind == '<' || kind == '>':
@@ -1393,13 +1877,14 @@ func (r *choiceReader) blockAt(i int) int {
 	return 0
 }
 
-// assign reads name = value.
-func (r *choiceReader) assign(from, equals, value, end, block int) {
+// assign reads name = value. The statement goes from the first token up to done,
+// and can have more names in it.
+func (r *choiceReader) assign(first, from, equals, value, end, done, block int) {
 	for next := value; next < end; next++ { // a = b = value
 		if kind := r.kind(next); kind == '(' || kind == '[' || kind == '{' {
 			next = r.closing(next, end)
 		} else if r.assigns(next) && r.language != "go" {
-			r.assign(value, next, next+1, end, block)
+			r.assign(value, value, next, next+1, end, done, block)
 			value = next + 1
 			break
 		}
@@ -1413,13 +1898,22 @@ func (r *choiceReader) assign(from, equals, value, end, block int) {
 		parts = r.split(from, left)
 	}
 	declares := left != equals
-	for i := from; i < left && !declares; i++ {
+	head := left
+	if first != from {
+		head = first + 2
+	}
+	for i := first; i < head && !declares; i++ {
 		declares = declaring[r.word(i)] || r.kind(i) == wordToken && r.kind(i+1) == wordToken && i+1 < left && r.language != "python"
 	}
+	if r.language == "c" || r.language == "csharp" || r.language == "java" { // EVP_MD *md = 0; and List<int> sizes = ...
+		declares = declares || r.kind(first) == wordToken && left-first > 2 && r.kind(left-1) == wordToken && strings.IndexByte("*&>?]", r.kind(left-2)) >= 0 &&
+			!(r.kind(left-2) == '>' && r.kind(left-3) == '-')
+	}
+	hoisted := declares && r.language == "typescript" && r.word(first) == "var"
 	if len(parts) > 1 {
 		values := r.split(value, end)
 		for i, part := range parts {
-			one := codeGive{how: givesUnknown, block: block, declares: declares}
+			one := codeGive{how: givesUnknown, block: block, declares: declares, done: done}
 			if len(values) == len(parts) {
 				one.how, one.from, one.to = givesValue, values[i][0], values[i][1]
 			}
@@ -1438,13 +1932,13 @@ func (r *choiceReader) assign(from, equals, value, end, block int) {
 	}
 	name, at, plain := r.target(from, left)
 	if plain {
-		r.give(name, codeGive{how: givesValue, at: at, from: value, to: end, column: -1, block: block, declares: declares, closed: r.onlyHere(from, at)})
+		r.give(name, codeGive{how: givesValue, at: at, from: value, to: end, column: -1, block: block, declares: declares, hoisted: hoisted, closed: r.onlyHere(first, at)})
 		return
 	}
 	switch r.kind(at) {
 	case ']': // names["a"] = value
 		if open := r.other(at); open > from && r.kind(open-1) == wordToken {
-			r.more(r.word(open-1), codeEntry{r.keyText(open+1, at), value, end}, r.kind(open-2) == '.' && open-1 > from, block, at)
+			r.more(r.word(open-1), codeEntry{key: r.keyText(open+1, at), from: value, to: end}, r.kind(open-2) == '.' && open-1 > from, block, at)
 			return
 		}
 		fallthrough
@@ -1454,7 +1948,7 @@ func (r *choiceReader) assign(from, equals, value, end, block int) {
 		}
 		for i := max(from, r.other(at)); i < left; i++ {
 			if r.kind(i) == wordToken && r.kind(at) != '}' {
-				r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block, declares: true})
+				r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block, done: done, declares: declares, hoisted: hoisted})
 			}
 			if word := r.word(value); word == "require" || word == "await" && r.word(value+1) == "import" {
 				r.imported[r.word(i)] = true
@@ -1462,7 +1956,7 @@ func (r *choiceReader) assign(from, equals, value, end, block int) {
 		}
 	case wordToken:
 		if at == from+2 && r.kind(from) == wordToken {
-			r.more(r.word(from), codeEntry{r.word(at), value, end}, false, block, at)
+			r.more(r.word(from), codeEntry{key: r.word(at), from: value, to: end}, false, block, at)
 		}
 		r.assigned = append(r.assigned, [2]int{value, end}) // config.MinVersion = version
 	}
@@ -1471,6 +1965,7 @@ func (r *choiceReader) assign(from, equals, value, end, block int) {
 // A laterEntry is one that a table gets after it is made.
 type laterEntry struct {
 	codeEntry
+	how       giveKind
 	block, at int
 	same      bool // The key is a text or a name, and not a variable.
 }
@@ -1483,7 +1978,7 @@ func (r *choiceReader) more(name string, entry codeEntry, field bool, block, at 
 		return
 	}
 	same := r.kind(at) == wordToken || r.kind(at-1) == stringToken || r.kind(at-1) == wordToken && r.word(at - 1)[0] <= '9'
-	r.later[name] = append(r.later[name], laterEntry{entry, block, at, same})
+	r.later[name] = append(r.later[name], laterEntry{codeEntry: entry, block: block, at: at, same: same})
 }
 
 // split gives the parts between the commas.

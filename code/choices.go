@@ -58,7 +58,7 @@ const (
 func (r *choiceReader) expand(from, to, depth int) pieces {
 	from, to = r.trim(from, to)
 	r.looks++
-	if from >= to || depth > deepestChoice || r.looks > mostLooks || !r.work.more() {
+	if from >= to || depth > deepestChoice || r.looks > r.bounds.steps || !r.work.more() {
 		return pieces{list: []codePiece{{from: from, to: to}}, whole: true}
 	}
 	place := [3]int{from, to, depth}
@@ -405,13 +405,15 @@ func (r *choiceReader) arms(from, to int, asked string, depth int) pieces {
 					i = end + 1
 					continue
 				}
-				inner := r.top(arrow+3, end, func(i int) bool { return r.word(i) == "yield" })
-				if inner < 0 {
-					out.whole = false
-					i = end + 1
-					continue
+				for inner := arrow + 3; inner < end; inner++ {
+					if r.word(inner) == "yield" {
+						out.add(r.expand(inner+1, r.valueEnd(inner+1, end), depth+1), asked+"\x00"+r.written(i, arrow)+"\x00"+strconv.Itoa(inner)+"\x00")
+					} else if next := r.word(inner); (next == "switch" || r.kind(inner) == '>' && r.kind(inner+1) == '{') && r.kind(inner+1) == '{' {
+						inner = r.closing(inner+1, end) // The yields of another switch.
+					}
 				}
-				value = [2]int{inner + 1, r.valueEnd(inner+1, to)}
+				i = end + 1
+				continue
 			}
 			out.add(r.expand(value[0], value[1], depth+1), asked+"\x00"+r.written(i, arrow)+"\x00")
 		}
@@ -493,7 +495,7 @@ func (r *choiceReader) named(at, depth int) pieces {
 		return pieces{}
 	}
 	gives, whole := r.reach(strings.TrimPrefix(name, "$"), at, strings.HasPrefix(name, "$"))
-	return r.given(gives, whole && !r.touched[strings.TrimPrefix(name, "$")], depth)
+	return r.given(gives, whole && !r.isTouched(strings.TrimPrefix(name, "$"), at), depth)
 }
 
 // given joins the values that a name gets at several places.
@@ -553,178 +555,6 @@ func (r *choiceReader) under(block, outer int) (child int, inside bool) {
 	return child, true
 }
 
-// reach finds the places that give a name the value it has at a place, and
-// says if there are no others.
-func (r *choiceReader) reach(name string, at int, variable bool) (found []codeGive, whole bool) {
-	gives := r.gives[name]
-	if len(gives) == 0 && len(r.gives["."+name]) == 0 {
-		return nil, false
-	}
-	whole = true
-	block, before, chain := int(r.in[at]), at, 0
-	covered := map[int]bool{}
-	var cover func(block, outer int) bool
-	cover = func(block, outer int) bool {
-		if covered[block] = true; block == outer {
-			return true
-		}
-		if one := r.blocks[block]; one.chain != 0 && r.chains[one.chain].whole {
-			for _, other := range r.branchesOf(one.chain) {
-				if !covered[other] && !r.goesAway(other, outer, at) {
-					return false
-				}
-			}
-			return cover(one.parent, outer)
-		} else if one.kind == fileBlock && block != 0 {
-			return cover(one.parent, outer) // A try, which always runs.
-		}
-		return false
-	}
-	type later struct { // A value that a place has when its loop runs again.
-		give codeGive
-		loop int
-	}
-	var again []later
-	local := false
-	for {
-		here := r.blocks[block]
-		done := false
-		for i := len(gives) - 1; i >= 0 && !done; i-- {
-			one := gives[i]
-			if r.looks++; r.looks > mostLooks {
-				return nil, false
-			}
-			child, inside := r.under(one.block, block)
-			if !inside {
-				continue
-			}
-			local = true
-			now, next := 0, 0 // The loop in which it is seen.
-			if one.how == givesEach || one.how == givesParameter {
-				if one.block != block {
-					continue // Its value is only known in the loop.
-				}
-			} else if seen, loop := r.lasts(one, block, at, covered); one.at >= before || child != 0 && chain != 0 && r.blocks[child].chain == chain {
-				// It comes after the place, or in the other branch.
-				if next = loop; seen {
-					next = r.loopOf(block)
-				}
-				now = -1
-			} else if !seen {
-				now, next = -1, loop
-			}
-			if next != 0 && one.at != at && !slices.ContainsFunc(again, func(other later) bool { return other.give.at == one.at }) {
-				again = append(again, later{one, next})
-			}
-			if now < 0 {
-				continue
-			}
-			found = append(found, one)
-			if !one.guarded {
-				done = cover(one.block, block)
-			}
-		}
-		if done {
-			return found, whole
-		}
-		for _, one := range again {
-			if one.loop == block && !slices.ContainsFunc(found, func(other codeGive) bool { return other.at == one.give.at }) {
-				found = append(found, one.give)
-			}
-		}
-		if here.kind == functionBlock || here.kind == classBlock || block == 0 {
-			break
-		}
-		before, chain, block = here.from, here.chain, here.parent
-	}
-	if len(found) != 0 { // Without a value in the other cases, as with String name; before a switch.
-		return found, whole
-	}
-	switch {
-	case r.inherits(name, block):
-		return nil, false
-	case block == 0, r.language == "python" && local && r.blocks[block].kind == functionBlock:
-		return nil, false
-	case r.language == "php" && variable && r.blocks[block].name != "":
-		return nil, false // A function of PHP does not see the variables around it.
-	}
-	for scope := block; ; scope = r.blocks[scope].parent {
-		if scope != 0 && r.blocks[scope].kind != functionBlock && r.blocks[scope].kind != classBlock {
-			continue
-		}
-		if scope != block || r.blocks[scope].kind == classBlock {
-			if found, whole = r.anywhere(name, scope); len(found) != 0 {
-				return found, whole
-			}
-		}
-		if scope == 0 {
-			return nil, false
-		}
-	}
-}
-
-// loopOf gives the innermost loop that a block is in.
-func (r *choiceReader) loopOf(block int) int {
-	for ; block > 0; block = r.blocks[block].parent {
-		switch one := r.blocks[block]; {
-		case one.kind == loopBlock || one.turns:
-			return block
-		case one.kind == functionBlock || one.kind == classBlock:
-			return 0
-		}
-	}
-	return 0
-}
-
-// goesAway says if the code does not come from a block to a place in the outer
-// one: after return, or after continue in the same loop.
-func (r *choiceReader) goesAway(block, outer, at int) bool {
-	one := r.blocks[block]
-	return one.leaves || one.skips != 0 && r.around(one.skips, outer) || one.label != 0 && at < r.labelOf(one.label, block)
-}
-
-// labelOf finds where goto goes on.
-func (r *choiceReader) labelOf(label, block int) int {
-	name := r.word(label)
-	for i := label + 1; i < r.blocks[max(0, r.functionOf(block))].to; i++ {
-		if r.looks++; r.kind(i) == ':' && r.word(i-1) == name && r.kind(i+1) != ':' {
-			return i
-		}
-	}
-	return 0
-}
-
-// lasts says if a value is still there at the end of the block below the given
-// one, when no other one came after it. A value that continue takes along is
-// only seen when that loop runs again.
-func (r *choiceReader) lasts(one codeGive, block, at int, covered map[int]bool) (seen bool, loop int) {
-	until := 0 // The code jumps over what comes after it, up to the end of this block.
-	for way := one.block; way != block; way = r.blocks[way].parent {
-		here := r.blocks[way]
-		if covered[way] && until == 0 || here.leaves {
-			return false, 0
-		}
-		if here.label != 0 {
-			if to := r.labelOf(here.label, way); at < to && one.at < to {
-				return false, 0
-			}
-			until = -1
-		}
-		if here.skips != 0 && until == 0 {
-			if until = here.skips; r.around(until, block) {
-				if here.again {
-					return false, until
-				}
-				return false, 0
-			}
-		}
-		if way == until {
-			until = 0
-		}
-	}
-	return true, 0
-}
-
 // inherits says if a name can be a field that a class has from another one of
 // the file.
 func (r *choiceReader) inherits(name string, block int) bool {
@@ -767,70 +597,6 @@ func (r *choiceReader) branchesOf(chain int) []int {
 	return r.members[chain]
 }
 
-// anywhere finds all places that give a name of a class or a file its value. A
-// function sees the one that was last, so all of them count.
-func (r *choiceReader) anywhere(name string, scope int) (found []codeGive, whole bool) {
-	whole = true
-	last := -1 // What stood before the last value in the same block is gone, when the functions run.
-	for _, one := range r.gives[name] {
-		if one.block == scope && one.how == givesValue && !one.guarded {
-			last = max(last, one.at)
-		}
-	}
-	class := r.blocks[scope].kind == classBlock
-	if class && r.language != "java" && r.language != "csharp" && r.language != "c" {
-		return nil, false // There a field has self. or this. before it.
-	}
-	for _, one := range r.gives[name] {
-		if r.looks++; r.looks > mostLooks {
-			return nil, false
-		}
-		_, inside := r.under(one.block, scope)
-		if !inside && !one.declares && one.how != givesParameter && r.language != "python" && r.language != "php" {
-			inside = r.changesOuter(name, one, scope)
-		}
-		if !inside || one.how == givesEach && one.block != scope || one.at < last && r.functionOf(one.block) == r.functionOf(scope) {
-			continue
-		}
-		if class && !one.closed && one.declares {
-			whole = false
-		}
-		found = append(found, one)
-	}
-	if class {
-		for _, one := range r.gives["."+name] {
-			if r.classOf(one.block) == scope {
-				found = append(found, one)
-			}
-		}
-	}
-	return found, whole
-}
-
-// changesOuter says if a function gives a name of the file or class a value,
-// and has no such name of its own.
-func (r *choiceReader) changesOuter(name string, one codeGive, scope int) bool {
-	inside := false
-	for block := one.block; block != scope; block = r.blocks[block].parent {
-		if block == 0 {
-			return false
-		}
-		if r.blocks[block].kind == functionBlock {
-			inside = true
-			for _, other := range r.gives[name] {
-				if r.looks++; other.declares {
-					if _, own := r.under(other.block, block); own {
-						return false
-					}
-				}
-			}
-		} else if r.blocks[block].kind == classBlock {
-			return false
-		}
-	}
-	return inside
-}
-
 func (r *choiceReader) classOf(block int) int {
 	for ; block > 0; block = r.blocks[block].parent {
 		if r.blocks[block].kind == classBlock {
@@ -840,21 +606,34 @@ func (r *choiceReader) classOf(block int) int {
 	return 0
 }
 
-// own finds the values of self.bits, this.bits and self::BITS.
-func (r *choiceReader) own(name string, class, depth int) pieces {
+// own finds the values of self.bits, this.bits and self::BITS. Below zero the
+// place is not in the class.
+func (r *choiceReader) own(name string, class, at, depth int) pieces {
 	if r.language == "go" || r.language == "rust" || class == 0 || r.language == "python" && r.setsAny(class) {
 		return pieces{}
 	}
 	name = strings.TrimPrefix(name, "$")
+	if at >= 0 && len(r.gives["."+name]) != 0 { // The function around the place gives it one before.
+		one := r.codeName("."+name, "")
+		if state := r.statesOf(one, r.aroundToken(at), 0, at).at[at]; state.live && !state.first && len(state.gives) != 0 {
+			var found []codeGive
+			for _, i := range state.gives {
+				found = append(found, *one.give(i))
+			}
+			return r.given(found, true, depth)
+		}
+	}
 	var found []codeGive
 	whole := true
-	for _, one := range r.gives["."+name] {
-		if r.classOf(one.block) == class {
+	own := r.gives["."+name]
+	for i, one := range own {
+		if r.classOf(one.block) == class && !r.replaced(one, own[i+1:]) {
 			found = append(found, one)
 		}
 	}
+	gone := r.setByMakers(class, name)
 	for _, one := range r.gives[name] {
-		if _, inside := r.under(one.block, class); inside && one.how != givesParameter {
+		if _, inside := r.under(one.block, class); inside && one.how != givesParameter && !gone {
 			whole = whole && (one.closed || r.language == "python" || r.language == "typescript")
 			found = append(found, one)
 		}
@@ -866,8 +645,73 @@ func (r *choiceReader) own(name string, class, depth int) pieces {
 			out.add(r.expand(later.from, later.to, depth+1), "later"+strconv.Itoa(later.at)+"\x00")
 		}
 	}
-	out.whole = out.whole && !r.changedBelow(class, name)
+	out.whole = out.whole && !r.changedBelow(class, name) && r.word(r.blocks[class].from-3) != "trait"
 	return out
+}
+
+// setByMakers says if each way to make an object of a class gives a field another
+// value than the one that the class has for it.
+func (r *choiceReader) setByMakers(class int, name string) bool {
+	id := homeName{name, class}
+	answer, known := r.replacing[id]
+	if known {
+		return answer
+	}
+	if r.replacing == nil {
+		r.replacing = map[homeName]bool{}
+	}
+	r.replacing[id] = false
+	if len(r.blocks[class].name) == 0 || len(r.gives[name]) == 0 {
+		return false
+	}
+	for _, maker := range []string{"__init__", "constructor", "__construct", r.blocks[class].name} {
+		for _, function := range r.functions[maker] {
+			if r.classOf(r.blocks[function].parent) != class || r.word(r.blocks[function].params[0]-2) == "static" {
+				continue
+			}
+			if r.looks++; !r.setsAlways(function, "."+name, 0) && !r.setsAlways(function, name, class) {
+				return false
+			}
+			answer = true
+		}
+	}
+	r.replacing[id] = answer
+	return answer
+}
+
+// setsAlways says if a function gives a name a value on each way through it.
+func (r *choiceReader) setsAlways(function int, name string, home int) bool {
+	if len(r.gives[name]) == 0 {
+		return false
+	}
+	end := r.statesOf(r.codeName(name, ""), function, home, -1).end
+	return end.live && !end.first && len(end.gives) != 0
+}
+
+// othersAfter says if a list in brackets has all of another one after this place, as
+// in { bits: 4096, ...options }.
+func (r *choiceReader) othersAfter(at int) bool {
+	if r.language == "rust" {
+		return false // There the others count only for what is not written.
+	}
+	for r.kind(at) == ',' {
+		if at++; r.kind(at) == '.' && r.kind(at+1) == '.' || r.kind(at) == '*' && r.language == "python" {
+			return true
+		}
+		at = r.valueEnd(at, len(r.tokens))
+	}
+	return false
+}
+
+// replaced says if a value of a field is gone before anything can use it.
+func (r *choiceReader) replaced(one codeGive, later []codeGive) bool {
+	risky := r.codeWays().risky
+	for _, other := range later {
+		if other.block == one.block {
+			return risky[min(one.after(), len(risky)-1)] == risky[min(other.after(), len(risky)-1)]
+		}
+	}
+	return false
 }
 
 // changedBelow says if a class of the file that comes from this one has another
@@ -899,6 +743,41 @@ func (r *choiceReader) comesFrom(class int, name string) bool {
 	return false
 }
 
+// dead says if the code never gets to a place, because it returns before.
+func (r *choiceReader) dead(at int) bool {
+	w := r.codeWays()
+	around := r.aroundToken(at)
+	if len(w.labels[around]) != 0 {
+		return false
+	}
+	for block := int(r.in[at]); ; block = r.blocks[block].parent {
+		if first, known := w.stops[block]; known && first <= at && len(w.groups[block]) == 0 {
+			return true
+		}
+		for _, i := range w.in[block] {
+			if r.looks++; r.jumps[i].at < at && r.jumps[i].kind != labelPlace && len(w.groups[block]) == 0 {
+				return true
+			}
+		}
+		if block == around || block == 0 {
+			return false
+		}
+	}
+}
+
+// overridden says if a class of the file that comes from the one of a method has
+// another one with this name.
+func (r *choiceReader) overridden(function int) bool {
+	class := r.classOf(r.blocks[function].parent)
+	if class != 0 && r.outside != nil && r.outside.overrides(r.blocks[class].name, r.blocks[function].name) {
+		return true
+	}
+	return class != 0 && slices.ContainsFunc(r.functions[r.blocks[function].name], func(other int) bool {
+		around := r.classOf(r.blocks[other].parent)
+		return other != function && around != 0 && around != class && r.comesFrom(around, r.blocks[class].name)
+	})
+}
+
 // setsAny says if a class of Python fills its fields in a way that is not
 // followed: self.__dict__.update(options).
 func (r *choiceReader) setsAny(class int) bool {
@@ -920,6 +799,7 @@ func (r *choiceReader) setsAny(class int) bool {
 type codeEntry struct {
 	key      string // Without its quotes, or "".
 	from, to int
+	plain    bool // The key is a name, and no text.
 }
 
 // someKey comes before a key that is not known, as in names[kind] = "a", or in a
@@ -984,7 +864,7 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 			if name == "Map" || name == "from" || name == "OrderedDict" { // new Map([["a", 1]])
 				for i, one := range list {
 					if row, _, pair := r.entries(codePiece{from: one.from, to: one.to}, depth+1); pair && len(row) == 2 && one.key == "" {
-						list[i] = codeEntry{r.keyText(row[0].from, row[0].to), row[1].from, row[1].to}
+						list[i] = codeEntry{key: r.keyText(row[0].from, row[0].to), from: row[1].from, to: row[1].to}
 					}
 				}
 			}
@@ -1017,7 +897,7 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 			return nil, false, false
 		}
 		for i := 0; i < len(parts); i += 2 {
-			list = append(list, codeEntry{r.keyText(parts[i][0], parts[i][1]), parts[i+1][0], parts[i+1][1]})
+			list = append(list, codeEntry{key: r.keyText(parts[i][0], parts[i][1]), from: parts[i+1][0], to: parts[i+1][1]})
 		}
 		return list, true, true
 	}
@@ -1029,13 +909,13 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 		}
 		if pairs {
 			if at := r.top(from, to, func(i int) bool { return r.kind(i) == '+' }); at > from { // "a" to "RSA" in Kotlin
-				list = append(list, codeEntry{r.keyText(from, at), at + 1, to})
+				list = append(list, codeEntry{r.keyText(from, at), at + 1, to, r.kind(from) != stringToken})
 				continue
 			}
 			if end := r.closing(to-1, to); r.kind(to-1) == ')' || r.kind(from) == '{' && end >= from { // entry("a", "RSA"), and {"a", 1}
 				if start := r.other(to - 1); start >= from {
 					if row := r.split(start+1, to-1); len(row) == 2 {
-						list = append(list, codeEntry{r.keyText(row[0][0], row[0][1]), row[1][0], row[1][1]})
+						list = append(list, codeEntry{r.keyText(row[0][0], row[0][1]), row[1][0], row[1][1], r.kind(row[0][0]) != stringToken})
 						continue
 					}
 				}
@@ -1061,14 +941,16 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 			if r.language == "php" {
 				value++
 			}
-			list = append(list, codeEntry{r.keyText(from, sign), value, to})
+			key := r.keyText(from, sign)
+			plain := r.kind(from) != stringToken && (r.language != "typescript" || strings.Contains(key, ".")) && r.kind(sign-1) != ')'
+			list = append(list, codeEntry{key, value, to, plain})
 			continue
 		}
 		key := ""
 		if to-from == 1 && r.kind(from) == wordToken && r.language == "typescript" && r.kind(open) == '{' {
 			key = r.word(from) // { bits }
 		}
-		list = append(list, codeEntry{key, from, to})
+		list = append(list, codeEntry{key: key, from: from, to: to})
 	}
 	last = 0
 	for i, one := range list { // Of two entries with the same key, the last one counts.
@@ -1076,7 +958,7 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 			list[last] = one
 			last++
 		}
-		if r.looks += len(list) - i; r.looks > mostLooks {
+		if r.looks += len(list) - i; r.looks > r.bounds.steps {
 			return nil, false, false
 		}
 	}
@@ -1084,67 +966,237 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 	return list, whole, len(list) != 0
 }
 
-// withLater adds what a table gets after it is made. An entry that the file
-// itself or its start replaces is gone.
+// withLater adds what a table gets after it is made, as far as it is there at
+// this place. What an entry had before is gone then.
 func (r *choiceReader) withLater(at int, list []codeEntry) []codeEntry {
 	name := strings.TrimPrefix(r.word(at), "$")
-	scope := -1
+	if len(r.later[name]) == 0 {
+		return list
+	}
+	if r.kind(at-1) == '.' {
+		return r.withLaterOfOwn(name, at, list)
+	}
+	var keys []string
 	for _, later := range r.later[name] {
-		if scope < 0 {
-			if scope = r.scopeOf(name, at); r.kind(at-1) == '.' {
-				if scope = r.classOf(int(r.in[at])); !ownWords[strings.TrimPrefix(r.word(at-2), "$")] {
-					return list // The one of another object.
-				}
+		key := later.key
+		if !later.same {
+			key = someKey
+		}
+		if r.looks++; !slices.Contains(keys, key) && len(keys) < mostLinks {
+			keys = append(keys, key)
+		}
+	}
+	for _, key := range keys {
+		gives, _ := r.reachOf(r.codeName(name, key), at)
+		if key != someKey && len(gives) != 0 && !slices.ContainsFunc(gives, func(one codeGive) bool { return !one.entry }) {
+			list = slices.DeleteFunc(slices.Clone(list), func(other codeEntry) bool { return other.key == key })
+		}
+		for _, one := range gives {
+			if one.entry && one.guarded == (key == someKey) {
+				list = append(slices.Clip(list), codeEntry{key: key, from: one.from, to: one.to})
 			}
 		}
-		if r.scopeOf(name, later.at) != scope {
+	}
+	return list
+}
+
+// withLaterOfOwn does the same for a table of this object: this.sizes["a"] = 1.
+func (r *choiceReader) withLaterOfOwn(name string, at int, list []codeEntry) []codeEntry {
+	class := r.classOf(int(r.in[at]))
+	if !ownWords[strings.TrimPrefix(r.word(at-2), "$")] {
+		return list // The one of another object.
+	}
+	for _, later := range r.later[name] {
+		if r.scopeOf(name, later.at) != class {
 			continue // Another function has such a name for itself.
 		}
 		one := later.codeEntry
 		if !later.same {
 			one.key = someKey + one.key
 		}
-		function := r.functionOf(later.block)
-		straight := later.block == 0 || later.block == function && (r.blocks[function].name == "init" && r.language == "go" ||
-			r.language == "csharp" && r.blocks[function].name == r.blocks[r.classOf(function)].name)
-		at := slices.IndexFunc(list, func(other codeEntry) bool { return other.key == one.key })
-		if at >= 0 && straight {
-			list[at] = one
-		} else {
-			list = append(slices.Clip(list), one)
-		}
+		list = append(slices.Clip(list), one)
 	}
 	return list
 }
 
-// scopeOf gives the block that a name belongs to, at a place.
-func (r *choiceReader) scopeOf(name string, at int) int {
-	gives := r.gives[name]
-	for block := int(r.in[at]); block > 0; block = r.blocks[block].parent {
-		here := r.blocks[block]
-		if r.language != "python" && r.language != "php" {
-			if slices.ContainsFunc(gives, func(one codeGive) bool { return one.block == block && one.declares }) {
-				return block
-			}
-			continue
-		}
-		if here.kind != functionBlock && here.kind != classBlock {
-			continue
-		}
-		own, outer := false, false
-		for _, one := range gives {
-			if r.looks++; r.functionOf(one.block) == block || one.block == block {
-				own, outer = true, outer || one.outer
-			}
-		}
-		switch {
-		case outer:
-			return 0
-		case own || r.language == "php" && here.name != "":
-			return block
+// A codeShare says where what a name holds goes to other code: the first place in
+// each function.
+type codeShare struct {
+	calls map[int]int // A method of it is called.
+	given map[int]int // It is given to a function, or gets a second name.
+	fills map[int]int // And the function changes it.
+}
+
+func (r *choiceReader) shareOf(one *codeName, home int) *codeShare {
+	id := homeName{one.name, home}
+	if known := r.shares[id]; known != nil {
+		return known
+	}
+	w := r.codeWays()
+	out := &codeShare{calls: map[int]int{}, given: map[int]int{}, fills: map[int]int{}}
+	if r.shares == nil {
+		r.shares = map[homeName]*codeShare{}
+	}
+	r.shares[id] = out
+	note := func(list map[int]int, use int) {
+		if first, known := list[r.aroundToken(use)]; !known || use < first {
+			list[r.aroundToken(use)] = use
 		}
 	}
-	return 0
+	uses := w.uses[one.name]
+	if home != 0 { // It is only used in this block.
+		first, _ := slices.BinarySearch(uses, r.blocks[home].from-longestForm)
+		last, _ := slices.BinarySearch(uses, r.blocks[home].to)
+		uses = uses[min(first, last):last]
+	}
+	for _, use := range uses {
+		if r.looks++; w.made[use] || r.kind(use-1) == '.' || r.homeOf(one, int(r.in[use]), use) != home {
+			continue
+		}
+		switch r.kind(use + 1) {
+		case '.':
+			if r.kind(use+2) == wordToken && r.kind(use+3) == '(' {
+				note(out.calls, use)
+			}
+			continue
+		case '[', ':', '=':
+			continue
+		}
+		open := r.bracketAround(use)
+		if name := r.word(open - 1); name == "sizeof" || name == "ARRAY_SIZE" || name == "len" || name == "count" {
+			continue
+		}
+		note(out.given, use)
+		if open < 1 || r.kind(open) != '(' || r.kind(open-1) != wordToken {
+			continue
+		}
+		called := r.functions[r.word(open-1)]
+		if !fillsFirst[r.word(open-1)] && len(called) == 0 {
+			continue
+		}
+		for i, part := range r.split(open+1, r.closing(open, len(r.tokens))) {
+			if part[0] > use {
+				break
+			}
+			if use >= part[1] {
+				continue
+			}
+			if i == 0 && fillsFirst[r.word(open-1)] {
+				note(out.fills, use)
+			}
+			for _, function := range called[:min(len(called), mostLinks)] {
+				params := r.blocks[function].params
+				if params[0] < 1 {
+					continue
+				}
+				if parts := r.split(params[0]+1, params[1]); i < len(parts) {
+					if to := r.parameterName(parts[i][0], parts[i][1]); to >= 0 && r.changed[strings.TrimPrefix(r.word(to), "$")] {
+						note(out.fills, use)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+type homeName struct {
+	name string
+	home int
+}
+
+// changedElsewhere says if what a name holds can change in a way that is not
+// followed: by a method of it, or by a function that gets it. The key is the part
+// that is asked for.
+func (r *choiceReader) changedElsewhere(name, key string, at int) bool {
+	if name == "" || r.changed[name] {
+		return r.changed[name]
+	}
+	one := r.codeName(name, "")
+	home, around := r.homeOf(one, int(r.in[at]), at), r.aroundToken(at)
+	share, before := r.shareOf(one, home), at
+	for block := int(r.in[at]); block != around; block = r.blocks[block].parent {
+		if r.blocks[block].kind == loopBlock {
+			before = r.blocks[block].to // What comes later in a loop comes before the next round.
+		}
+	}
+	there := func(list map[int]int) bool {
+		first, known := list[around]
+		return known && first < before || len(list) > 1 || !known && len(list) != 0
+	}
+	if there(share.fills) {
+		return true
+	}
+	calls := key != "" && there(share.calls)
+	if key == "" || !calls && !there(share.given) {
+		return false
+	}
+	if calls {
+		for _, give := range r.gives["."+key] {
+			if function := r.functionOf(give.block); function >= 0 && !r.isMaker(function) {
+				return true
+			}
+		}
+	}
+	if r.setters == nil {
+		r.setters = map[string][]laterOwner{}
+		for owner, entries := range r.later {
+			for _, later := range entries {
+				r.setters[later.key] = append(r.setters[later.key], laterOwner{owner, later.at})
+			}
+		}
+	}
+	for _, set := range r.setters[key] {
+		owner := r.codeName(set.name, "")
+		if r.looks++; set.name == name && r.homeOf(owner, int(r.in[set.at]), set.at) == home {
+			continue
+		}
+		gives, _ := r.reachOf(owner, set.at)
+		if len(gives) == 0 {
+			return true
+		}
+		for _, give := range gives {
+			if r.looks++; give.how != givesValue && give.how != givesNothing || give.to == give.from+1 && strings.TrimPrefix(r.word(give.from), "$") == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A laterOwner is the name before a dot that gets a value, as options.bits = 1.
+type laterOwner struct {
+	name string
+	at   int
+}
+
+// fillsFirst are calls that change the first thing they get.
+var fillsFirst = wordSet("assign merge extend defaults defaultsDeep setattr vars update defineProperty setProperty mergeWith")
+
+// isMaker says if a function makes an object of its class.
+func (r *choiceReader) isMaker(function int) bool {
+	one := r.blocks[function]
+	return one.name == "__init__" || one.name == "constructor" || one.name == "__construct" || one.name != "" && one.name == r.blocks[r.classOf(function)].name
+}
+
+// isTouched says if a name gets another value in a way that is not followed, as
+// with i++ and &size.
+func (r *choiceReader) isTouched(name string, at int) bool {
+	places := r.touched[name]
+	if len(places) == 0 {
+		return false
+	}
+	one := r.codeName(name, "")
+	home := r.homeOf(one, int(r.in[at]), at)
+	return slices.ContainsFunc(places, func(place int) bool {
+		r.looks++
+		return r.homeOf(one, int(r.in[place]), place) == home
+	})
+}
+
+// scopeOf gives the block that a name belongs to, at a place.
+func (r *choiceReader) scopeOf(name string, at int) int {
+	return r.homeOf(r.codeName(name, ""), int(r.in[at]), at)
 }
 
 // keyText is a key without its quotes and brackets: "a", ["a"], .bits and
@@ -1170,21 +1222,21 @@ func (r *choiceReader) madeRow(open, last int) (list []codeEntry, whole, known b
 	}
 	fields := r.fieldsOf(r.word(open - 1))
 	for i, part := range r.split(open+1, last) {
-		one := codeEntry{"", part[0], part[1]}
+		one := codeEntry{from: part[0], to: part[1]}
 		if sign := r.top(part[0], part[1], func(i int) bool { return r.assigns(i) || r.kind(i) == ':' }); sign == part[0]+1 {
 			one.key, one.from = r.word(part[0]), sign+1
 			for _, names := range fields { // The field can have another name than the parameter.
 				if slices.Contains(names, one.key) {
 					for _, name := range names {
 						if name != one.key {
-							list = append(list, codeEntry{name, one.from, one.to})
+							list = append(list, codeEntry{key: name, from: one.from, to: one.to})
 						}
 					}
 				}
 			}
 		} else if i < len(fields) {
 			for _, name := range fields[i][1:] {
-				list = append(list, codeEntry{name, one.from, one.to})
+				list = append(list, codeEntry{key: name, from: one.from, to: one.to})
 			}
 			one.key = fields[i][0]
 		} else {
@@ -1335,7 +1387,7 @@ func (r *choiceReader) each(one codeGive, depth int) pieces {
 	}
 	out := pieces{whole: true, moved: true}
 	lists := r.expand(from, to, depth+1)
-	out.whole = lists.whole && !r.changed[strings.TrimPrefix(r.word(from), "$")]
+	out.whole = lists.whole && !r.changedElsewhere(strings.TrimPrefix(r.word(from), "$"), "", from)
 	for _, list := range lists.list {
 		entries, whole, known := r.entries(list, depth+1)
 		if !known {
@@ -1383,7 +1435,7 @@ const (
 // indexed reads names[kind].
 func (r *choiceReader) indexed(base, key [2]int, depth int) pieces {
 	tables := r.expand(base[0], base[1], depth+1)
-	out := pieces{whole: tables.whole && !r.changed[strings.TrimPrefix(r.word(base[1]-1), "$")], moved: true}
+	out := pieces{whole: tables.whole, moved: true}
 	keys := r.expand(key[0], key[1], depth+1)
 	asked := r.written(key[0], key[1])
 	wanted := map[string]bool{}
@@ -1408,6 +1460,10 @@ func (r *choiceReader) indexed(base, key [2]int, depth int) pieces {
 		entries = r.withLater(base[1]-1, entries)
 		out.whole = out.whole && whole
 		some := false
+		wanted := wanted
+		if wanted == nil && slices.ContainsFunc(entries, func(entry codeEntry) bool { return entry.plain && entry.key == asked }) {
+			wanted = map[string]bool{asked: true} // sizes[Kind.OLD]
+		}
 		for i, entry := range entries {
 			name := entry.key
 			if name == "" {
@@ -1422,52 +1478,109 @@ func (r *choiceReader) indexed(base, key [2]int, depth int) pieces {
 			return pieces{}
 		}
 	}
+	out.whole = out.whole && !r.changedElsewhere(strings.TrimPrefix(r.word(base[1]-1), "$"), "", base[1]-1)
+	if out.whole && r.language == "c" && base[1] == base[0]+1 && r.kind(base[0]) == wordToken {
+		out.whole = !r.filled(base[0])
+	}
 	return out
+}
+
+// filled says if a function gets a list of C before this place that is not
+// const, and so can fill it.
+func (r *choiceReader) filled(at int) bool {
+	one := r.codeName(r.word(at), "")
+	home := r.homeOf(one, int(r.in[at]), at)
+	first, given := r.shareOf(one, home).given[r.aroundToken(at)]
+	if !given || first > at {
+		return false
+	}
+	gives, _ := r.reachOf(one, at)
+	return slices.ContainsFunc(gives, func(give codeGive) bool {
+		for i := give.at - 1; i >= 0 && i > give.at-6 && strings.IndexByte(";{}", r.kind(i)) < 0; i-- {
+			if r.word(i) == "const" {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // field reads the part of each row that has this name.
 func (r *choiceReader) field(from, to int, name string, at, depth int) pieces {
 	if to-from == 1 && ownWords[strings.TrimPrefix(r.word(from), "$")] {
-		return r.own(name, r.classOf(int(r.in[at])), depth)
+		return r.own(name, r.classOf(int(r.in[at])), from, depth)
 	}
 	if to-from == 1 && r.language == "java" && strings.HasSuffix(r.word(from), "Kt") { // What is in no class of a Kotlin file.
 		for i, class := range r.blocks {
 			if class.kind == classBlock && class.name == r.word(from) {
-				return r.own(name, i, depth)
+				return r.own(name, i, -1, depth)
 			}
 		}
 	}
 	if to-from == 1 && r.kind(from) == wordToken && len(r.gives[strings.TrimPrefix(r.word(from), "$")]) == 0 {
 		return r.fromOutside(from, name, depth)
 	}
-	rows := r.expand(from, to, depth+1)
+	var rows pieces
+	var sets *pieces // What options.bits = 1 gives it.
+	if owner := strings.TrimPrefix(r.word(from), "$"); to-from == 1 && slices.ContainsFunc(r.later[owner], func(one laterEntry) bool { return one.key == name || !one.same }) {
+		gives, whole := r.reachOf(r.codeName(owner, name), from)
+		var objects, entries []codeGive
+		for _, one := range gives {
+			if one.entry {
+				entries = append(entries, one)
+			} else {
+				objects = append(objects, one)
+			}
+		}
+		if rows = r.given(objects, whole && !r.isTouched(owner, from), depth); len(entries) != 0 {
+			found := r.given(entries, true, depth)
+			if found.whole = found.whole && len(found.list) != 0; len(objects) != 0 && len(rows.list) == 0 {
+				found.whole = false
+			} else if len(objects) == 0 {
+				found.whole, rows.whole = found.whole && whole && !r.isTouched(owner, from), true
+			}
+			if sets = &found; len(found.list) == 0 && len(rows.list) == 0 {
+				return pieces{}
+			}
+		}
+	} else {
+		rows = r.expand(from, to, depth+1)
+	}
 	if name == "value" && rows.moved && (r.language == "python" || r.language == "php") {
 		return rows // Of an enum.
 	}
-	out := pieces{whole: rows.whole, moved: true}
+	out := pieces{whole: rows.whole && (sets == nil || sets.whole), moved: true}
+	if sets != nil {
+		out.add(*sets, "")
+	}
 	for _, row := range rows.list {
 		entries, _, known := r.entries(row, depth+1)
 		if !known {
+			if sets != nil {
+				out.whole = false
+				continue
+			}
 			if to-from == 1 && len(rows.list) == 1 {
 				return r.fromOutside(from, name, depth)
 			}
 			return pieces{}
 		}
-		if to-from == 1 {
-			entries = r.withLater(from, entries)
-		}
-		found := false
+		found, some := false, false
 		for i, entry := range entries {
 			if entry.key == name || entry.key == "" && r.column(name, len(entries)) == i {
 				out.add(r.expand(entry.from, entry.to, depth+1), row.label)
-				found = true
+				found = row.text != "" || !r.othersAfter(entry.to)
+				some = true
 				break
 			}
 		}
-		if !found && len(rows.list) == 1 {
+		if !some && len(rows.list) == 1 && sets == nil {
 			return pieces{}
 		}
 		out.whole = out.whole && found
+	}
+	if to-from == 1 && out.whole && r.kind(from) == wordToken {
+		out.whole = !r.changedElsewhere(strings.TrimPrefix(r.word(from), "$"), name, from)
 	}
 	return out
 }
@@ -1650,9 +1763,9 @@ func (r *choiceReader) called(from, open, last, depth int) pieces {
 		return pieces{}
 	}
 	function := r.blocks[own[0]]
-	out := pieces{whole: true, moved: true}
+	out := pieces{whole: !r.overridden(own[0]), moved: true}
 	for i, value := range function.returns {
-		if value[0]+1 == value[1] && noValueName[r.word(value[0])] || r.throws(value[0]) {
+		if r.dead(value[0]) || value[0]+1 == value[1] && noValueName[r.word(value[0])] || r.throws(value[0]) {
 			continue
 		}
 		parts := r.split(value[0], value[1])
@@ -1676,18 +1789,21 @@ func (r *choiceReader) called(from, open, last, depth int) pieces {
 var oneWord = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 
 // newChoices reads a file with the values of its constants in it.
-func newChoices(ctx context.Context, content []byte, language string) *choiceReader {
+func newChoices(ctx context.Context, content []byte, language string, bounds choiceBounds) (r *choiceReader, gap choiceGap) {
 	if !hasValueHint(content, language) {
-		return nil
+		return nil, noGap
 	}
 	masked, starts := sourceMask(ctx, content, language)
 	if ctx.Err() != nil || masked == nil {
-		return nil
+		return nil, noGap
 	}
 	syntax := language
 	if syntax == "javascript" {
 		syntax = "typescript"
 	}
 	cursor := sourceCursor{text: masked, code: starts, language: syntax, optional: syntax == "typescript", work: &parseWork{ctx: ctx}, long: map[int]int{}}
-	return newChoiceReader(newValueReader(cursor, content), syntax)
+	if r = newChoiceReader(newValueReader(cursor, content), syntax, bounds); r == nil {
+		return nil, choicesCut
+	}
+	return r, noGap
 }

@@ -23,6 +23,7 @@ class P { static void Main() { Keys.Make(256); Keys.Make2(1024, null);
   Keys.Make3(1024); } }
 -> Keys.cs:6 RSA <- App.cs:3
 -> Keys.cs:10 RSA <- App.cs:3
+-> Keys.cs:10 RSA 4096 <- App.cs:3
 -> Keys.cs:14 RSA <- App.cs:4
 
 === options that change
@@ -40,6 +41,7 @@ public static class Keys {
 using Acme;
 class P { static void Main() { Keys.Make(new KeyOptions { Bits = 1024 }); } }
 -> Keys.cs:7 RSA <- App.cs:2
+-> Keys.cs:7 RSA 4096 <- App.cs:2
 
 === a method of the parent class
 == Base.cs
@@ -123,7 +125,7 @@ public class NetHasher : IHasher {
 using B;
 class P { void Go(IHasher h) { h.Get(); } }
 -> B.cs:5 ? <- App.cs:2
--> B.cs:5 MD5
+-> B.cs:5 MD5 <- App.cs:2
 
 === a class in two files
 == A.cs
@@ -171,8 +173,8 @@ public class K {
 == App.cs
 using B;
 class P { void Go() { K.B("weak"); } }
--> K.cs:6 SHA-256
--> K.cs:6 SHA-512
+-> K.cs:6 SHA-256 <- App.cs:2
+-> K.cs:6 SHA-512 <- App.cs:2
 
 === two services with the same names
 == src/A/ISigner.cs

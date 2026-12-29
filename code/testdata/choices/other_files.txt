@@ -80,8 +80,10 @@ class Settings(BaseSettings):
     key_size: int = 1024
 
 settings = Settings()
--> app/auth.py:6 RSA, at risk
--> app/auth.py:9 RSA 1024, at risk
+-> app/auth.py:6 ?
+-> app/auth.py:6 RSA, at risk, one of several
+-> app/auth.py:9 RSA 1024, at risk, one of several
+-> app/auth.py:9 RSA, at risk
 -> app/config.py:5 RSA, only named
 
 === a value from the environment, or its default

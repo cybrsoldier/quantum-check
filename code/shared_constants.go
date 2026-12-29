@@ -26,7 +26,8 @@ type outsideConstant struct {
 	root  string // The outermost one of those.
 	value string // As it is written there, or "" when that says nothing.
 	open  bool   // It can also have another value, as in getenv("ALG", "RS256").
-	put   bool   // Another file gives it this value: sizes.LARGE = 1024.
+	put   bool   // Another line gives it this value: sizes.LARGE = 1024.
+	fixed bool   // Nothing can give it another one.
 	test  bool
 	line  int
 	mark  commentMark // Of that line.
@@ -36,6 +37,13 @@ type sharedConstants struct {
 	scan  *scanner
 	named map[string][]outsideConstant // By the language and the name.
 	count int
+
+	changing map[string][]outsideConstant // What gives a constant another value, by the same.
+	changed  int
+	heirs    map[string][]string // The classes that come from one, by the language and its name.
+	owned    map[string]bool     // What these have: the language, the class and the name.
+	classes  int
+
 	ready bool // All files are read.
 	looks int
 	left  map[choiceGap]map[string]bool // Files with values that are not in the report.
@@ -48,18 +56,27 @@ type sharedConstants struct {
 	programs map[string]bool     // Folders with a program of their own.
 }
 
-// mostSharedLooks is how many constants are compared with the names that are
-// looked for, in all files together. Only a folder that is made for it has so
-// many of the same name.
-const mostSharedLooks = 1 << 24
+// total is what all files may have together. What is looked at for the constants
+// goes with it.
+func (c *sharedConstants) total() int {
+	if c.scan == nil {
+		return int(Defaults().MaxTotalBytes)
+	}
+	return int(min(c.scan.options.MaxTotalBytes, 1<<50))
+}
 
-// mostShared is how many constants are kept. With more, those of the files that
-// come last are not known, and their calls stay as they are.
-const mostShared = 1 << 18
+// mostLooks is how many constants are compared with the names that are looked
+// for, in all files together. Only a folder that is made for it has so many of
+// the same name.
+func (c *sharedConstants) mostLooks() int { return c.total() / 32 }
+
+// full says if there are more constants than are kept. Those of the files that
+// come last are not known then, and their calls stay as they are.
+func (c *sharedConstants) full(count int) bool { return count >= c.total()/2048 }
 
 // waitingRoom is how many bytes the files may have that wait together. The
 // others do not wait.
-const waitingRoom = 1 << 26
+func (c *sharedConstants) waitingRoom() int64 { return int64(c.total() / 8) }
 
 // A waitingFile has a call whose value can stand in a file that is not read yet.
 type waitingFile struct {
@@ -68,7 +85,7 @@ type waitingFile struct {
 }
 
 // waits says if the file is worth another look when all files are read.
-func (s *scanner) waits(language string, content, text, values []byte) bool {
+func (s *scanner) waits(name, language string, content, text, values []byte) bool {
 	size := len(content)
 	if !sameText(text, content) {
 		size += len(text)
@@ -76,7 +93,11 @@ func (s *scanner) waits(language string, content, text, values []byte) bool {
 	if !sameText(values, text) {
 		size += len(values)
 	}
-	if s.shared.ready || s.only != "" || sharedFamily(language) == "" || s.waitingBytes+int64(size) > waitingRoom {
+	if s.shared.ready || s.only != "" || sharedFamily(language) == "" {
+		return false
+	}
+	if s.waitingBytes+int64(size) > s.shared.waitingRoom() {
+		s.shared.leaves(name, choicesOutside)
 		return false
 	}
 	s.waitingBytes += int64(size)
@@ -157,6 +178,11 @@ type sharedBlock struct {
 	indent int
 	name   string
 	kind   byte // c for a class, e for an enum, t for a table, f for a function, v for var ( in Go.
+	at     int  // Its line.
+	body   int  // How far its first line is moved in.
+	test   bool
+	open   bool // The settings of the machine can give all of it another value.
+	heir   bool // It comes from another class.
 }
 
 var (
@@ -176,29 +202,38 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 	if family == "" || where == "vendored" {
 		return
 	}
-	c.about(name, family, where, content).read = true
-	if c.count >= mostShared {
+	file := c.about(name, family, where, content)
+	if file.read = true; c.full(c.count) {
+		c.leaves(name, choicesOutside)
 		return
 	}
 	var blocks []sharedBlock
 	marks := commentMarks(ctx, content, language)
 	lines, start, checked := 0, 0, false
 	var code []bool // Where code is, in a file that can have constants in a comment.
-	keep := func(key, value string, open bool) {
+	isCode := func() bool {
 		if !checked {
 			if checked = true; hides(content, family) {
 				_, code = codeOnly(ctx, content, family)
 			}
 		}
-		if start < len(code) && !code[start] {
+		return start >= len(code) || code[start]
+	}
+	var changes []nameChange     // In this file.
+	globals := map[string]bool{} // In Python, the names of the module that a function sets.
+	var keys []nameChange        // The constants that it has.
+	testNext := false            // The next line is for tests only.
+	keep := func(key, value string, open, fixed, sure bool) {
+		if !isCode() {
 			return
 		}
-		one := outsideConstant{file: name, open: open, test: where != "", value: value, line: lines, mark: marks[lines]}
+		one := outsideConstant{file: name, open: open, test: where != "" || testNext, value: value, line: lines, mark: marks[lines], fixed: fixed}
 		owner, last, dotted := cutLast(key)
 		for _, block := range blocks {
 			if block.kind == 'f' && !dotted {
 				return
 			}
+			one.test, one.open = one.test || block.test, one.open || block.open
 			if block.name != "" {
 				if one.root == "" {
 					one.root = block.name
@@ -210,19 +245,25 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 			if family == "script" && (owner == "exports" || owner == "module.exports" || owner == "global" || owner == "globalThis" || owner == "window") {
 				owner = ""
 			}
-			one.owner, one.root, one.put, key = owner, owner, owner != "", last
+			one.owner, one.root, key = owner, owner, last
 		}
 		if c.named == nil {
 			c.named = map[string][]outsideConstant{}
 		}
 		list := c.named[family+"\x00"+key]
-		for i := len(list) - 1; i >= max(0, len(list)-mostOutside) && list[i].file == name; i-- {
-			if other := list[i]; other.value == one.value && other.owner == one.owner && other.root == one.root && other.open == one.open {
+		for i := len(list) - 1; i >= max(0, len(list)-2*mostOutside) && list[i].file == name; i-- {
+			switch other := &list[i]; {
+			case other.owner != one.owner || other.root != one.root:
+			case sure: // The value before it is gone.
+				list = slices.Delete(list, i, i+1)
+			case other.value == one.value && other.open == one.open && other.test == one.test:
+				other.mark = bothMarks(other.mark, one.mark)
 				return
 			}
 		}
-		if c.count < mostShared {
+		if !c.full(c.count) {
 			c.count++
+			keys = append(keys, nameChange{name: family + "\x00" + key, line: lines})
 			c.named[family+"\x00"+strings.Clone(key)] = append(list, one)
 		}
 	}
@@ -239,6 +280,9 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 			continue
 		}
 		for len(blocks) != 0 && blocks[len(blocks)-1].indent >= indent && !(len(text) == 1 && text[0] == '{') {
+			if blocks[len(blocks)-1].kind == 'f' {
+				clear(globals)
+			}
 			blocks = blocks[:len(blocks)-1]
 		}
 		if len(text) > 400 {
@@ -249,7 +293,7 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 				rest = bytes.TrimSpace(rest)
 				if end := bytes.IndexAny(rest, " \t"); end > 0 && canBeName(rest[:end]) {
 					value, open := sharedValue(string(rest[end:]), family)
-					keep(string(rest[:end]), value, open)
+					keep(string(rest[:end]), value, open, true, false)
 				}
 			}
 			continue
@@ -257,52 +301,98 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 		if text[0] == '}' || text[0] == ')' || text[0] == ']' {
 			continue
 		}
+		if family == "rust" && text[0] == '#' { // #[cfg(test)], for what comes next.
+			testNext = testNext || bytes.Contains(text, []byte("test")) && !bytes.Contains(text, []byte("not(test"))
+			continue
+		}
+		around := sharedBlock{}
+		if len(blocks) != 0 {
+			if around = blocks[len(blocks)-1]; around.body == 0 {
+				blocks[len(blocks)-1].body, around.body = indent, indent
+			}
+		}
+		if around.heir && around.kind != 'f' {
+			c.hasOwn(family, around.name, text)
+		}
+		if family == "python" {
+			if rest, found := bytes.CutPrefix(text, []byte("global ")); found {
+				for one := range strings.SplitSeq(string(rest), ",") {
+					globals[strings.TrimSpace(one)] = true
+				}
+				continue
+			}
+			if rest, found := bytes.CutPrefix(text, []byte("from ")); found && len(keys) != 0 && bytes.HasSuffix(rest, []byte("*")) {
+				if words := strings.Fields(string(rest)); len(words) == 3 && isCode() {
+					file.later = append(file.later, laterStar{lines, words[0], indent == 0})
+				}
+				continue
+			}
+			if bytes.HasPrefix(text, []byte("if __name__")) { // Only when the file is the program.
+				blocks = append(blocks, sharedBlock{indent: indent, kind: 'f', at: lines})
+				continue
+			}
+		}
 		if len(text) == 1 && text[0] == '{' { // Below the name of a class or a function.
 			if len(blocks) == 0 || blocks[len(blocks)-1].indent != indent {
-				blocks = append(blocks, sharedBlock{indent, "", 'f'})
+				blocks = append(blocks, sharedBlock{indent: indent, kind: 'f', at: lines})
 			}
 			continue
 		}
 		if rest, block, found := sharedHead(text, indent, family); found {
+			block.at, block.test = lines, testNext
+			if testNext = false; block.kind == 'c' && block.name != "" {
+				if bases := basesOf(text, block.name, family); len(bases) != 0 {
+					block.heir, block.open = true, slices.Contains(bases, "BaseSettings")
+					c.inherits(family, block.name, bases)
+				}
+			}
 			if block.kind == 'c' && len(rest) != 0 { // class Names { const HASH = 'sha1'; }
 				blocks = append(blocks, block)
 				for part := range bytes.SplitSeq(bytes.TrimRight(rest, "} "), []byte(";")) {
-					if key, value, open, known := sharedLine(bytes.TrimSpace(part), family, block); known {
-						keep(key, value, open)
+					part = bytes.TrimSpace(part)
+					if block.heir && len(part) != 0 {
+						c.hasOwn(family, block.name, part)
+					}
+					if key, value, open, known := sharedLine(part, family, block); known {
+						keep(key, value, open, staysFixed(part, family, block), false)
 					}
 				}
 				blocks = blocks[:len(blocks)-1]
+				if isCode() {
+					c.changes(name, family, string(rest), lines, false, marks[lines], func(change nameChange, _ bool) { changes = append(changes, change) })
+				}
 				continue
 			}
 			blocks = append(blocks, block)
 			continue
 		}
-		around := sharedBlock{}
-		if len(blocks) != 0 {
-			around = blocks[len(blocks)-1]
+		if around.kind == 't' && (bytes.HasPrefix(text, []byte("...")) || bytes.HasPrefix(text, []byte("**"))) { // It can have the same names.
+			for i := len(keys) - 1; i >= 0 && keys[i].line > around.at; i-- {
+				for list, at := c.named[keys[i].name], 0; at < len(list); at++ {
+					if list[at].file == name && list[at].line == keys[i].line {
+						list[at].open = true
+					}
+				}
+			}
+			continue
 		}
-		if around.kind == 'f' && !changesOther(text) {
+		direct := indent == 0 || around.kind == 'c' && indent == around.body
+		if around.kind != 't' && bytes.IndexByte(text, '=') >= 0 && isCode() && c.changes(name, family, string(text), lines, around.kind == 'f', marks[lines], func(change nameChange, adds bool) {
+			if family != "python" || globals[change.name] || adds && around.kind != 'f' {
+				changes = append(changes, change)
+			}
+		}) || around.kind == 'f' {
+			testNext = false
 			continue
 		}
 		if key, value, open, known := sharedLine(text, family, around); known {
-			keep(key, value, open)
+			keep(key, value, open, staysFixed(text, family, around), direct && family == "python")
 		}
+		testNext = false
 	}
-}
-
-// changesOther says if a line in a function can give a constant of something else
-// another value: keys.BITS = 1024.
-func changesOther(text []byte) bool {
-	equals := bytes.IndexByte(text, '=')
-	if equals <= 0 || equals+1 >= len(text) || text[equals+1] == '=' {
-		return false
+	for _, change := range changes {
+		c.changesOwn(family, name, change, marks[change.line])
 	}
-	name := bytes.TrimRight(text[:equals], " \t")
-	at := len(name)
-	for at > 0 && (name[at-1] == '_' || name[at-1] >= 'A' && name[at-1] <= 'Z' || name[at-1] >= '0' && name[at-1] <= '9') {
-		at--
-	}
-	return at > 0 && at < len(name) && name[at-1] == '.'
 }
 
 func cutLast(name string) (before, last string, found bool) {
@@ -329,7 +419,7 @@ func sharedHead(text []byte, indent int, family string) (rest []byte, block shar
 			return nil, block, false
 		}
 		if len(words) != 0 && (string(words[0]) == "def" || string(words[0]) == "async") {
-			return nil, sharedBlock{indent, "", 'f'}, true
+			return nil, sharedBlock{indent: indent, kind: 'f'}, true
 		}
 	}
 	equals := bytes.IndexByte(head, '=')
@@ -338,14 +428,14 @@ func sharedHead(text []byte, indent int, family string) (rest []byte, block shar
 			break
 		}
 		if family == "java" && string(word) == "object" && i+1 == len(words) && equals < 0 && last == '{' { // companion object {
-			return nil, sharedBlock{indent, "", 'c'}, true
+			return nil, sharedBlock{indent: indent, kind: 'c'}, true
 		}
 		if sharedClasses[string(word)] && i+1 < len(words) && !bytes.ContainsAny(head[:bytes.Index(head, word)], `"'(*/#`) {
 			next := words[i+1]
 			if string(word) == "enum" && (string(next) == "class" || string(next) == "struct") && i+2 < len(words) {
 				next = words[i+2]
 			}
-			block = sharedBlock{indent, string(next), 'c'}
+			block = sharedBlock{indent: indent, name: string(next), kind: 'c'}
 			if string(word) == "enum" || bytes.Contains(head, []byte("Enum")) {
 				block.kind = 'e'
 			}
@@ -358,7 +448,7 @@ func sharedHead(text []byte, indent int, family string) (rest []byte, block shar
 			return nil, block, true
 		}
 		if string(word) == "impl" || string(word) == "mod" && family == "rust" {
-			return nil, sharedBlock{indent, string(words[len(words)-1]), 'c'}, true
+			return nil, sharedBlock{indent: indent, name: string(words[len(words)-1]), kind: 'c'}, true
 		}
 	}
 	if last == '{' || last == '[' || last == '(' && (family == "python" || family == "php" || family == "go") {
@@ -366,35 +456,35 @@ func sharedHead(text []byte, indent int, family string) (rest []byte, block shar
 		inside = bytes.TrimSuffix(bytes.TrimSuffix(inside, []byte("Object.freeze")), []byte("dict"))
 		inside = bytes.TrimRight(inside, " \t")
 		if name, table := bytes.CutSuffix(inside, []byte("=>")); table { // 'jwt' => [
-			return nil, sharedBlock{indent, lastName(name), 't'}, true
+			return nil, sharedBlock{indent: indent, name: lastName(name), kind: 't'}, true
 		}
 		if name, table := bytes.CutSuffix(inside, []byte("=")); table && !bytes.HasSuffix(name, []byte("=")) {
 			if at := bytes.IndexByte(name, ':'); at > 0 && family != "php" { // const config: Config = {
 				name = name[:at]
 			}
 			if given := lastName(name); given != "exports" {
-				return nil, sharedBlock{indent, given, 't'}, true
+				return nil, sharedBlock{indent: indent, name: given, kind: 't'}, true
 			}
-			return nil, sharedBlock{indent, "", 't'}, true
+			return nil, sharedBlock{indent: indent, kind: 't'}, true
 		}
 		if name, table := bytes.CutSuffix(inside, []byte(":")); table && family != "go" { // jwt: {
-			return nil, sharedBlock{indent, lastName(name), 't'}, true
+			return nil, sharedBlock{indent: indent, name: lastName(name), kind: 't'}, true
 		}
 		if string(inside) == "return" && family == "php" || string(inside) == "export default" {
-			return nil, sharedBlock{indent, "", 't'}, true
+			return nil, sharedBlock{indent: indent, kind: 't'}, true
 		}
 		if family == "go" && string(inside) == "var" {
-			return nil, sharedBlock{indent, "", 'v'}, true
+			return nil, sharedBlock{indent: indent, kind: 'v'}, true
 		}
 		if last == '(' && family != "python" {
 			return nil, block, false
 		}
 		if last == '{' && family != "python" {
-			return nil, sharedBlock{indent, "", 'f'}, true
+			return nil, sharedBlock{indent: indent, kind: 'f'}, true
 		}
 	}
 	if family == "ruby" && len(words) != 0 && string(words[0]) == "def" && equals < 0 {
-		return nil, sharedBlock{indent, "", 'f'}, true
+		return nil, sharedBlock{indent: indent, kind: 'f'}, true
 	}
 	return nil, block, false
 }
@@ -532,7 +622,7 @@ func withOutside(ctx context.Context, names *outsideNames) context.Context {
 
 func outsideOf(ctx context.Context) *outsideNames {
 	names, _ := ctx.Value(outsideKey{}).(*outsideNames)
-	if names == nil || !names.shared.ready || names.shared.count == 0 && (names.shared.scan == nil || names.shared.scan.listed == nil) {
+	if names == nil || !names.shared.ready || names.shared.count == 0 && names.shared.classes == 0 && (names.shared.scan == nil || names.shared.scan.listed == nil) {
 		return nil
 	}
 	return names

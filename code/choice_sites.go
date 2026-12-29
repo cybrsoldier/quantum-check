@@ -48,7 +48,7 @@ var methodClass = regexp.MustCompile(`(?i)rsa|dsa|dss|ecdh|ed25519|ed448|x25519|
 func (r *choiceReader) sites(most int) (sites []choiceSite) {
 	open := -1 // The bracket that is looked into.
 	visit := func(from, to int, key string, callee bool) {
-		if from >= to || len(sites) >= most || !r.work.more() || r.looks > mostLooks {
+		if from >= to || len(sites) >= most || !r.work.more() || r.looks > r.bounds.steps {
 			return
 		}
 		if to-from == 1 && r.kind(from) != wordToken {
@@ -265,17 +265,15 @@ func (r *choiceReader) valueText(one codePiece, callee bool) (text string, known
 
 // readChoices finds the choices of a file, or gives nil.
 func readChoices(ctx context.Context, content []byte, language string, bounds choiceBounds) *fileChoices {
-	r := newChoices(ctx, content, language)
-	if r == nil {
-		return nil
+	r, gap := newChoices(ctx, content, language, bounds)
+	var sites []choiceSite
+	if r != nil {
+		if sites = r.sites(bounds.places); len(sites) >= bounds.places || r.looks > bounds.steps {
+			gap = choicesCut
+		}
 	}
-	sites := r.sites(bounds.places)
-	if len(sites) == 0 || ctx.Err() != nil {
+	if len(sites) == 0 && gap == noGap || ctx.Err() != nil {
 		return nil
-	}
-	gap := noGap
-	if len(sites) >= bounds.places || r.looks > mostLooks {
-		gap = choicesCut
 	}
 	slices.SortStableFunc(sites, func(a, b choiceSite) int { return cmp.Or(a.start-b.start, b.end-a.end) })
 	kept := sites[:0]
@@ -285,5 +283,5 @@ func readChoices(ctx context.Context, content []byte, language string, bounds ch
 			kept, end = append(kept, site), site.end
 		}
 	}
-	return &fileChoices{content: content, sites: kept, room: bounds.bytes, late: bounds.late, gap: gap, marks: commentMarks(ctx, content, language)}
+	return &fileChoices{content: content, sites: kept, room: bounds.bytes, late: bounds.late, took: bounds.took, gap: gap, marks: commentMarks(ctx, content, language)}
 }

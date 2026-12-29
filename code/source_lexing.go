@@ -274,6 +274,11 @@ func stringEnd(work *parseWork, s []byte, start int, language string) int {
 		return literalEnd(work, s, start, 1, true)
 	case s[start] == '`' && (language == "typescript" || language == "javascript"):
 		return templateEnd(work, s, start)
+	case s[start] == '`' && language == "go": // A \ in it is a sign like others.
+		if end := bytes.IndexByte(s[start+1:], '`'); end >= 0 {
+			return start + end + 2
+		}
+		return len(s)
 	}
 	width := literalWidth(work, s, start, language)
 	return literalEnd(work, s, start, width, s[start] == '`' || width == 3)

@@ -40,47 +40,67 @@ func (r *choiceReader) pythonLines() {
 		case "class":
 			made.kind, made.name = classBlock, r.word(first+1)
 		case "for", "while":
-			made.kind = loopBlock
-		case "if", "match", "try":
-			made.chain = r.newChain()
-			last[block] = made.chain
-		case "elif", "except", "case":
-			made.chain = last[block]
-		case "else":
-			if made.chain = last[block]; made.chain != 0 {
+			made.kind, made.chain = loopBlock, r.newChain(loopChain)
+			if colon > 0 {
+				made.head = first + 1
+				made.ever = word == "while" && r.isTrue(first+1, colon)
+				if word == "for" {
+					made.head, made.always = 0, r.holdsList(first+1, colon)
+				}
+				last[block] = made.chain
+			}
+		case "if":
+			if made.chain = r.newChain(pickChain); colon > 0 {
+				last[block] = made.chain
+			}
+		case "elif", "else":
+			if made.chain = last[block]; made.chain == 0 {
+				break
+			}
+			if made.part = elsePart; word == "else" && r.chains[made.chain].sort == pickChain {
 				r.chains[made.chain].whole = true
 			}
-		case "with", "finally":
+		case "match":
+			if colon != to-1 {
+				colon = -1
+				break
+			}
+			last[len(r.blocks)] = r.newChain(pickChain)
+			made.kind = fileBlock
+		case "case":
+			if made.chain = last[block]; colon < 0 || made.chain == 0 || block == 0 || r.blocks[block].kind != fileBlock {
+				colon = -1
+				break
+			}
+			if r.kind(first+1) == wordToken && first+2 == colon && !noValueName[r.word(first+1)] { // case _: and case other:
+				r.chains[made.chain].whole = true
+			}
+		case "try":
+			if colon != first+1 {
+				colon = -1
+				break
+			}
+			made.kind, made.chain = fileBlock, r.newChain(tryChain)
+			last[block] = made.chain
+		case "except", "finally":
+			if made.chain = last[block]; colon < 0 || r.chains[made.chain].sort != tryChain {
+				colon = -1
+				break
+			}
+			if made.kind, made.part = fileBlock, catchPart; word == "finally" {
+				made.part = finallyPart
+			}
+		case "with":
+			if !r.has(first+1, colon, "suppress") && !r.has(first+1, colon, "raises") {
+				made.kind = fileBlock
+			}
 		default:
 			colon = -1
-		}
-		if word == "match" || word == "case" || word == "except" || word == "try" {
-			// Only the cases of a match shut each other out. What is in try runs in every case.
-			switch {
-			case word == "match" && colon == to-1:
-				made.chain = 0
-				last[len(r.blocks)] = r.newChain()
-				made.kind = fileBlock
-			case word == "case" && colon > 0 && r.blocks[block].kind == fileBlock && block != 0:
-				if r.word(first+1) == "_" && first+2 == colon {
-					r.chains[made.chain].whole = true
-				}
-			case word == "try" && colon == first+1:
-				made.chain, made.kind = 0, fileBlock
-				last[block] = 0
-			case word == "except" && colon > 0:
-				made.chain = r.newChain()
-			default:
-				colon = -1
-			}
 		}
 		if colon < 0 || colon >= to {
 			r.simplePython(from, to, block)
 			from = to + 1
 			continue
-		}
-		if made.chain != 0 {
-			r.chains[made.chain].branches++
 		}
 		number := r.newBlock(made)
 		r.lambdas(first, colon, block)
@@ -92,7 +112,7 @@ func (r *choiceReader) pythonLines() {
 			if word == "for" {
 				r.eachIn(first+1, colon, number)
 			}
-		case branchBlock:
+		case fileBlock, branchBlock:
 			if word == "with" || word == "except" {
 				r.boundAs(first+1, colon, number)
 			}
@@ -179,9 +199,11 @@ func (r *choiceReader) simplePython(from, to, block int) {
 			if function := r.functionOf(block); function >= 0 && end > from+1 {
 				r.blocks[function].returns = append(r.blocks[function].returns, [2]int{from + 1, end})
 			}
-			r.blocks[block].leaves = r.blocks[block].leaves || r.word(from) == "return"
+			if r.word(from) == "return" {
+				r.jumps = append(r.jumps, codeJump{kind: returnJump, at: end, block: block, target: r.leftBy(block)})
+			}
 		case "raise":
-			r.blocks[block].leaves = true
+			r.jumps = append(r.jumps, codeJump{kind: stopJump, at: end, block: block})
 		case "import", "from":
 			names := from + 1
 			for i := from; i < end && r.word(from) == "from"; i++ {
@@ -200,11 +222,15 @@ func (r *choiceReader) simplePython(from, to, block int) {
 		case "global", "nonlocal":
 			for i := from + 1; i < end; i++ {
 				if r.kind(i) == wordToken {
-					r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block, outer: true})
+					column := 1
+					if r.word(from) == "nonlocal" {
+						column = 2
+					}
+					r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block, outer: true, column: column})
 				}
 			}
 		case "break", "continue":
-			r.skip(block, r.word(from) == "continue")
+			r.skip(from, end, block, r.word(from) == "continue")
 		case "del":
 			for i := from + 1; i < end; i++ {
 				if r.kind(i) == wordToken && r.kind(i+1) == '[' { // del SIZES["old"]
@@ -213,10 +239,10 @@ func (r *choiceReader) simplePython(from, to, block int) {
 			}
 		case "pass", "assert":
 		default:
-			if r.leavingPython(from) {
-				r.blocks[block].leaves = true
-			}
 			r.finish(from, end, block)
+			if r.leavingPython(from) {
+				r.jumps = append(r.jumps, codeJump{kind: stopJump, at: end, block: block})
+			}
 		}
 		from = end + 1
 	}
@@ -263,6 +289,7 @@ func (r *choiceReader) lambdas(from, to, block int) {
 				r.blocks[made].name = r.word(i - 2)
 				r.functions[r.word(i-2)] = append(r.functions[r.word(i-2)], made)
 			}
+			r.atOnce[made] = r.kind(i-1) == '(' && atOnceCalls[r.word(i-2)] || r.kind(i-1) == '=' && r.word(i-2) == "key"
 			r.parameters([2]int{i, colon}, made)
 		case "for":
 			open := i - 1
@@ -289,7 +316,16 @@ func (r *choiceReader) lambdas(from, to, block int) {
 				}
 				stop++
 			}
+			before := map[string]int{}
+			for at := i + 1; at < min(stop, end) && r.word(at) != "in"; at++ {
+				before[r.word(at)] = len(r.gives[r.word(at)])
+			}
 			r.eachIn(i+1, min(stop, end), made)
+			for name, first := range before { // These names are only there in the list.
+				for at := first; at < len(r.gives[name]); at++ {
+					r.gives[name][at].declares = true
+				}
+			}
 		}
 	}
 }

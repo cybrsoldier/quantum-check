@@ -232,7 +232,7 @@ import Foundation
 func go(_ d: Data) {
     var bits = 4096
     defer { bits = 1024 }
-    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
+    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 4096 key_generation!
 }
 
 === inout
@@ -647,7 +647,7 @@ extension String {
         let digestLen = algorithm.digestLength
         let result = UnsafeMutablePointer<CUnsignedChar>.allocate(capacity: digestLen)
         let keyStr = key.cString(using: .utf8)
-        CCHmac(algorithm.HMACAlgorithm, keyStr!, keyStr!.count, str!, strLen, result) #=> HMAC-SHA-384 mac, HMAC-SHA-512 mac
+        CCHmac(algorithm.HMACAlgorithm, keyStr!, keyStr!.count, str!, strLen, result) #=> MD5 mac!, SHA-1 mac!, HMAC-SHA-224 mac, HMAC-SHA-256 mac, HMAC-SHA-384 mac, HMAC-SHA-512 mac
         return ""
     }
     func hmacSHA1(key: String) -> [UInt8] {

@@ -4,6 +4,7 @@ package code
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ func TestChoicesWithoutRoom(t *testing.T) {
 	}{
 		"usual":        {chosenSizes, func(*Options) {}, "a.py:4 RSA 1024, a.py:4 RSA 2048, a.py:4 RSA 3072, a.py:4 RSA 4096", ""},
 		"bytes":        {large, func(o *Options) { o.MaxFileBytes = int64(2*len(large) + 100) }, "a.py:4 RSA, a.py:4 RSA 1024, a.py:4 RSA 2048", "--max-file-bytes"},
+		"words":        {chosenSizes + strings.Repeat("a=1\n", 2000), func(o *Options) { o.MaxFileBytes = 1 << 16 }, call, "--max-file-bytes"},
 		"observations": {chosenSizes, func(o *Options) { o.MaxFindings = 2 }, call, "--max-findings"},
 		"nothing asks": {"SIZES = {\"a\": 1024, \"b\": 2048}\nBITS = 2048\nrsa_size = SIZES[kind]\n" + strings.Repeat("# rsa sha256\n", 400), func(o *Options) { o.MaxFileBytes = 6000 }, "", ""},
 	} {
@@ -117,5 +119,44 @@ func TestLongLinesOfChoices(t *testing.T) {
 				t.Errorf("it took %s", took)
 			}
 		})
+	}
+}
+
+// So is a constant of another file that nobody looked for.
+func TestConstantsWithoutRoom(t *testing.T) {
+	files := map[string]string{"a.py": makesKey, "sizes.py": hasSize}
+	options := Defaults()
+	if got := keySizes(scanUntil(t, t.Context(), files, options), "a.py"); fmt.Sprint(got) != "[1024]" {
+		t.Fatalf("got %v", got)
+	}
+	options.MaxTotalBytes = 1024
+	run := scanUntil(t, t.Context(), files, options)
+	if got := keySizes(run, "a.py"); fmt.Sprint(got) != "[0]" {
+		t.Errorf("got %v", got)
+	}
+	if !slices.ContainsFunc(run.Limitations, func(note string) bool { return strings.Contains(note, "--max-total-bytes") }) {
+		t.Errorf("the notes are %q", run.Limitations)
+	}
+}
+
+// The places of a line are found in one go, also with thousands of functions.
+func TestPlacesNearALine(t *testing.T) {
+	var text strings.Builder
+	text.WriteString("import hashlib\nname = 'md5' if a else 'sha1'\n")
+	const functions = 20_000
+	for range functions {
+		text.WriteString("def f(a):\n    name = 'md5' if a else 'sha1'\n    b = 1\n    hashlib.new(name)\n")
+	}
+	choices := readChoices(t.Context(), []byte(text.String()), "python", Options{MaxFileBytes: 1 << 30, MaxFindings: 1 << 20}.choiceBounds())
+	if choices == nil {
+		t.Fatal("no choices")
+	}
+	choices.plan()
+	places := choices.places(&choices.tracks[0])
+	line := func(place nearPlace) int { return choices.line(choices.sites[place.group.sites[place.which]].start) }
+	for i := range functions {
+		if near := places.near(5 + 4*i); len(near) != 1 || line(near[0]) != 4+4*i && line(near[0]) != 6+4*i {
+			t.Fatalf("line %d has %d places", 5+4*i, len(near))
+		}
 	}
 }

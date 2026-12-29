@@ -54,9 +54,12 @@ func (v chainValue) alike(other chainValue) bool {
 // sidesOf gives all values that a name can have when it has one of these. It
 // gives none when they say nothing, and when they are all the same. With once,
 // each is there one time.
-func sidesOf(values []chainValue, once bool) (sides []chainValue) {
+func sidesOf(values []chainValue, once bool) (sides []chainValue, many bool) {
 	says, lists := false, 0
 	for _, value := range values {
+		if value.many {
+			return nil, true
+		}
 		if value.sort == listValue && value.class == "" && value.sides == nil {
 			lists++
 		}
@@ -76,16 +79,16 @@ func sidesOf(values []chainValue, once bool) (sides []chainValue) {
 			}
 			if len(sides) > mostSides {
 				if once {
-					return nil
+					return nil, true
 				}
 				return sidesOf(values, true)
 			}
 		}
 	}
 	if !says || lists == len(values) || !slices.ContainsFunc(sides, func(one chainValue) bool { return !one.alike(sides[0]) }) {
-		return nil // The values of lists are joined one by one.
+		return nil, false // The values of lists are joined one by one.
 	}
-	return sides
+	return sides, false
 }
 
 // joined is what stays known of a value that can be one or the other. When the
@@ -112,7 +115,7 @@ func (r *chainReader) oneOf(values []chainValue, once bool) chainValue {
 	case len(known) == 1:
 		return known[0]
 	}
-	sides := sidesOf(known, once)
+	sides, many := sidesOf(known, once)
 	if sides != nil {
 		r.most = max(r.most, len(sides))
 	}
@@ -123,7 +126,7 @@ func (r *chainReader) oneOf(values []chainValue, once bool) chainValue {
 			value.sides = nil
 			both = r.common(both, value)
 		}
-		both.sides = sides
+		both.sides, both.many = sides, many
 		return both
 	}
 	r.stand(sides)
@@ -136,7 +139,25 @@ func (r *chainReader) oneOf(values []chainValue, once bool) chainValue {
 	}
 	picked := sides[at]
 	picked.sides = sides
+	r.uses(picked)
 	return picked
+}
+
+// uses keeps where a line of code has its value from in this reading.
+func (r *chainReader) uses(value chainValue) {
+	if r.quiet || r.usually || r.turnOf == 0 || value.given == nil && (value.sides == nil || value.open() || value.start <= 0) {
+		return
+	}
+	at := r.tokens[max(0, min(r.at, len(r.tokens))-1)].start
+	if one := (chainUse{at, value.start, value.given}); len(r.used) == 0 || r.used[len(r.used)-1] != one {
+		r.used = append(r.used, one)
+	}
+}
+
+// A chainUse is a place that uses one of several values, and where that stands.
+type chainUse struct {
+	at, start int
+	given     *outsideValue
 }
 
 // stand keeps where these values are written, since they count where they are used.
@@ -178,6 +199,8 @@ func withSides(ctx context.Context, content []byte, language string, limit int, 
 func sidesRead(ctx context.Context, content []byte, language string, limit, most int, first []engine.Observation, once func(turn int) (r *chainReader, found []engine.Observation, overflow bool, reason string), bounds choiceBounds, leaves func(choiceGap)) []engine.Observation {
 	var readings [][]engine.Observation
 	given, marked := map[int]bool{}, map[int]bool{} // The lines with values, and those that count.
+	marks := commentMarks(ctx, content, language)
+	var used []map[int][]standing // For each reading, the values that a line uses.
 	for turn := 1; turn <= min(most, mostSides); turn++ {
 		if late := bounds.late(); late || turn*len(content) > bounds.bytes/8 { // One reading is slower here.
 			readings = append(readings, first) // The values that are left are not known.
@@ -203,8 +226,21 @@ func sidesRead(ctx context.Context, content []byte, language string, limit, most
 			}
 		}
 		most, readings = max(most, next.most), append(readings, again)
+		uses := map[int][]standing{}
+		for _, one := range next.used {
+			place := standing{}
+			if one.given != nil {
+				place.mark = one.given.mark
+			} else {
+				place.line = 1 + sort.SearchInts(next.breaks, one.start)
+				place.mark = marks[place.line]
+			}
+			at := 1 + sort.SearchInts(next.breaks, one.at)
+			uses[at], uses[0] = append(uses[at], place), append(uses[0], place) // 0 is for all lines.
+		}
+		used = append(used, uses)
 	}
-	marks, mark := commentMarks(ctx, content, language), commentMark{}
+	mark := commentMark{}
 	for i, line := range slices.Sorted(maps.Keys(marked)) { // It is not known which of them a call has.
 		if i == 0 {
 			mark = marks[line]
@@ -216,7 +252,20 @@ func sidesRead(ctx context.Context, content []byte, language string, limit, most
 		stand = append(stand, standing{line, mark})
 	}
 	c := newComparison(first)
-	c.compare(readings, func(int, int) []standing { return stand }, func(int) (open, others bool) { return false, false })
+	c.compare(readings, func(turn, line int) []standing {
+		if turn >= len(used) || len(used[turn][0]) == 0 {
+			return stand
+		}
+		here := used[turn][line] // The values that this line has.
+		if len(here) == 0 {
+			here = used[turn][0]
+		}
+		mark, own := markOf(here), slices.Clone(stand)
+		for i := range own {
+			own[i].mark = mark
+		}
+		return own
+	}, func(int) (open, others bool) { return false, false })
 	counted, listed, named, _ := c.out.apply(splitInventory(first))
 	if len(counted) > limit { // The other files need room too.
 		leaves(choicesFull)
@@ -283,11 +332,17 @@ func (r *chainReader) elsewhere(path string, start int) (value chainValue, found
 		return value, false
 	}
 	texts, whole := r.outside.values(strings.Split(path, "."), usedByName)
+	if r.turnOf == 0 && len(texts) != 0 { // The first reading knows this file only.
+		if r.most = max(r.most, len(texts)); !whole {
+			r.most = max(r.most, len(texts)+1)
+		}
+		return value, false
+	}
 	var values []chainValue
 	if !whole {
 		values = append(values, chainValue{text: path[strings.LastIndexByte(path, '.')+1:]})
 	}
-	for _, given := range texts {
+	for i, given := range texts {
 		text := given.text
 		one := chainValue{sort: pathValue, text: strings.ReplaceAll(text, "::", ".")}
 		switch {
@@ -296,13 +351,16 @@ func (r *chainReader) elsewhere(path string, start int) (value chainValue, found
 		case text[0] >= '0' && text[0] <= '9':
 			one = chainValue{sort: numberValue, text: text}
 		}
+		one.given = &texts[i]
 		values = append(values, one)
 	}
 	if len(texts) == 0 {
 		return value, false
 	}
 	value = values[0]
-	if len(values) > 1 {
+	if len(values) == 1 {
+		r.uses(value)
+	} else {
 		value = r.oneOf(values, true)
 	}
 	value.start = start
