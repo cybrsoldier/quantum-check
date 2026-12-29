@@ -108,7 +108,7 @@ func addMoreC(calls map[string]cCall) {
 		"SSL_CTX_set_tmp_dh_callback SSL_set_tmp_dh_callback", diffieHellman(0), "", 0)
 	openssl("SSL_CTX_set_dh_auto SSL_set_dh_auto", diffieHellman(0), "on", 1)
 	openssl("SSL_CTX_set_tmp_ecdh SSL_set_tmp_ecdh", cCurveAgrees, "", 0)
-	openssl("EVP_PKEY_CTX_set_group_name", cFromArguments, "named", 1)
+	openssl("EVP_PKEY_CTX_set_group_name", cFromArguments, "key group", 1) // For a key that signs too.
 	openssl("EVP_PKEY_CTX_ctrl_str", cFromArguments, "setting", 1)
 	openssl("OSSL_PARAM_construct_utf8_string OSSL_PARAM_utf8_string", cFromArguments, "setting", 0)
 	openssl("OSSL_PARAM_BLD_push_utf8_string", cFromArguments, "setting", 1)
@@ -241,7 +241,8 @@ func addMoreMbed(add func(library, names string, rule sourceRule, read string, p
 	mbed("mbedtls_ecp_mul mbedtls_ecp_mul_restartable mbedtls_ecp_muladd mbedtls_ecp_muladd_restartable", cCurveKnown, "", 0)
 	mbed("mbedtls_ecdsa_sign_det mbedtls_ecdsa_sign_det_restartable mbedtls_ecdsa_sign_restartable mbedtls_ecdsa_verify_restartable mbedtls_ecdsa_read_signature_restartable",
 		cCurveSigns, "", 0)
-	mbed("mbedtls_ecdsa_write_signature_restartable mbedtls_ecdsa_write_signature_det", cCurveSigns, "hash", 1)
+	mbed("mbedtls_ecdsa_write_signature_restartable", cCurveSigns, "hash", 1)
+	mbed("mbedtls_ecdsa_write_signature_det", cCurveSigns, "hash", 5)
 	mbed("mbedtls_ecdh_read_params mbedtls_ecdh_read_public mbedtls_ecdh_get_params mbedtls_ecdh_can_do", cCurveAgrees, "", 0)
 	mbed("mbedtls_ecjpake_setup", cCurveAgrees, "curve", 3)
 	mbed("mbedtls_ecjpake_write_round_one mbedtls_ecjpake_read_round_one mbedtls_ecjpake_write_round_two mbedtls_ecjpake_read_round_two mbedtls_ecjpake_derive_secret", cCurveAgrees, "", 0)
@@ -555,7 +556,8 @@ func addSmallC(add func(library, names string, rule sourceRule, read string, pla
 	mono("crypto_x25519 crypto_x25519_public_key", cX25519Agrees)
 	mono("crypto_eddsa_key_pair", cEdKey)
 	mono("crypto_eddsa_sign crypto_eddsa_check", cEdSigns)
-	mono("crypto_aead_lock crypto_aead_unlock crypto_aead_init_x crypto_aead_init_djb crypto_aead_init_ietf", listed("XChaCha20-Poly1305", "encryption"))
+	mono("crypto_aead_lock crypto_aead_unlock crypto_aead_init_x", listed("XChaCha20-Poly1305", "encryption"))
+	mono("crypto_aead_init_djb crypto_aead_init_ietf", listed("ChaCha20-Poly1305", "encryption"))
 	mono("crypto_blake2b crypto_blake2b_init crypto_blake2b_keyed", listed("BLAKE2b", "hash"))
 	mono("crypto_argon2", listed("Argon2", "key_derivation"))
 	add("libjwt", "jwt_set_alg", cFromArguments, "jwt", 1)
@@ -616,9 +618,18 @@ var moreFolders = []struct{ folder, library string }{
 // of their own with such a name.
 var systemHeaders = wordSet("tls.h crypt.h jwt.h nss.h")
 
-// moreLibrary gives the library of a header that is only here.
-func moreLibrary(header string, quoted bool) string {
-	header = strings.ToLower(strings.ReplaceAll(header, "\\", "/"))
+// moreLibrary gives the library of a header that is only here, for a file with
+// this text. A nss.h is also a part of the C library of Linux, where it is about
+// the names of users, and security/pam_appl.h is not from Apple.
+func moreLibrary(header string, quoted bool, text []byte) string {
+	written := strings.ReplaceAll(header, "\\", "/")
+	header = strings.ToLower(written)
+	if header == "nss.h" && (bytes.Contains(text, []byte("nss_status")) || bytes.Contains(text, []byte("NSS_STATUS_"))) {
+		return ""
+	}
+	if name, found := strings.CutPrefix(written, "security/"); found && !strings.HasPrefix(name, "Sec") {
+		return ""
+	}
 	if library, known := moreHeaders[header]; known {
 		if quoted && systemHeaders[header] {
 			return ""
@@ -727,6 +738,9 @@ func kernelRules(text string) []sourceRule {
 		if _, blake := strings.CutPrefix(name, "blake2"); blake && len(name) > 7 {
 			return []sourceRule{listed("BLAKE2"+name[6:7], "hash")} // blake2b-256
 		}
+		if method, known := postQuantumMethod(name); known { // mldsa65
+			return []sourceRule{method}
+		}
 		return kernelCipher(name, "")
 	}
 	inner = strings.TrimRight(inner, ")")
@@ -772,7 +786,7 @@ func kernelCipher(name, mode string) []sourceRule {
 	name = strings.NewReplacer("des3_ede", "des-ede3", "cast5", "cast5", "arc4", "rc4").Replace(name)
 	rules := cipherShown(name)
 	if len(rules) == 1 && mode != "" {
-		rules[0] = rules[0].modeOf(strings.TrimSuffix(mode, "s"))
+		rules[0] = rules[0].modeOf(mode)
 	}
 	return rules
 }
@@ -1021,6 +1035,11 @@ func (known cCall) moreRules(function string, arguments []sourceArgument) (rules
 			return []sourceRule{chosen("key_establishment")}, true
 		}
 		return groupRules(text, "key_establishment"), true
+	case "key group":
+		if text == "" || value.notNamed() {
+			return []sourceRule{chosen("unknown")}, true
+		}
+		return groupRules(text, ""), true
 	case "signs":
 		return or(signatureNamed(text))
 	case "sshkey":

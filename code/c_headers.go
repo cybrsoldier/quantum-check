@@ -108,7 +108,7 @@ func (c *cIncludes) header(name string) *cHeader {
 		if library := cLibrary(included); library != "" {
 			found.libraries[library], found.libraries[nettleHeader(included)] = true, true
 		} else if included != "" {
-			if library := moreLibrary(included, line[end-1] == '"'); library != "" {
+			if library := moreLibrary(included, line[end-1] == '"', masked); library != "" {
 				found.libraries[library] = true
 			}
 			found.own = append(found.own, included)

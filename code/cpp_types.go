@@ -59,7 +59,7 @@ func botanRules(use cppUse) []sourceRule {
 		return []sourceRule{listed(detail, "key_derivation")}
 	case "makes":
 		if detail == "ec" {
-			return botanKey(first.text, use.at(2).says(), "key_generation")
+			return botanKey(first.text, botanGroupOf(use.at(1)), "key_generation") // The random numbers come last.
 		}
 		return botanKey(first.text, use.at(2).text, "key_generation")
 	case "curve":
@@ -115,11 +115,7 @@ func botanObject(name string, use cppUse) []sourceRule {
 		}
 		return botanKey(parts[1], "", engine.KeyLoading)
 	}
-	with := use.at(1)
-	parameter := with.says()
-	if with.inner != "" && !with.quoted { // Botan::EC_Group("secp256r1")
-		parameter = with.inner
-	}
+	parameter := botanGroupOf(use.at(1))
 	if len(use.given) > 2 && !strings.HasPrefix(parts[1], "RSA") && !strings.HasPrefix(parts[1], "McEliece") {
 		return botanKey(parts[1], parameter, engine.KeyLoading) // The secret number comes as the third.
 	}
@@ -172,6 +168,15 @@ func botanKey(name, parameter, purpose string) []sourceRule {
 		}
 	}
 	return rules
+}
+
+// botanGroupOf is the size or the group that a key is made with, as in 3072 or
+// Botan::EC_Group("secp256r1").
+func botanGroupOf(value cppValue) string {
+	if value.inner != "" && !value.quoted {
+		return value.inner
+	}
+	return value.says()
 }
 
 func botanCurve(value cppValue) string {

@@ -77,6 +77,7 @@ type cppReader struct {
 	open    []string           // As in using namespace CryptoPP.
 	names   map[string]cppName // As in using Botan::RSA_PrivateKey or typedef.
 	objects map[string]cppName // The type of each variable.
+	own     map[string]bool    // The classes that the file has itself.
 }
 
 // A cppName is a type or a function with its library.
@@ -100,7 +101,7 @@ func (s *boundSource) collectCPP() {
 	if !known {
 		return
 	}
-	r := &cppReader{s: s, spaces: map[string]string{}, names: map[string]cppName{}, objects: map[string]cppName{}}
+	r := &cppReader{s: s, spaces: map[string]string{}, names: map[string]cppName{}, objects: map[string]cppName{}, own: map[string]bool{}}
 	c := s.sourceCursor
 	c.pos, c.depth, c.peeked = 0, 0, false
 	var previous sourceToken
@@ -138,6 +139,9 @@ func (s *boundSource) collectCPP() {
 		case wordToken:
 			word := c.word(token)
 			heading = heading || word == "class" || word == "struct"
+			if next := c.peek(); (last == "class" || last == "struct") && (next.kind == '{' || next.kind == ':' || next.kind == wordToken && c.word(next) == "final") {
+				r.own[word] = true // Also after using namespace CryptoPP.
+			}
 			global := previous.kind == '.' && previous.end-previous.start == 2 && (before.end != previous.start || before.kind != wordToken && before.kind != '>') // ::Botan::RSA_PrivateKey
 			switch {
 			case previous.kind == '.' && !global || previous.kind == '>' && previous.start > 0 && s.text[previous.start-1] == '-':
@@ -232,6 +236,9 @@ func (r *cppReader) resolve(path, types []string) (cppName, bool) {
 			return cppName{}, false
 		}
 		return cppName{library, rest, types}, true
+	}
+	if r.own[path[0]] {
+		return cppName{}, false
 	}
 	for _, space := range r.open {
 		if library, rest := cppSpace(append(strings.Split(space, "."), path...)); library != "" && len(rest) != 0 {
@@ -389,6 +396,9 @@ func (r *cppReader) place(c sourceCursor, token sourceToken, last string, inside
 			path, types = r.path(&look, inner)
 			if name, found := r.resolve(path, types); found && c.peek().kind == '(' {
 				open := c.next()
+				if cppMakesKey(name) {
+					*covered = max(*covered, r.closing(open.end))
+				}
 				r.add(start, cppUse{library: name.library, path: name.path, types: name.types, given: r.values(open.end)})
 				return c.pos0()
 			}
@@ -695,7 +705,7 @@ func cppGroup(name cppName) bool {
 
 // cppMakesKey says if a type shows the curve or the group that it is given.
 func cppMakesKey(name cppName) bool {
-	return name.library == "botan" && strings.HasSuffix(name.path[0], "Key") || name.library == "cryptopp"
+	return name.library == "botan" && (strings.HasSuffix(name.path[0], "Key") || name.path[0] == "create_ec_private_key") || name.library == "cryptopp"
 }
 
 // pocoTypes are the classes of Poco.

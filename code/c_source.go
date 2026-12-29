@@ -841,7 +841,7 @@ func (s *boundSource) cPreprocessor(token sourceToken) bool {
 		if library := cLibrary(header); library != "" {
 			s.headers[library], s.headers[nettleHeader(header)] = true, true
 		} else if header != "" {
-			if library := moreLibrary(header, s.text[end-1] == '"'); library != "" {
+			if library := moreLibrary(header, s.text[end-1] == '"', s.text); library != "" {
 				s.headers[library] = true
 			}
 			if s.text[end-1] == '"' {

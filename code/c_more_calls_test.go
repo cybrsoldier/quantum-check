@@ -36,10 +36,10 @@ func checkLines(t *testing.T, headers string, lines []cLine) {
 
 func TestWholeOpenSSL(t *testing.T) {
 	checkLines(t, "openssl/evp.h openssl/ssl.h", []cLine{
-		{`EVP_PKEY_CTX_set_group_name(c, "P-384")`, "ECC P-384 key_establishment at_risk"},
+		{`EVP_PKEY_CTX_set_group_name(c, "P-384")`, "ECC P-384 unknown at_risk"},
 		{`EVP_PKEY_CTX_set_group_name(c, "ffdhe3072")`, "DH 3072 key_establishment at_risk"},
 		{`EVP_PKEY_CTX_set_group_name(c, "MLKEM768")`, "ML-KEM 768 key_establishment unknown"},
-		{`EVP_PKEY_CTX_set_group_name(c, name)`, "key_establishment unknown"},
+		{`EVP_PKEY_CTX_set_group_name(c, name)`, "unknown unknown"},
 		{`EVP_PKEY_CTX_ctrl_str(c, "rsa_keygen_bits", "3072")`, "RSA 3072 key_generation at_risk"},
 		{`EVP_PKEY_CTX_ctrl_str(c, "ec_paramgen_curve", "P-256")`, "ECC P-256 unknown at_risk"},
 		{`EVP_PKEY_CTX_ctrl_str(c, "rsa_padding_mode", "oaep")`, "RSA unknown at_risk"},
