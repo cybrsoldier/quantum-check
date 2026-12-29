@@ -309,3 +309,22 @@ func TestCountFields(t *testing.T) {
 		t.Error("broken file was read")
 	}
 }
+
+// A mode that is not in the list of CycloneDX would make the file invalid.
+func TestModesInTheList(t *testing.T) {
+	for mode, want := range map[string]string{"gcm": "gcm", "": "", "kwp": "other", "xts": "other"} {
+		doc := buildOne(t, engine.Observation{Source: "python_source", Algorithm: "AES", Mode: mode, Locator: "a.py", Line: 1, Purpose: "key_generation", Result: engine.Unknown})
+		found := false
+		for _, entry := range doc.Components {
+			if entry.Crypto != nil && entry.Crypto.Algorithm != nil {
+				found = true
+				if entry.Crypto.Algorithm.Mode != want {
+					t.Errorf("%q is %q, want %q", mode, entry.Crypto.Algorithm.Mode, want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%q has no method", mode)
+		}
+	}
+}

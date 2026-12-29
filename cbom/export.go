@@ -287,11 +287,21 @@ func componentFor(observation engine.Observation) (component, bool) {
 	default:
 		primitive, strength := primitiveOf(observation), strengthOf(observation)
 		part.Crypto = &cryptoProperties{AssetType: "algorithm", OID: oidOf(observation), Algorithm: &algorithmProperties{
-			Primitive: primitive, Parameter: param, Mode: observation.Mode, Padding: observation.Padding,
+			Primitive: primitive, Parameter: param, Mode: modeName(observation.Mode), Padding: observation.Padding,
 			Functions: functionsOf(observation, primitive), Classical: level(strength.classical), Quantum: level(strength.quantum),
 		}}
 	}
 	return part, true
+}
+
+// modeName is a mode as CycloneDX has it. One that is not in its list, such as
+// kwp for wrapping a key, is another one there.
+func modeName(mode string) string {
+	switch mode {
+	case "", "cbc", "ecb", "ccm", "gcm", "cfb", "ofb", "ctr", "unknown":
+		return mode
+	}
+	return "other"
 }
 
 // The format of a key is certain from the way it was found.
