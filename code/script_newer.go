@@ -59,7 +59,7 @@ func addScriptHashes(add func(place, names string, rule sourceRule)) {
 		add(wasm, names, rule)
 	}
 
-	add("module:", "blueimp-md5 md5 md5-file md5-file.sync spark-md5 spark-md5.hash spark-md5.hashBinary spark-md5.ArrayBuffer spark-md5.ArrayBuffer.hash", hashRule("MD5"))
+	add("module:", "blueimp-md5 md5 md5-file md5-file.sync spark-md5 spark-md5.hash spark-md5.hashBinary spark-md5.ArrayBuffer spark-md5.ArrayBuffer.hash ts-md5.Md5 ts-md5.Md5.hashStr ts-md5.Md5.hashAsciiStr", hashRule("MD5"))
 	add("module:", "sha1 object-hash.sha1 object-hash.keys", hashRule("SHA-1"))
 	add("module:", "object-hash.MD5 object-hash.keysMD5", hashRule("MD5"))
 	for _, module := range []string{"module:hash.js.", "module:sha.js."} {
