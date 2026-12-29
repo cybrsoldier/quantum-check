@@ -24,12 +24,48 @@ func TestChoicesThatAreNear(t *testing.T) {
 		}
 		return slices.Compact(lines)
 	}
-	near := choices.only(func(line int) bool { return line >= 4 && line <= 5 })
+	near := choices.only(nearFunction{inside: func(line int) bool { return line >= 4 && line <= 5 }})
 	if got := lines(near.sites); !slices.Contains(got, 5) || slices.Contains(got, 7) || !slices.ContainsFunc(got, func(line int) bool { return line < 4 }) {
 		t.Errorf("near: %v", got)
 	}
-	if got := choices.only(nil); len(got.sites) != all || len(choices.sites) != all {
+	if got := choices.only(nearFunction{}); len(got.sites) != all || len(choices.sites) != all {
 		t.Errorf("all: %d and %d, want %d", len(got.sites), len(choices.sites), all)
+	}
+}
+
+// In a packed script all functions are in one line. The curly brackets before a
+// place say which one it belongs to, also when the text before it has changed.
+func TestChoicesThatAreNearInOneLine(t *testing.T) {
+	const source = "const c=require('crypto');function f(on){return c.createHash(on?'md5':'sha512')}function g(on){return c.createHash(on?'sha384':'sha224')}"
+	all := curlyIn([]byte(source))
+	near := nearFunction{func(line int) bool { return line == 1 }, [][2]int{{curlyIn([]byte(source[:strings.Index(source, "function g")])), all}}, all}
+	for name, one := range map[string]struct {
+		source string
+		want   int
+	}{
+		"as it is":              {source, 1},
+		"a longer value before": {strings.Replace(source, "'crypto'", "'node:crypto'", 1), 1},
+		"another bracket":       {strings.Replace(source, "'crypto')", "'crypto',{})", 1), 2},
+	} {
+		choices := readChoices(context.Background(), []byte(one.source), "javascript", Defaults().choiceBounds())
+		if choices == nil || len(choices.sites) != 2 {
+			t.Fatalf("%s: %v", name, choices)
+		}
+		if got := choices.only(near).sites; len(got) != one.want || !strings.Contains(one.source[got[len(got)-1].start:], "sha384") {
+			t.Errorf("%s: %d places, want %d", name, len(got), one.want)
+		}
+	}
+}
+
+// In a packed script the choices of each function stay when it gets a value.
+func TestGivenValuesInOneLine(t *testing.T) {
+	const source = "const c=require('crypto');function one(name,data){return c.createHash(name).update(data)}function two(old,data){return c.createHash(old?'md5':'sha512').update(data)}" +
+		"function three(name,old,data){c.createHash(old?'sha384':'sha224').update(data);return c.createHash(name).update(data)}one('sha1','');two(true,'');three('sha256',false,'');"
+	got := shownIn(t, map[string]string{"a.js": source})
+	for _, want := range []string{"MD5", "SHA-512", "SHA-384", "SHA-224"} {
+		if !slices.ContainsFunc(got, func(line string) bool { return strings.HasPrefix(line, "a.js:1 "+want+" ") }) {
+			t.Errorf("%s is not there: %q", want, got)
+		}
 	}
 }
 

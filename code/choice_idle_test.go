@@ -149,6 +149,10 @@ func TestSentences(t *testing.T) {
 		`"Unexpected NULL character"`:                 true,
 		`"Equivalent to a curve with high numbers"`:   true,
 		"Enter the text for the RSA key":              true,
+		`"Bad certificate."`:                          true,
+		`"Handshake failure!"`:                        true,
+		`"Triple DES."`:                               false,
+		`"SHA256."`:                                   false,
 		`"Triple DES"`:                                false,
 		`"Triple DES with three keys"`:                false,
 		`"SHA256 with RSA"`:                           false,
@@ -167,6 +171,29 @@ func TestSentences(t *testing.T) {
 	} {
 		if got := withoutNull(text); got != want {
 			t.Errorf("%s: got %s, want %s", text, got, want)
+		}
+	}
+}
+
+// A cipher that is written out takes numbers from a table of bytes. They are no
+// sizes, and nothing is read again for them. A table of sizes is not one of these.
+func TestTableOfBytes(t *testing.T) {
+	var bytes, sizes strings.Builder
+	for i := range 256 {
+		fmt.Fprintf(&bytes, "%d,", i*167%256)
+		fmt.Fprintf(&sizes, "%d,", 1024+8*i)
+	}
+	for source, want := range map[string]int{
+		"const TABLE = [" + bytes.String() + "];\nfunction mix(key, i) { key.putByte(TABLE[key.at(i) & 255]); }\n":                        0,
+		"const SIZES = [" + sizes.String() + "];\nfunction make(i) { crypto.generateKeyPairSync('rsa', { modulusLength: SIZES[i] }); }\n": 1,
+		"const SIZES = [128, 192];\nfunction make(i) { crypto.generateKeyPairSync('rsa', { modulusLength: SIZES[i] }); }\n":               1,
+	} {
+		got := 0
+		if choices := readChoices(t.Context(), []byte(source), "javascript", Defaults().choiceBounds()); choices != nil {
+			got = len(choices.sites)
+		}
+		if got != want {
+			t.Errorf("%.40s: %d places, want %d", source, got, want)
 		}
 	}
 }

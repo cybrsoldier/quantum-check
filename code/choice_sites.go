@@ -7,6 +7,7 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -48,11 +49,33 @@ var (
 	nullWord  = regexp.MustCompile(`(?i)(^|[^a-z])null($|[^a-z])`)
 	smallNull = regexp.MustCompile(`(^|[^A-Za-z])null($|[^A-Za-z])`)
 	// sentence matches a text for people, as in a table of messages: at least
-	// four words. Names such as "Triple DES" and those of providers in Windows
-	// have spaces too.
-	sentence = regexp.MustCompile(`^["'` + "`" + `]?[A-Z][a-z]+(?: [^ ]+){3}|^["'` + "`" + `]?Unexpected `)
+	// four words, or at least two with a full stop. Names such as "Triple DES"
+	// and those of providers in Windows have spaces too.
+	sentence = regexp.MustCompile(`^["'` + "`" + `]?[A-Z][a-z]+(?: [^ ]+){3}|^["'` + "`" + `]?Unexpected |^["'` + "`" + `]?[A-Z][a-z]+ [^"]*[a-zA-Z][.!]["'` + "`" + `]?$`)
 	provider = regexp.MustCompile(`(?i)crypt|provider|triple|(?:sha-?[0-9]+|md5|rsa|dsa) with |with (?:sha|md5|rsa|dsa|ecdsa)`)
 )
+
+// fromBytes says if a place takes its value from a table of bytes, as inside a
+// cipher that is written out: more than 32 numbers below 256. No program
+// chooses from that many sizes.
+func (s choiceSite) fromBytes() bool {
+	var seen [256]bool
+	count := 0
+	for _, value := range s.values {
+		if value.text == "" {
+			continue
+		}
+		number, err := strconv.ParseUint(value.text, 0, 8)
+		if err != nil {
+			return false
+		}
+		if !seen[number] {
+			seen[number] = true
+			count++
+		}
+	}
+	return count > 32
+}
 
 func isSentence(text string) bool { return sentence.MatchString(text) && !provider.MatchString(text) }
 
@@ -90,7 +113,7 @@ func (r *choiceReader) sites(most int) (sites []choiceSite) {
 			return
 		}
 		from, to = r.inner(from, to)
-		if site, wanted := r.site(from, to, found, callee); wanted {
+		if site, wanted := r.site(from, to, found, callee); wanted && !site.fromBytes() {
 			site.key = key
 			site.idle = !callee && r.idle(open, site, made)
 			sites = append(sites, site)

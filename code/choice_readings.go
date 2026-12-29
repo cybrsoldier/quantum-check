@@ -46,15 +46,31 @@ type choiceGroup struct {
 	none  bool    // One of them is no method, as "none" for a token.
 }
 
-// only gives the choices in the lines that are near, and those outside of every
-// function, which can be used anywhere. Without near, it gives all.
-func (f *fileChoices) only(near func(line int) bool) *fileChoices {
+// nearFunction is where the text of a function stands in a file.
+type nearFunction struct {
+	inside func(line int) bool // Without it, all of the file is near.
+	curly  [][2]int            // How many curly brackets are before its parts start and end.
+	all    int                 // How many are in the file.
+}
+
+func curlyIn(text []byte) int {
+	return bytes.Count(text, []byte("{")) + bytes.Count(text, []byte("}"))
+}
+
+// only gives the choices that are near, and those outside of every function,
+// which can be used anywhere. In a packed script everything is in one line, so
+// the brackets count too: other values in the text do not change how many there
+// are. When they do, the lines have to be enough.
+func (f *fileChoices) only(near nearFunction) *fileChoices {
+	counts := near.all != 0 && curlyIn(f.content) == near.all
+	curly := 0
 	kept := &fileChoices{content: f.content, room: f.room, late: f.late, took: f.took, gap: f.gap, marks: f.marks}
 	line, at := 1, 0
 	for _, site := range f.sites {
 		line += bytes.Count(f.content[at:site.start], []byte("\n"))
+		curly += curlyIn(f.content[at:site.start])
 		at = site.start
-		if near == nil || site.function == 0 || near(line) {
+		if near.inside == nil || site.function == 0 || near.inside(line) && (!counts || slices.ContainsFunc(near.curly, func(one [2]int) bool { return curly >= one[0] && curly <= one[1] })) {
 			kept.sites = append(kept.sites, site)
 		}
 	}

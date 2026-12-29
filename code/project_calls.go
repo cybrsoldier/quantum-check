@@ -555,19 +555,37 @@ func (file *projectFile) around(line int) (list []*projectFunction) {
 // spans gives the first and the last line of a function, and in further pairs
 // those of the methods that use what it puts into its object.
 func (file *projectFile) spans(function *projectFunction) [][2]int {
-	lines := func(from, to int) [2]int { return [2]int{file.line(from), file.line(max(from, to-1))} }
-	if function.builds && function.class != nil {
-		return [][2]int{lines(function.class.from, function.class.to)}
+	list := file.pieces(function)
+	for i, part := range list {
+		list[i] = [2]int{file.line(part[0]), file.line(max(part[0], part[1]-1))}
 	}
-	list := [][2]int{lines(function.from, function.to)}
+	return list
+}
+
+// pieces gives where the text of a function starts and ends.
+func (file *projectFile) pieces(function *projectFunction) [][2]int {
+	if function.builds && function.class != nil {
+		return [][2]int{{function.class.from, function.class.to}}
+	}
+	list := [][2]int{{function.from, function.to}}
 	for _, class := range file.classes {
 		if class.maker == function {
 			for _, method := range sortedMethods(class) {
-				list = append(list, lines(method.from, method.to))
+				list = append(list, [2]int{method.from, method.to})
 			}
 		}
 	}
 	return list
+}
+
+// near gives where the choices of a function are.
+func (file *projectFile) near(function *projectFunction, inside func(line int) bool) nearFunction {
+	curly := func(end int) int { return curlyIn(file.text[:min(end, len(file.text))]) }
+	near := nearFunction{inside: inside, all: curlyIn(file.text)}
+	for _, part := range file.pieces(function) {
+		near.curly = append(near.curly, [2]int{curly(part[0]), curly(part[1])})
+	}
+	return near
 }
 
 // valueUses says what a function can do with a value that names no method.
@@ -2570,6 +2588,7 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 			}
 		}
 		var before map[calledKey]bool
+		var near nearFunction
 		var groups []*callerGroup
 		byValues, byUses := map[string]*callerGroup{}, map[string]*callerGroup{}
 		sets := f.given(helper, 0)
@@ -2623,9 +2642,10 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 				if len(uses) != 0 {
 					text := withUses(file.text, uses)
 					if before == nil {
-						before = plain().shows(inside)
+						near = file.near(function, inside)
+						before = plain().shows(near)
 					}
-					after, later := map[calledKey]bool{}, f.again(file, text).read(inside)
+					after, later := map[calledKey]bool{}, f.again(file, text).read(near)
 					for _, item := range later {
 						after[keyOf(item)] = true
 					}
@@ -2791,7 +2811,7 @@ func (f *callFollower) asItIs(file *projectFile) func() *readAgain {
 
 // read also reads the choices, or only those that are near. What the others
 // show does not change with a value for one function.
-func (a *readAgain) read(near func(line int) bool) []engine.Observation {
+func (a *readAgain) read(near nearFunction) []engine.Observation {
 	if a.choices == nil {
 		return a.found
 	}
@@ -2814,7 +2834,7 @@ func (a *readAgain) with(choices *fileChoices) (found []engine.Observation) {
 }
 
 // shows gives the same as a set. Functions with the same choices share it.
-func (a *readAgain) shows(near func(line int) bool) map[calledKey]bool {
+func (a *readAgain) shows(near nearFunction) map[calledKey]bool {
 	var choices *fileChoices
 	var name strings.Builder
 	if a.choices != nil {
