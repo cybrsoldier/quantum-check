@@ -146,8 +146,19 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 			rule.parameter, rule.bits = pythonCurve(text)
 		}
 	}
-	if len(arguments) == 0 && (path == "coincurve.PrivateKey" || path == "coincurve.keys.PrivateKey" || path == "ellipticcurve.PrivateKey" || path == "ellipticcurve.privateKey.PrivateKey") {
+	if len(arguments) == 0 && (path == "coincurve.PrivateKey" || path == "coincurve.keys.PrivateKey") {
 		return []sourceRule{walletMade} // Without a value it makes a new key.
+	}
+	if path == "ellipticcurve.PrivateKey" || path == "ellipticcurve.privateKey.PrivateKey" {
+		// PrivateKey(curve=secp256k1, secret=None) makes a new key without a secret.
+		if secret, plain := argument(arguments, "secret", 1); secret == "" && !plain || secret == "None" {
+			rule = walletMade
+		}
+		if slices.ContainsFunc(arguments, func(one sourceArgument) bool { return one.name != "secret" }) {
+			curve, _ := argument(arguments, "curve", 0)
+			rule.parameter, rule.bits = pythonCurve(curve)
+		}
+		return []sourceRule{rule}
 	}
 	if strings.HasPrefix(path, "hmac.") {
 		// The hash is a name in quotes, hashlib.sha1 or sha1. Only an old one counts.
