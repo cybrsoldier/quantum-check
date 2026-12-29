@@ -170,3 +170,10 @@ func TestJavaCurveLibraries(t *testing.T) {
 		{"Teku", "import tech.pegasys.teku.bls.BLSKeyPair\nval a = BLSKeyPair.random(random)\n", []string{"2 ECC BLS12-381 key_generation at_risk"}},
 	})
 }
+
+func TestJose4jKeyGeneration(t *testing.T) {
+	checkBound(t, "Input.java", []boundCase{
+		{"jose4j", "import org.jose4j.jwk.EcJwkGenerator;\nimport org.jose4j.jwk.RsaJwkGenerator;\nimport org.jose4j.keys.EllipticCurves;\nclass Keys {\n    void make() throws Exception {\n        RsaJwkGenerator.generateJwk(2048);\n        EcJwkGenerator.generateJwk(EllipticCurves.P256);\n    }\n}\n", []string{"6 RSA key_generation at_risk", "7 ECC key_generation at_risk"}},
+		{"other package", "import com.example.jwk.RsaJwkGenerator;\nclass Keys { void make() { RsaJwkGenerator.generateJwk(2048); } }\n", nil},
+	})
+}

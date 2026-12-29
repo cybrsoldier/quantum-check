@@ -159,6 +159,8 @@ var javaStatic = func() map[string]sourceRule {
 	add(nimbus+"jwk.OctetKeyPair", "parse", atRisk("ECC", "", engine.KeyLoading, classicalKeyLoaded))
 	add(nimbus+"jwk.JWK", "parse parseFromPEMEncodedObjects", byKey(engine.KeyLoading))
 	add(nimbus+"jwk.JWKSet", "parse load", byKey(engine.KeyLoading))
+	add("org.jose4j.jwk.RsaJwkGenerator", "generateJwk", atRisk("RSA", "", "key_generation", jsKeyGeneration))
+	add("org.jose4j.jwk.EcJwkGenerator", "generateJwk", atRisk("ECC", "", "key_generation", jsKeyGeneration))
 
 	ssh := listed("SSH", "key_establishment")
 	add("org.apache.sshd.client.SshClient", "setUpDefaultClient", ssh)
