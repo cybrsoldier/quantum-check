@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -320,8 +321,8 @@ func (f jsWorkerFinding) observation(lexical bool, sourceBytes int) (engine.Obse
 	default:
 		return zero, false
 	}
-	switch f.Parameter {
-	case "", "P-256", "P-384", "P-521", "secp256k1", "rsa-pss", "ed25519", "ed448", "x25519", "x448":
+	switch curve, _ := namedCurve(strings.ToLower(f.Parameter)); f.Parameter {
+	case "", curve, "rsa-pss", "ed25519", "ed448", "x25519", "x448":
 	default:
 		if rule, known := postQuantumMethod(f.Algorithm + "-" + f.Parameter); !known || rule.algorithm != f.Algorithm || rule.parameter != f.Parameter {
 			return zero, false

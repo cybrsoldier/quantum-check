@@ -99,3 +99,35 @@ func TestJavaScriptWorkerPreservesPartialLexicalEvidence(t *testing.T) {
 		t.Fatalf("the worker lost safe lexical findings or partial coverage: %+v %v %q", found, overflow, gap)
 	}
 }
+
+// A curve that the worker finds and the other side does not take would lose
+// the whole file.
+func TestJavaScriptWorkerTakesEveryCurve(t *testing.T) {
+	for name, want := range map[string]string{
+		"prime192v1": "P-192", "secp192r1": "P-192", "secp224r1": "P-224", "prime256v1": "P-256", "secp384r1": "P-384", "secp521r1": "P-521",
+		"secp256k1": "secp256k1", "brainpoolP256r1": "brainpoolP256r1", "brainpoolP384r1": "brainpoolP384r1", "brainpoolP512r1": "brainpoolP512r1", "own": "",
+	} {
+		source := "const crypto = require('crypto');\ncrypto.createHash('md5');\ncrypto.createECDH('" + name + "');\n"
+		var stream, reply bytes.Buffer
+		if err := writeJavaScriptRequest(&stream, []byte(source), 9); err != nil {
+			t.Fatal(err)
+		}
+		if err := ServeJavaScriptWorker([]string{strconv.Itoa(len(source)), "9"}, &stream, &reply); err != nil {
+			t.Fatal(err)
+		}
+		budget, _ := jsReplyBudget(len(source), 9)
+		frame, err := readJavaScriptReply(&reply, budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, _, gap := decodeJavaScriptWorker(frame, 9, len(source))
+		if gap != "" || len(found) != 2 || found[0].Algorithm != "MD5" || found[1].Algorithm != "ECC" || found[1].Parameter != want || found[1].Line != 3 {
+			t.Errorf("%s: %+v, not read: %q", name, found, gap)
+		}
+	}
+	for _, name := range []string{"p-256", "P-255", "brainpoolp256r1"} {
+		if item, ok := (jsWorkerFinding{Algorithm: "ECC", Parameter: name, Purpose: "key_establishment", Result: "at_risk", Reason: jsECDH, Line: 1}).observation(false, 10); ok {
+			t.Errorf("%s was taken: %+v", name, item)
+		}
+	}
+}
