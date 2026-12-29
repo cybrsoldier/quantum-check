@@ -98,6 +98,9 @@ func TestMoreScriptLibraries(t *testing.T) {
 		{"blueimp-md5 require", "const md5 = require(\"blueimp-md5\");\nconst sum = md5(\"hello\");\n",
 			[]string{"2 MD5 unknown unknown"}},
 		{"md5 from local file", "import md5 from \"./md5.js\";\nconst sum = md5(\"hello\");\n", nil},
+		{"ts-md5", "import { Md5 } from \"ts-md5\";\nconst sum = Md5.hashStr(\"hello\");\nconst ascii = Md5.hashAsciiStr(\"hello\");\nconst h = new Md5();\n",
+			[]string{"2 MD5 unknown unknown", "3 MD5 unknown unknown", "4 MD5 unknown unknown"}},
+		{"ts-md5 from local file", "import { Md5 } from \"./md5\";\nconst sum = Md5.hashStr(\"hello\");\nconst h = new Md5();\n", nil},
 		{"object-hash", "import hash from 'object-hash';\nhash(value);\nhash(value, { algorithm: 'sha256', encoding: 'base64' });\nhash(value, { encoding: 'base64' });\nhash(value, options);\nhash(value, { algorithm: 'passthrough' });\nhash.MD5(value);\nhash(value, { ...options });\n",
 			[]string{"2 SHA-1 unknown unknown", "4 SHA-1 unknown unknown", "7 MD5 unknown unknown", "3 SHA-256 hash unknown", "5 hash unknown", "8 hash unknown"}},
 		{"a hash of something else", "import hash from './table';\nhash(value);\nhash.MD5(value);\n", nil},
@@ -142,5 +145,15 @@ func TestBlueimpMD5InPackageJSON(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Package != "blueimp-md5" {
 		t.Fatalf("got %+v, want one blueimp-md5 observation", got)
+	}
+}
+
+func TestTsMD5InPackageJSON(t *testing.T) {
+	got, truncated, issue := scanManifest([]byte(`{"dependencies":{"ts-md5":"1.3.1"}}`), 10)
+	if truncated || issue != "" {
+		t.Fatalf("unexpected truncated=%v issue=%q", truncated, issue)
+	}
+	if len(got) != 1 || got[0].Package != "ts-md5" {
+		t.Fatalf("got %+v, want one ts-md5 observation", got)
 	}
 }
