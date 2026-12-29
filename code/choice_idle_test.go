@@ -56,9 +56,9 @@ func TestIdlePlaces(t *testing.T) {
 		}
 		choices.withoutIdle(nil)
 		choices.plan()
-		got := 0
-		for _, turns := range choices.tracks {
-			got += turns
+		got := choices.sure.turns
+		for _, track := range choices.tracks {
+			got += track.turns
 		}
 		if got != one.readings {
 			t.Errorf("%s: %d readings, want %d", one.name, got, one.readings)

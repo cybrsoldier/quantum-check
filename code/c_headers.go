@@ -85,8 +85,13 @@ func (c *cIncludes) header(name string) *cHeader {
 	if !ok {
 		return nil
 	}
+	c.files[name] = c.included(name, content)
+	return c.files[name]
+}
+
+// included reads what a file includes itself.
+func (c *cIncludes) included(name string, content []byte) *cHeader {
 	found := &cHeader{folder: path.Dir(name), libraries: map[string]bool{}}
-	c.files[name] = found
 	// What is in a comment or after #if 0 is not in the mask.
 	masked, starts := sourceMaskComments(c.ctx, content, "c", func(int, int) {})
 	for at := 0; at < len(masked); {
@@ -289,6 +294,20 @@ func (s *scanner) namesIn(folder string, wanted func(string) (string, bool)) (ma
 	return nil, false
 }
 
+// place gives the header that a file in this folder includes, or nothing.
+func (c *cIncludes) place(folder, name string) string {
+	if place := c.find(folder, name); place != "" {
+		return place
+	}
+	key := cInclude{"/" + folder, name} // No folder of the scan starts like this.
+	known, looked := c.where[key]
+	if !looked {
+		known = c.anywhere(folder, name)
+		c.where[key] = known
+	}
+	return known
+}
+
 // libraries are those that a file gets from the headers it includes itself.
 func (c *cIncludes) libraries(file string, headers []string) map[string]bool {
 	found := map[string]bool{}
@@ -301,16 +320,7 @@ func (c *cIncludes) libraries(file string, headers []string) map[string]bool {
 // follow adds what a header brings, itself or through other headers, and gives
 // the header if it is there.
 func (c *cIncludes) follow(folder, name string, found map[string]bool) *cHeader {
-	place := c.find(folder, name)
-	if place == "" {
-		key := cInclude{"/" + folder, name} // No folder of the scan starts like this.
-		known, looked := c.where[key]
-		if !looked {
-			known = c.anywhere(folder, name)
-			c.where[key] = known
-		}
-		place = known
-	}
+	place := c.place(folder, name)
 	if place == "" {
 		// A helper such as "base/openssl_help.h" can be in a part of the
 		// project that is not here. Its name says what it brings.

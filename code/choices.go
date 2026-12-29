@@ -146,10 +146,10 @@ func (r *choiceReader) elsewhere(from, to int) pieces {
 			name := r.word(open - 1)
 			switch {
 			case name == "config" && r.language == "php" && open-1 == from:
-				return r.shared(strings.Split(key, "."))
+				return r.shared(strings.Split(key, "."), usedByCall)
 			case strings.HasPrefix(name, "get") && r.kind(open-2) == '.' && configLike.MatchString(r.word(open-3)):
 				if end = open - 2; strings.Contains(key, ".") {
-					return r.shared(strings.Split(key, "."))
+					return r.shared(strings.Split(key, "."), usedAsKey)
 				}
 			default:
 				return pieces{}
@@ -167,7 +167,9 @@ func (r *choiceReader) elsewhere(from, to int) pieces {
 	if len(parts) == 0 || ownWords[parts[0]] && key == "" {
 		return pieces{}
 	}
+	use := usedByName
 	if key != "" {
+		use = usedAsKey
 		if len(parts) > 1 && configLike.MatchString(parts[len(parts)-1]) { // app.config["ALGORITHM"]
 			parts = parts[len(parts)-1:]
 		}
@@ -177,12 +179,31 @@ func (r *choiceReader) elsewhere(from, to int) pieces {
 	if len(gives) == 1 && (r.imported[parts[0]] || r.brought(parts[0])) && r.isImport(gives[0]) {
 		gives = nil // This is the import.
 	}
-	if len(gives) != 0 {
-		if len(parts) == 1 || !constantName(parts[len(parts)-1]) && !(len(gives) == 1 && gives[0].how == givesValue && r.kind(gives[0].to-1) == ')') {
-			return pieces{} // It is one of this file, and no object like settings = Settings().
+	if len(gives) != 0 { // It is one of this file.
+		class := ""
+		if len(gives) == 1 && len(parts) > 1 {
+			class = r.madeBy(gives[0])
+		}
+		if class == "" || !r.brought(class) && r.language != "java" && r.language != "csharp" {
+			return pieces{}
+		}
+		parts[0] = class
+	}
+	return r.shared(parts, use)
+}
+
+// madeBy gives the class of an object: settings = Settings(), or a parameter
+// with a type. For settings = get_settings() it is the function.
+func (r *choiceReader) madeBy(one codeGive) string {
+	switch {
+	case one.typed != 0 && one.from >= one.to:
+		return r.word(one.typed)
+	case one.how == givesValue && one.to > one.from && r.kind(one.to-1) == ')':
+		if open := r.other(one.to - 1); open > one.from && (open-1 == one.from || r.word(open-2) == "new" && open-2 == one.from) {
+			return r.word(open - 1)
 		}
 	}
-	return r.shared(parts)
+	return ""
 }
 
 // isImport says if a name gets its value from an import, and not as a parameter:
@@ -204,20 +225,21 @@ func (r *choiceReader) brought(name string) bool {
 	if r.outside == nil {
 		return false
 	}
-	_, known := r.outside.imports()[name]
-	return known
+	imports := r.outside.imports()
+	_, known := imports.names[name]
+	return known || imports.whole[name]
 }
 
 var configLike = regexp.MustCompile(`(?i)conf|setting|cfg|option`)
 
-func (r *choiceReader) shared(parts []string) pieces {
-	values, whole := r.outside.values(parts)
+func (r *choiceReader) shared(parts []string, use nameUse) pieces {
+	values, whole := r.outside.values(parts, use)
 	if len(values) == 0 {
 		return pieces{}
 	}
 	out := pieces{whole: whole, moved: true}
 	for _, value := range values {
-		out.list = append(out.list, codePiece{from: len(r.tokens), to: len(r.tokens), text: value, label: "outside\x00" + strings.Join(parts, ".") + "\x00"})
+		out.list = append(out.list, codePiece{from: len(r.tokens), to: len(r.tokens), text: value.text, label: "outside\x00" + strings.Join(parts, ".") + "\x00"})
 	}
 	return out
 }

@@ -181,10 +181,12 @@ func FuzzConstants(f *testing.F) {
 			c.ready = true
 			names := &outsideNames{shared: c, family: sharedFamily(language), file: "a", text: []byte(source)}
 			for _, parts := range [][]string{{"SIZE"}, {"Keys", "SIZE"}, {"keys", "alg", "SIZE"}} {
-				values, _ := names.values(parts)
-				for _, value := range values {
-					if value == "" || len(value) > 200 || !strings.Contains(source, strings.Trim(value, `"'`)) {
-						t.Fatalf("%s: %q", language, value)
+				for _, use := range []nameUse{usedByName, usedAsKey, usedByCall} {
+					values, _ := names.values(parts, use)
+					for _, value := range values {
+						if value.text == "" || len(value.text) > 200 || value.line == 0 || !strings.Contains(source, strings.Trim(value.text, `"'`)) {
+							t.Fatalf("%s: %+v", language, value)
+						}
 					}
 				}
 			}

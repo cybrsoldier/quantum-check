@@ -112,7 +112,7 @@ func (r *choiceReader) idle(open int, site choiceSite) bool {
 		return true // Also for the name of a method, as in log.Println(jose.RS256).
 	}
 	nothing, named := true, false // One of the values can be the name of a method.
-	for _, text := range site.values {
+	for _, text := range site.known() {
 		switch first := text[0]; {
 		case nothingYet[text], text == "NULL", text == "nullptr", r.language == "c" && plainField.MatchString(text):
 		case first >= '0' && first <= '9', truths[text]:

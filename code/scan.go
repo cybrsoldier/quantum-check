@@ -257,6 +257,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.ctx, s.run, s.options, s.work = ctx, run, options, sourceWork(ctx)
 	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
 	s.project = newProjectIndex()
+	s.shared.scan = s
 	s.crates, s.counted = newCrateModules(ctx, s.moduleFile, s.rustOwner, s.rustNames), map[string]int64{}
 	s.rustFiles = map[string]string{}
 	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames, s.headerPlaces)
@@ -560,6 +561,12 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 	if !s.last && s.probe == nil && len(s.inside) == 0 && (readLast(name) || s.options.Programs && !knownInput(name)) {
 		s.later = append(s.later, laterFile{name, entry})
 		return
+	}
+	if len(s.inside) == 0 && programFiles[path.Base(name)] {
+		if s.shared.programs == nil {
+			s.shared.programs = map[string]bool{}
+		}
+		s.shared.programs[path.Dir(name)] = true
 	}
 	siteDirectory := s.siteRoot || inSiteSettingsDirectory(name)
 	if siteDirectory && excludedSiteSettingsInput(name) {
@@ -900,7 +907,7 @@ func (s *scanner) withChoices(name string, text, values []byte, language string,
 	}
 	s.chooses = true
 	script := sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx")
-	chosen := s.chosenBy(choices, slices.Concat(observations, inventory), cloud, !sameText(text, values), func(content []byte) []engine.Observation {
+	chosen := s.chosenBy(choices, slices.Concat(observations, inventory, named), cloud, !sameText(text, values), func(content []byte) []engine.Observation {
 		found, full, gap := scan(content, s.options.MaxFindings)
 		if gap != "" || full {
 			return nil

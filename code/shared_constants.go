@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,15 +26,25 @@ type outsideConstant struct {
 	root  string // The outermost one of those.
 	value string // As it is written there, or "" when that says nothing.
 	open  bool   // It can also have another value, as in getenv("ALG", "RS256").
+	put   bool   // Another file gives it this value: sizes.LARGE = 1024.
 	test  bool
+	line  int
 }
 
 type sharedConstants struct {
+	scan  *scanner
 	named map[string][]outsideConstant // By the language and the name.
 	count int
 	ready bool // All files are read.
 	looks int
 	left  map[string]bool // Files with more values than there is room for.
+
+	files    map[string]*sharedFile
+	order    []string            // The same in the order in which they were read.
+	byStem   map[string][]string // By their name without the folder and the ending.
+	index    *projectIndex       // To find what an import names.
+	listed   bool                // Files that the check was not asked for are there too.
+	programs map[string]bool     // Folders with a program of their own.
 }
 
 // leaves notes that the values of a file are left out.
@@ -171,12 +180,26 @@ var (
 // far the line is moved in to know what it is a part of.
 func (c *sharedConstants) read(ctx context.Context, name, language, where string, content []byte) {
 	family := sharedFamily(language)
-	if family == "" || where == "vendored" || c.count >= mostShared {
+	if family == "" || where == "vendored" {
+		return
+	}
+	c.about(name, family, where, content).read = true
+	if c.count >= mostShared {
 		return
 	}
 	var blocks []sharedBlock
+	lines, start, checked := 0, 0, false
+	var code []bool // Where code is, in a file that can have constants in a comment.
 	keep := func(key, value string, open bool) {
-		one := outsideConstant{file: name, open: open, test: where != "", value: value}
+		if !checked {
+			if checked = true; hides(content, family) {
+				_, code = codeOnly(ctx, content, family)
+			}
+		}
+		if start < len(code) && !code[start] {
+			return
+		}
+		one := outsideConstant{file: name, open: open, test: where != "", value: value, line: lines}
 		owner, last, dotted := cutLast(key)
 		for _, block := range blocks {
 			if block.kind == 'f' && !dotted {
@@ -193,14 +216,14 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 			if family == "script" && (owner == "exports" || owner == "module.exports" || owner == "global" || owner == "globalThis" || owner == "window") {
 				owner = ""
 			}
-			one.owner, one.root, key = owner, owner, last
+			one.owner, one.root, one.put, key = owner, owner, owner != "", last
 		}
 		if c.named == nil {
 			c.named = map[string][]outsideConstant{}
 		}
 		list := c.named[family+"\x00"+key]
 		for i := len(list) - 1; i >= max(0, len(list)-mostOutside) && list[i].file == name; i-- {
-			if list[i] == one {
+			if other := list[i]; other.value == one.value && other.owner == one.owner && other.root == one.root && other.open == one.open {
 				return
 			}
 		}
@@ -209,13 +232,14 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 			c.named[family+"\x00"+strings.Clone(key)] = append(list, one)
 		}
 	}
-	lines := 0
+	next := 0
 	for line := range bytes.Lines(content) {
 		if lines++; lines%4096 == 0 && ctx.Err() != nil {
 			return
 		}
 		text := bytes.TrimLeft(line, " \t")
 		indent := len(line) - len(text)
+		start, next = next+indent, next+len(line)
 		text = bytes.TrimRight(text, " \t\r\n")
 		if len(text) == 0 {
 			continue
@@ -505,25 +529,6 @@ func sharedValue(text, family string) (value string, open bool) {
 	return "", false
 }
 
-// An outsideNames finds what the names of one file have in another one.
-type outsideNames struct {
-	shared   *sharedConstants
-	family   string
-	file     string
-	test     bool
-	text     []byte
-	modules  map[string]sharedImport // By the name in this file.
-	imported bool                    // modules is there.
-	found    map[string]outsideFound // What was looked for already.
-}
-
-type outsideFound struct {
-	values []string
-	whole  bool
-}
-
-type sharedImport struct{ module, name string }
-
 type outsideKey struct{}
 
 // withOutside gives the readers a way to look into the other files.
@@ -533,7 +538,7 @@ func withOutside(ctx context.Context, names *outsideNames) context.Context {
 
 func outsideOf(ctx context.Context) *outsideNames {
 	names, _ := ctx.Value(outsideKey{}).(*outsideNames)
-	if names == nil || !names.shared.ready || names.shared.count == 0 {
+	if names == nil || !names.shared.ready || names.shared.count == 0 && (names.shared.scan == nil || names.shared.scan.listed == nil) {
 		return nil
 	}
 	return names
@@ -541,226 +546,3 @@ func outsideOf(ctx context.Context) *outsideNames {
 
 // mostOutside is how many values a name can have in the other files.
 const mostOutside = 4
-
-// values gives what a name such as KEY_SIZE, Names.SIZE or config.jwt.algorithm
-// has in another file. With whole, it can have nothing else.
-func (o *outsideNames) values(parts []string) (values []string, whole bool) {
-	if len(parts) == 0 || len(parts) > 6 {
-		return nil, false
-	}
-	name := strings.Join(parts, ".")
-	known, before := o.found[name]
-	if !before {
-		if o.found == nil {
-			o.found = map[string]outsideFound{}
-		}
-		known.values, known.whole = o.look(parts)
-		o.found[name] = known
-	}
-	return known.values, known.whole
-}
-
-func (o *outsideNames) look(parts []string) (values []string, whole bool) {
-	name := parts[len(parts)-1]
-	way := parts[:len(parts)-1]
-	for len(way) > 0 && (way[0] == "crate" || way[0] == "super" || way[0] == "self" || way[0] == "global") {
-		way = way[1:]
-	}
-	var from sharedImport
-	known := false
-	if len(way) == 0 {
-		if from, known = o.imports()[name]; known && from.name != "" {
-			name = from.name
-		}
-	} else if from, known = o.imports()[way[0]]; known && len(way) > 1 {
-		from.name = ""
-	}
-	fits := func(one outsideConstant) (sure, may bool) {
-		if one.file == o.file || one.test && !o.test {
-			return false, false
-		}
-		stem := strings.ToLower(strings.TrimSuffix(path.Base(one.file), path.Ext(one.file)))
-		folder := strings.ToLower(path.Base(path.Dir(one.file)))
-		place := func(name string) bool { return name != "" && (sameOwner(name, stem) || sameOwner(name, folder)) }
-		if len(way) == 0 {
-			switch {
-			case o.family == "go":
-				return path.Dir(one.file) == path.Dir(o.file), false
-			case o.family == "java" && known:
-				return sameOwner(one.owner, from.module) || one.owner == "" && place(from.module), false
-			case o.family == "java":
-				return one.owner == "" && path.Dir(one.file) == path.Dir(o.file), false
-			case o.family == "c", o.family == "php", o.family == "ruby", o.family == "swift":
-				return one.owner == "", false
-			case !known:
-				return false, one.owner == "" // From a star import, or global.
-			}
-			// Without the same name of the file, it can be brought on from the folder.
-			return one.owner == "" && place(from.module), one.owner == "" && slices.ContainsFunc(strings.Split(path.Dir(one.file), "/"), func(folder string) bool { return sameOwner(folder, from.module) })
-		}
-		last := way[len(way)-1]
-		names := []string{last}
-		if len(way) == 1 {
-			names = append(names, from.name, from.module)
-		}
-		in := false
-		for _, other := range names {
-			in = in || other != "" && (sameOwner(other, one.owner) || one.owner == "" && place(other))
-		}
-		if !in {
-			return false, false
-		}
-		if constantName(name) || len(way) == 1 && (one.owner == "" || one.owner == one.root) {
-			return true, true
-		}
-		first := way[0]
-		return sameOwner(first, one.root) && len(way) > 1 || place(first) || place(from.module), false
-	}
-	for _, wanted := range []bool{true, false} {
-		values, whole = nil, true
-		for _, one := range o.shared.named[o.family+"\x00"+name] {
-			if o.shared.looks++; o.shared.looks > mostSharedLooks {
-				return nil, false
-			}
-			sure, may := fits(one)
-			if wanted && !sure || !wanted && !may {
-				continue
-			}
-			value, open := one.value, one.open
-			if value != "" && sharedPath.MatchString(value) && !strings.ContainsAny(value, ".:(") && !(value[0] >= '0' && value[0] <= '9') {
-				value, open = o.beside(one, value)
-			}
-			if whole = whole && !open && value != ""; value == "" || slices.Contains(values, value) {
-				continue
-			}
-			if values = append(values, value); len(values) > mostOutside {
-				return nil, false
-			}
-		}
-		if len(values) != 0 && (wanted || len(values) == 1 && whole) {
-			return values, whole
-		}
-	}
-	return nil, false
-}
-
-// beside follows one step more: SIZE = LARGE, where the same file has LARGE.
-func (o *outsideNames) beside(one outsideConstant, name string) (value string, open bool) {
-	for _, other := range o.shared.named[o.family+"\x00"+name] {
-		if other.file == one.file && (other.owner == one.owner || other.owner == "") {
-			if value != "" && value != other.value || sharedPath.MatchString(other.value) && !strings.ContainsAny(other.value, ".:(") {
-				return "", false
-			}
-			value, open = other.value, one.open || other.open
-		}
-	}
-	if value == "" && (o.family == "c" || o.family == "swift") {
-		return name, one.open // NID_secp384r1, from a library.
-	}
-	return value, open
-}
-
-// inFile says if the file has such a constant too, which its reader knows then.
-func (o *outsideNames) inFile(path string) bool {
-	return slices.ContainsFunc(o.shared.named[o.family+"\x00"+path[strings.LastIndexByte(path, '.')+1:]], func(one outsideConstant) bool { return one.file == o.file })
-}
-
-// sameOwner compares names of classes, files and objects: settings is an object
-// of Settings, and jwtConfig stands in jwt_config.py.
-func sameOwner(one, other string) bool {
-	if one == "" || other == "" {
-		return false
-	}
-	return strings.EqualFold(one, other) || strings.EqualFold(strings.NewReplacer("_", "", "-", "").Replace(one), strings.NewReplacer("_", "", "-", "").Replace(other))
-}
-
-var (
-	pythonFrom    = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n(]+)`)
-	pythonWhole   = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([\w.]+)[ \t]+as[ \t]+(\w+)`)
-	scriptFrom    = regexp.MustCompile(`\bimport\s+([^;'"()]+?)\s+from\s+['"]([^'"\n]{1,200})['"]`)
-	scriptRequire = regexp.MustCompile(`\b(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*(?:await\s+import|require)\(\s*['"]([^'"\n]{1,200})['"]`)
-	rustUse       = regexp.MustCompile(`\buse\s+([\w:]+)::(\{[^}]*\}|\w+(?:\s+as\s+\w+)?)\s*;`)
-	goAlias       = regexp.MustCompile(`(?m)^[ \t]*(?:import[ \t]+)?(\w+)[ \t]+"([^"\n]{1,200})"`)
-	javaImport    = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?([\w.]+)\.(\w+)(?:[ \t]+as[ \t]+(\w+))?`)
-	phpUse        = regexp.MustCompile(`(?m)^[ \t]*use[ \t]+([\w\\]+?)(?:[ \t]+as[ \t]+(\w+))?;`)
-)
-
-// imports gives the names that the file takes from others.
-func (o *outsideNames) imports() map[string]sharedImport {
-	if o.imported {
-		return o.modules
-	}
-	o.imported, o.modules = true, map[string]sharedImport{}
-	last := func(module string) string {
-		module = strings.TrimRight(module, "/.")
-		base := module[strings.LastIndexAny(module, "/.:\\")+1:]
-		if at := strings.LastIndexByte(module, '/'); at >= 0 { // ./names.js
-			base = module[at+1:]
-			if dot := strings.IndexByte(base, '.'); dot > 0 {
-				base = base[:dot]
-			}
-		}
-		if base == "index" || base == "mod" {
-			return folderName(module)
-		}
-		return base
-	}
-	names := func(list, module string) {
-		for one := range strings.SplitSeq(strings.Trim(list, "(){} \t\n"), ",") {
-			words := strings.FieldsFunc(one, func(c rune) bool {
-				return c == ' ' || c == ':' || c == '\t' || c == '\n' || c == '\r' || c == '{' || c == '}'
-			})
-			words = slices.DeleteFunc(words, func(word string) bool { return word == "as" || word == "type" || word == "*" })
-			if len(words) != 0 && len(words) < 4 {
-				o.modules[words[len(words)-1]] = sharedImport{last(module), words[0]}
-			}
-		}
-	}
-	switch o.family {
-	case "python":
-		for _, one := range pythonFrom.FindAllSubmatch(o.text, 1000) {
-			names(string(one[2]), string(one[1]))
-		}
-		for _, one := range pythonWhole.FindAllSubmatch(o.text, 1000) {
-			o.modules[string(one[2])] = sharedImport{module: last(string(one[1]))}
-		}
-	case "script":
-		for _, one := range scriptFrom.FindAllSubmatch(o.text, 1000) {
-			names(string(one[1]), string(one[2]))
-		}
-		for _, one := range scriptRequire.FindAllSubmatch(o.text, 1000) {
-			names(string(one[1]), string(one[2]))
-		}
-	case "rust":
-		for _, one := range rustUse.FindAllSubmatch(o.text, 1000) {
-			names(string(one[2]), string(one[1]))
-		}
-	case "go":
-		for _, one := range goAlias.FindAllSubmatch(o.text, 1000) {
-			o.modules[string(one[1])] = sharedImport{module: last(string(one[2]))}
-		}
-	case "java":
-		for _, one := range javaImport.FindAllSubmatch(o.text, 1000) {
-			name := string(one[2])
-			from := sharedImport{last(string(one[1])), name}
-			o.modules[name], o.modules[cmp.Or(string(one[3]), name)] = from, from // Kotlin is read with the first name.
-		}
-	case "php":
-		for _, one := range phpUse.FindAllSubmatch(o.text, 1000) {
-			class := last(string(one[1]))
-			if name := string(one[2]); name != "" {
-				o.modules[name] = sharedImport{module: class, name: class}
-			}
-		}
-	}
-	return o.modules
-}
-
-// folderName is the folder of an index file.
-func folderName(module string) string {
-	parts := strings.FieldsFunc(module, func(c rune) bool { return c == '/' || c == ':' || c == '.' })
-	if len(parts) < 2 {
-		return ""
-	}
-	return parts[len(parts)-2]
-}

@@ -4,6 +4,7 @@ package code
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -180,9 +181,10 @@ func withSides(ctx context.Context, content []byte, limit int, once func(turn in
 		}
 		most, readings = max(most, next.most), append(readings, again)
 	}
-	c := newComparison(first, nil)
-	c.compare(readings)
-	counted, listed, named, _ := c.finish(given).apply(splitInventory(first))
+	stand := slices.Sorted(maps.Keys(given))
+	c := newComparison(first)
+	c.compare(readings, func(int, int) []int { return stand }, func(int) bool { return false })
+	counted, listed, named, _ := c.out.apply(splitInventory(first))
 	if len(counted) > limit { // The other files need room too.
 		if names, _ := ctx.Value(outsideKey{}).(*outsideNames); names != nil {
 			names.shared.leaves(names.file)
@@ -249,12 +251,13 @@ func (r *chainReader) elsewhere(path string, start int) (value chainValue, found
 	if r.outside == nil || r.outside.inFile(path) {
 		return value, false
 	}
-	texts, whole := r.outside.values(strings.Split(path, "."))
+	texts, whole := r.outside.values(strings.Split(path, "."), usedByName)
 	var values []chainValue
 	if !whole {
 		values = append(values, chainValue{text: path[strings.LastIndexByte(path, '.')+1:]})
 	}
-	for _, text := range texts {
+	for _, given := range texts {
+		text := given.text
 		one := chainValue{sort: pathValue, text: strings.ReplaceAll(text, "::", ".")}
 		switch {
 		case text[0] == '"' || text[0] == '\'':

@@ -211,9 +211,9 @@ func FuzzChoices(f *testing.F) {
 				end = site.end
 			}
 			choices.plan()
-			for track, turns := range choices.tracks {
-				for turn := range turns {
-					text := choices.text(track, turn)
+			for i := range choices.tracks {
+				for turn := range choices.tracks[i].turns {
+					text := choices.text(choices.put(&choices.tracks[i], turn))
 					if strings.Count(string(text), "\n") != strings.Count(source, "\n") {
 						t.Fatalf("%s: the lines of %q are not those of %q", language, text, source)
 					}

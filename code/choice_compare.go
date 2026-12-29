@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+func methodOnly(item engine.Observation) calledKey {
+	return calledKey{algorithm: item.Algorithm, parameter: item.Parameter, bits: item.Bits}
+}
+
+// methodIn is methodOnly in one line.
+func methodIn(item engine.Observation, line int) calledKey {
+	key := methodOnly(item)
+	key.line = line
+	return key
+}
+
+// A chosenFindings is what the choices of a file show.
+type chosenFindings struct {
+	added   []engine.Observation
+	removed map[calledKey]int  // How many calls without a method have one for each value now.
+	used    map[calledKey]bool // Names of methods, by line, that a call is known to use.
+	cut     bool               // Not everything was looked at.
+}
+
+// A comparison finds what the readings of a file with one value each show, and
+// what the first one, without them, does not. A finding belongs to the call in
+// its line: the same method in another line of the file has nothing to do with it.
+type comparison struct {
+	first []engine.Observation
+	lines map[int][]engine.Observation // The same by line.
+	known map[calledKey]int            // How often each finding is there without the values.
+	seen  map[calledKey]int            // Where they are in what is added.
+	asks  map[int]bool                 // The lines with a call that does not say its method.
+	out   chosenFindings
+}
+
+func newComparison(first []engine.Observation) *comparison {
+	c := &comparison{first: first, lines: map[int][]engine.Observation{}, seen: map[calledKey]int{}, asks: map[int]bool{},
+		out: chosenFindings{removed: map[calledKey]int{}, used: map[calledKey]bool{}}}
+	c.knows(first)
+	for _, item := range first {
+		c.lines[item.Line] = append(c.lines[item.Line], item)
+		c.asks[item.Line] = c.asks[item.Line] || item.Kind != engine.Named && item.Algorithm == ""
+	}
+	return c
+}
+
+// knows says what the file shows before the values of the next readings.
+func (c *comparison) knows(items []engine.Observation) { c.known = timesOf(items) }
+
+func timesOf(items []engine.Observation) map[calledKey]int {
+	times := make(map[calledKey]int, len(items))
+	for _, item := range items {
+		times[keyOf(item)]++
+	}
+	return times
+}
+
+// compare looks at the readings for one choice. from gives the lines where the
+// values stand that a call has in a reading, and open says if there can be
+// others for it.
+func (c *comparison) compare(readings [][]engine.Observation, from func(turn, line int) []int, open func(line int) bool) {
+	times := map[calledKey]int{}
+	left := map[calledKey]int{} // How many calls without a method have one in each reading.
+	var fresh []engine.Observation
+	for turn, items := range readings {
+		here := timesOf(items)
+		more := map[int][]engine.Observation{} // What a line shows only with the values.
+		done := map[calledKey]bool{}
+		for _, item := range items {
+			key := keyOf(item)
+			if done[key] || item.Algorithm == "" || here[key] <= c.known[key] {
+				continue
+			}
+			done[key] = true
+			for range here[key] - c.known[key] {
+				more[item.Line] = append(more[item.Line], item)
+			}
+			if item.Kind == engine.Named && !c.asks[item.Line] {
+				continue
+			}
+			if c.countsAt(item, from(turn, item.Line)) || c.known[key] != 0 {
+				continue
+			}
+			if times[key]++; times[key] == 1 {
+				fresh = append(fresh, item)
+			}
+		}
+		for _, item := range c.first {
+			if !isOpen(item) || item.ProtocolVersion != "" {
+				continue
+			}
+			key := keyOf(item)
+			shown := 0
+			for _, one := range more[item.Line] {
+				if keyOf(one) != key && saysMore(one, item) {
+					shown++
+				}
+			}
+			known := max(0, min(c.known[key]-here[key], shown))
+			if before, looked := left[key]; looked {
+				known = min(known, before)
+			}
+			left[key] = known
+		}
+	}
+	for _, item := range fresh {
+		key := keyOf(item)
+		item.OneOfSeveral = times[key] < len(readings) || open(item.Line)
+		if at, before := c.seen[key]; before {
+			c.out.added[at].OneOfSeveral = c.out.added[at].OneOfSeveral && item.OneOfSeveral
+			continue
+		}
+		c.seen[key] = len(c.out.added)
+		c.out.added = append(c.out.added, item)
+	}
+	for key, known := range left {
+		if known != 0 && !open(key.line) {
+			c.out.removed[key] = max(c.out.removed[key], known)
+		}
+	}
+}
+
+// countsAt says if a method counts already where its value stands, in one of
+// these lines. It stays there, and is not there again with the call. A name that
+// does not count is used now.
+func (c *comparison) countsAt(item engine.Observation, lines []int) (counts bool) {
+	for _, line := range lines {
+		for _, one := range c.lines[line] {
+			switch {
+			case methodOnly(one) != methodOnly(item) || one.Purpose != item.Purpose && one.Purpose != "unknown" && item.Purpose != "unknown":
+			case one.Kind == engine.Named:
+				if line != item.Line || item.Kind != engine.Named {
+					c.out.used[methodIn(one, line)] = true
+				}
+			case line != item.Line && (one.Kind != engine.Inventory || item.Kind == engine.Inventory || item.Kind == engine.Named):
+				counts = true
+			}
+		}
+	}
+	return counts
+}
+
+// saysMore says if a finding can stand for another one that is open.
+func saysMore(one, open engine.Observation) bool {
+	method := strings.TrimPrefix(one.Algorithm, "legacy ")
+	switch open.Algorithm {
+	case "", "HMAC": // hmac.new(key, data, "sha1") counts with its hash.
+		return true
+	case "TLS", "legacy TLS":
+		return method == "TLS" && one.ProtocolVersion != ""
+	}
+	return method == open.Algorithm || strings.HasPrefix(method, open.Algorithm+"-")
+}
+
+// isOpen says if a finding does not say which method or size it is.
+func isOpen(item engine.Observation) bool {
+	return item.Kind != engine.Named && (item.Algorithm == "" || item.Bits == 0 && item.Parameter == "")
+}
+
+// apply puts what the choices show into the lists of a file. Names that a call
+// uses come last.
+func (c chosenFindings) apply(observations, inventory, named []engine.Observation) (_, _, _, moved []engine.Observation) {
+	removed := maps.Clone(c.removed)
+	gone := func(item engine.Observation) bool {
+		key := keyOf(item)
+		if removed[key] == 0 {
+			return false
+		}
+		removed[key]--
+		return true
+	}
+	found, listed, names := splitInventory(c.added)
+	observations = append(slices.DeleteFunc(observations, gone), found...)
+	inventory = append(slices.DeleteFunc(inventory, gone), listed...)
+	named = slices.DeleteFunc(named, func(item engine.Observation) bool { // It is used, and not only named.
+		used := c.used[methodIn(item, item.Line)]
+		if used {
+			moved = append(moved, item)
+		}
+		return used
+	})
+	named = append(named, names...) // jwt.encode(claims, key, METHODS[name]) with HS256, which does not count.
+	byLine := func(a, b engine.Observation) int { return cmp.Compare(a.Line, b.Line) }
+	slices.SortStableFunc(observations, byLine)
+	slices.SortStableFunc(inventory, byLine)
+	slices.SortStableFunc(named, byLine)
+	return observations, inventory, named, moved
+}
