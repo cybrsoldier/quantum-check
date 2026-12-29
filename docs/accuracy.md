@@ -164,7 +164,7 @@ We checked again with 20 programs that the tool had never seen. The tool, the ru
 - **One program weighs much.** neon has 37 of the 251 calls and 10 of the 25 that are new. Without it the result is 67%, and 60% for version 0.18.0.
 - No call that version 0.18.0 had right is lost.
 - By chance alone, the 71% could be anything from 65% to 76%.
-- Version 0.19.0 took 74 seconds for all 20 programs, and version 0.18.0 took 41. It follows values through more files. After the corrections it takes 84 seconds, and version 0.18.0 took 42 on the same day.
+- Version 0.19.0 took 74 seconds for all 20 programs, and version 0.18.0 took 41. It follows values through more files. After the corrections it takes 51 seconds, and version 0.18.0 took 28 when both were measured in turn on a less busy computer.
 
 | Kind of place | Places | Right in 0.19.0 | Right in 0.18.0 |
 | --- | --- | --- | --- |
