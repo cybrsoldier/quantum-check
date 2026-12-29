@@ -57,6 +57,15 @@ These belong to `quantum-check diff`:
 | --- | --- | --- |
 | `--format` | `text` | `json` prints the same result for a computer to read. |
 | `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
+| `--tasks` | Off | Also say what became of each task that `quantum-check plan` makes from the old report: `gone`, `no longer counted`, `still there`, `changed` or `could not recheck`. The old file has to be a JSON report. With `--format json` they are in `tasks`, each with a `result`: `done`, `partly_done`, `still_there`, `changed` or `could_not_recheck`. |
+
+These belong to `quantum-check plan`, which [turns a saved JSON report into tasks](using.md#turn-a-report-into-tasks):
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--format` | `markdown` | `json` prints the same plan for a computer to read, with every place. |
+| `--max-places` | 10 | Places that the Markdown form shows for one task. It says how many more there are. 0 shows all. |
+| `--save` | Off | Save the plan as a new file, and print nothing. |
 
 These belong to `quantum-check merge`:
 
@@ -202,7 +211,7 @@ A finding that does not count stays in the text and JSON reports, which say why.
 | Copied libraries | A folder named `vendor`, `third_party` or `third-party`, and for Solidity also `lib/<name>/src` and `lib/<name>/contracts` | `"context": "vendored"` | Suppressed, kind `external` |
 | System folders of an image | Only in `quantum-check image`: folders that the system or a package manager fills, such as `usr/lib`, `usr/share`, `site-packages` and `.m2/repository` | `"context": "vendored"` | Suppressed, kind `external` |
 | Marked in the code | `quantum-check: ignore` in a comment on the line, or on a line with only a comment just above it, in source code, server settings, Terraform and YAML files. Text after a further colon is the reason. Comments inside JSX are not read, and findings in dependency files have no line to mark, so use the ignore file there | `"ignored": true`, `"ignored_by": "comment"`, `"ignore_reason"` | Suppressed, kind `inSource` |
-| Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. A date that cannot be read gives a note, and the mark goes on without an end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"` | Suppressed until that day |
+| Marked with an end | `quantum-check: ignore until 2027-06-30: reason` in a comment, or `# until 2027-06-30: reason` at the end of a line in the ignore file. The mark works through the whole day in UTC. After it the finding counts again, with a note. When the date cannot be read, the mark does not hold: the finding counts, and a note names the line to correct. Up to version 0.19.0 such a mark had no end. Version 0.7.0 reads such a comment as a mark without an end, and does not know the form in the ignore file | The same, with `"ignore_until"`. For a date that cannot be read, `"ignore_problem"` says what is wrong | Suppressed until that day |
 | Marked by the code | A Python `hashlib` call with `usedforsecurity=False`. The result stays `unknown` | `"ignored": true`, `"ignored_by": "code"`, `"ignore_reason"` | Not in it, because the result is `unknown` |
 | Named only | A clear name such as `RS256`, `ssh-rsa` or `SHA256withRSA` in quotes, or a constant such as `SecurityAlgorithms.RsaSha256`, that is only listed, compared or asked about, without a call that uses it. Each name is listed once for each file, and a curve such as `elliptic.P256()` on every line that has it. Short words such as `RSA` are not read. `--count-names` counts them | `"kind": "NAMED"` | Not in it, because the result is `unknown` |
 | For the inventory only | A call to a method such as AES, SHA-256, HMAC with SHA-256 or PBKDF2. It is there so that the list is full. The check does not judge its key size, its mode or its use. Up to version 0.10.0, the best known calls to AES and SHA-256 in Go, Java, Python and TypeScript were `unknown` and counted. A signature such as `SHA256withRSA` still counts | `"kind": "INVENTORY"` | Not in it, because the result is `unknown` |
@@ -253,6 +262,18 @@ The JSON report of a code or image check ends with `totals`, and the text report
 | `not_counted` | Findings in tests, examples and copied libraries, and those that are marked as checked |
 
 The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it. A call that does not say which method it uses, such as one that loads a key from a file, is an entry with its place and a name that says so. It has the property `quantum-check:methodInCode` with the value `false`, and a `quantum-check:reason`. Their number is in `quantum-check:methodNotInCode`. An HMAC has its full name in the inventory, such as `HMAC-SHA-1`, where the report names the hash and the purpose `mac`.
+
+The inventory also says what its check did not read, so that [a comparison](using.md#see-what-changed-between-two-checks) can tell what is gone from what nobody looked at. Since version 0.20.0 it has these properties:
+
+| Property | Meaning |
+| --- | --- |
+| `quantum-check:notRead` | The files that were not read, as a JSON list. It is always there, and an empty list means that nothing was left out |
+| `quantum-check:foldersNotRead` | The same for whole folders |
+| `quantum-check:onlyTheseFiles` | The files of `--only-files` or `--files-as-arguments`. All others were not read |
+| `quantum-check:stoppedEarly` | `true` when the check ended before it saw every file |
+| `quantum-check:callsLeftOut` | `true` when some calls of your own functions were not followed |
+
+Without `--show-paths` these lists have the same short codes as the rest of the inventory, and no names. The JSON report has the same in `coverage`, `listed_files_only` and `calls_left_out`.
 
 In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.
 

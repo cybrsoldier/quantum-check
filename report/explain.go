@@ -83,6 +83,9 @@ func Explain(item engine.Observation) Explanation {
 	if item.Ignored {
 		explained.Why = append(explained.Why, "It is marked as checked: "+period(item.IgnoreReason))
 	}
+	if ended := endedNote(item); ended != "" {
+		explained.Why = append(explained.Why, "It counts, because "+period(ended))
+	}
 	for _, kind := range stepsFor(item) {
 		if text := stepText(kind); text != "" && item.Kind != engine.Inventory && item.Kind != engine.Named {
 			explained.NextSteps = append(explained.NextSteps, text)

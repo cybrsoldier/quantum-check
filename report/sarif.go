@@ -160,8 +160,7 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 				note := ruleNote(item)
 				message = strings.TrimSuffix(message, ".") + ". " + strings.ToUpper(note[:1]) + note[1:]
 			}
-			if !item.Ignored && item.IgnoreUntil != "" {
-				ended := endedNote(item)
+			if ended := endedNote(item); ended != "" {
 				message = strings.TrimSuffix(message, ".") + ". " + strings.ToUpper(ended[:1]) + ended[1:]
 			}
 			if called := calledFrom(item, func(i int, caller engine.Caller) string {

@@ -4,6 +4,7 @@ package compare
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -190,7 +191,10 @@ func TestCompareAnotherTool(t *testing.T) {
 	}
 	expect(t, Compare(read(doc("RSA")), read(doc("RSA"))), 0, 0, 0, 2, 0)
 	result := Compare(read(doc("RSA")), read(doc("EC")))
-	expect(t, result, 2, 0, 2, 0, 0)
+	expect(t, result, 2, 0, 0, 0, 0) // It does not say which files it read, so nothing is gone for sure.
+	if len(result.NotRechecked) != 2 || !strings.Contains(strings.Join(result.Notes, " "), "does not say which places were read") {
+		t.Errorf("%+v", result)
+	}
 	if result.Old.Tool != "other 2" || !strings.Contains(result.Notes[0], "another tool") {
 		t.Errorf("%+v", result)
 	}
@@ -208,7 +212,7 @@ func TestReadOtherFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var text strings.Builder
-	_ = Compare(&Side{Format: "report", unread: func(string) bool { return false }, looks: func(string) bool { return true }}, side).Write(&text)
+	_ = Compare(&Side{Format: "report", reads: func(string) bool { return true }}, side).Write(&text)
 	if strings.ContainsAny(text.String(), "\x1b") || strings.Contains(text.String(), "\nnew: 0") || len(text.String()) > 2000 {
 		t.Errorf("%q", text.String())
 	}
@@ -276,4 +280,76 @@ func TestCompareWithAnOlderInventory(t *testing.T) {
 	expect(t, Compare(inventory(t, run), inventory(t, run)), 0, 0, 0, 3, 0)
 	more := runWith(append(run.Observations, engine.Observation{Source: "python_source", Kind: engine.Inventory, Purpose: engine.KeyLoading, Locator: "b.py", Line: 9, Result: engine.Unknown, Reason: engine.KeyReason})...)
 	expect(t, Compare(inventory(t, run), inventory(t, more)), 1, 0, 0, 3, 0)
+}
+
+// What nobody looked for is not gone, in both kinds of files.
+func TestCompareWhatWasNotRead(t *testing.T) {
+	old := runWith(rsa("src/a.py", 1, 2048, "1"), rsa("lib/b.py", 2, 2048, "2"))
+	old.Observations[1].Callers = []engine.Caller{{Locator: "app/c.py", Line: 7}}
+	for name, one := range map[string]struct {
+		change       func(*engine.Run)
+		gone, missed int
+	}{
+		"everything was read":        {func(*engine.Run) {}, 2, 0},
+		"a file":                     {func(run *engine.Run) { run.Skip("src/a.py", "file exceeds available byte budget") }, 1, 1},
+		"a file with a hidden name":  {func(run *engine.Run) { run.Skip(engine.Locator("src/a.py", false), "file could not be opened") }, 1, 1},
+		"a folder":                   {func(run *engine.Run) { run.Skip("src", "directory depth budget exceeded") }, 1, 1},
+		"a file with a call":         {func(run *engine.Run) { run.Skip("app/c.py", "file could not be opened") }, 1, 1},
+		"another file":               {func(run *engine.Run) { run.Skip("src/z.py", "file could not be opened") }, 2, 0},
+		"the check ended early":      {func(run *engine.Run) { run.Skip(engine.WholeTree, "observation budget reached") }, 0, 2},
+		"nothing is left to check":   {func(run *engine.Run) { run.Skip(engine.WholeTree, engine.NothingToCheck) }, 2, 0},
+		"only one file":              {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py"} }, 1, 1},
+		"a list without the call":    {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py", "lib/b.py"} }, 1, 1},
+		"a list with all of them":    {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py", "lib/b.py", "app/c.py"} }, 2, 0},
+		"an empty list":              {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{} }, 0, 2},
+		"calls were not followed":    {func(run *engine.Run) { run.CallsLeft = true }, 1, 1},
+		"a part of an image":         {func(run *engine.Run) { run.Mode = "image"; run.Skip("layer 2 of 3", "it cannot be read") }, 0, 2},
+		"a server that did not help": {func(run *engine.Run) { run.Mode = "web"; run.Skip("www.example.com", "no answer") }, 0, 2},
+	} {
+		for kind, read := range map[string]func(*testing.T, *engine.Run) *Side{"report": report, "inventory": inventory} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				fresh := runWith()
+				one.change(fresh)
+				result := Compare(read(t, old), read(t, fresh))
+				expect(t, result, 0, 0, one.gone, 0, 0)
+				if len(result.NotRechecked) != one.missed {
+					t.Errorf("not rechecked: %+v", result.NotRechecked)
+				}
+				var text strings.Builder
+				_ = result.Write(&text)
+				if !strings.Contains(text.String(), fmt.Sprintf("\ncould not recheck: %d\n", one.missed)) {
+					t.Error(text.String())
+				}
+			})
+		}
+	}
+}
+
+// An inventory that does not say what was read, or says it in a way that makes
+// no sense, proves nothing.
+func TestCompareWithAnInventoryThatSaysTooLittle(t *testing.T) {
+	old, fresh := runWith(rsa("a.py", 1, 2048, "1")), runWith()
+	fresh.ListedOnly, fresh.Listed = true, []string{"a.py"}
+	data, err := cbom.Build(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string][2]string{
+		"an older version": {`"quantum-check:notRead"`, `"quantum-check:other"`},
+		"no list":          {`"value": "[]"`, `"value": "none"`},
+		"a broken list":    {`"value": "[\"a.py\"]"`, `"value": "[\"a.py"`},
+	} {
+		text := strings.Replace(string(data), change[0], change[1], 1)
+		if text == string(data) {
+			t.Fatalf("%s: nothing was replaced in %s", name, data)
+		}
+		side, err := Read([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result := Compare(inventory(t, old), side); len(result.Gone) != 0 || len(result.NotRechecked) != 1 {
+			t.Errorf("%s: %+v", name, result)
+		}
+	}
+	expect(t, Compare(inventory(t, old), inventory(t, fresh)), 0, 0, 1, 0, 0)
 }

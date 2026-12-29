@@ -44,7 +44,7 @@ func TestExampleShopMatchesREADME(t *testing.T) {
 	want := map[string][]string{
 		engine.AtRisk: {"api/receipts.py:4 RSA", "server/nginx.conf:4 legacy TLS", "web/login.js:4 RSA"},
 		engine.Unknown: {"server/nginx.conf:4 TLS", "server/nginx.conf:4 TLS",
-			"tools/checksum.go:7 SHA-256", "web/login.js:7 MD5"},
+			"tools/checksum.go:7 SHA-256", "web/login.js:7 MD5"}, // Only MD5 is a question. The others are for the inventory.
 	}
 	for verdict, lines := range want {
 		slices.Sort(got[verdict])

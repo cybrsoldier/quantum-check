@@ -48,7 +48,9 @@ It is a starting point, not a decision. It comes from the NIST standards FIPS 20
 | `RSA` in `receipts.py` | Python code makes an RSA key that signs receipts | Ask how long a receipt must stay valid, then plan its change |
 | `MD5` in `login.js` | An old method, but here it only names a picture | Make a note. It is not urgent |
 | `SHA-256` in `checksum.go` | A common method used to name backup files | Nothing. It is there so that the list is full |
-| `TLS` in `nginx.conf`, twice | The settings allow TLS 1.2 and TLS 1.3 | Check the live site with `quantum-check web` |
+| `TLS` in `nginx.conf`, twice | The settings allow TLS 1.2 and TLS 1.3, which is good. Both are only there so that the list is full | Nothing. To see what the live site does, use `quantum-check web` |
+
+`quantum-check plan` makes three tasks and one question from this list. The [quick start](quick-start.md) goes through them.
 
 ## Names in a report
 

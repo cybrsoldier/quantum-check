@@ -26,7 +26,7 @@ import (
 // exchange out are findings. The other settings are listed for the inventory.
 
 const (
-	withoutTLS13   = "TLS 1.3 is not allowed here, and the post quantum key exchange needs it" + configuredUnseen
+	withoutTLS13   = engine.NoTLS13 + configuredUnseen
 	clientsWithout = "a client made with this does not use TLS 1.3, and the post quantum key exchange needs it" + configuredUnseen
 	olderGroups    = "only older key exchange methods are allowed here, so the post quantum one cannot be used" + configuredUnseen
 	switchedOff    = "the post quantum key exchange is switched off here" + configuredUnseen

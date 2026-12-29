@@ -23,7 +23,8 @@ const (
 	kem1024     = "ML-KEM-1024 (FIPS 203)"
 	dsa65       = "ML-DSA-65 (FIPS 204)"
 	dsa87       = "ML-DSA-87 (FIPS 204)"
-	strongHash  = "SHA-256 or stronger, or for passwords a password hash such as Argon2id, scrypt or PBKDF2"
+	newerHash   = "SHA-256 or stronger"
+	strongHash  = newerHash + ", or for passwords a password hash such as Argon2id, scrypt or PBKDF2"
 	aead        = "AES-256-GCM"
 	newerTLS    = "TLS 1.3, which post quantum key exchange needs, or TLS 1.2 at least"
 	sshSHA2     = "remove it, and use SSH methods with SHA-256 or stronger"
@@ -69,6 +70,12 @@ func Replacement(item Observation) string {
 		if item.Source == "certificate_signature" {
 			return "a new certificate signed with SHA-256 or stronger"
 		}
+		switch item.Purpose { // These are no passwords.
+		case "signature":
+			return newerHash
+		case "mac":
+			return "HMAC-SHA-256"
+		}
 		return strongHash
 	case "HMAC-SHA-1":
 		return "HMAC-SHA-256"
@@ -77,7 +84,7 @@ func Replacement(item Observation) string {
 	case "legacy TLS":
 		return newerTLS
 	case "TLS":
-		if item.Result == AtRisk {
+		if item.Result == AtRisk || strings.HasPrefix(item.Reason, NoTLS13) {
 			return hybridTLS
 		}
 		return ""
@@ -102,6 +109,8 @@ func Replacement(item Observation) string {
 		return first + signature + ", or on a blockchain the method that it moves to"
 	case Signs(item) || parameter == "ed25519" || parameter == "ed448":
 		return first + signature
+	case Encrypts(item):
+		return first + agreement + " with AES-256-GCM, as in HPKE"
 	}
 	return first + agreement + " if it encrypts or exchanges keys, or " + signature + " if it signs"
 }

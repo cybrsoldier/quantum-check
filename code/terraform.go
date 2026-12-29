@@ -80,7 +80,7 @@ func awsKeyRule(_ *parseWork, resource *terraformResource, value terraformValue)
 	}
 	use := ""
 	if usage, found := resource.beside["key_usage"]; found {
-		use = map[string]string{"SIGN_VERIFY": "signature", "KEY_AGREEMENT": "key_establishment"}[usage.text()]
+		use = map[string]string{"SIGN_VERIFY": "signature", "KEY_AGREEMENT": "key_establishment", "ENCRYPT_DECRYPT": "encryption"}[usage.text()]
 	}
 	return awsKey(value.text(), use)
 }

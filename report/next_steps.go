@@ -4,6 +4,7 @@ package report
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -25,6 +26,9 @@ var steps = []struct{ kind, text string }{
 // stepFor gives the kind of a finding. One whose own line says what to do has
 // none, such as a new method or a draft.
 func stepFor(item engine.Observation) string {
+	if strings.HasPrefix(item.Reason, engine.NoTLS13) {
+		return "agreement" // Without TLS 1.3 there is no post quantum key exchange.
+	}
 	if item.Result == engine.Unknown {
 		if item.Purpose == "dependency_inventory" || engine.NamesNewMethod(item) || item.Reason == engine.DraftReason || item.Reason == engine.HybridReason {
 			return ""
@@ -40,7 +44,7 @@ func stepFor(item engine.Observation) string {
 	switch item.Algorithm {
 	case engine.SecretShown:
 		return "secret"
-	case "X25519", "DH":
+	case "X25519", "DH", "TLS":
 		return "agreement"
 	case "DSA", "Ed25519":
 		return "signature"

@@ -14,7 +14,7 @@ There are two parts, and each one works without the other:
 **Claude Code:**
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.19.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.20.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -106,7 +106,7 @@ The container does not see the other folders of your computer, so the path of th
 | `scan_program` | Looks into software without its source code, such as a `.jar` file or a program | `quantum-check program --format json --show-paths` |
 | `check_p256` | Says if certificates in a folder or file are affected by the browser change of 15 March 2027, and where else P-256 is used | `quantum-check p256 --format json --show-paths` |
 | `explain_finding` | Says what one finding means, why it matters and what to do next | The report and its next steps |
-| `compare_inventories` | Compares two JSON reports or two CycloneDX inventories | `quantum-check diff --format json` |
+| `compare_inventories` | Compares two JSON reports or two CycloneDX inventories, and says what is new, what is gone and what could not be rechecked | `quantum-check diff --format json` |
 | `join_supplier_lists` | Joins the lists of several suppliers and says what to ask them | `quantum-check merge --format json` |
 | `get_fix_guide` | Gives the guide that a finding names, or the list of guides | `quantum-check fix --for-ai` |
 

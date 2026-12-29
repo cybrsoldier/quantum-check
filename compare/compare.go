@@ -27,17 +27,55 @@ type Result struct {
 	Added         []Finding `json:"added"`
 	Changed       []Change  `json:"changed"`
 	Gone          []Finding `json:"gone"`
+	NotRechecked  []Finding `json:"could_not_recheck"` // The new check did not read their place, or does not say so.
 	Same          int       `json:"same"`
 	NewRisks      int       `json:"new_at_risk"`
 	Notes         []string  `json:"notes,omitempty"`
+
+	became []Outcome // Of each finding in the old file.
+}
+
+// What became of a finding.
+const (
+	Gone          = "gone"
+	NoLongerCount = "no_longer_counts" // It has a mark now, or it is only for the inventory.
+	StillThere    = "still_there"
+	Differs       = "changed"
+	NotRechecked  = "could_not_recheck"
+)
+
+// An Outcome is what the new file says about a finding of the old one.
+type Outcome struct {
+	State string
+	What  []string // What is different, when it changed.
+}
+
+// Became says what became of the finding with this number in the old file.
+func (r *Result) Became(at int) Outcome {
+	if at < 0 || at >= len(r.became) || r.became[at].State == "" {
+		return Outcome{State: NotRechecked}
+	}
+	return r.became[at]
 }
 
 func (f Finding) atRisk() bool { return f.Counts && f.Result == engine.AtRisk }
 
+// Words are the place and the name of a finding, as the comparison writes them.
+func (f Finding) Words() string {
+	place := f.Where
+	if place == "" {
+		place = "no place given"
+	}
+	if f.Line > 0 {
+		place += fmt.Sprintf(":%d", f.Line)
+	}
+	return place + " · " + f.name()
+}
+
 // name is the method or the library, as one text for a person.
 func (f Finding) name() string {
 	parts := []string{}
-	for _, text := range []string{f.Method, f.Package, f.Parameter} {
+	for _, text := range []string{f.Method, f.Protocol, f.Package, f.Parameter} {
 		if text != "" {
 			parts = append(parts, text)
 		}
@@ -55,7 +93,7 @@ func (f Finding) name() string {
 // certain way first: the match key that both reports have, then the place with
 // the method, then the place with the purpose.
 func Compare(old, fresh *Side) *Result {
-	out := &Result{SchemaVersion: "1", Old: *old, New: *fresh, Added: []Finding{}, Changed: []Change{}, Gone: []Finding{}}
+	out := &Result{SchemaVersion: "1", Old: *old, New: *fresh, Added: []Finding{}, Changed: []Change{}, Gone: []Finding{}, NotRechecked: []Finding{}, became: make([]Outcome, len(old.found))}
 	nameless := 0
 	if old.Format != fresh.Format || old.partial || fresh.partial {
 		// Not every inventory has an entry for a finding without a method, or
@@ -135,10 +173,10 @@ func Compare(old, fresh *Side) *Result {
 	}
 	// The line tells the same method in one file apart before it is left out.
 	pair(func(f Finding) string {
-		return join("line", f.place, f.Method, f.Parameter, f.Package, strconv.Itoa(f.Bits), strconv.Itoa(f.Line), kind(f))
+		return join("line", f.place, f.Method, f.Protocol, f.Parameter, f.Package, strconv.Itoa(f.Bits), strconv.Itoa(f.Line), kind(f))
 	})
 	pair(func(f Finding) string {
-		return join("method", f.place, f.Method, f.Parameter, f.Package, strconv.Itoa(f.Bits), kind(f))
+		return join("method", f.place, f.Method, f.Protocol, f.Parameter, f.Package, strconv.Itoa(f.Bits), kind(f))
 	})
 	pair(func(f Finding) string { return join("name", f.place, f.Method, f.Package, kind(f)) })
 	if ours {
@@ -152,10 +190,10 @@ func Compare(old, fresh *Side) *Result {
 	}
 
 	sameRules := ours && old.Rules == fresh.Rules
-	described, unread, notRead := 0, 0, 0
+	described, unread := 0, 0
 	for i, item := range fresh.found {
 		if partner[i] == 0 {
-			if old.unread(item.Where) || !old.looks(item.Where) {
+			if !old.silent && !old.covers(item) {
 				unread++
 			}
 			if item.atRisk() {
@@ -166,6 +204,7 @@ func Compare(old, fresh *Side) *Result {
 		}
 		before := old.found[partner[i]-1]
 		what := differences(before, item, old.Format == fresh.Format)
+		out.became[before.at] = Outcome{State: StillThere}
 		if len(what) == 0 {
 			if before.Purpose != item.Purpose && ours {
 				described++
@@ -177,21 +216,27 @@ func Compare(old, fresh *Side) *Result {
 			out.NewRisks++
 		}
 		out.Changed = append(out.Changed, Change{before, item, what})
+		out.became[before.at] = Outcome{State: Differs, What: what}
+		if before.Counts && !item.Counts {
+			out.became[before.at] = Outcome{State: NoLongerCount}
+		}
 	}
 	for i, item := range old.found {
 		if used[i] {
 			continue
 		}
-		if fresh.unread(item.Where) || !fresh.looks(item.Where) {
-			notRead++
+		if fresh.silent || !fresh.covers(item) {
+			out.NotRechecked = append(out.NotRechecked, item)
+			out.became[item.at] = Outcome{State: NotRechecked}
 			continue
 		}
 		out.Gone = append(out.Gone, item)
+		out.became[item.at] = Outcome{State: Gone}
 	}
 
 	note := func(text string, values ...any) { out.Notes = append(out.Notes, fmt.Sprintf(text, values...)) }
 	if !ours {
-		note("At least one file is an inventory of another tool, so entries are matched by place and method only. Two tools can name one method in two ways, and then it is listed as gone and as new.")
+		note("At least one file is an inventory of another tool, so entries are matched by place and method only. Two tools can name one method in two ways, and then it is listed as new and as missing in the new file.")
 	} else if old.Format != "report" || fresh.Format != "report" {
 		note("An inventory has no match keys and does not say which findings count, so entries are matched by place and method, and all of them count. Two JSON reports give a more exact comparison.")
 	}
@@ -218,8 +263,10 @@ func Compare(old, fresh *Side) *Result {
 	if unread != 0 {
 		note("%d new findings are in files that the old check did not read, so they can be old.", unread)
 	}
-	if notRead != 0 {
-		note("%d findings of the old file are in places that the new check did not read. They are not listed as gone.", notRead)
+	if missing := len(out.NotRechecked); missing != 0 && fresh.silent {
+		note("%d entries of the old file are not in the new one. They can be gone, but the new file does not say which places were read. Two JSON reports of Quantum Check do, and so does an inventory from version 0.20.0 on.", missing)
+	} else if missing != 0 {
+		note("%d findings of the old file are in places that the new check did not read. They are not listed as gone.", missing)
 	}
 	if len(old.found) != 0 && len(fresh.found) != 0 && out.Same == 0 && len(out.Changed) == 0 {
 		note("Nothing matches. Check that both files are about the same project and the same folder.")
@@ -251,6 +298,9 @@ func differences(old, fresh Finding, sameFormat bool) []string {
 		what = append(what, name+": "+before+" to "+after)
 	}
 	say("method", old.Method, fresh.Method)
+	if old.Protocol != "" && fresh.Protocol != "" {
+		say("TLS version", old.Protocol, fresh.Protocol)
+	}
 	if sameFormat || old.Parameter != "" && fresh.Parameter != "" {
 		say("parameter", old.Parameter, fresh.Parameter)
 	}
@@ -291,14 +341,7 @@ func (r *Result) Write(w io.Writer) error {
 	side("Old", r.Old)
 	side("New", r.New)
 	line := func(item Finding) {
-		place := item.Where
-		if place == "" {
-			place = "no place given"
-		}
-		if item.Line > 0 {
-			place += fmt.Sprintf(":%d", item.Line)
-		}
-		fmt.Fprintf(&out, "  %s · %s", place, item.name())
+		fmt.Fprintf(&out, "  %s", item.Words())
 		if item.Purpose != "" && item.Purpose != engine.Unknown {
 			fmt.Fprintf(&out, " · %s", item.Purpose)
 		}
@@ -321,6 +364,10 @@ func (r *Result) Write(w io.Writer) error {
 	}
 	fmt.Fprintf(&out, "\ngone: %d\n", len(r.Gone))
 	for _, item := range r.Gone {
+		line(item)
+	}
+	fmt.Fprintf(&out, "\ncould not recheck: %d\n", len(r.NotRechecked))
+	for _, item := range r.NotRechecked {
 		line(item)
 	}
 	fmt.Fprintf(&out, "\nthe same: %d\nnew at risk: %d\n", r.Same, r.NewRisks)

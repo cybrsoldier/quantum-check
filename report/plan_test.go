@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package report
+
+import (
+	"bytes"
+	"encoding/json"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/cybrsoldier/quantum-check/compare"
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+func planOf(t *testing.T, mode string, items ...engine.Observation) *Plan {
+	t.Helper()
+	run := engine.NewRun(mode, "synthetic", "test")
+	run.Coverage = engine.Coverage{Visited: 1, Selected: 1, Checked: 1}
+	for _, item := range items {
+		run.Add(item)
+	}
+	var saved bytes.Buffer
+	if err := Write(&saved, run, "json"); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := ReadPlan(saved.Bytes(), "before.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func titles(tasks []*Task) []string {
+	list := []string{}
+	for _, task := range tasks {
+		list = append(list, strings.TrimSpace(task.Priority+" "+task.Title))
+	}
+	return list
+}
+
+// Each finding is in one task, one question or one line of what is left out.
+func TestPlanSortsFindings(t *testing.T) {
+	setting := func(algorithm, version, place, reason string, line int) engine.Observation {
+		item := engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Purpose: "protocol_configuration", Algorithm: algorithm, ProtocolVersion: version,
+			Locator: place, Line: line, Result: engine.AtRisk, Reason: reason, Fix: "nginx"}
+		if algorithm == "TLS" {
+			item.Result = engine.Unknown
+		}
+		return item
+	}
+	call := func(algorithm, purpose, place, result, reason string) engine.Observation {
+		return engine.Observation{Source: "python_source", Kind: "INFERRED", Purpose: purpose, Algorithm: algorithm, Locator: place, Line: 3, Result: result, Reason: reason}
+	}
+	certificate := func(place, expiry string, bits int) engine.Observation {
+		return engine.Observation{Source: "pem_certificate", Kind: "OBSERVED", Purpose: "key_material", Algorithm: "RSA", Bits: bits, Locator: place, Result: engine.AtRisk,
+			NotAfter: "2026-01-01T00:00:00Z", Expiry: expiry}
+	}
+	for _, tc := range []struct {
+		name          string
+		items         []engine.Observation
+		tasks, review []string
+		left          int
+	}{
+		{"one nginx file", []engine.Observation{setting("legacy TLS", "1.0", "a/nginx.conf", "TLS 1.0 selected", 4), setting("legacy TLS", "1.1", "a/nginx.conf", "TLS 1.1 selected", 4),
+			setting("RC4", "", "a/nginx.conf", "RC4 cipher option configured", 5)}, []string{"now Turn off old TLS and old ciphers in a/nginx.conf"}, nil, 0},
+		{"two nginx files", []engine.Observation{setting("legacy TLS", "1.0", "b/nginx.conf", "x", 4), setting("legacy TLS", "1.1", "a/nginx.conf", "x", 4)},
+			[]string{"now Turn off old TLS in a/nginx.conf", "now Turn off old TLS in b/nginx.conf"}, nil, 0},
+		{"TLS 1.3 is not allowed", []engine.Observation{setting("TLS", "1.2", "nginx.conf", engine.NoTLS13+"; more", 4)}, []string{"next Allow TLS 1.3 in nginx.conf"}, nil, 0},
+		{"both in one file", []engine.Observation{setting("TLS", "1.2", "nginx.conf", engine.NoTLS13+"; more", 4), setting("legacy TLS", "1.1", "nginx.conf", "x", 4)},
+			[]string{"now Turn off old TLS in nginx.conf"}, nil, 0},
+		{"the order", []engine.Observation{call("RSA", "signature", "a.py", engine.AtRisk, "x"), call("RSA", "key_generation", "b.py", engine.AtRisk, "x"), call("X25519", "key_establishment", "c.py", engine.AtRisk, "x"),
+			call("RSA", "unknown", "d.py", engine.AtRisk, engine.EncryptionReason), call("MD5", "mac", "e.py", engine.AtRisk, "x"), call("SHA-1", "signature", "f.py", engine.AtRisk, "x")},
+			[]string{"now Replace SHA-1 in signatures in f.py", "now Replace HMAC-MD5 in e.py", "next Change the key exchange with X25519 in c.py", "next Change what is encrypted with RSA in d.py",
+				"later Find out what the RSA key is for in b.py", "later Plan new signatures for RSA in a.py"}, nil, 0},
+		{"the same change in more files", []engine.Observation{call("RSA", "signature", "a.py", engine.AtRisk, "x"), call("RSA", "signature", "b.py", engine.AtRisk, "x"), call("RSA", "signature", "b.py", engine.AtRisk, "x")},
+			[]string{"later Plan new signatures for RSA in 2 files"}, nil, 0},
+		{"small keys", []engine.Observation{with(call("RSA", "key_generation", "a.py", engine.AtRisk, "x"), func(o *engine.Observation) { o.Bits = 1024 })}, []string{"now Replace the small RSA key in a.py"}, nil, 0},
+		{"questions", []engine.Observation{call("MD5", "unknown", "a.py", engine.Unknown, "x"), call("3DES", "unknown", "b.py", engine.Unknown, "x"), call("RSA", "key_material", "k.pem", engine.Unknown, "x"),
+			call("", "unknown", "c.py", engine.Unknown, "nobody knows")}, nil, []string{"What is MD5 for in a.py?", "Is 3DES still in use in b.py?", "What is the RSA key for in k.pem?", "What is used here in c.py?"}, 0},
+		{"a draft and a hybrid", []engine.Observation{call("Kyber", "unknown", "a.py", engine.Unknown, engine.DraftReason), call("X25519", "unknown", "b.py", engine.Unknown, engine.HybridReason)},
+			[]string{"later Move from the early draft to the standard in a.py"}, []string{"Do the older and the new method work together in b.py?"}, 0},
+		{"certificates", []engine.Observation{certificate("old.pem", engine.Expired, 2048), certificate("small.pem", "", 1024), certificate("good.pem", "", 3072), certificate("also.pem", "", 2048)},
+			[]string{"now Renew the certificate in old.pem", "now Renew the certificate in small.pem", "later Plan new certificates for RSA keys in 2 files"}, nil, 0},
+		{"nothing to do", []engine.Observation{{Kind: engine.Inventory, Algorithm: "AES", Result: engine.Unknown}, {Kind: engine.Named, Algorithm: "RSA", Result: engine.Unknown}, {Package: "x", Purpose: "dependency_inventory", Result: engine.Unknown},
+			{Algorithm: "ML-KEM", Result: engine.Unknown, Reason: engine.NewMethodReason}, with(call("RSA", "signature", "a", engine.AtRisk, "x"), func(o *engine.Observation) { o.Ignored = true }),
+			with(call("RSA", "signature", "a", engine.AtRisk, "x"), func(o *engine.Observation) { o.Context = "test" }), {Kind: engine.Inventory, Result: engine.Unknown, Reason: engine.KeyReason}}, nil, nil, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := planOf(t, "code", tc.items...)
+			if got := titles(plan.Tasks); !slices.Equal(got, append([]string{}, tc.tasks...)) {
+				t.Errorf("tasks %q", got)
+			}
+			if got := titles(plan.Review); !slices.Equal(got, append([]string{}, tc.review...)) {
+				t.Errorf("review %q", got)
+			}
+			left, all := 0, 0
+			for _, one := range plan.LeftOut {
+				left += one.Count
+			}
+			for _, task := range append(slices.Clone(plan.Tasks), plan.Review...) {
+				all += len(task.Findings)
+				if task.Ref == "" || task.Question == "" && (task.Why == "" || task.Now == "") || task.Question != "" && (task.IfYes == "" || task.IfNo == "") {
+					t.Errorf("a task without words: %+v", task)
+				}
+			}
+			if left != tc.left || all+left != len(tc.items) {
+				t.Errorf("%d findings in tasks and %d left out, of %d", all, left, len(tc.items))
+			}
+			slices.Reverse(tc.items)
+			if again := planOf(t, "code", tc.items...); !slices.Equal(titles(again.Tasks), titles(plan.Tasks)) || !slices.EqualFunc(again.Tasks, plan.Tasks, func(a, b *Task) bool { return a.Ref == b.Ref }) {
+				t.Error("the order of the findings changes the plan")
+			}
+		})
+	}
+}
+
+func with(item engine.Observation, change func(*engine.Observation)) engine.Observation {
+	change(&item)
+	return item
+}
+
+// Each kind of finding that a report can have needs words of its own.
+func TestPlanHasWordsForEachStep(t *testing.T) {
+	for _, step := range steps {
+		if step.kind == "unknown" || step.kind == "expiry" {
+			continue // These are questions and certificates.
+		}
+		if !slices.ContainsFunc(planKinds, func(one struct{ kind, priority, title, why, now, later string }) bool { return one.kind == step.kind }) {
+			t.Errorf("no words for %q", step.kind)
+		}
+	}
+}
+
+// A report shows no names of files unless it was asked to, and neither does
+// its plan. The numbers of the tasks for settings stay the same.
+func TestPlanKeepsNamesHidden(t *testing.T) {
+	item := func(shown bool) engine.Observation {
+		return engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Purpose: "protocol_configuration", Algorithm: "legacy TLS", ProtocolVersion: "1.0",
+			Locator: engine.Locator("shops/anna/nginx.conf", shown), Line: 4, Result: engine.AtRisk, Fix: "nginx"}
+	}
+	hidden, shown := planOf(t, "code", item(false)), planOf(t, "code", item(true))
+	if hidden.Tasks[0].Ref != shown.Tasks[0].Ref {
+		t.Errorf("%s and %s", hidden.Tasks[0].Ref, shown.Tasks[0].Ref)
+	}
+	text := string(hidden.Markdown(0))
+	if strings.Contains(text, "anna") || !strings.Contains(text, "the report hides their names") || strings.Contains(text, "code --show-paths") {
+		t.Errorf("the plan of a report without names:\n%s", text)
+	}
+	if text := string(shown.Markdown(0)); !strings.Contains(text, "quantum-check code --show-paths --format json . > after.json\nquantum-check diff --tasks before.json after.json") {
+		t.Errorf("the plan of a report with names:\n%s", text)
+	}
+}
+
+// A report is a file from somewhere, so its text stays text.
+func TestPlanOfAStrangeReport(t *testing.T) {
+	plan := planOf(t, "code",
+		engine.Observation{Algorithm: "MD5<script>", Locator: "a`b\n# x.py", Line: -5, Result: engine.AtRisk, Reason: "x"},
+		engine.Observation{Algorithm: "", Locator: "", Result: engine.Unknown, Reason: "[x](https://example.invalid) \u001b[31m <b>"},
+		engine.Observation{Algorithm: "RSA", Locator: strings.Repeat("a", 5000), Result: engine.AtRisk, Fix: "../../secret"})
+	text := regexp.MustCompile("`[^`\n]*`").ReplaceAllString(string(plan.Markdown(1)), "") // Nothing in a code span is read as Markdown.
+	for _, wrong := range []string{"<script>", "\n# x", "[x](", "\u001b", "<b>", strings.Repeat("a", 9), "secret"} {
+		if strings.Contains(text, wrong) {
+			t.Errorf("the plan has %q:\n%s", wrong, text)
+		}
+	}
+	plan.Report.File = "a; rm -rf b.json"
+	if text := string(plan.Markdown(1)); strings.Contains(text, "--tasks a; rm") {
+		t.Error("the name of the file is in a command")
+	}
+	for name, data := range map[string]string{"nothing": "", "no JSON": "x", "a list": "[]", "an inventory": `{"bomFormat":"CycloneDX","components":[]}`, "no findings": `{"mode":"code"}`, "other findings": `{"observations":{}}`, "wrong values": `{"observations":[{"line":"x"}]}`} {
+		if _, err := ReadPlan([]byte(data), "x"); err == nil {
+			t.Errorf("%s gave a plan", name)
+		}
+	}
+	for _, data := range []string{`{"observations":[]}`, `{"observations":[null]}`, `{"mode":"web","observations":[],"tls":[{"certificate_public_key":"RSA"},{"fingerprint_sha256":"x"}]}`} {
+		plan, err := ReadPlan([]byte(data), "x")
+		if err != nil {
+			t.Errorf("%s: %v", data, err)
+			continue
+		}
+		plan.Markdown(3)
+	}
+}
+
+// The plan says which part of the project it knows nothing about.
+func TestPlanSaysWhatWasNotRead(t *testing.T) {
+	run := engine.NewRun("code", "synthetic", "test")
+	run.Coverage = engine.Coverage{Visited: 9, Selected: 5, Checked: 2, NotRead: []engine.Language{{Name: "Shell", Files: 3}}}
+	for _, name := range []string{"c.py", "a.py", "b.py"} {
+		run.Skip(name, "too large")
+	}
+	run.ListedOnly, run.CallsLeft = true, true
+	text := string(MakePlan(run, "before.json").Markdown(2))
+	for _, want := range []string{"The check read 2 of 5.", "Nothing to change was found in what the check read", "- too large: `a.py`, `b.py` and 1 more", "limited to a list of files", "3 Shell files", "calls of functions of the project were not followed"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+}
+
+// Servers have certificates beside their findings, and a comparison knows them
+// by the number of the connection.
+func TestPlanOfAServer(t *testing.T) {
+	run := engine.NewRun("web", "books.example", "test")
+	run.Coverage = engine.Coverage{Visited: 1, Selected: 1, Checked: 1}
+	run.TLS = []engine.TLSObservation{{Profile: "hybrid-tls13", Group: "X25519", Result: engine.AtRisk, PublicKey: "RSA", PublicKeyBits: 1024, Fingerprint: "aa", NotAfter: "2030-01-01T00:00:00Z"}}
+	run.Add(engine.Observation{Source: "tls", Purpose: "key_establishment", Algorithm: "X25519", Locator: "hybrid-tls13", Result: engine.AtRisk})
+	plan := MakePlan(run, "before.json")
+	if got := titles(plan.Tasks); !slices.Equal(got, []string{"now Renew the certificate at books.example", "next Change the key exchange with X25519 at books.example"}) {
+		t.Errorf("tasks %q", got)
+	}
+	better := *run
+	better.TLS = []engine.TLSObservation{{Profile: "hybrid-tls13", Group: "X25519MLKEM768", Result: engine.Ready, PublicKey: "RSA", PublicKeyBits: 3072, Fingerprint: "bb", NotAfter: "2031-01-01T00:00:00Z"}}
+	better.Observations = []engine.Observation{{Source: "tls", Purpose: "key_establishment", Algorithm: "X25519MLKEM768", Locator: "hybrid-tls13", Result: engine.Ready}}
+	for _, one := range plan.Outcomes(compare.Compare(compare.Of(run), compare.Of(&better))) {
+		if one.Result != compare.Differs || len(one.Changed) != 1 {
+			t.Errorf("%+v", one)
+		}
+	}
+}
+
+// A comparison tells the versions of TLS apart, and what a task gets from it.
+func TestOutcomesOfATask(t *testing.T) {
+	run := func(items ...engine.Observation) *engine.Run {
+		run := engine.NewRun("code", "synthetic", "test")
+		run.Coverage = engine.Coverage{Visited: 1, Selected: 1, Checked: 1}
+		for _, item := range items {
+			run.Add(item)
+		}
+		return run
+	}
+	setting := func(version string) engine.Observation {
+		item := engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Purpose: "protocol_configuration", Algorithm: "legacy TLS", ProtocolVersion: version, Locator: "nginx.conf", Line: 4,
+			Result: engine.AtRisk, MatchKey: "line of " + version}
+		if version == "1.2" {
+			item.Algorithm, item.Result, item.Reason = "TLS", engine.Unknown, engine.NoTLS13
+		}
+		return item
+	}
+	good := setting("1.2")
+	good.Kind, good.Reason, good.MatchKey = engine.Inventory, "TLS 1.2 selected", "another line"
+	old := run(setting("1.0"), setting("1.1"), setting("1.2"))
+	plan := MakePlan(old, "")
+	if len(plan.Tasks) != 1 {
+		t.Fatalf("%q", titles(plan.Tasks))
+	}
+	missing := run()
+	missing.Skip("nginx.conf", "too large")
+	still := setting("1.1")
+	still.MatchKey = "another line"
+	for _, tc := range []struct {
+		name             string
+		fresh            *engine.Run
+		result, contains string
+	}{
+		{"nothing changed", old, "still_there", " · 3 still there\n"},
+		{"all done", run(good), "done", " · 2 gone, 1 no longer counted\n"},
+		{"the older one is out", run(still, good), "partly_done", " · 1 gone, 1 no longer counted, 1 still there\n    still there: nginx.conf:4 · legacy TLS 1.1\n"},
+		{"not read", missing, "could_not_recheck", " · 3 could not recheck\n"},
+	} {
+		got := plan.Outcomes(compare.Compare(compare.Of(old), compare.Of(tc.fresh)))
+		if len(got) != 1 || got[0].Result != tc.result || !strings.Contains(WriteOutcomes(got), tc.contains) {
+			t.Errorf("%s: %+v\n%s", tc.name, got, WriteOutcomes(got))
+		}
+	}
+}
+
+// The command for the second check fits the first one.
+func TestPlanSaysHowToCheckAgain(t *testing.T) {
+	for mode, want := range map[string]string{
+		"code": "quantum-check code --show-paths --format json . >", "image": "quantum-check image --show-paths --format json SAME-FILE >", "program": "quantum-check program --show-paths --format json SAME-FILE >",
+		"web": "quantum-check web --authorized --format json SAME-PLACE >", loginMode: "quantum-check login-system --authorized --format json SAME-PLACE >",
+		computerMode: "quantum-check computer --format json >", watchMode: "quantum-check watch --format json -- SAME-PROGRAM >",
+	} {
+		plan := planOf(t, mode, engine.Observation{Source: "synthetic", Purpose: "signature", Algorithm: "RSA", Locator: "a.py", Result: engine.AtRisk})
+		if text := string(plan.Markdown(0)); !strings.Contains(text, "\n"+want+" after.json\n") {
+			t.Errorf("%s:\n%s", mode, text)
+		}
+	}
+}
+
+func TestPlanAsJSON(t *testing.T) {
+	plan := planOf(t, "code", engine.Observation{Source: "python_source", Purpose: "signature", Algorithm: "RSA", Bits: 2048, Locator: "a.py", Line: 3, Result: engine.AtRisk, Through: "b.py:9"})
+	data, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"needs_review":[]`, `"not_checked":[]`, `"left_out":[]`, `"in_the_comparison":"a.py:3 · RSA 2048 bits"`, `"notes":["through the call in b.py:9"]`, `"id":"observation-000001"`, `"priority":"later"`,
+		`"suggested_replacement":"ML-DSA-65 (FIPS 204)"`, `"link":"https://github.com/cybrsoldier/quantum-check/blob/main/fixes/signatures.md"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("no %s in %s", want, data)
+		}
+	}
+}

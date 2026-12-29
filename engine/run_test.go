@@ -14,6 +14,10 @@ func TestReplacement(t *testing.T) {
 		{Observation{Algorithm: "RSA", Bits: 4096, Purpose: "key_establishment", Result: AtRisk}, "ML-KEM-768 (FIPS 203), or a hybrid such as X25519MLKEM768 in TLS 1.3"},
 		{Observation{Algorithm: "RSA", Bits: 4096, Result: AtRisk}, "ML-KEM-768 (FIPS 203) if it encrypts or exchanges keys, or ML-DSA-65 (FIPS 204) if it signs"},
 		// A key that is weak today gets a larger key first.
+		{Observation{Algorithm: "RSA", Bits: 2048, Reason: EncryptionReason, Result: AtRisk}, "ML-KEM-768 (FIPS 203) with AES-256-GCM, as in HPKE"},
+		{Observation{Source: "terraform", Algorithm: "RSA", Bits: 1024, Purpose: "key_generation", Reason: EncryptionKey + " created by this configuration", Result: AtRisk}, "an RSA key of 3072 bits or more as a stopgap, then ML-KEM-768 (FIPS 203) with AES-256-GCM, as in HPKE"},
+		{Observation{Algorithm: "SHA-1", Purpose: "signature", Result: AtRisk}, "SHA-256 or stronger"},
+		{Observation{Algorithm: "MD5", Purpose: "mac", Result: AtRisk}, "HMAC-SHA-256"},
 		{Observation{Algorithm: "RSA", Bits: 1024, Result: AtRisk}, "an RSA key of 3072 bits or more as a stopgap, then ML-KEM-768 (FIPS 203) if it encrypts or exchanges keys, or ML-DSA-65 (FIPS 204) if it signs"},
 		{Observation{Algorithm: "RSA", Bits: 1024, Purpose: "signature", Result: AtRisk}, "an RSA key of 3072 bits or more as a stopgap, then ML-DSA-65 (FIPS 204)"},
 		{Observation{Algorithm: "ECC", Parameter: "p-256", Bits: 256, Purpose: "signature", Result: AtRisk}, "ML-DSA-65 (FIPS 204)"},

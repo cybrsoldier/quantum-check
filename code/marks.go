@@ -131,10 +131,11 @@ func fileContext(name string) string {
 // colon, a reason if the writer gives them.
 var ignoreMarker = regexp.MustCompile(`(?i)quantum-check:[ \t]*ignore\b(?:[ \t]+` + untilDay + `)?(?:[ \t]*:)?`)
 
-const (
-	markerReason = "marked in the code"
-	unreadDate   = "; its date could not be read, so it has no end"
-)
+const markerReason = "marked in the code"
+
+// unreadDay is the last day of a mark with a date that cannot be read. It is
+// over on every day, so a typing mistake hides no finding.
+const unreadDay = "0000-00-00"
 
 // A commentMark says why findings are ignored, and until which day.
 type commentMark struct{ reason, until string }
@@ -370,7 +371,7 @@ func commentMarks(ctx context.Context, content []byte, language string) map[int]
 			if day := max(match[2], match[4]); day >= 0 {
 				var valid bool
 				if mark.until, valid = lastDay(string(content[start+day : start+max(match[3], match[5])])); !valid {
-					mark.reason += unreadDate
+					mark.until = unreadDay
 				}
 			}
 			marks[line+1] = mark
@@ -467,6 +468,14 @@ func (p *fileFacts) read(ctx context.Context, content []byte, settings bool, fin
 	p.lines = fileLines(content, loneReturns(language))
 }
 
+const dateAdvice = "its date could not be read; write it as 2027-06-30"
+
+// line is the line of the ignore file that a mark is from.
+func (m commentMark) line() string {
+	place, _, _ := strings.Cut(strings.TrimPrefix(m.reason, "matches "), ": ")
+	return place
+}
+
 // annotate adds what the scanner knows about where a finding is: its context,
 // whether it is ignored, its match key and a suggested replacement.
 func (p fileFacts) annotate(item *engine.Observation) {
@@ -488,6 +497,10 @@ func (p fileFacts) annotate(item *engine.Observation) {
 		item.Ignored, item.IgnoredBy, item.IgnoreReason, item.IgnoreUntil = true, "comment", mark.reason, mark.until
 	case p.ignore.reason != "" && !ended(p.ignore.until, p.today):
 		item.Ignored, item.IgnoredBy, item.IgnoreReason, item.IgnoreUntil = true, "file", p.ignore.reason, p.ignore.until
+	case mark.until == unreadDay:
+		item.IgnoreProblem = "the ignore mark does not hold, because " + dateAdvice
+	case p.ignore.until == unreadDay:
+		item.IgnoreProblem = p.ignore.line() + " does not hold, because " + dateAdvice
 	case mark.until != "":
 		item.IgnoreUntil = mark.until // It ended, so the finding counts again.
 	default:

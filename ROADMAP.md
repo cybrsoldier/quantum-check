@@ -6,9 +6,21 @@ This is what we plan to build next. Plans can change, and there are no dates. To
 
 ### Step by step guides on the website
 
-Guides that walk through common tasks from start to end, such as checking your first project, reading the report, adding the check to a pipeline, and making the changes it suggests.
+Guides that walk through common tasks from start to end, such as reading the report and adding the check to a pipeline. The first one, from a check to a change, is [here already](docs/quick-start.md).
+
+### Advice that fits the place better
+
+The version of a library to update to, and guides for keys in a cloud and for login tokens.
+
+### A faster check of large projects
+
+Since version 0.19.0, a check follows values through more files, and that takes longer. We want to win that time back without missing more.
 
 ## Done
+
+### From a list to tasks
+
+`quantum-check plan` turns a saved report into a short list of tasks, with a reason, a guide and what to check afterwards. `quantum-check diff --tasks` then says which of them are gone, and what could not be checked again. See [Turn a report into tasks](docs/using.md#turn-a-report-into-tasks). It is part of version 0.20.0 and later.
 
 ### Methods that the code chooses
 

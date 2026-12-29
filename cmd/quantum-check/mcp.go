@@ -403,7 +403,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		name: "compare_inventories", title: "Compare two reports",
-		description: "Compare two JSON reports or two CycloneDX inventories (CBOM) of the same project, such as from last month and from today. Gives what is new, what is gone and what changed.",
+		description: "Compare two JSON reports or two CycloneDX inventories (CBOM) of the same project, such as from last month and from today. Gives what is new, what changed, what is gone, and what the newer check did not read, so that nobody knows if it is gone.",
 		properties: map[string]any{
 			"old": text("The path of the older JSON report or inventory."),
 			"new": text("The path of the newer JSON report or inventory."),

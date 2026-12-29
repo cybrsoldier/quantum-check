@@ -423,6 +423,31 @@ func (c chainParts) add(link engine.CertificateLink, parts *certificateParts) (s
 	return ref, &out
 }
 
+// scopeOf says what the check did not read, so that a comparison can tell what
+// is gone from what nobody looked for. Each list is one entry, because a reader
+// can refuse a name that is there twice. The first one is always there.
+func scopeOf(run *engine.Run) []property {
+	scope := run.Scope()
+	list := func(name string, places []string) property {
+		text, _ := json.Marshal(append([]string{}, places...)) // Text cannot fail.
+		return detail(name, string(text))
+	}
+	out := []property{list("notRead", scope.Files)}
+	if len(scope.Folders) != 0 {
+		out = append(out, list("foldersNotRead", scope.Folders))
+	}
+	if scope.ListedOnly {
+		out = append(out, list("onlyTheseFiles", scope.Listed))
+	}
+	if scope.Stopped {
+		out = append(out, detail("stoppedEarly", "true"))
+	}
+	if scope.CallsLeft {
+		out = append(out, detail("callsLeftOut", "true"))
+	}
+	return out
+}
+
 func Build(run *engine.Run) ([]byte, error) {
 	doc := bom{
 		Schema: schemaBase + schemaName, Format: "CycloneDX", SpecVersion: "1.7", Serial: serialNumber(run.ID), Version: 1,
@@ -443,6 +468,7 @@ func Build(run *engine.Run) ([]byte, error) {
 	if run.Status(false) == 2 {
 		doc.Properties[1] = detail("coverage", "partial")
 	}
+	doc.Properties = append(doc.Properties, scopeOf(run)...)
 	tlsRefs := make(map[string]string)
 	parts := certificateParts{signatures: map[string]string{}}
 	named, open := 0, 0

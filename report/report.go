@@ -152,6 +152,7 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			if names := guides(run); len(names) != 0 {
 				fmt.Fprintf(&output, "  How to change these, test it and undo it: quantum-check fix %s\n", strings.Join(names, " "))
 			}
+			fmt.Fprintf(&output, "  As a list of tasks: save this report with --format json, then quantum-check plan <report>\n")
 			fmt.Fprintln(&output)
 		}
 	}
@@ -239,8 +240,8 @@ func writeFinding(output *bytes.Buffer, run *engine.Run, observation engine.Obse
 	if observation.RuleSource != "" {
 		note += " · " + ruleNote(observation)
 	}
-	if !observation.Ignored && observation.IgnoreUntil != "" {
-		note += " · " + endedNote(observation)
+	if ended := endedNote(observation); ended != "" {
+		note += " · " + ended
 	}
 	reason := " · " + observation.Reason
 	if observation.Kind == engine.Inventory {
@@ -379,8 +380,17 @@ func untilNote(item engine.Observation) string {
 	return " until " + item.IgnoreUntil
 }
 
+// endedNote says why a mark no longer holds, or does not hold at all.
 func endedNote(item engine.Observation) string {
-	return "the ignore mark ended on " + item.IgnoreUntil
+	switch {
+	case item.Ignored:
+		return ""
+	case item.IgnoreProblem != "":
+		return item.IgnoreProblem
+	case item.IgnoreUntil != "":
+		return "the ignore mark ended on " + item.IgnoreUntil
+	}
+	return ""
 }
 
 // contextNote says why a finding in a folder does not count.

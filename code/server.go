@@ -73,13 +73,20 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 				if reason != apacheImplicitSSLv2Reason && reason != engine.HybridSettingReason {
 					reason += "; build support, effective policy and runtime use remain unobserved"
 				}
-				items = append(items, engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Confidence: "CONFIRMED",
+				items = append(items, engine.Observation{Source: "server_settings", Kind: configuredKind(f.listed), Confidence: "CONFIRMED",
 					Purpose: purpose, Algorithm: f.algorithm, ProtocolVersion: f.version, Result: f.result, Line: lineNumber,
 					Reason: reason, Fix: guide, Parameter: f.parameter, Bits: f.bits})
 			}
 		}
 	}
 	return items, false, recognized
+}
+
+func configuredKind(listed bool) string {
+	if listed {
+		return engine.Inventory
+	}
+	return "CONFIGURED"
 }
 
 // NGINX can put more than one directive on a line. Split only at unquoted
@@ -156,6 +163,7 @@ type serverFinding struct {
 	version   string
 	parameter string
 	bits      int
+	listed    bool // It is only for the inventory.
 }
 
 // p256Setting is a list that names P-256. Only quantum-check p256 asks for it.
@@ -173,9 +181,11 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	value := strings.TrimLeft(directive[end:], " \t\r=")
 	switch key {
 	case "sslprotocol":
-		return protocolFindings(work, value, true), true
-	case "ssl_protocols", "minprotocol", "maxprotocol", "ssl_min_protocol_version", "ssl_min_protocol", "tls-protocols", "tls_version", "tls-version": // MySQL takes both.
-		return protocolFindings(work, value, false), true
+		return protocolFindings(work, value, true, false), true
+	case "ssl_protocols", "maxprotocol", "tls-protocols", "tls_version", "tls-version": // MySQL takes both.
+		return protocolFindings(work, value, false, false), true
+	case "minprotocol", "ssl_min_protocol_version", "ssl_min_protocol":
+		return protocolFindings(work, value, false, true), true
 	case "ssl_ciphers", "sslciphersuite", "cipherstring", "ciphersuites", "ssl-default-bind-ciphers", "ssl-default-server-ciphers":
 		return cipherFindings(openSSLRisks(work, value)), true
 	case "kexalgorithms", "hostkeyalgorithms", "pubkeyacceptedalgorithms", "pubkeyacceptedkeytypes", "hostbasedacceptedalgorithms", "casignaturealgorithms":
@@ -192,7 +202,7 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 		if !strings.EqualFold(lighttpdText(value), "enable") {
 			return nil, true
 		}
-		return protocolFindings(work, strings.TrimPrefix(key, "ssl.use-"), false), true
+		return protocolFindings(work, strings.TrimPrefix(key, "ssl.use-"), false, false), true
 	case "ssl.ec-curve":
 		return groupFindings(work, value), true
 	case "ssl_ecdh_curve", "groups", "curves", "sslopensslconfcmd":
@@ -215,7 +225,7 @@ func haproxyFindings(work *parseWork, value string) []serverFinding {
 		}
 		switch setting {
 		case "ssl-min-ver":
-			found = append(found, protocolFindings(work, word, false)...)
+			found = append(found, protocolFindings(work, word, false, true)...)
 		case "ciphers":
 			found = append(found, cipherFindings(openSSLRisks(work, word))...)
 		}
@@ -281,7 +291,9 @@ func protocolOption(option string, apache bool) protocols {
 	return 0
 }
 
-func protocolFindings(work *parseWork, value string, apache bool) []serverFinding {
+// protocolFindings gives the versions that a setting names. When it names the
+// oldest one, every newer one is allowed too.
+func protocolFindings(work *parseWork, value string, apache, oldest bool) []serverFinding {
 	var wanted, byAll protocols
 	for item := range settingValues(work, value) {
 		name, remove := strings.CutPrefix(item, "-")
@@ -314,6 +326,23 @@ func protocolFindings(work *parseWork, value string, apache bool) []serverFindin
 			}
 		}
 		found = append(found, one)
+	}
+	return withNewTLS(found, oldest || wanted&tls13 != 0)
+}
+
+// withNewTLS judges TLS 1.2 and TLS 1.3. When TLS 1.3 is allowed, they are only
+// there for the inventory: nobody has to answer a question about a good
+// setting. TLS 1.2 alone keeps the post quantum key exchange out.
+func withNewTLS(found []serverFinding, newest bool) []serverFinding {
+	for i := range found {
+		if found[i].algorithm != "TLS" {
+			continue
+		}
+		if newest {
+			found[i].listed = true
+		} else {
+			found[i].reason = engine.NoTLS13
+		}
 	}
 	return found
 }

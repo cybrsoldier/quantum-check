@@ -25,6 +25,7 @@ type Finding struct {
 	Where     string   `json:"where"`
 	Line      int      `json:"line,omitempty"`
 	Method    string   `json:"method"`
+	Protocol  string   `json:"protocol_version,omitempty"` // Of TLS.
 	Parameter string   `json:"parameter,omitempty"`
 	Bits      int      `json:"key_bits,omitempty"`
 	Package   string   `json:"package,omitempty"`
@@ -35,6 +36,7 @@ type Finding struct {
 	NotAfter  string   `json:"not_after,omitempty"`
 	Counts    bool     `json:"counts"`
 
+	at               int // Its number in the file.
 	key, place, kind string
 	line             string // The key of its line without what the callers of a function give.
 	callers          []engine.Caller
@@ -55,16 +57,29 @@ type Side struct {
 	Gaps     int       `json:"coverage_gaps"`
 
 	found   []Finding
-	unread  func(string) bool
-	looks   func(string) bool
+	reads   func(string) bool // Says if the check read a file.
+	silent  bool              // It does not say which files it read.
 	listed  bool
+	left    bool // Not every call of a function of the project was followed.
 	called  bool // It says which calls of functions lead to a finding.
 	partial bool // An inventory of an older version, which only counts the calls without a method.
 }
 
-// plain keeps text from a file to characters that cannot change how a report
+// covers says if the check would have seen a finding that is still there. A size
+// that callers or a constant give is only seen when their files are read too.
+func (s *Side) covers(item Finding) bool {
+	if !s.reads(item.Where) {
+		return false
+	}
+	if len(item.callers) != 0 && s.left || item.more != 0 && (s.listed || s.Gaps != 0) || item.several && s.listed {
+		return false
+	}
+	return !slices.ContainsFunc(item.callers, func(at engine.Caller) bool { return !s.reads(at.Locator) })
+}
+
+// Plain keeps text from a file to characters that cannot change how a report
 // looks, and to a length that fits a line.
-func plain(text string) string {
+func Plain(text string) string {
 	text = strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return -1
@@ -99,15 +114,31 @@ func Read(data []byte) (*Side, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i := range side.found {
-		item := &side.found[i]
-		item.Where, item.Method, item.Parameter = plain(item.Where), plain(item.Method), plain(item.Parameter)
-		item.Package, item.Version, item.NotAfter = plain(item.Package), plain(item.Version), plain(item.NotAfter)
-		item.Purpose, item.Result, item.Line = plain(item.Purpose), plain(item.Result), max(item.Line, 0)
-	}
-	side.Tool, side.Rules, side.Mode, side.Target = plain(side.Tool), plain(side.Rules), plain(side.Mode), plain(side.Target)
-	side.Findings = len(side.found)
+	side.tidy()
 	return side, nil
+}
+
+// Of gives the findings of a report as this comparison has them, in the same
+// order. More can follow, for the certificates of connections.
+func Of(run *engine.Run) *Side {
+	side := sideOf(run)
+	side.tidy()
+	return side
+}
+
+// All gives the findings.
+func (s *Side) All() []Finding { return s.found }
+
+func (s *Side) tidy() {
+	for i := range s.found {
+		item := &s.found[i]
+		item.at = i
+		item.Where, item.Method, item.Parameter, item.Protocol = Plain(item.Where), Plain(item.Method), Plain(item.Parameter), Plain(item.Protocol)
+		item.Package, item.Version, item.NotAfter = Plain(item.Package), Plain(item.Version), Plain(item.NotAfter)
+		item.Purpose, item.Result, item.Line = Plain(item.Purpose), Plain(item.Result), max(item.Line, 0)
+	}
+	s.Tool, s.Rules, s.Mode, s.Target = Plain(s.Tool), Plain(s.Rules), Plain(s.Mode), Plain(s.Target)
+	s.Findings = len(s.found)
 }
 
 // placeOf makes one form of a place. One file can hide a name that the other
@@ -124,9 +155,14 @@ func readReport(data []byte) (*Side, error) {
 	if err := json.Unmarshal(data, &run); err != nil {
 		return nil, ErrFormat
 	}
+	return sideOf(&run), nil
+}
+
+func sideOf(run *engine.Run) *Side {
+	scope := run.Scope()
 	side := &Side{
 		Format: "report", Tool: "quantum-check " + run.Build, Rules: run.Rules, Mode: run.Mode, Target: run.Target, Made: run.StartedAt,
-		Gaps: len(run.Coverage.Skipped), unread: run.Coverage.Unread(), looks: run.LooksAt(), listed: run.ListedOnly,
+		Gaps: len(run.Coverage.Skipped), reads: scope.Covers(), listed: scope.ListedOnly, left: scope.CallsLeft,
 	}
 	for _, item := range run.Observations {
 		side.called = side.called || len(item.Callers) != 0
@@ -137,14 +173,20 @@ func readReport(data []byte) (*Side, error) {
 			key: item.MatchKey, line: item.LineKey, callers: item.Callers, more: item.MoreCallers, several: item.OneOfSeveral, place: placeOf(item.Locator), kind: item.Source,
 			unlisted: item.Algorithm == "" && item.Package == "" || item.Kind == engine.Named && !run.CountNames,
 		})
+		if tls(item.Algorithm) {
+			side.found[len(side.found)-1].Protocol = item.ProtocolVersion
+		}
 	}
 	for i, entry := range run.TLS {
 		if entry.Fingerprint != "" {
 			side.found = append(side.found, certificateOf(i+1, entry.PublicKey, entry.PublicKeyBits, entry.NotAfter))
 		}
 	}
-	return side, nil
+	return side
 }
+
+// tls says if the version of a finding belongs to its name.
+func tls(method string) bool { return method == "TLS" || method == "legacy TLS" }
 
 // certificateOf is the certificate that a server showed. It is no finding of
 // its own in the report, and so it never counts.
@@ -242,16 +284,49 @@ func readInventory(data []byte) (*Side, error) {
 	}
 	facts := own(doc.Properties)
 	name, version := toolOf(doc.Metadata.Tools)
-	side := &Side{Format: "other_inventory", Tool: strings.TrimSpace(name + " " + version), Made: timeOf(doc.Metadata.Timestamp), Mode: facts["mode"], Rules: facts["rules"],
-		unread: func(string) bool { return false }, looks: func(string) bool { return true }}
+	side := &Side{Format: "other_inventory", Tool: strings.TrimSpace(name + " " + version), Made: timeOf(doc.Metadata.Timestamp), Mode: facts["mode"], Rules: facts["rules"], silent: true}
 	ours := name == "quantum-check" && facts["mode"] != ""
 	if ours {
 		side.Format = "inventory"
 		side.Gaps, _ = strconv.Atoi(facts["coverageGaps"])
+		if scope, said := scopeOf(facts); said {
+			side.reads, side.silent, side.listed, side.left = scope.Covers(), false, scope.ListedOnly, scope.CallsLeft
+		}
 	}
 	side.parts(doc.Components, ours)
 	side.partial = facts["methodNotInCode"] != "" && !slices.ContainsFunc(side.found, func(f Finding) bool { return f.unlisted })
 	return side, nil
+}
+
+// scopeOf reads what an inventory says about the places that were not read. One
+// of an older version says nothing.
+func scopeOf(facts map[string]string) (scope engine.Scope, said bool) {
+	list := func(name string, into *[]string) bool {
+		text, found := facts[name]
+		return found && json.Unmarshal([]byte(text), into) == nil
+	}
+	if !list("notRead", &scope.Files) {
+		return scope, false
+	}
+	_, folders := facts["foldersNotRead"]
+	_, scope.ListedOnly = facts["onlyTheseFiles"]
+	if folders && !list("foldersNotRead", &scope.Folders) || scope.ListedOnly && !list("onlyTheseFiles", &scope.Listed) {
+		return scope, false
+	}
+	scope.Stopped, scope.CallsLeft = facts["stoppedEarly"] == "true", facts["callsLeftOut"] == "true"
+	return scope, true
+}
+
+// callersOf reads the places of the calls that lead to a finding.
+func callersOf(text string) []engine.Caller {
+	var out []engine.Caller
+	for _, one := range strings.Split(text, ",") {
+		if at := strings.LastIndexByte(one, ':'); at > 0 {
+			line, _ := strconv.Atoi(one[at+1:])
+			out = append(out, engine.Caller{Locator: one[:at], Line: line})
+		}
+	}
+	return out
 }
 
 func (s *Side) parts(list []part, ours bool) {
@@ -288,6 +363,8 @@ func (s *Side) ownPart(item part) {
 	line, _ := strconv.Atoi(facts["line"])
 	out := Finding{Where: facts["locator"], Line: line, Bits: bits, Purpose: facts["purpose"], Result: facts["result"],
 		NotAfter: facts["notAfter"], Counts: true, place: placeOf(facts["locator"]), kind: facts["source"]}
+	out.callers, out.several = callersOf(facts["callers"]), facts["oneOfSeveral"] == "true"
+	out.more, _ = strconv.Atoi(facts["moreCallers"])
 	if facts["risks"] != "" {
 		out.Risks = strings.Split(facts["risks"], ",")
 	}
@@ -303,6 +380,9 @@ func (s *Side) ownPart(item part) {
 		}
 		if item.Crypto != nil && item.Crypto.Algorithm.Parameter != strconv.Itoa(bits) {
 			out.Parameter = item.Crypto.Algorithm.Parameter
+		}
+		if item.Crypto != nil && tls(out.Method) {
+			out.Protocol = item.Crypto.Protocol.Version
 		}
 	}
 	s.found = append(s.found, out)

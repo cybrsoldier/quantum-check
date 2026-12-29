@@ -13,16 +13,17 @@
   <a href="LICENSE">Free, Apache 2.0 license</a>
 </p>
 
-**Quantum Check finds the cryptography in your code, container images and servers that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. You get the file, the line and a next step. A check of code runs on your computer and sends nothing anywhere.
+**Quantum Check finds the cryptography in your code, container images and servers that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. You get the file and the line, a short list of tasks, and guides that say how to change, test and undo each one. A check of code runs on your computer and sends nothing anywhere.
 
 It is a free **cryptography scanner** for the command line, GitHub and AI coding tools. It makes a **cryptographic inventory** (CBOM) of the encryption, signatures and hashes you use, and helps you plan the move to **quantum safe** methods.
 
 <p align="center">
-  <img src="docs/images/demo.svg" width="100%" alt="Quantum Check in four steps, with the made up bookshop Pebble Books. 1 Check: it finds legacy TLS in server/nginx.conf on line 4, and RSA in api/receipts.py and web/login.js. 2 Read the guide: quantum-check fix nginx says which line to change. 3 Change it: TLSv1.1 is taken out of the settings. 4 Check again: one place is gone and nothing is new.">
+  <img src="docs/images/demo.svg" width="100%" alt="Quantum Check in four steps, with the made up bookshop Pebble Books. 1 Find: it finds legacy TLS in server/nginx.conf on line 4, and RSA in api/receipts.py and web/login.js. 2 Plan: quantum-check plan makes three tasks and one question from the list, and old TLS comes first. 3 Change: the guide for nginx says to take TLSv1.1 out of the settings. 4 Check again: the first task is gone, and the others are still there.">
 </p>
 
 <p align="center">
   <a href="#try-it">Try it</a> ·
+  <a href="docs/quick-start.md">Quick start</a> ·
   <a href="#read-your-report">Read your report</a> ·
   <a href="#fix-what-it-found">Fix it</a> ·
   <a href="#what-it-finds">What it finds</a> ·
@@ -32,6 +33,17 @@ It is a free **cryptography scanner** for the command line, GitHub and AI coding
   <a href="#questions-people-ask">Questions</a>
 </p>
 
+## Why look now?
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/why-now-dark.svg">
+  <img src="docs/images/why-now-light.svg" width="100%" alt="Comic in three parts. Today: sealed letters travel along a line, and a masked thief copies them into a sack, saying they can't read them yet but will keep them. One day, nobody knows when: the thief finds a huge master key labelled quantum computer and says at last. The same day: the old letters lie open, a health file, a contract and a design, and the thief says they are still worth reading.">
+</picture>
+
+Someone can copy your locked data today and wait for the key. If that data must stay private for many years, such as health records or contracts, the risk starts on the day it is copied. People call this **harvest now, decrypt later**. Changing locks also takes time, so it helps to know early where they are.
+
+**New to this?** Cryptography is the set of locks that protects logins, payments and saved files. Many of those locks use RSA or elliptic curves. They are strong today, but a large quantum computer could open them. Nobody has built one that big yet, and nobody knows when it will happen. New locks, called **post quantum cryptography** or PQC, are ready. To change a lock, you first have to know where it is. That is what this tool is for.
+
 ## What it does for you
 
 - **Finds** old cryptography in 12 programming languages, settings, certificates, containers and finished programs
@@ -39,11 +51,28 @@ It is a free **cryptography scanner** for the command line, GitHub and AI coding
 - **Looks at your computer**, and says which of its programs are ready
 - **Watches** your own programs, and says if the program or the server has to change
 - **Explains** each finding in plain words, and says so when it is not sure
+- **Plans the work**, because it turns the list into a few tasks and says which one comes first
 - **Helps you change it**, with guides that say how to test and undo each change
+- **Checks your change**, and says what is gone, what is still there and what it could not check again
 - **Writes the lists** that auditors and customers ask for, such as a CBOM (cryptography bill of materials)
 - **Keeps watch** in GitHub, GitLab, Azure Pipelines, your editor and AI coding tools
 
-**New to this?** Cryptography is the set of locks that protects logins, payments and saved files. Many of those locks use RSA or elliptic curves. They are strong today, but a large quantum computer could open them. Nobody has built one that big yet, and nobody knows when it will happen. New locks, called **post quantum cryptography** or PQC, are ready. To change a lock, you first have to know where it is. That is what this tool is for.
+## More than a list
+
+A list alone changes nothing. So Quantum Check goes with you to the end:
+
+| Step | What you get | Command |
+| --- | --- | --- |
+| **1. Find** | Each place, with the file and the line | `quantum-check code --show-paths --format json . > before.json` |
+| **2. Plan** | A few tasks, the most urgent first. Places that one change repairs are one task. What only a person can answer is a question | `quantum-check plan before.json` |
+| **3. Change** | A guide: what to change, how to test it and how to undo it | `quantum-check fix nginx` |
+| **4. Check again** | What is gone, what is still there, and what could not be checked again | `quantum-check diff --tasks before.json after.json` |
+| **5. Keep it that way** | A check that stops only on new problems | [GitHub Action](#check-every-pull-request) or [baseline](docs/using.md#stop-only-on-new-problems-baseline) |
+| **6. Show it to others** | One folder with a report, a table of every place, the inventory (CBOM) and draft answers | `quantum-check code --audit-pack audit .` |
+
+It never changes your files. You do, or your AI coding tool does after you say yes.
+
+**[Go through steps 1 to 4 with a small example](docs/quick-start.md)**
 
 ## Try it
 
@@ -80,7 +109,7 @@ quantum-check code --show-paths ./my-project
 
 **3. Read the list from the top.** `weak today` comes first, and the last lines say what to do next.
 
-That is all. There is no account, no key and nothing to set up. Take the list as a fast first look: the tool [misses a lot](#how-accurate-is-it), so an empty list does not mean that there is nothing to find.
+That is all. There is no account, no key and nothing to set up. The [quick start](docs/quick-start.md) goes on from here to a first change, with a small example. Take the list as a fast first look: the tool [misses a lot](#how-accurate-is-it), so an empty list does not mean that there is nothing to find.
 
 <details>
 <summary><b>Want to try it on a small example first?</b></summary>
@@ -115,12 +144,26 @@ Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/c
 
 ## Read your report
 
-This is the result for [Pebble Books](examples/pebble-books), a small made up bookshop. The long notes are cut here, so it is easier to read.
+Pebble Books is a small online bookshop. Nora buys books for many schools and wants to know if the shop is ready.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/cast-dark.svg">
+    <img src="docs/images/cast-light.svg" width="92%" alt="The people in the story. Asha writes the code. Ravi owns the bookshop. Nora is a big customer. The collector copies now and reads later. Quantum Check, a green shield with a magnifying glass, looks at every lock.">
+  </picture>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/story-dark.svg">
+  <img src="docs/images/story-light.svg" width="100%" alt="Comic in six parts. Monday, 9:00, the question: Nora asks by email, are you ready for post quantum? Asha and Ravi ask where they even use RSA. 9:10, one command: Asha runs quantum-check on the shop's code, and the shield says, I only read your files, I never run them. 9:11, a short plan: turn off old TLS now, look at two RSA keys later, and ask what MD5 is for. The shield says, start with number one, it is weak today. Later that morning, one change: Asha takes the old TLS out of the settings and tests it. The shield says, the guide shows how, you make the change. After the test, checked again: old TLS is gone, two RSA keys are still there, and MD5 only names a picture. The shield says, I read the file again, so I can say gone. Later that week, an honest answer: Ravi shows Nora what they use, what changed and what is left. Nora says, clear, thank you both.">
+</picture>
+
+The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself. This is what it says. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.19.0 · code
+Quantum Check 0.20.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
-Found: 3 used in code · 3 in files and settings · 1 for the inventory
+Found: 3 used in code · 1 in files and settings · 3 for the inventory
 
 ready
 
@@ -135,12 +178,12 @@ at risk from quantum
     Suggested replacement: ML-KEM-768 (FIPS 203) if it encrypts or exchanges keys, or ML-DSA-65 (FIPS 204) if it signs
 
 unknown
-  server/nginx.conf:4 · TLS
-  server/nginx.conf:4 · TLS
   web/login.js:7 · MD5
     Suggested replacement: SHA-256 or stronger, or for passwords a password hash such as Argon2id, scrypt or PBKDF2
 
 also used, for a full inventory
+  server/nginx.conf:4 · TLS · 1.2
+  server/nginx.conf:4 · TLS · 1.3
   tools/checksum.go:7 · SHA-256
 
 next steps
@@ -148,6 +191,7 @@ next steps
   2. RSA and elliptic curve keys: find out what each one protects. Keys that protect data come before keys that only sign.
   3. Unknown: ask someone who knows this code what each one is for.
   How to change these, test it and undo it: quantum-check fix nginx node old-hashes python
+  As a list of tasks: save this report with --format json, then quantum-check plan <report>
 ```
 
 Each line gives the file, the line number and what was found. So `web/login.js:4 · RSA` means: open `login.js`, go to line 4, and you will find RSA.
@@ -165,18 +209,51 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 
 ## Fix what it found
 
-The report ends with the names of the guides that fit. Each guide says what to change, how to test it and how to undo it:
+**First, turn the list into tasks.** `quantum-check plan` reads a saved report. It sends nothing and changes nothing:
+
+```sh
+quantum-check code --show-paths --format json ./my-project > before.json
+quantum-check plan before.json
+```
+
+For the bookshop, the plan begins like this:
+
+> **3 tasks and 1 question for a person.** One task is one kind of change, with every place that needs it. Start at the top.
+>
+> - [ ] 1. **now** · Turn off old TLS in `server/nginx.conf` · QC-d823da28
+> - [ ] 2. **later** · Find out what the RSA key is for in `api/receipts.py` · QC-b55f04ff
+> - [ ] 3. **later** · Find out what the RSA key is for in `web/login.js` · QC-d7a14e4f
+> - [ ] 4. **review** · What is MD5 for in `web/login.js`? · QC-2c280f5d
+
+Below that, each task says why it has this place in the list, what to do now and later, which guide helps, and what to look for after the change. A plan has no owners and no days. Copy it into the tool where you plan your other work.
+
+**Then make one change.** Each guide says what to change, how to test it and how to undo it:
 
 ```sh
 quantum-check fix nginx
 ```
+
+**Then check again.** Save a new report and compare the two:
+
+```sh
+quantum-check code --show-paths --format json ./my-project > after.json
+quantum-check diff --tasks before.json after.json
+```
+
+| Answer | What it means |
+| --- | --- |
+| `gone` | The place was read again, and the finding is not there any more |
+| `still there` | The change did not reach it, or not yet |
+| `could not recheck` | The new check did not read the place, for example because a file was left out. So it does not say `gone` |
+
+The [quick start](docs/quick-start.md) shows all three answers with the bookshop.
 
 There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, C and C++, C#, Rust, PHP, Ruby, Swift, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.19.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.20.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -256,6 +333,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | --- | --- |
 | Check every pull request | [Use the GitHub Action](#check-every-pull-request), or [a template for GitLab or Azure](docs/other-pipelines.md) |
 | Stop only on new problems | [Give an earlier report as a baseline](docs/using.md#stop-only-on-new-problems-baseline) |
+| Turn a report into a short list of tasks | `quantum-check plan report.json` [More](docs/using.md#turn-a-report-into-tasks) |
 | See what changed since last month | `quantum-check diff old.json new.json` [More](docs/using.md#see-what-changed-between-two-checks) |
 | Check a container image | [Save it with `docker save` and check the file](docs/using.md#check-a-container-image) |
 | Use the result in a script | [JSON](docs/using.md#use-the-result-in-your-own-scripts-json), [SARIF](docs/using.md#save-a-sarif-file-for-other-tools) and [exit codes](docs/using.md#exit-codes-for-scripts) |
@@ -312,10 +390,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.19.0
+      - uses: cybrsoldier/quantum-check@v0.20.0
 ```
 
-The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that. It can also show only what a pull request adds, or write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)
+The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that.
+
+**Stop only on what a pull request adds.** Old findings then do not stop anyone, so you can start today and repair them one by one. Write `on: pull_request` for this, because a push has no earlier version to compare with, and there every finding counts:
+
+```yaml
+      - uses: cybrsoldier/quantum-check@v0.20.0
+        with:
+          compare-with-base: true
+          fail-on-risk: true
+```
+
+It can also write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)
 
 **A badge for your README.** The Action can also draw a small picture with the counts and the day, and keep it up to date. It shows counts and no grade, because no scan can say that a project is safe. [How to add it](docs/github-action.md#a-badge-that-stays-up-to-date)
 
@@ -339,35 +428,6 @@ AI models did the checking, and no independent cryptographer has yet. [Read the 
 - File names are hidden in reports unless you add `--show-paths`.
 - An AI coding tool may send what it reads to the company that runs it, and a check in GitHub runs on the computers of GitHub. That is up to those services and not to Quantum Check.
 - Keep saved reports private. They describe your systems.
-
-## Why look now?
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/why-now-dark.svg">
-  <img src="docs/images/why-now-light.svg" width="100%" alt="Comic in three parts. Today: sealed letters travel along a line, and a masked thief copies them into a sack, saying they can't read them yet but will keep them. One day, nobody knows when: the thief finds a huge master key labelled quantum computer and says at last. The same day: the old letters lie open, a health file, a contract and a design, and the thief says they are still worth reading.">
-</picture>
-
-Someone can copy your locked data today and wait for the key. If that data must stay private for many years, such as health records or contracts, the risk starts on the day it is copied. People call this **harvest now, decrypt later**.
-
-Changing locks also takes time. A list is a good first step, and you can have one today.
-
-### A short story
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/cast-dark.svg">
-    <img src="docs/images/cast-light.svg" width="92%" alt="The people in the story. Asha writes the code. Ravi owns the bookshop. Nora is a big customer. The collector copies now and reads later. Quantum Check, a green shield with a magnifying glass, looks at every lock.">
-  </picture>
-</p>
-
-Pebble Books is a small online bookshop. Nora buys books for many schools and wants to know if the shop is ready.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/story-dark.svg">
-  <img src="docs/images/story-light.svg" width="100%" alt="Comic in four parts. Monday, 9:00, the question: Nora asks by email, are you ready for post quantum? Asha and Ravi ask where they even use RSA. 9:10, one command: Asha runs quantum-check on the shop's code, and the shield says, I only read your files, I never run them. 9:11, a list, not a guess: at risk 3, unknown 3, and 4 of 4 files checked. The shield says, start with these three, then ask about the rest. Later that week, an honest answer: Ravi shows Nora what they use, what they fix first and what they still do not know. Nora says, clear, thank you both.">
-</picture>
-
-The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself.
 
 ## Questions people ask
 
@@ -430,7 +490,7 @@ Only if a public certificate authority above your certificate has a P-256 key. Y
 <details>
 <summary><b>Does it fix my code?</b></summary>
 
-No. It only looks and never changes your files. `quantum-check fix` prints a guide for the common changes, and you decide what to change.
+No. It only looks and never changes your files. `quantum-check plan` says what to do first, `quantum-check fix` prints a guide for the common changes, and you decide what to change. Afterwards, `quantum-check diff` says if the old place is gone.
 
 </details>
 
@@ -473,6 +533,7 @@ Yes. It is open source under the Apache 2.0 license, and you may use it at work.
 
 | Guide | What is in it |
 | --- | --- |
+| [Quick start](docs/quick-start.md) | From the first check to a change, with a small example |
 | [Using Quantum Check](docs/using.md) | Every task, with examples |
 | [Settings](docs/settings.md) | Every option |
 | [How to read a report](docs/reading-a-report.md) | Every word, and what counts |

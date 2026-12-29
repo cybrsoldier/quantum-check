@@ -117,7 +117,7 @@ spec:
     - "--tls-cipher-suites=TLS_RSA_WITH_RC4_128_SHA,TLS_AES_128_GCM_SHA256"
 `, []string{"4 legacy TLS protocol_configuration at_risk", "4 TLS protocol_configuration unknown", "5 X25519MLKEM768 key_establishment unknown",
 			"10 legacy TLS protocol_configuration at_risk", "12 3DES protocol_configuration at_risk", "14 X25519MLKEM768 key_establishment unknown",
-			"22 legacy TLS protocol_configuration at_risk", "26 TLS protocol_configuration unknown", "35 legacy TLS protocol_configuration at_risk", "36 RC4 protocol_configuration at_risk"}},
+			"22 legacy TLS protocol_configuration at_risk", "35 legacy TLS protocol_configuration at_risk", "36 RC4 protocol_configuration at_risk", "26 TLS protocol_configuration unknown"}},
 		{"a list and a document in JSON", `apiVersion: v1
 kind: List
 items:

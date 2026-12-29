@@ -20,7 +20,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.27"
+	RuleVersion = "version-three.28"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -36,12 +36,18 @@ const StatefulReason = "post quantum signature found by name; each signature use
 const (
 	HybridSettingReason = "post quantum key exchange configured together with an older method, which is a good step; check on the running system that it is in use"
 
+	// NoTLS13 is the start of a reason, for a setting that leaves TLS 1.3 out.
+	NoTLS13 = "TLS 1.3 is not allowed here, and the post quantum key exchange needs it"
+
 	DraftReason  = "early draft of a post quantum method found by name; plan to move to the published standard"
 	HybridReason = "possible hybrid: this file also uses ML-KEM or its draft, and both together is a good step; check that they work together"
 )
 
 // EncryptionReason marks a call that encrypts with a public key, or decrypts.
 const EncryptionReason = "classical public key encryption in supported source syntax"
+
+// EncryptionKey starts the reason of a finding that makes a key for encryption.
+const EncryptionKey = "classical encryption key"
 
 // PairingReason marks a calculation on a curve that is made for pairings, as
 // in the check of a short proof on a blockchain. There is no method that simply
@@ -106,6 +112,11 @@ func Signs(item Observation) bool {
 		return true
 	}
 	return item.Purpose == "signature" || item.Reason == SigningKeyReason
+}
+
+// Encrypts says if a classical key is there to encrypt.
+func Encrypts(item Observation) bool {
+	return item.Reason == EncryptionReason || strings.HasPrefix(item.Reason, EncryptionKey)
 }
 
 // NamesNewMethod says if a finding names a new method, so nobody has to find
@@ -214,14 +225,15 @@ type Observation struct {
 
 	// What the finding needs and how it counts. A finding that does not count
 	// stays in every report, so nothing is hidden.
-	ReplaceWith  string `json:"replace_with,omitempty"`
-	Fix          string `json:"fix,omitempty"`     // The name for quantum-check fix.
-	Context      string `json:"context,omitempty"` // test, example or vendored
-	Ignored      bool   `json:"ignored,omitempty"`
-	IgnoredBy    string `json:"ignored_by,omitempty"` // comment, file, or code for a call that says so
-	IgnoreReason string `json:"ignore_reason,omitempty"`
-	IgnoreUntil  string `json:"ignore_until,omitempty"` // The last day of the mark. Without ignored it is over.
-	MatchKey     string `json:"match_key,omitempty"`
+	ReplaceWith   string `json:"replace_with,omitempty"`
+	Fix           string `json:"fix,omitempty"`     // The name for quantum-check fix.
+	Context       string `json:"context,omitempty"` // test, example or vendored
+	Ignored       bool   `json:"ignored,omitempty"`
+	IgnoredBy     string `json:"ignored_by,omitempty"` // comment, file, or code for a call that says so
+	IgnoreReason  string `json:"ignore_reason,omitempty"`
+	IgnoreUntil   string `json:"ignore_until,omitempty"`   // The last day of the mark. Without ignored it is over.
+	IgnoreProblem string `json:"ignore_problem,omitempty"` // Why a mark does not hold, so that the finding counts.
+	MatchKey      string `json:"match_key,omitempty"`
 
 	// LineKey is the match key that the same line has when nobody knows what
 	// the callers of its function give, or what the code chooses from.
@@ -535,7 +547,7 @@ type Run struct {
 
 	// CallsLeft says that some calls of functions of the project were not
 	// followed, so a finding can be without what its callers give.
-	CallsLeft bool `json:"-"`
+	CallsLeft bool `json:"calls_left_out,omitempty"`
 
 	Listed []string `json:"listed_files,omitempty"`
 

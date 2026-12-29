@@ -34,6 +34,8 @@ func TestNextSteps(t *testing.T) {
 		{engine.Observation{Algorithm: "ECC", Parameter: "BN254", Purpose: "unknown", Result: engine.AtRisk, Reason: engine.PairingReason}, "proof"},
 		{risk("SHA-1", "", "signature"), "old"},
 		{risk("legacy TLS", "", "protocol_configuration"), "old"},
+		{risk("TLS", "", "protocol_configuration"), "agreement"}, // TLS 1.3 is not allowed, and the new key exchange needs it.
+		{engine.Observation{Algorithm: "TLS", ProtocolVersion: "1.2", Result: engine.Unknown, Reason: engine.NoTLS13 + "; more words"}, "agreement"},
 		{risk(engine.SecretShown, "", "protocol_configuration"), "secret"},
 		{engine.Observation{Algorithm: "SHA-256", Purpose: "unknown", Result: engine.Unknown}, "unknown"},
 		{engine.Observation{Algorithm: "ML-KEM", Result: engine.Unknown, Reason: engine.NewMethodReason}, ""},
@@ -62,7 +64,7 @@ func TestNextSteps(t *testing.T) {
 		return text.String()
 	}
 	// Each step once, the most urgent first, and apart from the notes.
-	if want := "\nnext steps\n  1. " + stepText("old") + "\n  2. " + stepText("key") + "\n\n  Scope note: a note\n"; !strings.Contains(write(), want) {
+	if want := "\nnext steps\n  1. " + stepText("old") + "\n  2. " + stepText("key") + "\n  As a list of tasks: save this report with --format json, then quantum-check plan <report>\n\n  Scope note: a note\n"; !strings.Contains(write(), want) {
 		t.Fatal(write())
 	}
 	run.Observations = nil

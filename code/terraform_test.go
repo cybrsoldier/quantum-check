@@ -165,8 +165,8 @@ resource "azurerm_application_gateway" "g" {
     }
   }
 }
-`, []string{"2 legacy TLS protocol_configuration at_risk", "6 legacy TLS protocol_configuration at_risk", "9 TLS protocol_configuration unknown",
-			"12 legacy TLS protocol_configuration at_risk", "12 3DES protocol_configuration at_risk", "18 TLS protocol_configuration unknown", "19 3DES protocol_configuration at_risk"}},
+`, []string{"2 legacy TLS protocol_configuration at_risk", "6 legacy TLS protocol_configuration at_risk", "12 legacy TLS protocol_configuration at_risk",
+			"12 3DES protocol_configuration at_risk", "19 3DES protocol_configuration at_risk", "9 TLS protocol_configuration unknown", "18 TLS protocol_configuration unknown"}},
 		{"Google", `resource "google_compute_ssl_policy" "a" {
   profile         = "COMPATIBLE"
   min_tls_version = "TLS_1_1"
@@ -182,8 +182,8 @@ resource "google_compute_ssl_policy" "c" {
 resource "google_compute_ssl_policy" "d" {
   profile = "MODERN"
 }
-`, []string{"2 3DES protocol_configuration at_risk", "3 legacy TLS protocol_configuration at_risk", "7 TLS protocol_configuration unknown",
-			"10 TLS protocol_configuration unknown", "11 X25519MLKEM768 key_establishment unknown", "13 TLS protocol_configuration unknown"}},
+`, []string{"2 3DES protocol_configuration at_risk", "3 legacy TLS protocol_configuration at_risk", "11 X25519MLKEM768 key_establishment unknown",
+			"13 TLS protocol_configuration unknown", "7 TLS protocol_configuration unknown", "10 TLS protocol_configuration unknown"}},
 	})
 }
 

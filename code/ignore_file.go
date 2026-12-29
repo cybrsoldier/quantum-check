@@ -115,7 +115,8 @@ func readIgnoreFile(content io.Reader, limit int64, wildcards int, today string)
 				text = parts[1]
 				until, valid := lastDay(parts[2] + parts[3])
 				if !valid {
-					note("has a date that could not be read, so it has no end. Write the date as 2027-06-30")
+					note("has a date that could not be read, so it does not hold and the findings count. Write the date as 2027-06-30")
+					until = unreadDay
 				}
 				list.ends[number] = ignoreEnd{until, cleanReason(parts[4])}
 				if ended(until, today) {

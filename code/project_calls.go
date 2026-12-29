@@ -2344,6 +2344,8 @@ func (f *callFollower) isOrHas(class, other *projectClass) bool {
 func (f *callFollower) mark(marks map[int]commentMark, name string, line int) callerMark {
 	if mark := marks[line]; mark.reason != "" && !ended(mark.until, f.s.today) {
 		return callerMark{mark, "comment"}
+	} else if mark.until == unreadDay {
+		f.s.unreadMark(f.s.locator(name), line)
 	}
 	if mark := f.s.ignore.match(f.s.ctx, name); mark.reason != "" && !ended(mark.until, f.s.today) {
 		return callerMark{mark, "file"}

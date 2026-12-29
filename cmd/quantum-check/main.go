@@ -31,7 +31,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var version = "0.19.0"
+var version = "0.20.0"
 var revisionPattern = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
@@ -147,6 +147,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check computer [flags]")
 	fmt.Fprintln(w, "       quantum-check watch [flags] [-- <program> ...]")
 	fmt.Fprintln(w, "       quantum-check p256 [flags] <folder, certificate file or site> ...")
+	fmt.Fprintln(w, "       quantum-check plan [flags] <report>")
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check merge [flags] <list or folder of lists> ...")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
@@ -228,6 +229,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return printGuides(args[1:], stdout, stderr)
 	case "diff":
 		return compareFiles(args[1:], stdout, stderr)
+	case "plan":
+		return makePlan(args[1:], stdout, stderr, &active.publisher)
 	case "merge":
 		return mergeLists(args[1:], stdout, stderr, &active.publisher)
 	case "rules":

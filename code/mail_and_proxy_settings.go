@@ -219,7 +219,7 @@ func postfixProtocols(work *parseWork, value string) []serverFinding {
 			found = append(found, version.finding(version.name+reason))
 		}
 	}
-	return found
+	return withNewTLS(found, named&^out&tls13 != 0)
 }
 
 // postfixVersion reads TLSv1.2 and its number, 0303.
@@ -449,7 +449,7 @@ func lighttpdPair(work *parseWork, name, value string) []serverFinding {
 	switch strings.ToLower(name) {
 	case "protocol":
 		var found []serverFinding
-		for _, one := range protocolFindings(work, value, true) {
+		for _, one := range protocolFindings(work, value, true, false) {
 			if one.reason == apacheImplicitSSLv2Reason {
 				continue // OpenSSL has none any more.
 			}
@@ -458,7 +458,7 @@ func lighttpdPair(work *parseWork, name, value string) []serverFinding {
 		}
 		return found
 	case "minprotocol", "maxprotocol":
-		return protocolFindings(work, value, false)
+		return protocolFindings(work, value, false, strings.EqualFold(name, "minprotocol"))
 	case "cipherstring", "ciphersuites":
 		return cipherFindings(openSSLRisks(work, value))
 	case "groups", "curves":

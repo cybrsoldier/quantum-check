@@ -41,6 +41,7 @@ import (
 const (
 	signingKeyMade   = "classical signing key made in supported source syntax"
 	agreementKeyMade = "classical key agreement key made in supported source syntax"
+	keyMadeToEncrypt = engine.EncryptionKey + " made in supported source syntax"
 )
 
 // A cloud is one of the services. A file can use more than one.
@@ -115,6 +116,8 @@ func madeInCode(found configuredFinding) sourceRule {
 		rule.reason = signingKeyMade
 	case configuredAgreement:
 		rule.reason = agreementKeyMade
+	case configuredToEncrypt:
+		rule.reason = keyMadeToEncrypt
 	}
 	return rule
 }
@@ -125,9 +128,13 @@ func (r sourceRule) usedFor(use string) sourceRule {
 	if use == "" || r.purpose != "key_generation" || r.result != engine.AtRisk {
 		return r
 	}
-	r.purpose, r.reason = use, signingKeyMade
-	if use == "key_establishment" {
-		r.reason = agreementKeyMade
+	switch use {
+	case "key_establishment":
+		r.purpose, r.reason = use, agreementKeyMade
+	case "encryption":
+		r.reason = keyMadeToEncrypt
+	default:
+		r.purpose, r.reason = use, signingKeyMade
 	}
 	return r
 }
@@ -189,7 +196,7 @@ var cloudNames = func() map[cloudKind]map[string]cloudName {
 	}
 	rules(awsSpec, "AES_128", listed("AES", "key_generation").sized(128))
 	rules(awsSpec, "AES_256", listed("AES", "key_generation").sized(256))
-	for name, use := range map[string]string{"SIGN_VERIFY": "signature", "KEY_AGREEMENT": "key_establishment", "ENCRYPT_DECRYPT": "", "GENERATE_VERIFY_MAC": "", "ENCAPSULATE_DECAPSULATE": ""} {
+	for name, use := range map[string]string{"SIGN_VERIFY": "signature", "KEY_AGREEMENT": "key_establishment", "ENCRYPT_DECRYPT": "encryption", "GENERATE_VERIFY_MAC": "", "ENCAPSULATE_DECAPSULATE": ""} {
 		add(awsUsage, name, cloudName{use: use})
 	}
 	rsaSignature := atRisk("RSA", "", "signature", jsRSASignature)
@@ -214,7 +221,7 @@ var cloudNames = func() map[cloudKind]map[string]cloudName {
 		}
 	}
 	rules(googleAlgorithm, "HMAC_SHA1", atRisk("SHA-1", "", "mac", jsLegacyHash))
-	for name, use := range map[string]string{"ENCRYPT_DECRYPT": "encryption", "ASYMMETRIC_SIGN": "signature", "ASYMMETRIC_DECRYPT": "", "RAW_ENCRYPT_DECRYPT": "", "MAC": "", "KEY_ENCAPSULATION": "", "AES_WRAPPING": ""} {
+	for name, use := range map[string]string{"ENCRYPT_DECRYPT": "encryption", "ASYMMETRIC_SIGN": "signature", "ASYMMETRIC_DECRYPT": "encryption", "RAW_ENCRYPT_DECRYPT": "", "MAC": "", "KEY_ENCAPSULATION": "", "AES_WRAPPING": ""} {
 		add(googlePurpose, name, cloudName{use: use})
 	}
 

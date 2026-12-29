@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/cybrsoldier/quantum-check/cbom"
@@ -132,6 +133,7 @@ func compareFiles(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("diff", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	format := flags.String("format", "text", "result format: text or json")
+	tasks := flags.Bool("tasks", false, "say what became of each task that quantum-check plan makes from the old report")
 	failOnNewRisk := flags.Bool("fail-on-new-risk", false, "exit 1 when the new file has something at risk that the old one has not")
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -150,6 +152,7 @@ func compareFiles(args []string, stdout, stderr io.Writer) int {
 		return commandError(stderr, 3, "choose --format text or --format json")
 	}
 	var sides [2]*compare.Side
+	var plan *report.Plan
 	for i, name := range []string{"old", "new"} {
 		data, err := os.ReadFile(flags.Arg(i))
 		if err != nil {
@@ -158,20 +161,88 @@ func compareFiles(args []string, stdout, stderr io.Writer) int {
 		if sides[i], err = compare.Read(data); err != nil {
 			return commandError(stderr, 4, "the "+name+" file "+err.Error())
 		}
+		if *tasks && i == 0 {
+			if plan, err = report.ReadPlan(data, ""); err != nil {
+				return commandError(stderr, 4, "with --tasks, the old file "+err.Error())
+			}
+		}
 	}
 	result := compare.Compare(sides[0], sides[1])
+	var outcomes []report.TaskOutcome
+	if plan != nil {
+		outcomes = plan.Outcomes(result)
+	}
 	if *format == "json" {
-		encoder := json.NewEncoder(stdout)
-		encoder.SetIndent("", "  ")
-		err = encoder.Encode(result)
-	} else {
-		err = result.Write(stdout)
+		err = writeJSON(stdout, struct {
+			*compare.Result
+			Tasks []report.TaskOutcome `json:"tasks,omitempty"`
+		}{result, outcomes})
+	} else if err = result.Write(stdout); err == nil && plan != nil {
+		_, err = io.WriteString(stdout, report.WriteOutcomes(outcomes))
 	}
 	if err != nil {
 		return commandError(stderr, 4, "report write failed")
 	}
 	if *failOnNewRisk && result.NewRisks != 0 {
 		return 1
+	}
+	return 0
+}
+
+func writeJSON(w io.Writer, value any) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
+}
+
+// makePlan turns a saved report into a list of tasks.
+func makePlan(args []string, stdout, stderr io.Writer, publisher *cbom.Publisher) int {
+	flags := flag.NewFlagSet("plan", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	format := flags.String("format", "markdown", "result format: markdown or json")
+	most := flags.Int("max-places", report.PlanPlaces, "places that the Markdown form shows for one task; 0 shows all")
+	save := flags.String("save", "", "save the plan as a new file, and print nothing")
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(stdout, "Usage: quantum-check plan [flags] <report>\nTurn a saved JSON report into a short list of tasks, each with its places, the guide for the change and what to look for in the comparison afterwards. It reads only that file.")
+		flags.SetOutput(stdout)
+		flags.PrintDefaults()
+		return 0
+	}
+	if err != nil {
+		return commandError(stderr, 3, err.Error()+"; use quantum-check plan --help")
+	}
+	if flags.NArg() != 1 {
+		return commandError(stderr, 3, "provide one report after the command flags, such as one from quantum-check code --show-paths --format json")
+	}
+	if *format != "markdown" && *format != "json" {
+		return commandError(stderr, 3, "choose --format markdown or --format json")
+	}
+	data, err := os.ReadFile(flags.Arg(0))
+	if err != nil {
+		return commandError(stderr, 4, "the report could not be read")
+	}
+	plan, err := report.ReadPlan(data, filepath.Base(flags.Arg(0)))
+	if err != nil {
+		return commandError(stderr, 4, "the file "+err.Error())
+	}
+	var text bytes.Buffer
+	if *format == "json" {
+		err = writeJSON(&text, plan)
+	} else {
+		text.Write(plan.Markdown(*most))
+	}
+	if err == nil && *save != "" {
+		if err := publisher.Save(*save, &text); err != nil {
+			return commandError(stderr, 4, err.Error())
+		}
+		return 0
+	}
+	if err == nil {
+		_, err = text.WriteTo(stdout)
+	}
+	if err != nil {
+		return commandError(stderr, 4, "the plan could not be written")
 	}
 	return 0
 }

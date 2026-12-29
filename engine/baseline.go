@@ -99,10 +99,14 @@ func (c Coverage) unread() unreadPlaces {
 	out := unreadPlaces{names: map[string]bool{}}
 	for _, gap := range c.Skipped {
 		out.names[gap.Locator], out.names[Locator(gap.Locator, false)] = true, true
-		// The reasons that a scan gives for a whole folder.
-		out.folders = out.folders || strings.HasPrefix(gap.Reason, "directory ") || strings.HasPrefix(gap.Reason, "entry budget ")
+		out.folders = out.folders || gap.folder()
 	}
 	return out
+}
+
+// folder says if a gap is a whole folder, by the reasons that a scan gives.
+func (s Skip) folder() bool {
+	return strings.HasPrefix(s.Reason, "directory ") || strings.HasPrefix(s.Reason, "entry budget ")
 }
 
 // has says if a file was not read, by itself or with its folder. A hidden name
@@ -124,16 +128,62 @@ func (u unreadPlaces) has(locator string) bool {
 	}
 }
 
-// Unread gives a function that says if a check did not read a file.
-func (c Coverage) Unread() func(locator string) bool { return c.unread().has }
+// Scope says what a check did not read, so that a later comparison can tell a
+// finding that is gone from one that nobody looked for.
+type Scope struct {
+	Files      []string // Not read.
+	Folders    []string // Not read, with everything in them.
+	Listed     []string // The only files that were looked at, when ListedOnly is true.
+	ListedOnly bool
+	Stopped    bool // The check ended early or cannot name what is missing, so it can be anything.
+	CallsLeft  bool // Not every call of a function of the project was followed.
+}
+
+// partOfImage is a gap of a container image that names no file.
+var partOfImage = regexp.MustCompile(`^(?:container image|layer \d+ of \d+|\d+ of \d+ layers|\d+ files)$`)
+
+// Scope gives the scope of this check.
+func (r *Run) Scope() Scope {
+	out := Scope{Listed: r.Listed, ListedOnly: r.ListedOnly, CallsLeft: r.CallsLeft || slices.Contains(r.Limitations, CallsFailed)}
+	for _, gap := range r.Coverage.Skipped {
+		switch {
+		case gap.Locator == WholeTree:
+			out.Stopped = out.Stopped || gap.Reason != NothingToCheck
+		case r.Mode != "code" && r.Mode != "program" && r.Mode != "image": // A server has no files. What it did not answer can have been anything.
+			out.Stopped = true
+		case r.Mode == "image" && partOfImage.MatchString(gap.Locator):
+			out.Stopped = true
+		case gap.folder():
+			out.Folders = append(out.Folders, gap.Locator)
+		default:
+			out.Files = append(out.Files, gap.Locator)
+		}
+	}
+	return out
+}
+
+// Covers gives a function that says if the check read a file.
+func (s Scope) Covers() func(locator string) bool {
+	if s.Stopped {
+		return func(string) bool { return false }
+	}
+	unread := unreadPlaces{names: map[string]bool{}, folders: len(s.Folders) != 0}
+	for _, name := range slices.Concat(s.Files, s.Folders) {
+		unread.names[name], unread.names[Locator(name, false)] = true, true
+	}
+	looks := looksAt(s.ListedOnly, s.Listed)
+	return func(locator string) bool { return looks(locator) && !unread.has(locator) }
+}
 
 // LooksAt gives a function that says if a file is in the scope of this check.
-func (r *Run) LooksAt() func(locator string) bool {
-	if !r.ListedOnly {
+func (r *Run) LooksAt() func(locator string) bool { return looksAt(r.ListedOnly, r.Listed) }
+
+func looksAt(listedOnly bool, listed []string) func(locator string) bool {
+	if !listedOnly {
 		return func(string) bool { return true }
 	}
-	names := make(map[string]bool, 2*len(r.Listed))
-	for _, name := range r.Listed {
+	names := make(map[string]bool, 2*len(listed))
+	for _, name := range listed {
 		names[name], names[Locator(name, false)] = true, true
 	}
 	return func(locator string) bool { return names[locator] || names[Locator(locator, false)] }

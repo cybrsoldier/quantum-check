@@ -18,6 +18,7 @@ const (
 	configuredKey       = "classical key created by this configuration"
 	configuredSigning   = "classical signing key created by this configuration"
 	configuredAgreement = "classical key agreement key created by this configuration"
+	configuredToEncrypt = engine.EncryptionKey + " created by this configuration"
 
 	configuredElsewhere = "the value comes from a variable, a template or an expression, so the method is not known here"
 	configuredNewName   = "the configured name is not in the list that this version knows"
@@ -29,11 +30,12 @@ const (
 type configuredFinding struct {
 	sourceRule
 	version string
+	listed  bool // It is only for the inventory.
 }
 
 func (f configuredFinding) observation(source string, line int) engine.Observation {
 	item := f.sourceRule.observation("", line)
-	item.Source, item.Kind, item.Confidence, item.ProtocolVersion = source, "CONFIGURED", "CONFIRMED", f.version
+	item.Source, item.Kind, item.Confidence, item.ProtocolVersion = source, configuredKind(f.listed), "CONFIRMED", f.version
 	return item
 }
 
@@ -54,6 +56,8 @@ func configuredClassical(algorithm, parameter string, bits int, use string) []co
 		rule.purpose, rule.reason = use, configuredSigning
 	case "key_establishment":
 		rule.purpose, rule.reason = use, configuredAgreement
+	case "encryption":
+		rule.reason = configuredToEncrypt
 	}
 	rule.bits = bits
 	return []configuredFinding{{sourceRule: rule}}
@@ -274,6 +278,7 @@ func policyFindings(service, name string) []configuredFinding {
 		return unknownTLS("the security policy is not in the list that this version knows")
 	}
 	found := lowestTLS(policy.lowest)
+	found[0].listed = false // The policy decides more than this, and it can leave out TLS 1.3.
 	switch {
 	case policy.hybrid != "":
 		if found[0].algorithm == "TLS" {
@@ -301,9 +306,9 @@ func lowestTLS(version string) []configuredFinding {
 	}
 	switch version {
 	case "1.2", "1.3":
-		return []configuredFinding{{unknownTLS(name + " is the oldest version allowed" + configuredUnseen)[0].sourceRule, version}}
+		return []configuredFinding{{unknownTLS(name + " is the oldest version allowed" + configuredUnseen)[0].sourceRule, version, true}}
 	}
-	return []configuredFinding{{atRisk("legacy TLS", "", "protocol_configuration", name+" is allowed"+configuredUnseen), version}}
+	return []configuredFinding{{atRisk("legacy TLS", "", "protocol_configuration", name+" is allowed"+configuredUnseen), version, false}}
 }
 
 // tlsVersions are the ways to write a version, without signs and in capitals.
@@ -335,12 +340,13 @@ func minimumTLS(text string) []configuredFinding {
 
 // allowedTLS reads a list of versions, of which the oldest one matters.
 func allowedTLS(texts []string) []configuredFinding {
-	oldest, order := "", []string{"SSL 3.0", "1.0", "1.1", "1.2", "1.3"}
+	oldest, newest, order := "", false, []string{"SSL 3.0", "1.0", "1.1", "1.2", "1.3"}
 	for _, text := range texts {
 		version := tlsVersion(text)
 		if version == "" {
 			return unknownTLS(configuredNewName)
 		}
+		newest = newest || version == "1.3"
 		for _, known := range order {
 			if known == version || known == oldest {
 				oldest = known
@@ -351,7 +357,11 @@ func allowedTLS(texts []string) []configuredFinding {
 	if oldest == "" {
 		return nil
 	}
-	return lowestTLS(oldest)
+	found := lowestTLS(oldest)
+	if found[0].algorithm == "TLS" && !newest {
+		found[0].reason, found[0].listed = engine.NoTLS13+configuredUnseen, false
+	}
+	return found
 }
 
 // fromDirective gives what the same setting shows in a file of NGINX.
@@ -370,7 +380,7 @@ func asConfigured(settings []serverFinding) []configuredFinding {
 		if rule.reason != engine.HybridSettingReason {
 			rule.reason += configuredUnseen
 		}
-		found = append(found, configuredFinding{rule, item.version})
+		found = append(found, configuredFinding{rule, item.version, item.listed})
 	}
 	return found
 }

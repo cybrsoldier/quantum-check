@@ -126,18 +126,78 @@ func TestIgnoreFileBudgets(t *testing.T) {
 	}
 }
 
-// A mark whose date cannot be read goes on, so the report says it once.
-func TestUnreadDateIsSaid(t *testing.T) {
+// A typing mistake in a date must not hide a finding for ever. The finding
+// counts, and the report says where the mark is.
+func TestMarkWithAWrongDate(t *testing.T) {
+	const imports, key = "from cryptography.hazmat.primitives.asymmetric import rsa\n", "key = rsa.generate_private_key(65537, 2048)"
+	for name, one := range map[string]struct {
+		code, file, problem, note string
+		ignored                   bool
+	}{
+		"a word in a comment":          {code: key + "  # quantum-check: ignore until summer: old tills\n", problem: "the ignore mark does not hold", note: "could not be read: a.py:2. Write"},
+		"a day that is not there":      {code: key + "  # quantum-check: ignore until 2027-13-45: old tills\n", problem: "the ignore mark does not hold", note: "could not be read: a.py:2. Write"},
+		"a comment above the line":     {code: "# quantum-check: ignore until 30.06.2027: old tills\n" + key + "\n", problem: "the ignore mark does not hold", note: "could not be read: a.py:3. Write"},
+		"the ignore file":              {code: key + "\n", file: "# first\na.py # until 30.06.2027: old tills\n", problem: "line 2 of .quantum-check-ignore does not hold", note: "Line 2 of .quantum-check-ignore has a date that could not be read, so it does not hold"},
+		"a comment with a good date":   {code: key + "  # quantum-check: ignore until 2999-06-30: old tills\n", ignored: true},
+		"the ignore file, a good date": {code: key + "\n", file: "a.py # until 2999-06-30: old tills\n", ignored: true},
+		"a comment that ended":         {code: key + "  # quantum-check: ignore until 2020-06-30: old tills\n"},
+		"the ignore file, it ended":    {code: key + "\n", file: "a.py # until 2020-06-30: old tills\n"},
+		"a comment without a date":     {code: key + "  # quantum-check: ignore: old tills\n", ignored: true},
+		"the ignore file, no date":     {code: key + "\n", file: "a.py\n", ignored: true},
+		"another line that holds":      {code: key + "\n", file: "a.py # until soon\n*.py\n", ignored: true, note: "Line 1 of .quantum-check-ignore"},
+		"a comment, but the file does": {code: key + "  # quantum-check: ignore until summer\n", file: "a.py\n", ignored: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for file, text := range map[string]string{"a.py": imports + one.code, IgnoreFile: one.file} {
+				if text != "" {
+					if err := os.WriteFile(filepath.Join(root, file), []byte(text), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			run, options := engine.NewRun("code", "synthetic", "test"), Defaults()
+			options.ShowPaths = true
+			if err := Scan(context.Background(), root, options, run); err != nil {
+				t.Fatal(err)
+			}
+			if len(run.Observations) != 1 {
+				t.Fatalf("%+v", run.Observations)
+			}
+			item, notes := run.Observations[0], strings.Join(run.Limitations, "\n")
+			if item.Ignored != one.ignored || !strings.HasPrefix(item.IgnoreProblem, one.problem) || one.problem == "" && item.IgnoreProblem != "" || strings.Contains(item.IgnoreUntil, "0000") {
+				t.Errorf("ignored %v until %q, problem %q", item.Ignored, item.IgnoreUntil, item.IgnoreProblem)
+			}
+			if !strings.Contains(notes, one.note) || one.note == "" && strings.Contains(notes, "date") {
+				t.Error(notes)
+			}
+			if want := map[bool]int{true: 0, false: 1}[one.ignored]; run.Status(true) != want {
+				t.Errorf("ends with %d", run.Status(true))
+			}
+		})
+	}
+}
+
+// The mark can stand at the call that gives the size.
+func TestMarkWithAWrongDateAtACall(t *testing.T) {
 	root := t.TempDir()
-	const line = "key = rsa.generate_private_key(65537, 2048)  # quantum-check: ignore until summer: old tills\n"
-	if err := os.WriteFile(filepath.Join(root, "a.py"), []byte("from cryptography.hazmat.primitives.asymmetric import rsa\n"+line+line), 0o600); err != nil {
+	for file, text := range map[string]string{
+		"lib.py": "from cryptography.hazmat.primitives.asymmetric import rsa\n\ndef make(size):\n    return rsa.generate_private_key(public_exponent=65537, key_size=size)\n",
+		"app.py": "from lib import make\nmake(1024)  # quantum-check: ignore until summer: a test\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, options := engine.NewRun("code", "synthetic", "test"), Defaults()
+	options.ShowPaths = true
+	if err := Scan(context.Background(), root, options, run); err != nil {
 		t.Fatal(err)
 	}
-	run := engine.NewRun("code", "synthetic", "test")
-	if err := Scan(context.Background(), root, Defaults(), run); err != nil {
-		t.Fatal(err)
+	if len(run.Observations) != 1 || run.Observations[0].Bits != 1024 || run.Observations[0].Ignored {
+		t.Errorf("%+v", run.Observations)
 	}
-	if notes := strings.Join(run.Limitations, "\n"); strings.Count(notes, "2 findings are ignored without an end, because the date in the comment could not be read.") != 1 {
+	if notes := strings.Join(run.Limitations, "\n"); !strings.Contains(notes, "app.py:2. Write it as") {
 		t.Error(notes)
 	}
 }
@@ -171,8 +231,8 @@ func TestIgnoreFileDates(t *testing.T) {
 		"old/keep.py": {"matches line 7 of .quantum-check-ignore", ""},
 		"today/a.py":  {"matches line 2 of .quantum-check-ignore", "2026-12-20"},
 		"later/a.py":  {"matches line 3 of .quantum-check-ignore: partner API", "2027-06-30"},
-		"never/a.py":  {"matches line 4 of .quantum-check-ignore: typing mistake", ""},
-		"none/a.py":   {"matches line 5 of .quantum-check-ignore", ""},
+		"never/a.py":  {"matches line 4 of .quantum-check-ignore: typing mistake", unreadDay},
+		"none/a.py":   {"matches line 5 of .quantum-check-ignore", unreadDay},
 		"a#b # c":     {"matches line 6 of .quantum-check-ignore", ""}, // As before: a name with a # sign.
 		"both/a.py":   {"matches line 9 of .quantum-check-ignore", "2027-01-01"},
 		"colon/a.py":  {"matches line 10 of .quantum-check-ignore: partner API", "2027-01-02"},
@@ -183,7 +243,7 @@ func TestIgnoreFileDates(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
 		}
 	}
-	want := "Line 4 of .quantum-check-ignore has a date that could not be read, so it has no end. Write the date as 2027-06-30."
+	want := "Line 4 of .quantum-check-ignore has a date that could not be read, so it does not hold and the findings count. Write the date as 2027-06-30."
 	if len(notes) != 3 || notes[0] != want || !strings.HasPrefix(notes[1], "Line 5 ") || !strings.HasPrefix(notes[2], "Line 6 of .quantum-check-ignore has a # after the pattern") {
 		t.Errorf("%q", notes)
 	}
@@ -194,14 +254,14 @@ func TestCommentDates(t *testing.T) {
 		"# quantum-check: ignore until 2027-06-30: partner API":   {"partner API", "2027-06-30"},
 		"# quantum-check: ignore until 2027-06-30":                {markerReason, "2027-06-30"},
 		"# Quantum-Check:ignore  Until\t2027-06-30 : x":           {"x", "2027-06-30"},
-		"# quantum-check: ignore until 2027-02-30: partner API":   {"partner API" + unreadDate, ""},
-		"# quantum-check: ignore until 30.06.2027: partner API":   {"partner API" + unreadDate, ""},
+		"# quantum-check: ignore until 2027-02-30: partner API":   {"partner API", unreadDay},
+		"# quantum-check: ignore until 30.06.2027: partner API":   {"partner API", unreadDay},
 		"# quantum-check: ignore until: 2027-06-30: partner API":  {"partner API", "2027-06-30"},
 		"# quantum-check: ignore until 2027-6-3, partner API":     {"partner API", "2027-06-03"},
 		"# quantum-check: ignore until 2027-06-30T10:00Z: x":      {"x", "2027-06-30"},
-		"# quantum-check: ignore until Tuesday: partner API":      {"partner API" + unreadDate, ""},
-		"# quantum-check: ignore until we move":                   {markerReason + unreadDate, ""},
-		"# quantum-check: ignore until: partner API":              {"partner API" + unreadDate, ""},
+		"# quantum-check: ignore until Tuesday: partner API":      {"partner API", unreadDay},
+		"# quantum-check: ignore until we move":                   {markerReason, unreadDay},
+		"# quantum-check: ignore until: partner API":              {"partner API", unreadDay},
 		"# quantum-check: ignore untilled fields":                 {markerReason, ""},
 		"# quantum-check: ignore: until 2027-06-30 it is in use":  {"until 2027-06-30 it is in use", ""},
 		"x # quantum-check: ignore until 2027-06-30 and then not": {markerReason, "2027-06-30"},

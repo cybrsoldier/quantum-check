@@ -78,8 +78,8 @@ func Annotations(run *engine.Run, folder string, most int) []byte {
 		if item.RuleSource != "" {
 			message += ". F" + ruleNote(item)[1:]
 		}
-		if !item.Ignored && item.IgnoreUntil != "" {
-			message += ". T" + endedNote(item)[1:]
+		if ended := endedNote(item); ended != "" {
+			message += ". " + strings.ToUpper(ended[:1]) + ended[1:]
 		}
 		fmt.Fprintf(&out, "::warning %stitle=%s::%s\n", place,
 			commandValue.Replace(riskTitle(item)+": "+item.Algorithm), commandText.Replace(strings.TrimSuffix(message, ".")+"."))

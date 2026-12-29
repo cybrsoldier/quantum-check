@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestServerSettingsDirectiveInterpretation(t *testing.T) {
 			items, overflow, _ := scanServerSettings([]byte("# fixture\n"+tc.body+"\n"), 50)
 			var atRisk, uncertain []string
 			for _, item := range items {
-				if item.Line != 2 || item.Source != "server_settings" || item.Kind != "CONFIGURED" ||
+				if item.Line != 2 || item.Source != "server_settings" || item.Kind != map[bool]string{false: "CONFIGURED", true: engine.Inventory}[item.Algorithm == "TLS" && !strings.HasPrefix(item.Reason, engine.NoTLS13)] ||
 					(!strings.Contains(item.Reason, "runtime use remain unobserved") && item.Reason != apacheImplicitSSLv2Reason) {
 					t.Fatalf("wrong configured evidence: %+v", item)
 				}
@@ -420,5 +421,46 @@ func TestExtraConfigurationCandidateUsesReadAndFindingBudgets(t *testing.T) {
 	}
 	if !reflect.DeepEqual(found, []string{"legacy TLS"}) || run.Coverage.Checked != 0 || len(run.Coverage.Skipped) == 0 {
 		t.Fatalf("configuration result limit not enforced: %+v %+v", run.Coverage, found)
+	}
+}
+
+// A good setting is no open question. Only a setting that leaves TLS 1.3 out
+// asks for something, because the post quantum key exchange needs it.
+func TestSettingsForTLSThatAreGood(t *testing.T) {
+	const good, without = "INVENTORY", "CONFIGURED"
+	for _, tc := range []struct {
+		name, file, text string
+		want             []string
+	}{
+		{"NGINX", "nginx.conf", "ssl_protocols TLSv1.2 TLSv1.3;", []string{"1.2 " + good, "1.3 " + good}},
+		{"NGINX without TLS 1.3", "nginx.conf", "ssl_protocols TLSv1.2;", []string{"1.2 " + without}},
+		{"NGINX with an old version", "nginx.conf", "ssl_protocols TLSv1.1 TLSv1.2;", []string{"1.1 " + without, "1.2 " + without}},
+		{"NGINX with old and new ones", "nginx.conf", "ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;", []string{"1.1 " + without, "1.2 " + good, "1.3 " + good}},
+		{"Apache", "httpd.conf", "SSLProtocol -all +TLSv1.2 +TLSv1.3", []string{"1.2 " + good, "1.3 " + good}},
+		{"Apache without TLS 1.3", "httpd.conf", "SSLProtocol -all +TLSv1.2", []string{"1.2 " + without}},
+		{"Apache takes TLS 1.3 out", "httpd.conf", "SSLProtocol all -SSLv2 -SSLv3 -TLSv1 -TLSv1.1 -TLSv1.3", []string{"1.2 " + without}},
+		{"the oldest version", "openssl.cnf", "MinProtocol = TLSv1.2", []string{"1.2 " + good}},
+		{"the newest version", "openssl.cnf", "MaxProtocol = TLSv1.2", []string{"1.2 " + without}},
+		{"HAProxy", "haproxy.cfg", "bind :443 ssl crt a.pem ssl-min-ver TLSv1.2", []string{"1.2 " + good}},
+		{"Postfix", "main.cf", "smtpd_tls_protocols = >=TLSv1.2", []string{"1.2 " + good, "1.3 " + good}},
+		{"Postfix without TLS 1.3", "main.cf", "smtpd_tls_protocols = >=TLSv1.2, <=TLSv1.2", []string{"1.2 " + without}},
+		{"Terraform", "main.tf", "resource \"azurerm_storage_account\" \"a\" {\n  min_tls_version = \"TLS1_2\"\n}", []string{"1.2 " + good}},
+		{"a list in Kubernetes", "ingress.yaml", "apiVersion: v1\nkind: ConfigMap\ndata:\n  ssl-protocols: TLSv1.2\n", []string{"1.2 " + without}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := scanTree(t, map[string]string{tc.file: tc.text + "\n"}, Defaults())
+			var got []string
+			for _, item := range run.Observations {
+				got = append(got, item.ProtocolVersion+" "+item.Kind)
+				asks := item.Kind == without && item.Algorithm == "TLS"
+				if asks != strings.HasPrefix(item.Reason, engine.NoTLS13) || asks != strings.HasPrefix(item.ReplaceWith, "TLS 1.3 with a hybrid") {
+					t.Errorf("TLS %s: reason %q, suggestion %q", item.ProtocolVersion, item.Reason, item.ReplaceWith)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
