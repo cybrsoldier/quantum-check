@@ -25,6 +25,8 @@ Then remove these old names from your other lines:
 
 Settings can also be in files that `sshd_config` includes, such as those in `/etc/ssh/sshd_config.d`. The first line with a name wins, so look there too.
 
+The client has the same lines in `ssh_config` and in `~/.ssh/config`. Remove the old names there too. `ssh -G server.example.com` shows what the client will use, and no service needs a reload.
+
 `ssh-rsa` is the old signature with SHA-1. An RSA key of 2048 bits or more still works with `rsa-sha2-512`.
 
 ## Test

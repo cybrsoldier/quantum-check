@@ -561,8 +561,10 @@ The tool reads the TLS versions, ciphers and key exchange groups that these prog
 | Postfix | `main.cf` and `master.cf` | The protocols, ciphers and curves of `smtpd`, `smtp`, `lmtp` and `tlsproxy` |
 | Dovecot | `dovecot.conf` and other `.conf` files | `ssl_min_protocol`. The ciphers and curves are not read yet |
 | PostgreSQL | `postgresql.conf` | `ssl_min_protocol_version`, and old ciphers in `ssl_ciphers`. The newest version and the groups are not read yet |
+| MySQL, MariaDB | `my.cnf` | `tls_version`. The ciphers are not read yet |
 | Redis | `redis.conf` and other `.conf` files | `tls-protocols`. The ciphers are not read yet |
-| OpenSSH, OpenSSL | `sshd_config`, `openssl.cnf` | Key exchanges, host keys, ciphers and versions |
+| OpenSSH | `sshd_config` of the server, `ssh_config` of the client, and the files in `sshd_config.d` and `ssh_config.d` | Key exchanges, host keys, ciphers and MACs |
+| OpenSSL | `openssl.cnf` | Versions, ciphers and groups |
 
 Some programs let you name only the versions to leave out. `smtpd_tls_protocols = !SSLv2, !SSLv3` in Postfix leaves TLS 1.0 and 1.1 in, so the report has `legacy TLS` for them. The settings allow these versions. The TLS library on the server can still refuse them.
 

@@ -245,6 +245,28 @@ func TestJavaSSLContextStaysFound(t *testing.T) {
 	}
 }
 
+func TestJavaAndKotlinTLSv1OnlyOnce(t *testing.T) {
+	for _, tc := range []struct {
+		file, source string
+		wantAlg      string
+		wantVersion  string
+		wantResult   string
+	}{
+		{"Connection.java", "import javax.net.ssl.SSLContext;\nclass Connection { void open() throws Exception { SSLContext.getInstance(\"TLSv1\"); } }\n", "legacy TLS", "1.0", engine.AtRisk},
+		{"Connection.kt", "import javax.net.ssl.SSLContext\nclass Connection { fun open() { SSLContext.getInstance(\"TLSv1\") } }\n", "legacy TLS", "1.0", engine.AtRisk},
+		{"Connection.java", "import javax.net.ssl.SSLContext;\nclass Connection { void open() throws Exception { SSLContext.getInstance(\"TLS\"); } }\n", "TLS", "", engine.Unknown},
+		{"Connection.java", "import javax.net.ssl.SSLContext;\nclass Connection { void open() throws Exception { SSLContext.getInstance(\"SSLv3\"); } }\n", "legacy TLS", "SSL 3.0", engine.AtRisk},
+		{"Connection.java", "import javax.net.ssl.SSLContext;\nclass Connection { void open() throws Exception { SSLContext.getInstance(\"TLSv1.1\"); } }\n", "legacy TLS", "1.1", engine.AtRisk},
+		{"Connection.java", "import javax.net.ssl.SSLContext;\nclass Connection { void open() throws Exception { SSLContext.getInstance(\"TLSv1.2\"); } }\n", "TLS", "1.2", engine.AtRisk},
+		{"Connection.java", "import javax.net.ssl.SSLContext;\nclass Connection { void open() throws Exception { SSLContext.getInstance(\"TLSv1.3\"); } }\n", "TLS", "1.3", engine.Unknown},
+	} {
+		run := scanned(t, tc.file, tc.source, Defaults())
+		if len(run.Observations) != 1 || run.Observations[0].Algorithm != tc.wantAlg || run.Observations[0].ProtocolVersion != tc.wantVersion || run.Observations[0].Result != tc.wantResult {
+			t.Errorf("%s %q: got %+v, want 1 %s %s %s", tc.file, tc.source, run.Observations, tc.wantAlg, tc.wantVersion, tc.wantResult)
+		}
+	}
+}
+
 // Very long and broken input ends soon.
 func TestTLSSettingsHostileInput(t *testing.T) {
 	const size = 1 << 20

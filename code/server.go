@@ -13,7 +13,7 @@ import (
 
 func namedServerSettings(name string) bool {
 	switch strings.ToLower(path.Base(name)) {
-	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg", "lighttpd.conf", "main.cf", "master.cf", "postgresql.conf", "dovecot.conf", "redis.conf":
+	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "ssh_config", "sshd_config", "openssl.cnf", "haproxy.cfg", "lighttpd.conf", "main.cf", "master.cf", "postgresql.conf", "dovecot.conf", "redis.conf", "my.cnf":
 		return true
 	}
 	if caddyFile(strings.ToLower(path.Base(name))) {
@@ -24,7 +24,7 @@ func namedServerSettings(name string) bool {
 	}
 	for directory := range strings.SplitSeq(path.Dir(name), "/") {
 		switch directory {
-		case "conf.d", "sites-enabled", "sites-available", "mods-enabled", "sshd_config.d":
+		case "conf.d", "sites-enabled", "sites-available", "mods-enabled", "ssh_config.d", "sshd_config.d":
 			return true
 		}
 	}
@@ -174,7 +174,7 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	switch key {
 	case "sslprotocol":
 		return protocolFindings(work, value, true), true
-	case "ssl_protocols", "minprotocol", "maxprotocol", "ssl_min_protocol_version", "ssl_min_protocol", "tls-protocols":
+	case "ssl_protocols", "minprotocol", "maxprotocol", "ssl_min_protocol_version", "ssl_min_protocol", "tls-protocols", "tls_version", "tls-version": // MySQL takes both.
 		return protocolFindings(work, value, false), true
 	case "ssl_ciphers", "sslciphersuite", "cipherstring", "ciphersuites", "ssl-default-bind-ciphers", "ssl-default-server-ciphers":
 		return cipherFindings(openSSLRisks(work, value)), true
