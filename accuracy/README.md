@@ -16,11 +16,11 @@ Add `-list` to see each place that was missed and each wrong report.
 | --- | --- | --- | --- | --- | --- |
 | Calls of a library | 359 | 306 (85%) | 21 | 32 | 67 of 99 |
 | Later steps with an object | 181 | 78 (43%) | 7 | 96 | 27 of 45 |
-| Settings | 178 | 102 (57%) | 0 | 76 | 76 of 79 |
+| Settings | 178 | 105 (59%) | 0 | 73 | 76 of 79 |
 | Methods that are only named | 31 | 5 (16%) | 0 | 26 | 1 of 1 |
 | Libraries in dependency files | 61 | 48 (79%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 14 (61%) | 0 | 9 | 12 of 12 |
-| All | 833 | 553 (66%) | 28 | 252 | 183 of 236 |
+| All | 833 | 556 (67%) | 28 | 249 | 183 of 236 |
 
 Wrong names: 1. False alarms: 0.
 
@@ -37,9 +37,9 @@ Wrong names: 1. False alarms: 0.
 | Python | 74 | 54 (73%) | 3 | 17 | 11 of 19 | 1 | 0 |
 | Ruby | 48 | 34 (71%) | 1 | 13 | 8 of 8 | 0 | 0 |
 | Rust | 54 | 38 (70%) | 0 | 16 | 16 of 19 | 0 | 0 |
-| Settings and dependency files | 108 | 45 (42%) | 0 | 63 | 19 of 22 | 0 | 0 |
+| Settings and dependency files | 108 | 48 (44%) | 0 | 60 | 19 of 22 | 0 | 0 |
 | Swift | 52 | 42 (81%) | 1 | 9 | 11 of 18 | 0 | 0 |
-| All | 833 | 553 (66%) | 28 | 252 | 183 of 236 | 1 | 0 |
+| All | 833 | 556 (67%) | 28 | 249 | 183 of 236 | 1 | 0 |
 
 This is what the inventory of Quantum Check has (`--cbom`). Compare other tools with these lines, because they are measured the same way:
 
@@ -47,11 +47,11 @@ This is what the inventory of Quantum Check has (`--cbom`). Compare other tools 
 | --- | --- | --- | --- | --- | --- |
 | Calls of a library | 359 | 275 (77%) | 2 | 82 | 66 of 98 |
 | Later steps with an object | 181 | 74 (41%) | 3 | 104 | 26 of 44 |
-| Settings | 178 | 91 (51%) | 0 | 87 | 68 of 71 |
+| Settings | 178 | 93 (52%) | 0 | 85 | 68 of 71 |
 | Methods that are only named | 31 | 1 (3%) | 0 | 30 | none |
 | Libraries in dependency files | 61 | 48 (79%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 833 | 495 (59%) | 5 | 333 | 160 of 217 |
+| All | 833 | 497 (60%) | 5 | 331 | 160 of 217 |
 
 Wrong names: 1. False alarms: 0.
 

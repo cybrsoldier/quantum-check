@@ -761,10 +761,10 @@ settings/shop-web/package.json,17,library,JWT,right,jsonwebtoken
 settings/shop-web/package.json,19,library,,right,node-forge
 settings/ssh/ssh_config,6,setting,Ed25519,missed,
 settings/ssh/ssh_config,19,setting,DH 1024,missed,
-settings/ssh/ssh_config,19,setting,SHA-1,missed,
+settings/ssh/ssh_config,19,setting,SHA-1,right,SHA-1
 settings/ssh/ssh_config,20,setting,RSA SHA-1,missed,
-settings/ssh/ssh_config,21,setting,3DES CBC,missed,
-settings/ssh/ssh_config,22,setting,HMAC MD5,missed,
+settings/ssh/ssh_config,21,setting,3DES CBC,right,3DES
+settings/ssh/ssh_config,22,setting,HMAC MD5,right,HMAC MD5
 settings/ssh/sshd_config,6,setting,Ed25519,missed,
 settings/ssh/sshd_config,7,setting,RSA,missed,
 settings/ssh/sshd_config,9,setting,ML-KEM 768,right,ML-KEM
