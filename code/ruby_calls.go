@@ -809,6 +809,9 @@ func (r *rubyReader) classCall(path, name string, list []chainArgument, start in
 	if rubyMakers[path] && (name == "new" || name == "define") { // Class.new(Other) do
 		return r.makes(path, list, start)
 	}
+	if r.ownFirst(path, start) {
+		return chainValue{start: start}
+	}
 	first, _ := argumentAt(list, 0)
 	if known, found := rubyCalls[path+"."+name]; found {
 		return r.known(path, name, known, list, start)

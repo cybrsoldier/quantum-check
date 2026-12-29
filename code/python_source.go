@@ -366,12 +366,12 @@ func (s *boundSource) pythonImport(word string) bool {
 			path, _, _ := s.dotted(first)
 			if s.acceptWord("as") {
 				if s.peek().kind == wordToken {
-					if local := s.word(s.next()); s.library(path) || !s.bindOwn(local, moduleImport{module: path}) {
-						s.bind(local, path)
+					if local, whole := s.word(s.next()), s.ownFirst(path); s.library(whole) || !s.bindOwn(local, moduleImport{module: path}) {
+						s.bind(local, whole)
 					}
 				}
 			} else {
-				s.bind(s.word(first), s.word(first))
+				s.bind(s.word(first), s.ownFirst(s.word(first)))
 			}
 			if !s.accept(',') {
 				break
@@ -388,6 +388,9 @@ func (s *boundSource) pythonImport(word string) bool {
 				path, _, _ := s.dotted(s.next())
 				module += path
 			}
+		}
+		if dots == 0 {
+			module = s.ownFirst(module)
 		}
 		if !s.acceptWord("import") {
 			return true

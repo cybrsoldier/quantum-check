@@ -215,7 +215,10 @@ func (s *scanner) headerNames(folder string) (map[string]bool, bool) {
 
 // headerPlaces lists the headers in all folders that the check reads. The scan
 // asks for it once, and only when a header is not near the file that needs it.
-func (s *scanner) headerPlaces() map[string][]string {
+func (s *scanner) headerPlaces() map[string][]string { return s.places(cHeaderFile) }
+
+// places lists the files with such a name in all folders that the check reads.
+func (s *scanner) places(wanted func(base string) bool) map[string][]string {
 	places := map[string][]string{}
 	left := s.options.MaxEntries
 	var look func(folder string, depth int)
@@ -238,7 +241,7 @@ func (s *scanner) headerPlaces() map[string][]string {
 				switch {
 				case entry.IsDir() && base != ".git" && base != "node_modules" && (!s.sensitive(name, entry) || engine.MayHoldCode(name)):
 					look(name, depth+1)
-				case entry.Type().IsRegular() && cHeaderFile(base):
+				case entry.Type().IsRegular() && wanted(base):
 					places[base] = append(places[base], name)
 				}
 			}

@@ -28,6 +28,7 @@ type pythonFiles struct {
 	list    func(folder string) (map[string]bool, bool) // The Python files in a folder.
 	folders map[string]map[string]bool
 	where   map[[2]string]string      // The file of a module, by the folder that looks for it and its name.
+	first   map[[2]string]string      // The same for the names in pythonOwnFirst.
 	known   map[[2]string]modulesName // What meansIn found, by the file and the name.
 	files   map[string]*pythonModule
 	marks   []string // The modules that a name stands for as a whole, see ownModule.
@@ -62,7 +63,7 @@ const pythonNameSteps = 64
 const ownModule = "./"
 
 func newPythonFiles(read func(string) ([]byte, bool), list func(string) (map[string]bool, bool)) *pythonFiles {
-	return &pythonFiles{read: read, list: list, folders: map[string]map[string]bool{}, where: map[[2]string]string{}, known: map[[2]string]modulesName{}, files: map[string]*pythonModule{}, marked: map[string]string{}}
+	return &pythonFiles{read: read, list: list, folders: map[string]map[string]bool{}, where: map[[2]string]string{}, first: map[[2]string]string{}, known: map[[2]string]modulesName{}, files: map[string]*pythonModule{}, marked: map[string]string{}}
 }
 
 func withPythonFile(ctx context.Context, files *pythonFiles, name string) context.Context {
@@ -118,6 +119,35 @@ func (p *pythonFiles) file(from string, dots int, module string) string {
 	}
 	p.where[key] = found
 	return found
+}
+
+// ownFirst says if a module with the name of a library is a file of the project,
+// which Python takes first: import ed25519 with an ed25519.py beside it. A
+// folder in a package is not where Python looks.
+func (p *pythonFiles) ownFirst(from, module string) bool {
+	first, _, _ := strings.Cut(module, ".")
+	if !pythonOwnFirst[first] {
+		return false
+	}
+	folder := path.Dir(from)
+	key := [2]string{folder, first}
+	own, looked := p.first[key]
+	for in := folder; !looked && own == ""; in = path.Dir(in) {
+		if !p.has(path.Join(in, "__init__.py")) {
+			for _, place := range []string{path.Join(in, "src", first), path.Join(in, first)} {
+				for _, file := range []string{path.Join(place, "__init__.py"), place + ".py"} {
+					if p.has(file) {
+						own = file
+					}
+				}
+			}
+		}
+		if in == "." || in == "/" {
+			break
+		}
+	}
+	p.first[key] = own
+	return own != "" && own != from
 }
 
 func cmpOr(one string, other func() string) string {
@@ -300,7 +330,7 @@ func (p *pythonFiles) means(from string, name moduleImport, library func(string)
 	if name.name != "" {
 		whole = within(name.module, name.name)
 	}
-	if name.dots == 0 && library(whole) {
+	if name.dots == 0 && library(whole) && !p.ownFirst(from, whole) {
 		return []string{whole}, false
 	}
 	file := ""
@@ -361,7 +391,7 @@ func (p *pythonFiles) meansIn(file, name string, library func(string) bool, step
 func (p *pythonFiles) hasLibrary(file string, library func(string) bool) bool {
 	for _, names := range p.module(file).given {
 		for _, name := range names {
-			if name.dots == 0 && (library(name.module) || name.name != "" && library(within(name.module, name.name))) {
+			if name.dots == 0 && !p.ownFirst(file, name.module) && (library(name.module) || name.name != "" && library(within(name.module, name.name))) {
 				return true
 			}
 		}
@@ -422,6 +452,15 @@ func (s *boundSource) bindAllOwn(from moduleImport) {
 // it, as in helpers.context.wrap_socket(connection).
 func (s *boundSource) onlyOwn(first, name string) bool {
 	return !slices.ContainsFunc(s.names[first], func(path string) bool { return !strings.HasPrefix(path, ownModule) }) && len(s.resolve(name)) == 0
+}
+
+// ownFirst puts a dot before the name of a module that is a file of the project
+// and not the library with this name.
+func (s *boundSource) ownFirst(module string) string {
+	if files, file := s.ownNames(); files != nil && !s.more.modules[module] && files.ownFirst(file, module) {
+		return "." + module
+	}
+	return module
 }
 
 // inOwnModule gives what a name in a module of the project stands for, as in

@@ -129,6 +129,7 @@ type scanner struct {
 	rustFiles     map[string]string // The Rust files with findings that are not in a folder for tests, by their locator.
 	includes      *cIncludes        // The libraries that the headers of a C project include.
 	python        *pythonFiles      // The libraries that the modules of a Python project give to others.
+	ruby          *rubyFiles        // The classes that the Ruby files of the project have of their own.
 	inside        []packedFiles     // The packed files that are open, the innermost last.
 	held          int64             // Bytes of packed files that are open in memory.
 	counted       map[string]int64  // Files read for others, such as Rust modules, by the bytes counted, so no file counts twice.
@@ -260,6 +261,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.rustFiles = map[string]string{}
 	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames, s.headerPlaces)
 	s.python = newPythonFiles(s.moduleFile, s.pythonNames)
+	s.ruby = newRubyFiles(s.moduleFile, s.rubyPlaces)
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
 	if options.OnlyFiles != nil {
@@ -635,7 +637,7 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		return
 	case settings:
 	case sourceLanguage(name) == "ruby": // Also a Rakefile, which has no ending.
-		scan = rubySource(withOutside(s.ctx, outside))
+		scan = rubySource(withRubyFile(withOutside(s.ctx, outside), s.ruby, name))
 	default:
 		switch strings.ToLower(path.Ext(name)) {
 		case ".js", ".mjs", ".cjs":
@@ -1149,7 +1151,7 @@ func readWhole(input io.Reader, size int64) ([]byte, error) {
 
 // readAhead says if a file can be read for another one, before its own turn.
 func readAhead(name string) bool {
-	return path.Ext(name) == ".rs" || path.Ext(name) == ".py" || cHeaderFile(name)
+	return path.Ext(name) == ".rs" || path.Ext(name) == ".py" || path.Ext(name) == ".rb" || cHeaderFile(name)
 }
 
 // moduleFile reads a Rust module file that another file names, as in

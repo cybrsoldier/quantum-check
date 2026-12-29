@@ -12,7 +12,7 @@ import (
 
 // pythonOwnFirst are the libraries of this file whose name a project can also
 // have for a package of its own, such as acme or md5. Its own files come first.
-var pythonOwnFirst = wordSet("M2Crypto acme asn1crypto asyncio blake3 certvalidator crypt django ed25519 ellipticcurve eth_hash eth_utils eventlet fido2 flask flask_bcrypt flask_jwt_extended gevent gpg http_ece httplib itsdangerous josepy " +
+var pythonOwnFirst = wordSet("M2Crypto acme asn1crypto blake3 certvalidator crypt django ed25519 ellipticcurve eth_hash eth_utils eventlet fido2 flask flask_bcrypt flask_jwt_extended gevent gpg http_ece httplib itsdangerous josepy " +
 	"ldap3 md5 nntplib oauthlib olm oscrypto pyDes py_vapid pyaes requests_oauthlib service_identity sha sha3 signxml six tinyec tlslite tornado truststore twisted urllib urllib2 webauthn werkzeug")
 
 // addPythonWhole adds the rest of the public calls of the common libraries of
