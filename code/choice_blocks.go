@@ -775,6 +775,13 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 			}
 		case '{':
 			to := r.closing(i, end)
+			if r.language == "c" && (r.word(i-1) == "namespace" || r.kind(i-1) == stringToken && r.word(i-2) == "extern") {
+				r.bodies[i] = true
+				if level < deepestBlock { // What is in it stands in the file.
+					r.statements(i+1, to, block, level+1)
+				}
+				return to + 1
+			}
 			switch params, name, kind := r.opens(from, i); {
 			case kind == classBlock:
 				r.bodies[i] = true
@@ -1042,6 +1049,7 @@ func (r *choiceReader) inside(i, end, block, level int) {
 			if kind == functionBlock {
 				r.eachCall(params, first, len(r.blocks))
 				r.function(name, params, i, to, block, level)
+				from = to + 1
 			} else if kind == classBlock {
 				r.bodies[i] = true
 				r.child(codeBlock{kind: classBlock, name: name, parent: block, from: i + 1, to: to}, level)

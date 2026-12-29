@@ -249,6 +249,10 @@ func saysMore(one, open engine.Observation) bool {
 		return true
 	case "TLS", "legacy TLS":
 		return method == "TLS" && one.ProtocolVersion != ""
+	case "ECC": // These are curves too.
+		if method == "Ed25519" || method == "X25519" {
+			return true
+		}
 	}
 	return method == open.Algorithm || strings.HasPrefix(method, open.Algorithm+"-")
 }

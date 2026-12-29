@@ -341,3 +341,49 @@ fn pick(k: &str) -> &'static digest::Algorithm { match k { "a" => &digest::SHA1_
 fn f(k: &str, d: &[u8]) { digest::digest(pick(k), d); }
 -> a.rs:3 SHA-1, one of several
 -> a.rs:3 SHA-256, one of several
+
+=== curves with names of their own
+== a.php
+<?php
+use phpseclib3\Crypt\EC;
+function f() {
+  $curves = ['nistp256', 'curve25519', 'Ed25519'];
+  foreach ($curves as $curve) { $a = EC::createKey($curve); }
+}
+-> a.php:4 Ed25519, only named
+-> a.php:5 ECC P-256, at risk, one of several
+-> a.php:5 Ed25519, at risk, one of several
+-> a.php:5 X25519, at risk, one of several
+
+=== a namespace without a name
+== a.cc
+#include <openssl/ssl.h>
+namespace {
+TEST(Hello, One) {
+  SSL_CTX_set_client_hello_cb(ctx, [](SSL *ssl, int *al, void *arg) -> int { return 1; }, &called);
+}
+TEST(Hello, Two) {
+  struct Data { } data;
+  SSL_CTX_set_client_hello_cb(ctx, [](SSL *ssl, int *al, void *arg) -> int { if (find(ssl, &data)) { } return 1; }, &data);
+}
+TEST(Hello, Three) {
+  for (uint16_t version : {TLS1_VERSION, TLS1_1_VERSION}) {
+    SSL_CTX_set_max_proto_version(ctx, version);
+  }
+}
+}
+-> a.cc:12 legacy TLS 1.0, at risk, one of several
+-> a.cc:12 legacy TLS 1.1, at risk, one of several
+
+=== an extern block
+== a.cc
+#include <openssl/ssl.h>
+extern "C" {
+void one(SSL_CTX *ctx, int old) { SSL_CTX_set_max_proto_version(ctx, 0); }
+void two(SSL_CTX *ctx, int old) {
+  int version = old ? TLS1_VERSION : TLS1_1_VERSION;
+  SSL_CTX_set_max_proto_version(ctx, version);
+}
+}
+-> a.cc:6 legacy TLS 1.0, at risk, one of several
+-> a.cc:6 legacy TLS 1.1, at risk, one of several
