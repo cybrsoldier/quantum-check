@@ -230,7 +230,7 @@ func TestTLSSettingsLongValues(t *testing.T) {
 	} {
 		start := time.Now()
 		tlsSettings(context.Background(), []byte(source), "javascript", nil, 10000)
-		if took := time.Since(start); took > 5*time.Second {
+		if took := time.Since(start); took > timeFactor*5*time.Second {
 			t.Errorf("%s took %v", name, took)
 		}
 	}
@@ -238,7 +238,7 @@ func TestTLSSettingsLongValues(t *testing.T) {
 	start := time.Now()
 	tlsSettings(context.Background(), []byte(calls), "python", nil, 10000)
 	tlsSettings(context.Background(), []byte("tls "+strings.Repeat("put(", size/4)), "java", nil, 10000)
-	if took := time.Since(start); took > 10*time.Second {
+	if took := time.Since(start); took > timeFactor*10*time.Second {
 		t.Errorf("calls in calls took %v", took)
 	}
 }

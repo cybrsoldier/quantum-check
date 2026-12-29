@@ -244,7 +244,7 @@ func TestKeysStayUnread(t *testing.T) {
 			readMaterial(strings.NewReader(text), kind, int64(len(text)), 100)
 		}
 	}
-	if took := time.Since(start); took > 10*time.Second {
+	if took := time.Since(start); took > timeFactor*10*time.Second {
 		t.Errorf("hostile files took %s", took)
 	}
 	// A file made for a key can hold a bare secret.

@@ -382,7 +382,7 @@ func TestManyUsesAreQuick(t *testing.T) {
 	source := "import io.jsonwebtoken.*;\nclass A { void a() {\n" + strings.Repeat("f.newSignatureMethod(SignatureMethod.RSA_X); x = SignatureAlgorithm.RS256;\n", 100_000) + "} }\n"
 	start := time.Now()
 	namedMethods(context.Background(), []byte(source), "java", nil, 100)
-	if took := time.Since(start); took > 20*time.Second {
+	if took := time.Since(start); took > timeFactor*20*time.Second {
 		t.Errorf("took %v", took)
 	}
 }

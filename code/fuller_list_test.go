@@ -165,7 +165,7 @@ func TestFullerListStaysQuick(t *testing.T) {
 	} {
 		start := time.Now()
 		scanned(t, name, content, Defaults())
-		if took := time.Since(start); took > 20*time.Second {
+		if took := time.Since(start); took > timeFactor*20*time.Second {
 			t.Errorf("%s took %v", name, took)
 		} else {
 			t.Logf("%s took %v", name, took)

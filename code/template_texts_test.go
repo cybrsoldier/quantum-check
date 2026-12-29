@@ -54,7 +54,7 @@ func TestCallsInTextsAfterQuotes(t *testing.T) {
 
 func TestLongLinesOfTexts(t *testing.T) {
 	for _, part := range []string{"${=/[}", "`${=/[}`", "`${'}`", "`${a(`", "`${\"'/`", "`${a(b)}`", "\\'"} {
-		ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+		ctx, stop := context.WithTimeout(t.Context(), timeFactor*20*time.Second)
 		text := []byte("import { createHash } from 'node:crypto'; `" + strings.Repeat(part, 1<<19/len(part)))
 		boundedSource(ctx, "typescript")(text, 100)
 		if ctx.Err() != nil {

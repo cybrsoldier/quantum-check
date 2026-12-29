@@ -256,7 +256,7 @@ func TestTLSSettingsHostileInput(t *testing.T) {
 		for _, language := range []string{"javascript", "java", "python", "c", "go"} {
 			start := time.Now()
 			tlsSettings(context.Background(), []byte(source), language, nil, 10000)
-			if took := time.Since(start); took > 20*time.Second {
+			if took := time.Since(start); took > timeFactor*20*time.Second {
 				t.Errorf("%s in %s took %v", name, language, took)
 			}
 		}

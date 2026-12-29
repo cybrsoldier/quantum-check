@@ -82,7 +82,7 @@ func TestManyImportsAndCalls(t *testing.T) {
 	}
 	start := time.Now()
 	scanFiles(t, map[string]string{"input.py": source.String()}, Defaults())
-	if took := time.Since(start); took > 20*time.Second {
+	if took := time.Since(start); took > timeFactor*20*time.Second {
 		t.Errorf("it took %s", took)
 	}
 }

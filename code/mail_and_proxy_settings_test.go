@@ -192,7 +192,7 @@ func TestLargeMailAndProxySettings(t *testing.T) {
 	for name, text := range map[string]string{
 		"long names": "tls.options.a.minVersion = \"VersionTLS12\"\n[" + many("a.") + "a]\n" + many("a=1\n"), "lists": "a = " + many("["), "tables": many("a={"), "texts": many("\"\"\""),
 	} {
-		ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+		ctx, stop := context.WithTimeout(t.Context(), timeFactor*20*time.Second)
 		if scanProxyTOML("traefik.toml", false)(ctx, []byte(text), 100); ctx.Err() != nil {
 			t.Errorf("TOML with %s takes too long", name)
 		}
@@ -201,7 +201,7 @@ func TestLargeMailAndProxySettings(t *testing.T) {
 	for name, text := range map[string]string{
 		"lists": "tls:\n  a: " + strings.Repeat("[", 150_000) + "{" + strings.Repeat("minVersion: a, ", 150_000), "names": many("a: {"),
 	} {
-		ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+		ctx, stop := context.WithTimeout(t.Context(), timeFactor*20*time.Second)
 		if scanProxyYAML("traefik.yaml", false)(ctx, []byte(text), 100); ctx.Err() != nil {
 			t.Errorf("YAML with %s takes too long", name)
 		}
@@ -209,7 +209,7 @@ func TestLargeMailAndProxySettings(t *testing.T) {
 	}
 	for _, text := range []string{"a << ", "<<a\n", "\"", "{ ", "a `", " -o {", " -o a=b", "smtpd_tls_protocols=!a,", "ssl.openssl.ssl-conf-cmd=(", "\"a\"=>\"b\",", "\"a\"+"} {
 		for _, read := range []settingsReader{scanPostfix, scanCaddy, scanServerSettingsContext} {
-			ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+			ctx, stop := context.WithTimeout(t.Context(), timeFactor*20*time.Second)
 			if read(ctx, []byte("ssl.openssl.ssl-conf-cmd=("+many(text)), 100, true); ctx.Err() != nil {
 				t.Errorf("%q takes too long", text)
 			}

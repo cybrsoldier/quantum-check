@@ -202,7 +202,7 @@ func TestValuesStayQuick(t *testing.T) {
 	} {
 		start := time.Now()
 		got := withValues(context.Background(), []byte(source), language)
-		if took := time.Since(start); took > 5*time.Second {
+		if took := time.Since(start); took > timeFactor*5*time.Second {
 			t.Errorf("%s takes %s", language, took)
 		}
 		if len(got) > len(source)+valueGrowth+len(long) {

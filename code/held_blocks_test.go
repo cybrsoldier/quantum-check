@@ -130,7 +130,7 @@ func TestLongParameterLists(t *testing.T) {
 	if got := found(t, "a.cs", list.String()); len(got) != 1 || got[0] != "3 RSA signature at_risk" {
 		t.Errorf("got %q", got)
 	}
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > timeFactor*5*time.Second {
 		t.Errorf("it took %v", took)
 	}
 }

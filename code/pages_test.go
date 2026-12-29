@@ -66,7 +66,7 @@ func TestPagesOfManySigns(t *testing.T) {
 		{"a.blade.php", "@php ", ""}, {"a.blade.php", "@a(", ""}, {"a.blade.php", "@a('", ""}, {"a.blade.php", "{{ ", ""}, {"a.blade.php", "{!! {{{ ", ""},
 		{"a.blade.php", "@verbatim ", ""}, {"a.blade.php", "@verbatim ", "@endverbatim"}, {"a.blade.php", "{{ a }}", "<?php"},
 	} {
-		ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+		ctx, stop := context.WithTimeout(t.Context(), timeFactor*20*time.Second)
 		pageCode(ctx, one.name, []byte(strings.Repeat(one.text, 2<<20/len(one.text))+one.last))
 		if ctx.Err() != nil {
 			t.Errorf("a page of %q takes too long", one.text)

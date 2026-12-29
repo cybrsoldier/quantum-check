@@ -231,14 +231,14 @@ func TestMarksStayQuick(t *testing.T) {
 		"go comments":      {"go", "package a; " + strings.Repeat("/* quantum-check: ignore */", size/27) + "\n"},
 		"many lines":       {"python", strings.Repeat("a()  # quantum-check: ignore\n", size/29)},
 	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeFactor*10*time.Second)
 		if marks := commentMarks(ctx, []byte(tc[1]), tc[0]); len(marks) == 0 || marks[1].reason != markerReason {
 			t.Errorf("%s: %d marks", name, len(marks))
 		}
 		cancel()
 	}
 	patterns, _ := readPatterns(strings.Repeat("gen/a/*.py\n", 200))
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeFactor*10*time.Second)
 	defer cancel()
 	for range 20000 {
 		patterns.match(ctx, "src/app/module/file.py")

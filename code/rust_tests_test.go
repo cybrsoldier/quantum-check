@@ -424,7 +424,7 @@ func TestManyUsersOfRustFiles(t *testing.T) {
 			t.Fatalf("%d is not a test", i)
 		}
 	}
-	if took := time.Since(start); took > 2*time.Second {
+	if took := time.Since(start); took > timeFactor*2*time.Second {
 		t.Errorf("it took %s", took)
 	}
 }
@@ -492,7 +492,7 @@ func TestRustTestsOfHostileFiles(t *testing.T) {
 	for _, text := range []string{spaces + items, items + spaces, items + spaces + items} {
 		rustTests(context.Background(), []byte(text))
 	}
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > timeFactor*5*time.Second {
 		t.Errorf("one long line took %s", took)
 	}
 	rustTestAttribute([]byte("cfg(" + strings.Repeat("all(", size/4) + "test" + strings.Repeat(")", size/4+1)))

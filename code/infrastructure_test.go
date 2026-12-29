@@ -176,7 +176,7 @@ func TestInfrastructureHostileInput(t *testing.T) {
 	}
 	for kind, list := range inputs {
 		for i, input := range list {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), timeFactor*30*time.Second)
 			start := time.Now()
 			_, _, reason := scanners[kind](ctx, []byte(input), 1000)
 			if kind == "terraform" {

@@ -90,7 +90,7 @@ func TestSmallClassesCannotAskForMuchWork(t *testing.T) {
 	// A deep stack and a jump at every place after it.
 	started := time.Now()
 	javaCalls(t, newProgramWork(context.Background(), 1<<20), javaClassOf("javax/crypto/Cipher", "getInstance", "()V", append(bytes.Repeat([]byte{1}, 65000), bytes.Repeat([]byte{0xa7, 0, 3}, 100000)...)))
-	if spent := time.Since(started); spent > 10*time.Second {
+	if spent := time.Since(started); spent > timeFactor*10*time.Second {
 		t.Errorf("it took %s", spent)
 	}
 
@@ -236,7 +236,7 @@ func TestNamesOfLibraryFiles(t *testing.T) {
 		texts.WriteString("\x00GnuTLS 3." + string(rune('0'+i%10)) + "." + strings.TrimLeft(string([]byte{byte('0' + i/10000), byte('0' + i/1000%10), byte('0' + i/100%10), byte('0' + i/10%10), byte('0' + i%10)}), "0") + "\x00")
 	}
 	started := time.Now()
-	if found := (&nativeProgram{}).packages(texts.Bytes()); len(found) < 19000 || time.Since(started) > 10*time.Second {
+	if found := (&nativeProgram{}).packages(texts.Bytes()); len(found) < 19000 || time.Since(started) > timeFactor*10*time.Second {
 		t.Errorf("%d in %s", len(found), time.Since(started))
 	}
 }

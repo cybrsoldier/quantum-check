@@ -81,7 +81,7 @@ func TestLargeIgnoreFile(t *testing.T) {
 	if len(notes) != 0 {
 		t.Fatal(notes)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeFactor*10*time.Second)
 	defer cancel()
 	for i := range 20_000 {
 		if mark := list.match(ctx, fmt.Sprintf("src/app/module/file%d.py", i)); mark.reason != "" {

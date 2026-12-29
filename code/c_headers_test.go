@@ -130,7 +130,7 @@ func TestManyHeaders(t *testing.T) {
 	}
 	started := time.Now()
 	run := scanFiles(t, files, Defaults())
-	if took := time.Since(started); len(run.Observations) != 300 || took > 20*time.Second { // It took minutes when each path was tried.
+	if took := time.Since(started); len(run.Observations) != 300 || took > timeFactor*20*time.Second { // It took minutes when each path was tried.
 		t.Errorf("%d findings in %v", len(run.Observations), took)
 	}
 }

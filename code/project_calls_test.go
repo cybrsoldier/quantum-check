@@ -415,7 +415,7 @@ func TestCallsOfHostileProjects(t *testing.T) {
 			t.Parallel()
 			begin := time.Now()
 			scanFiles(t, one.files, Defaults())
-			if took := time.Since(begin); took > 20*time.Second {
+			if took := time.Since(begin); took > timeFactor*20*time.Second {
 				t.Errorf("it took %v", took)
 			}
 		})

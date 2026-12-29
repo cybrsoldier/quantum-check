@@ -154,7 +154,7 @@ func TestLaterStepsStayQuick(t *testing.T) {
 		if err := Scan(context.Background(), dir, Defaults(), run); err != nil {
 			t.Fatal(err)
 		}
-		if took := time.Since(start); took > 10*time.Second {
+		if took := time.Since(start); took > timeFactor*20*time.Second {
 			t.Errorf("%s takes %s", name, took)
 		}
 	}

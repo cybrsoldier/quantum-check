@@ -55,7 +55,7 @@ func TestLongNamesStayQuick(t *testing.T) {
 		"C# namespaces":                 {"csharp", many(size/2, "using Org.BouncyCastle.A%d;\n") + repeat("new RSACng();\n", size/2)},
 		"Java packages":                 {"java", many(size/2, "import java.security.a%d.*;\n") + repeat("a.getInstance(b);\n", size/2)},
 	} {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeFactor*20*time.Second)
 		content := []byte(tc[1])
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)

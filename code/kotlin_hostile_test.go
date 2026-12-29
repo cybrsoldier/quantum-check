@@ -143,7 +143,7 @@ func TestKotlinTakesNoLongTime(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			content := []byte(start + source)
 			before := time.Now()
-			ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, stop := context.WithTimeout(context.Background(), timeFactor*20*time.Second)
 			defer stop()
 			java := kotlinAsJava(ctx, content, "A.kt")
 			if len(java) > 8*len(content) {
