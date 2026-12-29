@@ -328,7 +328,8 @@ func addScriptCertificates(add func(place, names string, rule sourceRule)) {
 	add(acme, "crypto.getPublicKey crypto.readCertificateInfo crypto.readCsrDomains forge.readCertificateInfo", reads)
 
 	const x509 = "module:@peculiar/x509."
-	add(x509, "X509Certificate X509Certificates Pkcs10CertificateRequest PublicKey X509Crl", reads)
+	add(x509, "X509Certificate X509Certificates Pkcs10CertificateRequest PublicKey", reads)
+	add(x509, "X509Crl", readsRevoked)
 	add(x509, "X509CertificateGenerator.create X509CertificateGenerator.createSelfSigned Pkcs10CertificateRequestGenerator.create X509CrlGenerator.create X509ChainBuilder", signs)
 	add(x509, "SubjectKeyIdentifierExtension.create AuthorityKeyIdentifierExtension.create", listed("SHA-1", "hash")) // It names a key and protects nothing.
 	const pkijs = "module:pkijs."

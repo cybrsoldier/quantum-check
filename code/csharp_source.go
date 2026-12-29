@@ -215,6 +215,9 @@ func (s *boundSource) csharpRules(path string, call sourceCall, arguments []sour
 		}
 		return s.csharpNamed(path, first, arguments)
 	}
+	if strings.HasPrefix(path, bouncyParameters+".") {
+		rule = s.heldKey(rule, call)
+	}
 	if !strings.HasPrefix(path, dotnet+".") || len(arguments) == 0 {
 		return []sourceRule{rule}
 	}

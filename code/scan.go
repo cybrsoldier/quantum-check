@@ -128,6 +128,7 @@ type scanner struct {
 	crates        *crateModules     // The names that Rust modules give to crates.
 	rustFiles     map[string]string // The Rust files with findings that are not in a folder for tests, by their locator.
 	includes      *cIncludes        // The libraries that the headers of a C project include.
+	python        *pythonFiles      // The libraries that the modules of a Python project give to others.
 	inside        []packedFiles     // The packed files that are open, the innermost last.
 	held          int64             // Bytes of packed files that are open in memory.
 	counted       map[string]int64  // Files read for others, such as Rust modules, by the bytes counted, so no file counts twice.
@@ -257,7 +258,8 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.project = newProjectIndex()
 	s.crates, s.counted = newCrateModules(ctx, s.moduleFile, s.rustOwner, s.rustNames), map[string]int64{}
 	s.rustFiles = map[string]string{}
-	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames)
+	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames, s.headerPlaces)
+	s.python = newPythonFiles(s.moduleFile, s.pythonNames)
 	s.today = run.StartedAt.UTC().Format(dateFormat)
 	s.readIgnoreFile()
 	if options.OnlyFiles != nil {
@@ -643,7 +645,7 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		case ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
 			scan = boundedSource(s.ctx, "typescript")
 		case ".py":
-			scan = boundedSource(s.ctx, "python")
+			scan = boundedSource(withPythonFile(s.ctx, s.python, name), "python")
 		case ".java", ".kt", ".kts":
 			scan = javaSource(s.ctx) // Kotlin is written as Java first.
 		case ".cs":
@@ -1146,7 +1148,9 @@ func readWhole(input io.Reader, size int64) ([]byte, error) {
 }
 
 // readAhead says if a file can be read for another one, before its own turn.
-func readAhead(name string) bool { return path.Ext(name) == ".rs" || cHeaderFile(name) }
+func readAhead(name string) bool {
+	return path.Ext(name) == ".rs" || path.Ext(name) == ".py" || cHeaderFile(name)
+}
 
 // moduleFile reads a Rust module file that another file names, as in
 // use super::ring_like::signature;, or a header of C. It counts in the byte

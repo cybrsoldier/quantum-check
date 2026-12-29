@@ -21,6 +21,7 @@ import (
 	"io"
 	"math/big"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -208,7 +209,7 @@ func certificateObservation(der []byte, source string) (engine.Observation, stri
 	nameNewKey(&item, cert.RawSubjectPublicKeyInfo)
 	item.NotBefore = cert.NotBefore.UTC().Format(engine.CertificateTime)
 	item.NotAfter = cert.NotAfter.UTC().Format(engine.CertificateTime)
-	item.Purpose = "peer_authentication"
+	item.Purpose = certificatePurpose(cert)
 	key := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	item.KeyFingerprint = hex.EncodeToString(key[:])
 	item.Subject, item.Issuer = distinguishedName(cert.Subject), distinguishedName(cert.Issuer)
@@ -216,6 +217,32 @@ func certificateObservation(der []byte, source string) (engine.Observation, stri
 	item.Certificate = cert.Raw
 	item.Signature, item.SelfSigned = cert.SignatureAlgorithm.String(), bytes.Equal(cert.RawIssuer, cert.RawSubject)
 	return item, ""
+}
+
+// hostName matches a common name such as localhost or *.example.com.
+var hostName = regexp.MustCompile(`^(?:localhost|[\w*-]{1,63}(?:\.[\w-]{1,63})+)$`)
+
+// certificatePurpose says what the key of a certificate does. That of an
+// authority, or of one for code or mail, signs. The others prove who a server
+// or a client is. Tools often mark a certificate that a server made for itself
+// as an authority, so a name of a host comes first.
+func certificatePurpose(cert *x509.Certificate) string {
+	const proves, signs = "peer_authentication", "signature"
+	if len(cert.DNSNames)+len(cert.IPAddresses) != 0 || hostName.MatchString(cert.Subject.CommonName) {
+		return proves
+	}
+	if cert.IsCA {
+		return signs
+	}
+	for _, use := range cert.ExtKeyUsage {
+		if use == x509.ExtKeyUsageServerAuth || use == x509.ExtKeyUsageClientAuth || use == x509.ExtKeyUsageAny {
+			return proves
+		}
+	}
+	if len(cert.ExtKeyUsage) != 0 {
+		return signs
+	}
+	return proves
 }
 
 // A longer name is cut. It is read from a file that anybody can have written.

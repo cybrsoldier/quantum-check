@@ -118,7 +118,7 @@ func FixFor(item Observation) string {
 	switch {
 	case item.Source == "server_settings":
 		return item.Fix // The directive says which server it is.
-	case item.Source == "certificate_signature", item.Purpose == "peer_authentication":
+	case item.Source == "certificate_signature", item.Source == "pem_certificate", item.Source == "der_certificate", item.Purpose == "peer_authentication":
 		return "signatures"
 	case WeakKey(item):
 		return "small-keys"

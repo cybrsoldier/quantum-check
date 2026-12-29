@@ -193,6 +193,7 @@ const longestTLSValue = 1 << 11
 const deepestTLSValue = 32
 
 type tlsReader struct {
+	around conditionText
 	sourceCursor
 	method     string // The language as the report names it.
 	keys       map[string]tlsPlace
@@ -1254,6 +1255,9 @@ func findingKey(item engine.Observation) tlsFinding {
 // add keeps a finding, unless the line has it already. It gives its place in
 // found, or -1.
 func (r *tlsReader) add(start int, version string, rule sourceRule) int {
+	if (rule.reason == withoutTLS13 || rule.reason == clientsWithout) && r.conditional(start) {
+		rule.result, rule.reason = engine.Unknown, dependsOnTLS13
+	}
 	if r.breaks == nil {
 		r.breaks = append(sourceLineBreaks(r.work.ctx, r.content), len(r.content))
 	}

@@ -57,15 +57,15 @@ func addJavaLibraries(made map[string]sourceRule) {
 	add(nimbus+"crypto.", "PasswordBasedEncrypter PasswordBasedDecrypter", derives("PBKDF2"))
 	add(nimbus+"jwk.gen.", "RSAKeyGenerator ECKeyGenerator OctetKeyPairGenerator", sourceRule{})
 
-	// A key that Bouncy Castle holds, which can be read or new.
-	add(bouncyKeys, "RSAKeyParameters RSAPrivateCrtKeyParameters", atRisk("RSA", "", "unknown", classicalRSA))
-	add(bouncyKeys, "ECPrivateKeyParameters ECPublicKeyParameters", atRisk("ECC", "", "unknown", classicalCurve))
-	add(bouncyKeys, "Ed25519PrivateKeyParameters Ed25519PublicKeyParameters", signs("Ed25519"))
-	add(bouncyKeys, "X25519PrivateKeyParameters X25519PublicKeyParameters", atRisk("X25519", "", "key_establishment", classicalAgreement))
-	add(bouncyKeys, "Ed448PrivateKeyParameters Ed448PublicKeyParameters", cEd448Signs)
-	add(bouncyKeys, "X448PrivateKeyParameters X448PublicKeyParameters", cX448Agrees)
-	add(bouncyKeys, "DSAPrivateKeyParameters DSAPublicKeyParameters", signs("DSA"))
-	add(bouncyKeys, "DHPrivateKeyParameters DHPublicKeyParameters", diffieHellman(0))
+	// A key that Bouncy Castle holds. See heldKey for one that is new.
+	add(bouncyKeys, "RSAKeyParameters RSAPrivateCrtKeyParameters", atRisk("RSA", "", "unknown", classicalRSA).loading())
+	add(bouncyKeys, "ECPrivateKeyParameters ECPublicKeyParameters", atRisk("ECC", "", "unknown", classicalCurve).loading())
+	add(bouncyKeys, "Ed25519PrivateKeyParameters Ed25519PublicKeyParameters", signs("Ed25519").loading())
+	add(bouncyKeys, "X25519PrivateKeyParameters X25519PublicKeyParameters", atRisk("X25519", "", "key_establishment", classicalAgreement).loading())
+	add(bouncyKeys, "Ed448PrivateKeyParameters Ed448PublicKeyParameters", cEd448Signs.loading())
+	add(bouncyKeys, "X448PrivateKeyParameters X448PublicKeyParameters", cX448Agrees.loading())
+	add(bouncyKeys, "DSAPrivateKeyParameters DSAPublicKeyParameters", signs("DSA").loading())
+	add(bouncyKeys, "DHPrivateKeyParameters DHPublicKeyParameters", diffieHellman(0).loading())
 	add("org.bouncycastle.openssl.", "PEMParser", byKey(engine.KeyLoading))
 
 	add(jsch, "JSch", ssh)

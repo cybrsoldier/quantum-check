@@ -18,6 +18,10 @@ const curveBN = "BN254" // Also called bn128 and alt_bn128.
 // It is listed and never counts, like SSH.
 var connectsTLS = listed("TLS", "key_establishment")
 
+// loadsForTLS is the rule for a call that takes the keys or the trusted
+// certificates of such a connection.
+var loadsForTLS = listed("TLS", engine.KeyLoading)
+
 // accountKey is a key of a Google service account. The library google-auth signs with
 // it by RSASSA-PKCS1-v1_5 and SHA-256.
 var accountKey = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1).loading()

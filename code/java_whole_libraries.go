@@ -517,7 +517,8 @@ func addWholeJavaCalls(add func(class, names string, rule sourceRule)) {
 
 	add("okhttp3.tls.HeldCertificate", "decode", reads)
 	add("org.apache.http.conn.ssl.SSLSocketFactory", "getSocketFactory getSystemSocketFactory", connectsTLS)
-	add("org.conscrypt.Conscrypt", "newPreferredSSLContextSpi getDefaultX509TrustManager", connectsTLS)
+	add("org.conscrypt.Conscrypt", "newPreferredSSLContextSpi", connectsTLS)
+	add("org.conscrypt.Conscrypt", "getDefaultX509TrustManager", loadsForTLS)
 	for _, place := range []string{"io.grpc.netty.", "io.grpc.netty.shaded.io.grpc.netty."} {
 		add(place+"GrpcSslContexts", "configure", connectsTLS)
 	}

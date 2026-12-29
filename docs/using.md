@@ -181,7 +181,7 @@ The folder [editors/vscode](../editors/vscode) has an extension for Visual Studi
 
 ## Check C, C++ and PHP code
 
-A call in C or C++ counts when the file includes a header of its library: OpenSSL, BoringSSL, libsodium, mbedTLS with the PSA functions, wolfSSL and wolfCrypt, GnuTLS, Nettle, libgcrypt, GPGME, Botan, Crypto++, POCO, libssh, libssh2, NSS, liboqs, Qt, the Security library and CommonCrypto of a Mac, the cryptography calls of Windows or those of the Linux kernel. Small libraries such as secp256k1, micro-ecc, BearSSL, Monocypher, TinyCrypt and s2n-tls count too. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. Calls that start with `mbedtls_` need no header, because no other library has such names. A header that is not there counts for OpenSSL when `openssl` is in its name, such as `"base/openssl_help.h"`. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out, also in such a header.
+A call in C or C++ counts when the file includes a header of its library: OpenSSL, BoringSSL, libsodium, mbedTLS with the PSA functions, wolfSSL and wolfCrypt, GnuTLS, Nettle, libgcrypt, GPGME, Botan, Crypto++, POCO, libssh, libssh2, NSS, liboqs, Qt, the Security library and CommonCrypto of a Mac, the cryptography calls of Windows or those of the Linux kernel. Small libraries such as secp256k1, micro-ecc, BearSSL, Monocypher, TinyCrypt and s2n-tls count too. The header can also come from a header of your own project, such as `#include "common.h"`. The tool looks for that file next to the code, in the folders above it, and in their folders `include` and `src`. When it is in none of them, the tool looks in the whole checked folder and takes the header with that name that is nearest to the code, if it is clear which one that is. Calls that start with `mbedtls_` need no header, because no other library has such names. A header that is not there counts for OpenSSL when `openssl` is in its name, such as `"base/openssl_help.h"`. When no header of a library is found, a well known call is shown as `unknown`, and you decide. A macro that is only a key size, a text or the name of a curve, a hash or a method, such as `#define KEY_BITS 2048`, is read [like a constant](#constants-and-later-steps). Other macros are not followed, and code after `#if 0` is left out, also in such a header.
 
 In C++ the tool reads the classes of Botan and Crypto++, also with `using namespace`, with a short name for a type, and with `make_unique`:
 
@@ -218,6 +218,8 @@ const passkey = await navigator.credentials.create({
 })
 const pair = forge.pki.rsa.createKeyPairGenerationState(2048)
 ```
+
+In Python the library can also come from a module of your own project. When `compat.py` has `from Crypto.PublicKey import RSA`, then `from .compat import RSA` in another file gives the same library. The module has to be in the checked folder.
 
 In JavaScript the library can come from `import`, `require` or `await import`, and in Deno from an address such as `npm:jose` or `https://esm.sh/jose`. The objects `Bun`, `Deno` and `navigator` need no import. When your file has a variable, a class or a function with one of these names, its calls are left out. A parameter with such a name is still read as the object.
 
@@ -514,6 +516,7 @@ Code can say which versions of TLS it takes, which key exchange groups and which
 | --- | --- |
 | `MinVersion: tls.VersionTLS10` | `legacy TLS`, weak today |
 | `maxVersion: 'TLSv1.2'`, or a list with TLS 1.2 and without 1.3 | `TLS`, at risk from quantum. The post quantum key exchange needs TLS 1.3 |
+| `if (!settings.tls13) options.maxVersion = 'TLSv1.2'` | `TLS`, only in the list for a full inventory. A condition decides if TLS 1.3 is used, so look at the setting behind it |
 | `context.set_ecdh_curve("prime256v1")` | `ECC`, at risk from quantum. Only an older key exchange is allowed, so the post quantum one cannot be used |
 | `SSL_CTX_set_cipher_list(ctx, "RC4-SHA")` | `RC4`, weak today |
 | `minVersion: 'TLSv1.2'` | `TLS`, only in the list for a full inventory. It does not change the exit code |

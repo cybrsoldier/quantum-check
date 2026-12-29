@@ -61,7 +61,7 @@ func addPHPWhole(add func(library, names string, rule sourceRule, read string, p
 	class("phpseclib.file.", "X509", byKey("unknown"))
 	class("phpseclib3.file.", "X509", byKey("unknown"))
 	class(phpseclib3, "Salsa20", listed("Salsa20", "encryption"))
-	add(phpseclib3+"dh.", "load loadFormat loadPrivateKey loadPublicKey loadParameters", diffieHellman(0), "", 0)
+	add(phpseclib3+"dh.", "load loadFormat loadPrivateKey loadPublicKey loadParameters", diffieHellman(0).loading(), "", 0)
 	add(phpseclib3+"publickeyloader.", "loadFormat loadPrivateKeyFormat loadPublicKeyFormat loadParametersFormat", reads, "", 0)
 	add(phpseclib3+"rsa.", "loadParameters", cRSA.loading(), "", 0)
 	add(phpseclib3+"ec.", "loadParameters", cCurveKnown.loading(), "", 0)

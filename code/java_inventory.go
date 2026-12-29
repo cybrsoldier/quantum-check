@@ -22,8 +22,8 @@ var javaNamed = map[string]sourceRule{
 	javaCertificates:                            byKey(engine.KeyLoading),
 	javaKeyStore:                                byKey(engine.KeyLoading),
 	javaTLS:                                     connectsTLS,
-	javaKeyManagers:                             connectsTLS,
-	javaTrustManagers:                           connectsTLS,
+	javaKeyManagers:                             loadsForTLS,
+	javaTrustManagers:                           loadsForTLS,
 }
 
 const (
@@ -249,6 +249,9 @@ func (s *boundSource) javaText(argument sourceArgument) (string, bool) {
 func (s *boundSource) javaObject(class string, call sourceCall) []sourceRule {
 	rule := javaMade[class]
 	if rule.reason != "" {
+		if strings.HasPrefix(class, "org.bouncycastle.crypto.params.") {
+			rule = s.heldKey(rule, call)
+		}
 		return []sourceRule{rule}
 	}
 	if !strings.HasPrefix(class, "java") && !strings.HasPrefix(class, "org.bouncycastle.") {

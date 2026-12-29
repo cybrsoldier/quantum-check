@@ -97,6 +97,10 @@ func byKey(purpose string) sourceRule {
 	return sourceRule{purpose: purpose, result: engine.Unknown, reason: engine.KeyReason}
 }
 
+// readsRevoked is the rule for a call that reads a list of revoked certificates.
+// Someone signed it, and there is no key in it.
+var readsRevoked = byKey("unknown")
+
 // chosen is the same for a method whose name is not in the call, as in
 // Cipher.getInstance(name).
 func chosen(purpose string) sourceRule {
@@ -279,7 +283,7 @@ func (s *boundSource) library(path string) bool {
 	}
 	switch s.language {
 	case "python":
-		return pythonModules[path]
+		return pythonModules[path] || strings.HasPrefix(path, ownModule)
 	case "java":
 		return javaLibrary(path)
 	case "csharp":
@@ -582,6 +586,10 @@ func (s *boundSource) resolve(name string) []string {
 			if long {
 				path += "." + rest
 			}
+			if s.language == "python" && strings.HasPrefix(path, ownModule) {
+				list = append(list, s.inOwnModule(path)...)
+				continue
+			}
 			list = append(list, path)
 		}
 		return list
@@ -701,6 +709,13 @@ func (s *boundSource) judge(call sourceCall) []sourceRule {
 		case s.language == "rust":
 			if crate, _, _ := strings.Cut(path, "."); s.hidden[first] && crate == first && rustOnlyListed[crate] {
 				continue // The module des of the project, and not the crate.
+			}
+			if shown, more := s.rustKeyRead(path, call); more {
+				if len(shown) == 0 {
+					return nil
+				}
+				rules = shown
+				break
 			}
 			rules = s.rustRules(path, call, arguments)
 		default:

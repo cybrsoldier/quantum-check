@@ -69,6 +69,7 @@ func addMoreC(calls map[string]cCall) {
 	openssl("EVP_DigestInit EVP_DigestInit_ex EVP_DigestInit_ex2 EVP_SignInit EVP_SignInit_ex EVP_VerifyInit EVP_VerifyInit_ex "+
 		"X509_digest X509_pubkey_digest X509_CRL_digest X509_REQ_digest X509_NAME_digest ASN1_digest ASN1_item_digest", chosen("hash"), "variable", 1)
 	openssl("EVP_Digest", chosen("hash"), "variable", 4)
+	openssl("OCSP_cert_to_id", listed("SHA-1", "hash"), "without", 0) // It takes SHA-1 when no hash is given.
 	openssl("EVP_CipherInit EVP_CipherInit_ex EVP_CipherInit_ex2 EVP_CipherInit_SKEY EVP_EncryptInit EVP_EncryptInit_ex EVP_EncryptInit_ex2 "+
 		"EVP_DecryptInit EVP_DecryptInit_ex EVP_DecryptInit_ex2 EVP_AEAD_CTX_init", chosen("encryption"), "variable", 1)
 	openssl("EVP_get_digestbynid", cFromArguments, "hash", 0)
@@ -111,7 +112,7 @@ func addMoreC(calls map[string]cCall) {
 	openssl("EVP_PKEY_CTX_ctrl_str", cFromArguments, "setting", 1)
 	openssl("OSSL_PARAM_construct_utf8_string OSSL_PARAM_utf8_string", cFromArguments, "setting", 0)
 	openssl("OSSL_PARAM_BLD_push_utf8_string", cFromArguments, "setting", 1)
-	openssl("EVP_PKEY_derive_init_ex", cKeyAgrees, "", 0)
+	openssl("EVP_PKEY_derive_init_ex", cKeyAgrees, "derives", 0)
 	openssl("EVP_PKEY_sign_init_ex2 EVP_PKEY_sign_message_init EVP_PKEY_verify_init_ex2 EVP_PKEY_verify_message_init EVP_PKEY_verify_recover_init "+
 		"EVP_PKEY_verify_recover_init_ex EVP_PKEY_verify_recover_init_ex2", cKeySigns, "", 0)
 	openssl("EVP_PKEY_auth_encapsulate_init EVP_PKEY_auth_decapsulate_init OSSL_HPKE_keygen OSSL_HPKE_CTX_new EVP_HPKE_CTX_setup_sender EVP_HPKE_CTX_setup_recipient", agrees, "", 0)
@@ -366,7 +367,8 @@ func addMoreWolf(add func(library, names string, rule sourceRule, read string, p
 	tls("wolfSSL_CTX_SetTmpDH wolfSSL_CTX_SetTmpDH_file wolfSSL_CTX_SetTmpDH_buffer wolfSSL_SetTmpDH wolfSSL_SetTmpDH_file wolfSSL_SetTmpDH_buffer", diffieHellman(0), "", 0)
 	tls("wolfSSL_CTX_SetTmpEC_DHE_Sz wolfSSL_SetTmpEC_DHE_Sz", cCurveAgrees, "", 0)
 	tls("wolfDTLS_client_method wolfDTLS_server_method wolfSSLv23_method", connectsTLS, "", 0)
-	tls("wolfSSL_CTX_trust_peer_cert wolfSSL_CTX_trust_peer_buffer wolfSSL_CTX_LoadCRL wolfSSL_CertManagerLoadCA wolfSSL_CertManagerLoadCABuffer", byKey(engine.KeyLoading), "", 0)
+	tls("wolfSSL_CTX_trust_peer_cert wolfSSL_CTX_trust_peer_buffer wolfSSL_CertManagerLoadCA wolfSSL_CertManagerLoadCABuffer", byKey(engine.KeyLoading), "", 0)
+	tls("wolfSSL_CTX_LoadCRL", readsRevoked, "", 0)
 	tls("wolfSSL_CertManagerVerify wolfSSL_CertManagerVerifyBuffer", byKey("signature"), "", 0)
 }
 
@@ -401,10 +403,11 @@ func addMoreGnu(add func(library, names string, rule sourceRule, read string, pl
 	gnutls("gnutls_privkey_import_x509 gnutls_privkey_import_pkcs11 gnutls_privkey_import_pkcs11_url gnutls_privkey_import_tpm_raw gnutls_privkey_import_tpm_url gnutls_privkey_import_openpgp "+
 		"gnutls_privkey_import_openpgp_raw gnutls_pubkey_import_privkey gnutls_pubkey_import_x509_crq gnutls_pubkey_import_pkcs11 gnutls_pubkey_import_pkcs11_url gnutls_pubkey_import_tpm_raw "+
 		"gnutls_pubkey_import_tpm_url gnutls_pubkey_import_openpgp gnutls_pubkey_import_openpgp_raw gnutls_pcert_import_x509 gnutls_pcert_import_x509_list gnutls_pcert_list_import_x509_raw "+
-		"gnutls_pcert_list_import_x509_file gnutls_pcert_import_rawpk gnutls_pcert_import_rawpk_raw gnutls_certificate_set_x509_key gnutls_certificate_set_x509_trust gnutls_certificate_set_x509_crl "+
+		"gnutls_pcert_list_import_x509_file gnutls_pcert_import_rawpk gnutls_pcert_import_rawpk_raw gnutls_certificate_set_x509_key gnutls_certificate_set_x509_trust "+
 		"gnutls_certificate_set_key gnutls_certificate_set_openpgp_key_file gnutls_certificate_set_openpgp_key_mem gnutls_certificate_set_openpgp_keyring_file gnutls_openpgp_crt_import "+
-		"gnutls_openpgp_privkey_import gnutls_openpgp_keyring_import gnutls_x509_crt_import_pkcs11 gnutls_x509_crt_import_pkcs11_url gnutls_x509_crl_list_import gnutls_x509_crl_list_import2 "+
+		"gnutls_openpgp_privkey_import gnutls_openpgp_keyring_import gnutls_x509_crt_import_pkcs11 gnutls_x509_crt_import_pkcs11_url "+
 		"gnutls_x509_trust_list_add_cas gnutls_pkcs11_obj_import_url gnutls_pkcs11_privkey_import_url gnutls_pkcs12_simple_parse gnutls_x509_privkey_import_url", reads, "", 0)
+	gnutls("gnutls_certificate_set_x509_crl gnutls_x509_crl_list_import gnutls_x509_crl_list_import2", readsRevoked, "", 0)
 	gnutls("gnutls_fingerprint", cFromArguments, "hash", 0)
 	gnutls("gnutls_x509_crt_get_fingerprint", cFromArguments, "hash", 1)
 	gnutls("gnutls_hkdf_extract gnutls_hkdf_expand", listed("HKDF", "key_derivation"), "", 0)
@@ -1326,6 +1329,32 @@ func (s *boundSource) appleKey(call sourceCall, rule sourceRule) []sourceRule {
 		if rule.bits = cNumber(string(sizes[0][1])); rule.algorithm == "ECC" {
 			rule = rule.curved("p-" + string(sizes[0][1]))
 		}
+	}
+	return []sourceRule{rule}
+}
+
+// madeContext matches what a variable gets in ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_HKDF, NULL).
+var madeContext = regexp.MustCompile(`^\s*=\s*EVP_PKEY_CTX_new_(?:id\s*\(\s*(?:EVP_PKEY_|NID_)|from_name\s*\([^,()]{0,100},\s*")(\w{1,40})`)
+
+// derivesFrom is the rule for EVP_PKEY_derive_init(ctx). OpenSSL has this call
+// both to agree on a key and to make one from another with HKDF. The line that
+// makes the context says which.
+func (s *boundSource) derivesFrom(call sourceCall, arguments []sourceArgument, rule sourceRule) []sourceRule {
+	if len(arguments) == 0 {
+		return []sourceRule{rule}
+	}
+	if name := s.variableOf(arguments[0].start); name != "" {
+		text := s.functionBefore(call)
+		eachUse(text, name, func(_, end int) bool {
+			made := madeContext.FindSubmatch(text[end:])
+			if made == nil {
+				return true
+			}
+			if other := otherNamed(string(made[1])); len(other) == 1 && other[0].purpose == "key_derivation" {
+				rule = other[0]
+			}
+			return false
+		})
 	}
 	return []sourceRule{rule}
 }

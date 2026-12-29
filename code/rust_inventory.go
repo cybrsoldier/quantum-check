@@ -42,15 +42,16 @@ func rustConnections(add func(path, members string, rule sourceRule, read string
 	const pem = "from_pem_file from_pem_slice from_pem_reader pem_file_iter pem_slice_iter pem_reader_iter"
 	for _, crate := range []string{"rustls_pki_types.", "rustls.pki_types.", "tokio_rustls.rustls.pki_types."} {
 		add(crate+"CertificateDer", pem, reads, "", 0)
-		add(crate+"CertificateRevocationListDer", pem, reads, "", 0)
+		add(crate+"CertificateRevocationListDer", pem, readsRevoked, "", 0)
 		add(crate+"PrivateKeyDer", pem, reads, "", 0)
 		add(crate+"PrivatePkcs8KeyDer", pem, reads, "", 0)
 		add(crate+"PrivatePkcs1KeyDer", pem, rustGivenRSA.loading(), "", 0)
 		add(crate+"PrivateSec1KeyDer", pem, rustSignature("ECC").loading(), "", 0)
 	}
-	for _, name := range strings.Fields("certs private_key pkcs8_private_keys crls csr read_one read_all") {
+	for _, name := range strings.Fields("certs private_key pkcs8_private_keys csr read_one read_all") {
 		add("rustls_pemfile."+name, "", reads, "", 0)
 	}
+	add("rustls_pemfile.crls", "", readsRevoked, "", 0)
 	add("rustls_pemfile.rsa_private_keys", "", rustGivenRSA.loading(), "", 0)
 	add("rustls_pemfile.ec_private_keys", "", rustSignature("ECC").loading(), "", 0)
 	add("rustls_native_certs.load_native_certs", "", reads, "", 0)

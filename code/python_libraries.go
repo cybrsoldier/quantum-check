@@ -62,7 +62,8 @@ func addPythonLibraries(calls map[string]sourceRule, add func(module, names stri
 	add("fabric.", "Connection", ssh)
 
 	add("cryptography.x509.", "load_pem_x509_certificate load_pem_x509_certificates load_der_x509_certificate "+
-		"load_pem_x509_csr load_der_x509_csr load_pem_x509_crl load_der_x509_crl", reads)
+		"load_pem_x509_csr load_der_x509_csr", reads)
+	add("cryptography.x509.", "load_pem_x509_crl load_der_x509_crl", readsRevoked)
 	add("cryptography.x509.", "CertificateBuilder CertificateSigningRequestBuilder CertificateRevocationListBuilder", signs)
 	add("OpenSSL.crypto.", "load_certificate load_certificate_request", reads)
 

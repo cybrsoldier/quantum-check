@@ -58,7 +58,8 @@ var csharpWhole = func() (list []csharpClass) {
 	add(dotnet, "SlhDsaCng SlhDsaOpenSsl", "", slhDSA.loading())
 	add(dotnet, "SafeEvpPKeyHandle", "OpenPrivateKeyFromEngine OpenPublicKeyFromEngine OpenKeyFromProvider", reads)
 
-	add(csharpCertificates, "CertificateRevocationListBuilder", " Load LoadPem", signsByKey)
+	add(csharpCertificates, "CertificateRevocationListBuilder", "", signsByKey)
+	add(csharpCertificates, "CertificateRevocationListBuilder", "Load LoadPem", readsRevoked)
 	add(csharpCertificates, "PublicKey", "CreateFromSubjectPublicKeyInfo", reads)
 	add(csharpCertificates, "X509Store", "", reads)
 	add(csharpCertificates, "X509Chain", " Create", signsByKey)

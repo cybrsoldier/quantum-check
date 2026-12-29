@@ -62,7 +62,7 @@ func goWhole(add func(path, names string, rule sourceRule)) {
 	// The standard library.
 	add("net/http", "ListenAndServeTLS ServeTLS", connectsTLS)
 	add("net/http/httptest", "NewTLSServer", connectsTLS)
-	add("crypto/x509", "ParseCRL ParseDERCRL", reads)
+	add("crypto/x509", "ParseCRL ParseDERCRL", readsRevoked)
 	for _, name := range []string{"LoadX509KeyPair", "X509KeyPair"} {
 		goAlso["crypto/tls."+name] = []sourceRule{reads}
 	}
@@ -101,7 +101,7 @@ func goWhole(add func(path, names string, rule sourceRule)) {
 		add(packet, "NewDSAPrivateKey NewDSAPublicKey", atRisk("DSA", "", "", "").loaded())
 		add(packet, "NewECDSAPrivateKey NewECDSAPublicKey", ecRead)
 		add(packet, "NewEdDSAPrivateKey NewEdDSAPublicKey", edRead)
-		add(packet, "NewSignerPrivateKey", signs)
+		add(packet, "NewSignerPrivateKey", reads)
 		add(strings.TrimSuffix(path, "/v2")+"/clearsign", "Encode EncodeMulti", signs)
 	}
 	const openpgp = "github.com/ProtonMail/go-crypto/openpgp/v2"

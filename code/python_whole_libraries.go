@@ -43,7 +43,8 @@ func addPythonWhole(add func(module, names string, rule sourceRule)) {
 
 	// pyOpenSSL. What generate_key makes is read in heldRules.
 	add("OpenSSL.crypto.", "PKey", chosen("key_generation"))
-	add("OpenSSL.crypto.", "load_crl load_pkcs7_data PKCS12", reads)
+	add("OpenSSL.crypto.", "load_pkcs7_data PKCS12", reads)
+	add("OpenSSL.crypto.", "load_crl", readsRevoked)
 	add("OpenSSL.crypto.", "X509 X509Req CRL X509StoreContext NetscapeSPKI", signs)
 
 	// PyCryptodome.
@@ -173,7 +174,7 @@ func addWholeCryptography(add func(module, names string, rule sourceRule)) {
 	const loads = "load_pem_private_key load_pem_public_key load_der_private_key load_der_public_key"
 	add(pythonPrimitives+"serialization.base.", loads, reads)
 	add(pythonPrimitives+"serialization.ssh.", "load_ssh_private_key load_ssh_public_key load_ssh_public_identity", reads)
-	add(pythonPrimitives+"serialization.", "load_pem_parameters load_der_parameters base.load_pem_parameters base.load_der_parameters", diffieHellman(0))
+	add(pythonPrimitives+"serialization.", "load_pem_parameters load_der_parameters base.load_pem_parameters base.load_der_parameters", diffieHellman(0).loading())
 	add(pythonPrimitives+"serialization.", "SSHCertificateBuilder ssh.SSHCertificateBuilder", signs)
 
 	const pkcs7 = pythonPrimitives + "serialization.pkcs7."
@@ -196,7 +197,8 @@ func addWholeCryptography(add func(module, names string, rule sourceRule)) {
 
 	const x509 = "cryptography.x509."
 	add(x509+"base.", "load_pem_x509_certificate load_pem_x509_certificates load_der_x509_certificate "+
-		"load_pem_x509_csr load_der_x509_csr load_pem_x509_crl load_der_x509_crl", reads)
+		"load_pem_x509_csr load_der_x509_csr", reads)
+	add(x509, "load_pem_x509_crl load_der_x509_crl base.load_pem_x509_crl base.load_der_x509_crl", readsRevoked)
 	add(x509+"ocsp.", "load_der_ocsp_request load_der_ocsp_response", reads)
 	add(x509, "base.CertificateBuilder base.CertificateSigningRequestBuilder base.CertificateRevocationListBuilder "+
 		"ocsp.OCSPResponseBuilder verification.PolicyBuilder", signs)
@@ -378,14 +380,16 @@ func addM2Crypto(add func(module, names string, rule sourceRule)) {
 	add("M2Crypto.EC.", loads+"load_key_string_pubkey pub_key_from_der pub_key_from_params", cCurveSigns.loaded())
 	add("M2Crypto.DSA.", "gen_params", cDSAKey)
 	add("M2Crypto.DSA.", "load_key load_key_bio load_pub_key load_pub_key_bio load_params load_params_bio set_params pub_key_from_params", cDSASigns.loaded())
-	add("M2Crypto.DH.", "gen_params load_params load_params_bio set_params", diffieHellman(0))
+	add("M2Crypto.DH.", "gen_params", diffieHellman(0))
+	add("M2Crypto.DH.", "load_params load_params_bio set_params", diffieHellman(0).loading())
 	add("M2Crypto.EVP.", "load_key load_key_bio load_key_bio_pubkey load_key_pubkey load_key_string load_key_string_pubkey", reads)
 	add("M2Crypto.EVP.", "PKey", signs)
 	add("M2Crypto.EVP.", "MessageDigest", chosen("hash"))
 	add("M2Crypto.EVP.", "HMAC hmac", listed("HMAC", "mac"))
 	add("M2Crypto.EVP.", "Cipher", chosen("encryption"))
 	add("M2Crypto.EVP.", "pbkdf2", listed("PBKDF2", "key_derivation"))
-	add("M2Crypto.", "X509.load_cert X509.load_cert_bio X509.load_cert_string X509.load_request X509.load_crl", reads)
+	add("M2Crypto.", "X509.load_cert X509.load_cert_bio X509.load_cert_string X509.load_request", reads)
+	add("M2Crypto.", "X509.load_crl", readsRevoked)
 	add("M2Crypto.", "X509.X509 X509.Request SMIME.SMIME", signs)
 	add("M2Crypto.", "SSL.Context SSL.Connection httpslib.HTTPSConnection httpslib.ProxyHTTPSConnection", connectsTLS)
 }
@@ -682,7 +686,7 @@ func (s *boundSource) heldCall(name, end string) (sourceRule, bool) {
 	if s.language != "python" || len(name) == len(end) || strings.HasPrefix(name, "super.") {
 		return sourceRule{}, false
 	}
-	if first, _, _ := strings.Cut(name, "."); !s.secures || len(s.names[first]) != 0 || name == "self."+end {
+	if first, _, _ := strings.Cut(name, "."); !s.secures || len(s.names[first]) != 0 && !s.onlyOwn(first, name) || name == "self."+end {
 		return sourceRule{}, false
 	}
 	switch end {

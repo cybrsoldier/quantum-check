@@ -12,6 +12,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/cybrsoldier/quantum-check/engine"
 )
 
 // A C file often gets a library from a header of its own project, as in
@@ -32,8 +34,10 @@ type cIncludes struct {
 	files   map[string]*cHeader                         // By path. It is nil for one that is not there.
 	where   map[cInclude]string                         // The path of a header that a file in this folder includes, or nothing.
 	folders map[string]cFolder
-	visited int        // How many headers were followed.
-	open    []*cHeader // Those whose own headers are followed now.
+	all     func() map[string][]string // Where the headers of the project are, by their name without the folder.
+	named   map[string][]string        // The same, once it was asked for.
+	visited int                        // How many headers were followed.
+	open    []*cHeader                 // Those whose own headers are followed now.
 }
 
 type cInclude struct{ folder, header string }
@@ -55,8 +59,8 @@ type cHeader struct {
 	inOpen       bool
 }
 
-func newCIncludes(ctx context.Context, read func(string) ([]byte, bool), list func(string) (map[string]bool, bool)) *cIncludes {
-	return &cIncludes{ctx: ctx, read: read, list: list, files: map[string]*cHeader{}, where: map[cInclude]string{}, folders: map[string]cFolder{}}
+func newCIncludes(ctx context.Context, read func(string) ([]byte, bool), list func(string) (map[string]bool, bool), all func() map[string][]string) *cIncludes {
+	return &cIncludes{ctx: ctx, read: read, list: list, all: all, files: map[string]*cHeader{}, where: map[cInclude]string{}, folders: map[string]cFolder{}}
 }
 
 func withCFile(ctx context.Context, includes *cIncludes, name string) context.Context {
@@ -143,6 +147,46 @@ func (c *cIncludes) find(folder, header string) string {
 	return found
 }
 
+// anywhere looks for a header in the whole project, when it is not near the
+// file that includes it. Such a project tells the compiler in which folders the
+// headers are. When there are more with this name, the one that shares the most
+// folders with the file counts, and none if that is not clear.
+func (c *cIncludes) anywhere(folder, header string) string {
+	header = strings.ReplaceAll(header, "\\", "/")
+	if !cHeaderFile(header) || path.IsAbs(header) || strings.HasPrefix(header, "../") {
+		return ""
+	}
+	if c.named == nil {
+		c.named = c.all()
+	}
+	found, best, sure := "", -1, false
+	for _, name := range c.named[path.Base(header)] {
+		if name != header && !strings.HasSuffix(name, "/"+header) {
+			continue
+		}
+		shared := sharedFolders(folder, path.Dir(name))
+		if shared == best {
+			sure = false
+		}
+		if shared > best {
+			found, best, sure = name, shared, true
+		}
+	}
+	if !sure || c.header(found) == nil {
+		return ""
+	}
+	return found
+}
+
+// sharedFolders counts the folders that two places have in common from the top.
+func sharedFolders(a, b string) (count int) {
+	one, other := strings.Split(a, "/"), strings.Split(b, "/")
+	for count < len(one) && count < len(other) && one[count] == other[count] {
+		count++
+	}
+	return count
+}
+
 // mayHave says if a header with this name can be there. Each folder is listed
 // once, which is much quicker than trying to open what is not there.
 func (c *cIncludes) mayHave(name string) bool {
@@ -167,6 +211,44 @@ func (s *scanner) headerNames(folder string) (map[string]bool, bool) {
 		name = strings.ToLower(name)
 		return name, cHeaderFile(name)
 	})
+}
+
+// headerPlaces lists the headers in all folders that the check reads. The scan
+// asks for it once, and only when a header is not near the file that needs it.
+func (s *scanner) headerPlaces() map[string][]string {
+	places := map[string][]string{}
+	left := s.options.MaxEntries
+	var look func(folder string, depth int)
+	look = func(folder string, depth int) {
+		opened, err := s.open(folder)
+		if err != nil || depth > s.options.MaxDepth {
+			return
+		}
+		defer opened.Close()
+		dir, listed := opened.(fs.ReadDirFile)
+		if !listed {
+			return
+		}
+		for s.ctx.Err() == nil && left > 0 {
+			batch, err := dir.ReadDir(min(256, left))
+			left -= len(batch)
+			for _, entry := range batch {
+				base := entry.Name()
+				name := path.Join(folder, base)
+				switch {
+				case entry.IsDir() && base != ".git" && base != "node_modules" && (!s.sensitive(name, entry) || engine.MayHoldCode(name)):
+					look(name, depth+1)
+				case entry.Type().IsRegular() && cHeaderFile(base):
+					places[base] = append(places[base], name)
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	look(".", 0)
+	return places
 }
 
 // rustNames lists the Rust files in a folder of the scan.
@@ -217,6 +299,15 @@ func (c *cIncludes) libraries(file string, headers []string) map[string]bool {
 // the header if it is there.
 func (c *cIncludes) follow(folder, name string, found map[string]bool) *cHeader {
 	place := c.find(folder, name)
+	if place == "" {
+		key := cInclude{"/" + folder, name} // No folder of the scan starts like this.
+		known, looked := c.where[key]
+		if !looked {
+			known = c.anywhere(folder, name)
+			c.where[key] = known
+		}
+		place = known
+	}
 	if place == "" {
 		// A helper such as "base/openssl_help.h" can be in a part of the
 		// project that is not here. Its name says what it brings.

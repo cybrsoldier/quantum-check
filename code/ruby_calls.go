@@ -56,7 +56,8 @@ var rubyCalls = func() map[string]rubyCall {
 	}
 	derives := func(name string) sourceRule { return listed(name, "key_derivation") }
 
-	add("OpenSSL.X509.Certificate OpenSSL.X509.Request OpenSSL.X509.CRL", "new", byKey(engine.KeyLoading), "certificate")
+	add("OpenSSL.X509.Certificate OpenSSL.X509.Request", "new", byKey(engine.KeyLoading), "certificate")
+	add("OpenSSL.X509.CRL", "new", readsRevoked, "certificate")
 	add("OpenSSL.X509.Certificate", "load load_file", byKey(engine.KeyLoading), "certificate")
 	add("OpenSSL.PKCS12", "new", byKey(engine.KeyLoading), "bundle")
 	add("OpenSSL.PKCS7", "sign", byKey("signature"), "")

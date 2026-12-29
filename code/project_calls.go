@@ -2787,6 +2787,8 @@ func (f *callFollower) readOnce(file *projectFile, text, values []byte) []engine
 		found, _, _ = s.scanScript(values, limit)
 		found, _ = s.withMoreScript(values, found, limit)
 		more = s.options.Rules.scan(s.ctx, "javascript", values, limit)
+	case language == "python":
+		found, _, _ = boundedSource(withPythonFile(s.ctx, s.python, file.name), language)(values, limit)
 	default:
 		found, _, _ = boundedSource(s.ctx, language)(values, limit)
 	}

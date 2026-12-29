@@ -366,7 +366,9 @@ func (s *boundSource) pythonImport(word string) bool {
 			path, _, _ := s.dotted(first)
 			if s.acceptWord("as") {
 				if s.peek().kind == wordToken {
-					s.bind(s.word(s.next()), path)
+					if local := s.word(s.next()); s.library(path) || !s.bindOwn(local, moduleImport{module: path}) {
+						s.bind(local, path)
+					}
 				}
 			} else {
 				s.bind(s.word(first), s.word(first))
@@ -376,9 +378,10 @@ func (s *boundSource) pythonImport(word string) bool {
 			}
 		}
 	case "from":
-		module := ""
+		module, dots := "", 0
 		for s.accept('.') {
 			module = "."
+			dots++
 		}
 		if s.peek().kind == wordToken {
 			if token := s.peek(); s.word(token) != "import" {
@@ -391,6 +394,9 @@ func (s *boundSource) pythonImport(word string) bool {
 		}
 		if s.accept('*') {
 			s.bindAll(module)
+			if !s.library(module) {
+				s.bindAllOwn(moduleImport{dots: dots, module: strings.TrimPrefix(module, ".")})
+			}
 			return true
 		}
 		s.accept('(')
@@ -402,7 +408,9 @@ func (s *boundSource) pythonImport(word string) bool {
 				local = s.word(s.next())
 			}
 			s.bare = append(s.bare, bareWord{name: local, start: token.start}) // from keys import key
-			s.bind(local, within(module, name))
+			if whole := within(module, name); s.library(whole) || !s.bindOwn(local, moduleImport{dots, strings.TrimPrefix(module, "."), name}) {
+				s.bind(local, whole)
+			}
 			if !s.accept(',') {
 				break
 			}

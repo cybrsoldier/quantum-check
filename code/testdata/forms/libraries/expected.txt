@@ -11,7 +11,7 @@
   Macs.cs:15 AES, encryption
   Macs.cs:16, encryption
   Macs.cs:17 HMAC, mac
-+ Macs.cs:18 ECC ed448, signature
++ Macs.cs:18 ECC ed448, key_loading
   Passwords.java:15 PBKDF2, key_derivation
 + Passwords.java:16 MD5, unknown
   Passwords.java:17 SHA-256, hash
@@ -24,8 +24,8 @@
   Passwords.java:24, hash
 + Passwords.java:25 MD5, mac
   Passwords.java:26 HMAC-SHA-256, mac
-+ Passwords.java:27 ECC ed448, signature
-+ Passwords.java:28 DSA, signature
++ Passwords.java:27 ECC ed448, key_loading
++ Passwords.java:28 DSA, key_loading
 + Passwords.java:29 ECC, key_generation
 + Passwords.java:30 RSA, key_generation
   Passwords.java:31 HMAC-SHA-256, key_generation

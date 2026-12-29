@@ -51,6 +51,12 @@ func TestLibraryFromAHeaderOfTheProject(t *testing.T) {
 		{"in a circle", "a.c", "one.h", map[string]string{"one.h": "#include \"two.h\"\n", "two.h": "#include \"three.h\"\n#include \"one.h\"\n", "three.h": "#include \"one.h\"\n#include \"four.h\"\n", "four.h": "#include <openssl/rsa.h>\n"}, made},
 		{"a helper that is not here", "a.c", "base/openssl_help.h", nil, made},
 		{"outside of the folder", "a.c", "../common.h", nil, cue},
+		{"in another folder", "src/event/a.c", "core.h", map[string]string{"src/core/core.h": "#include <event_tls.h>\n", "src/event/event_tls.h": "#include <openssl/rsa.h>\n"}, made},
+		{"in another folder, with its own", "src/a.c", "net/core.h", map[string]string{"lib/net/core.h": "#include <openssl/rsa.h>\n", "lib/other/core.h": "#include <gcrypt.h>\n"}, made},
+		{"in two other folders", "src/a.c", "core.h", map[string]string{"one/core.h": "#include <openssl/rsa.h>\n", "two/core.h": "#include <openssl/rsa.h>\n"}, cue},
+		{"the one that is nearer", "app/src/a.c", "core.h", map[string]string{"app/lib/core.h": "#include <openssl/rsa.h>\n", "other/lib/core.h": "#include <gcrypt.h>\n"}, made},
+		{"in capitals", "src/a.c", "core.h", map[string]string{"lib/Core.h": "#include <openssl/rsa.h>\n"}, cue},
+		{"in a folder of packages", "src/a.c", "core.h", map[string]string{"node_modules/x/core.h": "#include <openssl/rsa.h>\n"}, cue},
 	} {
 		files := map[string]string{one.file: "#include \"" + one.include + "\"\n" + call}
 		for name, text := range one.others {

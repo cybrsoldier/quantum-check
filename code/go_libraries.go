@@ -30,7 +30,8 @@ func goLibraries(add func(path, names string, rule sourceRule)) {
 		add(path, "Parse ParseWithClaims", signs)
 	}
 
-	add("crypto/x509", "ParseCertificate ParseCertificates ParseCertificateRequest ParseRevocationList", reads)
+	add("crypto/x509", "ParseCertificate ParseCertificates ParseCertificateRequest", reads)
+	add("crypto/x509", "ParseRevocationList", readsRevoked)
 	add(x+"ssh/knownhosts", "New", reads)
 	add(x+"ssh", "PublicKeys PublicKeysCallback", signs)
 	add(x+"ssh", "Dial NewClientConn NewServerConn", ssh)

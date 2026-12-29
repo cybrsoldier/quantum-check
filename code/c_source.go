@@ -184,7 +184,7 @@ var cCalls = func() map[string]cCall {
 	openssl("EVP_PKEY_sign_init EVP_PKEY_sign_init_ex EVP_PKEY_verify_init EVP_PKEY_verify_init_ex EVP_SignFinal EVP_VerifyFinal", cKeySigns, "", 0)
 	openssl("EVP_PKEY_encrypt_init EVP_PKEY_encrypt_init_ex EVP_PKEY_decrypt_init EVP_PKEY_decrypt_init_ex", cKeyEncrypts, "", 0)
 	openssl("EVP_SealInit EVP_OpenInit", cRSAEncrypts, "", 0)
-	openssl("EVP_PKEY_derive_init", cKeyAgrees, "", 0)
+	openssl("EVP_PKEY_derive_init", cKeyAgrees, "derives", 0)
 	openssl("EVP_DigestSignInit EVP_DigestSignInit_ex EVP_DigestVerifyInit EVP_DigestVerifyInit_ex", cKeySigns, "signing", 2)
 	openssl("MD5 MD5_Init EVP_md5 EVP_md5_sha1", hashRule("MD5"), "", 0)
 	openssl("SHA1 SHA1_Init EVP_sha1", hashRule("SHA-1"), "", 0)
@@ -942,6 +942,12 @@ func (s *boundSource) cShown(call sourceCall, known cCall) []sourceRule {
 		}
 		rules = known.rules(call.name, arguments)
 		switch known.read {
+		case "without":
+			if known.place >= len(arguments) || arguments[known.place].text != "NULL" && arguments[known.place].text != "nullptr" {
+				return nil
+			}
+		case "derives":
+			rules = s.derivesFrom(call, arguments, known.rule)
 		case "attributes":
 			rules = s.appleKey(call, rules[0])
 		case "mechanism":
