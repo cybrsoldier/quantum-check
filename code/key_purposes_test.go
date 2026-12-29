@@ -62,6 +62,16 @@ func TestListsOfRevokedCertificates(t *testing.T) {
 	checkBound(t, "input.rs", []boundCase{{"Rust", "use openssl::x509::{X509, X509Crl};\nfn f() {\n    X509Crl::from_pem(data);\n    X509::from_pem(data);\n}\n", []string{"3 unknown unknown", "4 key_loading unknown"}}})
 }
 
+// Without a method of its own, the question names the certificate with SHA-1.
+func TestQuestionsToAnOCSPServer(t *testing.T) {
+	const head = "#include <openssl/ocsp.h>\nvoid f(void) {\n"
+	checkBound(t, "input.c", []boundCase{
+		{"the usual one", head + "    OCSP_cert_to_id(NULL, cert, issuer);\n}\n", []string{"3 SHA-1 hash unknown"}},
+		{"with a method", head + "    OCSP_cert_to_id(EVP_sha256(), cert, issuer);\n}\n", []string{"3 SHA-256 hash unknown"}},
+		{"a function of the project", "void f(void) {\n    OCSP_cert_to_id(NULL, cert, issuer);\n}\n", nil},
+	})
+}
+
 // The report has a key once, where the code reads it.
 func TestKeysReadInRust(t *testing.T) {
 	const head = "use rustls_pki_types::PrivateKeyDer;\n"

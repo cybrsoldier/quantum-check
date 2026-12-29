@@ -107,6 +107,10 @@ var givesText = wordSet(`Sprintf Sprint Sprintln sprintf snprintf vsnprintf vspr
 // idle says if a place can show nothing about a method. open is where the
 // brackets around it start, or -1.
 func (r *choiceReader) idle(open int, site choiceSite) bool {
+	own := rulesFor(r.work.ctx, r.language) // The rules that a user has added.
+	if name := r.word(open - 1); open >= 0 && r.kind(open) == '(' && showsText[name] && !own.wanted[name] {
+		return true // Also for the name of a method, as in log.Println(jose.RS256).
+	}
 	nothing, named := true, false // One of the values can be the name of a method.
 	for _, text := range site.values {
 		switch first := text[0]; {
@@ -125,7 +129,6 @@ func (r *choiceReader) idle(open int, site choiceSite) bool {
 	if open < 0 {
 		return nothing // The value of a setting.
 	}
-	own := rulesFor(r.work.ctx, r.language) // The rules that a user has added.
 	for i := open; i >= 0; i = r.bracketAround(i) {
 		name := r.word(i - 1)
 		switch {

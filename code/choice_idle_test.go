@@ -66,6 +66,26 @@ func TestIdlePlaces(t *testing.T) {
 	}
 }
 
+// A method counts where it is used, and not where a program only writes about
+// it.
+func TestMethodsInAMessage(t *testing.T) {
+	const head = "package a\n\nimport (\n\t\"crypto/rsa\"\n\t\"github.com/go-jose/go-jose/v4\"\n)\n\nfunc f(key *rsa.PrivateKey) {\n\tlist := []jose.SignatureAlgorithm{jose.RS256, jose.ES256}\n\tfor _, alg := range list {\n"
+	used, listed := []string{"a.go:11 ECC 256 signature at_risk", "a.go:11 RSA signature at_risk"}, []string{"a.go:9 ECC 256 signature at_risk", "a.go:9 RSA signature at_risk"}
+	for _, one := range []struct {
+		name, source string
+		want         []string
+	}{
+		{"used", "\t\tsign(alg)\n", used},
+		{"used and written", "\t\tsign(alg)\n\t\tt.Error(\"done\", alg)\n", used},
+		{"only written", "\t\tt.Error(\"done\", alg)\n", listed},
+	} {
+		got := shownIn(t, map[string]string{"a.go": head + one.source + "\t}\n}\n"})
+		if slices.Sort(got); !slices.Equal(got, one.want) {
+			t.Errorf("%s: got %q, want %q", one.name, got, one.want)
+		}
+	}
+}
+
 // The line of a call that does not say its method is always read.
 func TestIdlePlaceBesideAnOpenCall(t *testing.T) {
 	const source = "import hashlib\ndef f(old):\n    assertIn('sha1' if old else 'sha256', x)\n"
