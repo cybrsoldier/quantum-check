@@ -100,23 +100,17 @@ func (s *boundSource) mechanisms(call sourceCall, argument sourceArgument) []str
 		return nil
 	}
 	text := s.functionBefore(call)
-	var names []string
-	next := -1 // Where the assignment after this one starts.
+	var sets []cSetting
 	eachUse(text, variable, func(start, end int) bool {
-		set := mechanismSet.FindSubmatchIndex(text[end:])
-		if set == nil {
-			return true
+		if set := mechanismSet.FindSubmatch(text[end:]); set != nil {
+			sets = append(sets, cSetting{start, string(set[1])})
 		}
-		if next >= 0 && !eitherCounts(text[end+set[1]:max(next, end+set[1])], text[next:]) {
-			return false // The later one took its place.
-		}
-		if name := string(text[end+set[2] : end+set[3]]); !slices.Contains(names, name) && (!strings.HasSuffix(name, "_GEN") || strings.Contains(call.name, "Gen")) {
-			names = append(names, name)
-		}
-		next = start
 		return true
 	})
-	return names
+	slices.Reverse(sets)
+	return slices.DeleteFunc(valuesAtEnd(text, sets), func(name string) bool {
+		return strings.HasSuffix(name, "_GEN") && !strings.Contains(call.name, "Gen")
+	})
 }
 
 // eachUse goes back through the places where a text has a name, until found says
@@ -137,67 +131,6 @@ func eachUse(text []byte, name string, found func(start, end int) bool) {
 			return
 		}
 	}
-}
-
-var branchWord = regexp.MustCompile(`\b(?:else|case|default)\b`)
-
-// eitherCounts says if two lines are in two branches, so that either one can
-// count for a call after both. between is the text from the first line to the
-// second, and after goes on to the call.
-func eitherCounts(between, after []byte) bool {
-	for _, word := range branchWord.FindAllIndex(between, -1) {
-		rest := between[word[1]:]
-		if string(between[word[0]:word[1]]) != "else" { // The second line is in this case, and the call after the switch.
-			if depth, stays := blockDepth(rest, 0); stays {
-				if _, open := blockDepth(after, depth); !open {
-					return true
-				}
-			}
-			continue
-		}
-		rest = bytes.TrimSpace(rest)
-		if other, found := bytes.CutPrefix(rest, []byte("if")); found && len(other) != 0 && !wordByte(other[0]) {
-			rest = other // else if (kind == EC) { ... }
-			for depth, i := 0, 0; i < len(other); i++ {
-				if other[i] == '(' {
-					depth++
-				} else if other[i] == ')' {
-					if depth--; depth == 0 {
-						rest = bytes.TrimSpace(other[i+1:])
-						break
-					}
-				}
-			}
-		}
-		if len(rest) == 0 || rest[0] != '{' {
-			if bytes.IndexByte(rest, ';') < 0 {
-				return true // else mechanism = CKM_ECDSA;
-			}
-			continue
-		}
-		if depth, stays := blockDepth(rest[1:], 0); stays {
-			if _, open := blockDepth(after, depth); !open {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// blockDepth counts the blocks that open and close in a text, from one that is
-// open already with some more in it. stays says that this one is still open.
-func blockDepth(text []byte, depth int) (int, bool) {
-	for _, c := range text {
-		switch c {
-		case '{':
-			depth++
-		case '}':
-			if depth--; depth < 0 {
-				return depth, false
-			}
-		}
-	}
-	return depth, true
 }
 
 // variableOf is the variable that an argument is or points to, as in &mech.

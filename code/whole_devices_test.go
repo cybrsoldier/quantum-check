@@ -20,7 +20,7 @@ func TestMethodOfSecurityKeys(t *testing.T) {
 		{"a value of the file", head + "static CK_MECHANISM fixed = { CKM_RSA_PKCS, 0, 0 };\nint a() {\n  if (x) {\n    b();\n  }\n  return C_SignInit(s, &fixed, key);\n}\n",
 			[]string{"7" + rsa}},
 		{"branches", head + "int a(int kind) {\n  CK_MECHANISM mech;\n  if (kind == 1) {\n    mech.mechanism = CKM_RSA_PKCS;\n  } else if (kind == 2) {\n    mech.mechanism = CKM_ECDSA;\n  }\n  C_SignInit(s, &mech, key);\n}\n",
-			[]string{"9" + ecc, "9" + rsa}},
+			[]string{"9" + rsa, "9" + ecc}},
 		{"cases", head + "int a(int kind) {\n  CK_MECHANISM mech;\n  switch (kind) {\n  case 1: mech.mechanism = CKM_RSA_PKCS; break;\n  default: mech.mechanism = CKM_ECDSA;\n  }\n  C_SignInit(s, &mech, key);\n}\n",
 			[]string{"8" + ecc, "8" + rsa}},
 		{"another branch between them", head + "int a() {\n  CK_MECHANISM mech;\n  mech.mechanism = CKM_RSA_PKCS;\n  if (b()) { c(); } else { d(); }\n  if (e()) f(); else g();\n  mech.mechanism = CKM_ECDSA;\n  C_SignInit(s, &mech, key);\n}\n",
@@ -28,7 +28,7 @@ func TestMethodOfSecurityKeys(t *testing.T) {
 		{"the call is in the branch", head + "int a() {\n  CK_MECHANISM mech;\n  if (b()) {\n    mech.mechanism = CKM_RSA_PKCS;\n  } else {\n    mech.mechanism = CKM_ECDSA;\n    C_SignInit(s, &mech, key);\n  }\n}\n",
 			[]string{"8" + ecc}},
 		{"a key and then a signature", head + "int a() {\n  CK_MECHANISM mech = { CKM_RSA_PKCS_KEY_PAIR_GEN, 0, 0 };\n  C_GenerateKeyPair(s, &mech, a, 1, b, 1, &p, &q);\n  if (x) mech.mechanism = CKM_ECDSA;\n  else mech.mechanism = CKM_RSA_PKCS;\n  C_SignInit(s, &mech, key);\n}\n",
-			[]string{"4 RSA key_generation at_risk", "7" + rsa, "7" + ecc}},
+			[]string{"4 RSA key_generation at_risk", "7" + ecc, "7" + rsa}},
 	})
 	checkBound(t, "input.m", []boundCase{
 		{"methods of Apple", "#import <Security/Security.h>\n@implementation A\n- (void)one {\n  NSDictionary *a = @{ (id)kSecAttrKeyType: (id)kSecAttrKeyTypeRSA, (id)kSecAttrKeySizeInBits: [NSNumber numberWithInt:2048] };\n  SecKeyCreateRandomKey((__bridge CFDictionaryRef)a, &e);\n}\n- (void)two:(id)a {\n  SecKeyCreateRandomKey((__bridge CFDictionaryRef)a, &e);\n}\n@end\n",
