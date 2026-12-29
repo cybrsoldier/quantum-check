@@ -255,6 +255,28 @@ func TestRedisSettingsOfAProject(t *testing.T) {
 	}
 }
 
+func TestMySQLSettingsOfAProject(t *testing.T) {
+	config := "[mysqld]\ntls_version = TLSv1,TLSv1.2\n"
+	safe := "[mysqld]\ntls_version = TLSv1.2,TLSv1.3\n"
+	options := Defaults()
+	options.ShowPaths = true
+	run := scanTree(t, map[string]string{
+		"db/my.cnf":       config,
+		"safe/my.cnf":     safe,
+		"other/mysql.txt": config,
+	}, options)
+	var atRisk []string
+	for _, item := range run.Observations {
+		if item.Result == engine.AtRisk {
+			atRisk = append(atRisk, fmt.Sprintf("%s:%d %s %s guide=%q", item.Locator, item.Line, item.Algorithm, item.ProtocolVersion, item.Fix))
+		}
+	}
+	want := []string{`db/my.cnf:2 legacy TLS 1.0 guide=""`}
+	if !reflect.DeepEqual(atRisk, want) {
+		t.Errorf("at risk: %q, want %q", atRisk, want)
+	}
+}
+
 func TestLongSettingsLineIsReadOnce(t *testing.T) {
 	const repeats = 2000
 	line := []byte("bind :443 ssl " + strings.Repeat("ssl-min-ver TLSv1.0 ciphers RC4-SHA ", repeats))
