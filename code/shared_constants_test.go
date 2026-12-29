@@ -145,7 +145,7 @@ func TestHostileConstants(t *testing.T) {
 			t.Parallel()
 			files := one.files()
 			files["a.py"] = makesKey
-			ctx, stop := context.WithTimeout(t.Context(), 40*time.Second)
+			ctx, stop := context.WithTimeout(t.Context(), timeFactor*40*time.Second)
 			defer stop()
 			start := time.Now()
 			run := scanUntil(t, ctx, files, Defaults())

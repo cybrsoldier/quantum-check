@@ -90,6 +90,7 @@ func (o Options) Valid() bool {
 type scanner struct {
 	ctx       context.Context
 	root      *os.Root
+	folders   openFolders
 	files     fs.FS  // Takes the place of root when the files are in no folder.
 	only      string // The one file of root to check, or nothing for all.
 	run       *engine.Run
@@ -159,7 +160,7 @@ func (s *scanner) open(name string) (fs.File, error) {
 	if s.files != nil {
 		return s.files.Open(name)
 	}
-	file, err := openInput(s.root, name)
+	file, err := s.folders.open(s.root, name)
 	if err != nil {
 		return nil, err // A nil *os.File would not be a nil fs.File.
 	}
@@ -183,7 +184,9 @@ func Scan(ctx context.Context, folder string, options Options, run *engine.Run) 
 	}
 	defer root.Close()
 	folderPath, _ := filepath.Abs(folder)
-	return (&scanner{root: root, folder: folder, only: only, siteRoot: isSiteSettingsDirectory(filepath.Base(folderPath))}).scan(ctx, options, run)
+	s := &scanner{root: root, folder: folder, only: only, siteRoot: isSiteSettingsDirectory(filepath.Base(folderPath))}
+	defer s.folders.close()
+	return s.scan(ctx, options, run)
 }
 
 // ScanFS checks files that are in no folder of this computer, such as those in

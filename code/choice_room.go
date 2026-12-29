@@ -22,9 +22,13 @@ type choiceBounds struct {
 // else is in the files comes first.
 const choiceShare = 4
 
+// leastSteps is what the search may take in a file when the largest size of a
+// file is small, up to half of that size. The normal size gives as many.
+const leastSteps = 4 << 20
+
 func (o Options) choiceBounds() choiceBounds {
 	size := int(min(o.MaxFileBytes, 1<<40))
-	return choiceBounds{bytes: size, steps: size / 2, tokens: size / 16, places: o.MaxFindings, late: func() bool { return false }, took: func(time.Time) {}}
+	return choiceBounds{bytes: size, steps: min(size/2, max(size/8, leastSteps)), tokens: size / 16, places: o.MaxFindings, late: func() bool { return false }, took: func(time.Time) {}}
 }
 
 func (s *scanner) choiceBounds() choiceBounds {

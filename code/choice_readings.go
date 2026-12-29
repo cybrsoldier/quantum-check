@@ -22,6 +22,7 @@ type fileChoices struct {
 	late    func() bool
 	took    func(time.Time)
 	gap     choiceGap   // Not all places, or not all of their values, are looked at.
+	misses  bool        // One of those that are left out names a method.
 	sure    choiceTrack // The places with only one value, which they have in all readings.
 	tracks  []choiceTrack
 	breaks  []int // Where the lines of the file end.
@@ -44,6 +45,7 @@ type choiceGroup struct {
 	alike [][]int // For each reading, which turns of the places have these values.
 	open  bool    // There are values that are not known.
 	none  bool    // One of them is no method, as "none" for a token.
+	dull  int     // How many of the turns have only dull values. The first one is at the start, the others at the end.
 }
 
 // nearFunction is where the text of a function stands in a file.
@@ -130,7 +132,9 @@ func (f *fileChoices) plan() {
 			}
 			track.turns++
 		}
-		f.ends(track, choicesCut)
+		if track.turns == 0 {
+			f.ends(track, choicesCut)
+		}
 	}
 	f.tracks = slices.DeleteFunc(f.tracks, func(track choiceTrack) bool { return track.turns == 0 })
 }
@@ -141,6 +145,11 @@ func (f *fileChoices) ends(track *choiceTrack, why choiceGap) {
 	for i := range track.groups {
 		if group := &track.groups[i]; len(group.turns) > track.turns {
 			group.open, f.gap = true, why
+			for _, turn := range group.turns[track.turns:] {
+				for which, value := range turn {
+					f.misses = f.misses || f.sites[group.sites[which]].values[value].says
+				}
+			}
 		}
 	}
 }
@@ -173,6 +182,63 @@ func (f *fileChoices) turnsOf(group *choiceGroup) {
 	for _, at := range group.sites {
 		group.open = group.open || !f.sites[at].whole
 	}
+	f.dullLast(group)
+}
+
+// dullLast puts one of the turns with dull values first and the others last.
+// When the first one shows nothing, the others need no reading.
+func (f *fileChoices) dullLast(group *choiceGroup) {
+	var dull, others []int
+	for i, turn := range group.turns {
+		plain := true
+		for which, value := range turn {
+			one := f.sites[group.sites[which]].values[value]
+			plain = plain && one.dull
+		}
+		if plain {
+			dull = append(dull, i)
+		} else {
+			others = append(others, i)
+		}
+	}
+	if len(dull) < 2 {
+		return
+	}
+	turns, alike := make([][]int, 0, len(group.turns)), make([][]int, 0, len(group.turns))
+	for _, i := range slices.Concat(dull[:1], others, dull[1:]) {
+		turns, alike = append(turns, group.turns[i]), append(alike, group.alike[i])
+	}
+	group.turns, group.alike, group.dull = turns, alike, len(dull)
+}
+
+// leaveDull takes out the turns with dull values after the first one, when that
+// one shows the same as the file without values.
+func (f *fileChoices) leaveDull(c *comparison, track *choiceTrack, near func(line int) []nearPlace, reading []engine.Observation) {
+	shows := map[*choiceGroup]bool{}
+	here := timesOf(reading)
+	differs := func(key calledKey) {
+		if here[key] != c.known[key] {
+			for _, place := range near(key.line) {
+				shows[place.group] = true
+			}
+		}
+	}
+	for key := range here {
+		differs(key)
+	}
+	for key := range c.known {
+		differs(key)
+	}
+	most := 0
+	for i := range track.groups {
+		if group := &track.groups[i]; group.dull > 1 && !shows[group] {
+			end := len(group.turns) - group.dull + 1
+			group.alike[0] = slices.Concat(append([][]int{group.alike[0]}, group.alike[end:]...)...)
+			group.turns, group.alike, group.dull = group.turns[:end], group.alike[:end], 1
+		}
+		most = max(most, len(track.groups[i].turns))
+	}
+	track.turns = min(track.turns, most)
 }
 
 // isNone says if a text stands for no method.
@@ -316,14 +382,20 @@ func (f *fileChoices) read(first []engine.Observation, constants bool, again fun
 	f.withoutIdle(c.asks, len(first) != 0)
 	f.plan()
 	defer func() {
-		if slices.ContainsFunc(first, isOpen) { // Else no call needs a value.
+		out.part = f.gap != noGap
+		if f.misses || slices.ContainsFunc(first, isOpen) { // Else no call needs a value.
 			out.gap = f.gap
 		}
 	}()
 	if len(f.tracks) == 0 && f.sure.turns == 0 {
 		return c.out
 	} else if f.late != nil && f.late() {
-		f.gap = choicesLate
+		f.gap, f.sure.turns = choicesLate, 0
+		f.ends(&f.sure, choicesLate)
+		for i := range f.tracks {
+			f.tracks[i].turns = 0
+			f.ends(&f.tracks[i], choicesLate)
+		}
 		return c.out
 	}
 	if constants { // Some methods count where the constant is, and not where it is used.
@@ -343,21 +415,30 @@ func (f *fileChoices) read(first []engine.Observation, constants bool, again fun
 // compare does it for one track, and gives its last reading.
 func (f *fileChoices) compare(c *comparison, track *choiceTrack, again func([]byte) []engine.Observation) []engine.Observation {
 	readings := make([][]engine.Observation, 0, track.turns)
-	for turn := range track.turns {
+	var near func(line int) []nearPlace
+	why := choicesCut
+	for turn := 0; turn < track.turns; turn++ {
 		if f.late != nil && f.late() {
-			track.turns = turn
-			f.ends(track, choicesLate)
+			track.turns, why = turn, choicesLate
 			break
 		}
 		readings = append(readings, again(f.text(f.put(track, turn))))
+		if turn == 0 {
+			start := time.Now()
+			near = f.places(track).near
+			f.leaveDull(c, track, near, readings[0])
+			if f.took != nil {
+				f.took(start)
+			}
+		}
 	}
+	f.ends(track, why)
 	if len(readings) == 0 {
 		return nil
 	}
 	if f.took != nil {
 		defer f.took(time.Now())
 	}
-	near := f.places(track).near
 	c.compare(readings, func(turn, line int) (stand []standing) { // Where the values of this reading are.
 		for _, place := range near(line) {
 			for _, at := range place.group.alike[turn%len(place.group.turns)] {

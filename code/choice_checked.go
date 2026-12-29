@@ -80,9 +80,17 @@ func (r *choiceReader) checked(at int, found pieces, depth int) pieces {
 	if len(r.checks) == 0 || len(found.list) < 2 {
 		return found
 	}
+	if r.checksOf == nil {
+		r.checksOf = map[string][]int{}
+		for i, check := range r.checks {
+			name := r.word(check.name)
+			r.checksOf[name] = append(r.checksOf[name], i)
+		}
+	}
 	least := 0
-	for _, check := range r.checks {
-		if r.looks++; r.word(check.name) != r.word(at) || check.name >= at {
+	for _, i := range r.checksOf[r.word(at)] {
+		check := r.checks[i]
+		if r.looks++; check.name >= at {
 			continue
 		}
 		block := r.blocks[check.block]

@@ -89,7 +89,7 @@ func (r *choiceReader) option(args [][2]int, depth int) {
 			entries, whole, known := r.entries(value.list[0], depth+1)
 			for _, entry := range entries {
 				if entry.key == "" {
-					out.add(r.expand(entry.from, entry.to, depth+1), "or\x00")
+					r.addTo(&out, entry.from, entry.to, depth+1, "or\x00")
 				}
 			}
 			out.whole = known && whole
@@ -127,7 +127,7 @@ func (r *choiceReader) enumField(owner, name string, depth int) pieces {
 				continue
 			}
 			if args := r.split(at+2, end); column < len(args) {
-				out.add(r.expand(args[column][0], args[column][1], depth+1), "enum\x00"+r.word(at)+"\x00")
+				r.addTo(&out, args[column][0], args[column][1], depth+1, "enum\x00"+r.word(at)+"\x00")
 			} else {
 				out.whole = false
 			}
@@ -194,7 +194,7 @@ func (r *choiceReader) enumValues(one codeGive, depth int) pieces {
 	}
 	slices.SortFunc(gives, func(a, b codeGive) int { return a.at - b.at })
 	for _, give := range gives {
-		out.add(r.expand(give.from, give.to, depth+1), "enum\x00"+r.word(give.at)+"\x00")
+		r.addTo(&out, give.from, give.to, depth+1, "enum\x00"+r.word(give.at)+"\x00")
 	}
 	return out
 }
@@ -237,7 +237,11 @@ const longestTypes = 48
 // files, see project_calls.go and follow_java.go.
 func (r *choiceReader) callers(one codeGive, depth int) pieces {
 	function := r.blocks[one.block]
-	if r.language != "c" && r.language != "php" && r.language != "rust" && r.language != "csharp" || one.column < 0 || function.name == "" || len(r.functions[function.name]) != 1 || r.pending[one.at] || depth > deepestChoice {
+	if r.language != "c" && r.language != "php" && r.language != "rust" && r.language != "csharp" || one.column < 0 || function.name == "" || len(r.functions[function.name]) != 1 || depth > deepestChoice {
+		return pieces{}
+	}
+	if r.pending[one.at] {
+		r.asks = append(r.asks, pendingAsk{one.at, true})
 		return pieces{}
 	}
 	if r.calls == nil {
@@ -256,11 +260,12 @@ func (r *choiceReader) callers(one codeGive, depth int) pieces {
 			}
 		}
 	}
-	before := r.known
+	before, asked := r.known, len(r.asks)
 	r.pending[one.at], r.known = true, map[[3]int]pieces{}
 	defer func() {
 		delete(r.pending, one.at)
 		r.known = before
+		r.asksFor(one.at, asked)
 	}()
 	out := pieces{whole: !r.handed[function.name] && r.hidden(function), moved: true}
 	column := one.column
@@ -278,7 +283,7 @@ func (r *choiceReader) callers(one codeGive, depth int) pieces {
 			out.whole = out.whole && one.from < one.to
 			continue
 		}
-		out.add(r.expand(args[column][0], args[column][1], depth+1), "call\x00"+function.name+string(rune('0'+i%64))+"\x00")
+		r.addTo(&out, args[column][0], args[column][1], depth+1, "call\x00"+function.name+string(rune('0'+i%64))+"\x00")
 	}
 	return out
 }

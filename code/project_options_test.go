@@ -125,7 +125,7 @@ func TestOptionsOfHostileFiles(t *testing.T) {
 			scanFiles(t, files, Defaults())
 			took := time.Since(begin)
 			t.Logf("%s: %v", name, took)
-			if took > 20*time.Second {
+			if took > timeFactor*20*time.Second {
 				t.Errorf("it took %v", took)
 			}
 		})

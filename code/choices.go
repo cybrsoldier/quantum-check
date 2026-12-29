@@ -49,6 +49,17 @@ func (p *pieces) add(other pieces, label string) {
 	}
 }
 
+// full says that nothing else can change these values: there is no room, and
+// they are known not to be all.
+func (p *pieces) full() bool { return len(p.list) == mostPieces && !p.whole }
+
+// addTo adds the values of an expression.
+func (r *choiceReader) addTo(p *pieces, from, to, depth int, label string) {
+	if !p.full() {
+		p.add(r.expand(from, to, depth), label)
+	}
+}
+
 const (
 	deepestChoice = 12 // Names that lead to names.
 	mostPieces    = 64 // Values of one place. With more, the call also stays as it is.
@@ -63,11 +74,12 @@ func (r *choiceReader) expand(from, to, depth int) pieces {
 		return pieces{list: []codePiece{{from: from, to: to}}, whole: true}
 	}
 	place := [3]int{from, to, depth}
-	found, known := r.known[place]
+	found, known := r.knownAt(place)
 	if !known { // Many calls can lead to the same place.
+		before := len(r.asks)
 		found = r.expandOnce(from, to, depth)
 		found.list = slices.Clip(found.list)
-		r.known[place] = found
+		r.remember(place, found, before)
 	}
 	return found
 }
@@ -402,8 +414,8 @@ func (r *choiceReader) either(from, to, depth int) pieces {
 				return pieces{}
 			}
 			asked := r.written(at+1, other)
-			out.add(r.expand(from, at, depth+1), asked+"\x00yes")
-			out.add(r.expand(other+1, to, depth+1), asked+"\x00no")
+			r.addTo(&out, from, at, depth+1, asked+"\x00yes")
+			r.addTo(&out, other+1, to, depth+1, asked+"\x00no")
 			return out
 		}
 	case r.language == "rust" && (word == "if" || word == "match"), r.language == "java" && word == "if": // Java has the second one from Kotlin.
@@ -446,7 +458,7 @@ func (r *choiceReader) either(from, to, depth int) pieces {
 				}
 			}
 			out.add(first, asked+"\x00yes")
-			out.add(r.expand(other+1, to, depth+1), asked+"\x00no")
+			r.addTo(&out, other+1, to, depth+1, asked+"\x00no")
 			return out
 		}
 	}
@@ -468,8 +480,8 @@ func (r *choiceReader) either(from, to, depth int) pieces {
 	if at <= from {
 		return pieces{}
 	}
-	out.add(r.expand(from, at, depth+1), "or\x00")
-	out.add(r.expand(at+width, to, depth+1), "or\x00")
+	r.addTo(&out, from, at, depth+1, "or\x00")
+	r.addTo(&out, at+width, to, depth+1, "or\x00")
 	return out
 }
 
@@ -490,14 +502,14 @@ func (r *choiceReader) arms(from, to int, asked string, depth int) pieces {
 				if !r.has(arrow+3, end, "yield") { // Of Kotlin: -> { "RSA"; }
 					last := r.beforeEnd(arrow+3, end)
 					if start := r.lastStart(arrow+3, last); start < last && !r.throws(start) {
-						out.add(r.expand(start, last, depth+1), asked+"\x00"+r.written(i, arrow)+"\x00")
+						r.addTo(&out, start, last, depth+1, asked+"\x00"+r.written(i, arrow)+"\x00")
 					}
 					i = end + 1
 					continue
 				}
 				for inner := arrow + 3; inner < end; inner++ {
 					if r.word(inner) == "yield" {
-						out.add(r.expand(inner+1, r.valueEnd(inner+1, end), depth+1), asked+"\x00"+r.written(i, arrow)+"\x00"+strconv.Itoa(inner)+"\x00")
+						r.addTo(&out, inner+1, r.valueEnd(inner+1, end), depth+1, asked+"\x00"+r.written(i, arrow)+"\x00"+strconv.Itoa(inner)+"\x00")
 					} else if next := r.word(inner); (next == "switch" || r.kind(inner) == '>' && r.kind(inner+1) == '{') && r.kind(inner+1) == '{' {
 						inner = r.closing(inner+1, end) // The yields of another switch.
 					}
@@ -505,7 +517,7 @@ func (r *choiceReader) arms(from, to int, asked string, depth int) pieces {
 				i = end + 1
 				continue
 			}
-			out.add(r.expand(value[0], value[1], depth+1), asked+"\x00"+r.written(i, arrow)+"\x00")
+			r.addTo(&out, value[0], value[1], depth+1, asked+"\x00"+r.written(i, arrow)+"\x00")
 		}
 		i = end + 1
 	}
@@ -536,7 +548,7 @@ func (r *choiceReader) rustChoice(from, to, depth int) pieces {
 			end = r.beforeEnd(open+1, end)
 		}
 		if start := r.lastStart(open+1, end); start < end && !r.throws(start) {
-			out.add(r.expand(start, end, depth+1), label)
+			r.addTo(&out, start, end, depth+1, label)
 		}
 	}
 	if r.word(from) == "match" {
@@ -554,7 +566,7 @@ func (r *choiceReader) rustChoice(from, to, depth int) pieces {
 				end = r.closing(arrow+2, to-1) + 1
 			} else {
 				if end = r.valueEnd(arrow+2, to-1); !r.throws(arrow + 2) {
-					out.add(r.expand(arrow+2, end, depth+1), label)
+					r.addTo(&out, arrow+2, end, depth+1, label)
 				}
 			}
 			if i = end; r.kind(i) == ',' {
@@ -613,16 +625,17 @@ func (r *choiceReader) given(gives []codeGive, whole bool, depth int) pieces {
 				out.add(values, label)
 				continue
 			}
-			calls := r.callers(one, depth)
-			out.add(calls, label)
+			if !out.full() {
+				out.add(r.callers(one, depth), label)
+			}
 			if one.from < one.to {
-				out.add(r.expand(one.from, one.to, depth+1), label)
+				r.addTo(&out, one.from, one.to, depth+1, label)
 			}
 		case givesValue:
 			if to := one.to - 1; one.from == to && noValueName[r.word(to)] {
 				continue // None, until it gets a value.
 			}
-			out.add(r.expand(one.from, one.to, depth+1), label)
+			r.addTo(&out, one.from, one.to, depth+1, label)
 		case givesEach:
 			each := r.each(one, depth)
 			if len(each.list) == 0 {
@@ -744,13 +757,13 @@ func (r *choiceReader) own(name string, class, at, depth int) pieces {
 	for _, later := range r.later[r.blocks[class].name] { // Keys.bits = 4096
 		if later.key == name && r.blocks[class].name != "" {
 			out.moved = true
-			out.add(r.expand(later.from, later.to, depth+1), "later"+strconv.Itoa(later.at)+"\x00")
+			r.addTo(&out, later.from, later.to, depth+1, "later"+strconv.Itoa(later.at)+"\x00")
 		}
 	}
 	for _, set := range r.settersOf(name) { // keys.bits = 4096, for an object of the class.
 		if r.isObjectOf(set, class) {
 			out.moved = true
-			out.add(r.expand(set.from, set.to, depth+1), "later"+strconv.Itoa(set.at)+"\x00")
+			r.addTo(&out, set.from, set.to, depth+1, "later"+strconv.Itoa(set.at)+"\x00")
 		}
 	}
 	out.whole = out.whole && !r.changedBelow(class, name) && r.word(r.blocks[class].from-3) != "trait"
@@ -1007,6 +1020,7 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 			}
 			list, whole, known = r.entries(inner.list[0], depth+1)
 			if name == "Map" || name == "from" || name == "OrderedDict" { // new Map([["a", 1]])
+				list = slices.Clone(list)
 				for i, one := range list {
 					if row, _, pair := r.entries(codePiece{from: one.from, to: one.to}, depth+1); pair && len(row) == 2 && one.key == "" {
 						list[i] = codeEntry{key: r.keyText(row[0].from, row[0].to), from: row[1].from, to: row[1].to}
@@ -1034,6 +1048,10 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 		pairs = strings.Contains(r.written(from, open), "Dictionary<")
 	default:
 		return nil, false, false
+	}
+	table := [2]int{from, open}
+	if made, read := r.tables[table]; read { // Many places look into the same one.
+		return made.list, made.whole, len(made.list) != 0
 	}
 	whole = true
 	parts := r.split(open+1, last)
@@ -1097,17 +1115,25 @@ func (r *choiceReader) entries(piece codePiece, depth int) (list []codeEntry, wh
 		}
 		list = append(list, codeEntry{key: key, from: from, to: to})
 	}
+	places := make(map[string]int, len(list))
+	for i, one := range list {
+		places[one.key] = i
+	}
 	last = 0
 	for i, one := range list { // Of two entries with the same key, the last one counts.
-		if one.key == "" || !slices.ContainsFunc(list[i+1:], func(other codeEntry) bool { return other.key == one.key }) {
+		if one.key == "" || places[one.key] == i {
 			list[last] = one
 			last++
 		}
-		if r.looks += len(list) - i; r.looks > r.bounds.steps {
-			return nil, false, false
-		}
 	}
-	list = list[:last]
+	if r.looks += len(list); r.looks > r.bounds.steps {
+		return nil, false, false
+	}
+	list = slices.Clip(list[:last])
+	if r.tables == nil {
+		r.tables = map[[2]int]codeTable{}
+	}
+	r.tables[table] = codeTable{list, whole}
 	return list, whole, len(list) != 0
 }
 
@@ -1325,11 +1351,14 @@ func (r *choiceReader) isTouched(name string, at int) bool {
 		return false
 	}
 	one := r.codeName(name, "")
-	home := r.homeOf(one, int(r.in[at]), at)
-	return slices.ContainsFunc(places, func(place int) bool {
-		r.looks++
-		return r.homeOf(one, int(r.in[place]), place) == home
-	})
+	if one.touched == nil {
+		one.touched = map[int]bool{}
+		for _, place := range places {
+			r.looks++
+			one.touched[r.homeOf(one, int(r.in[place]), place)] = true
+		}
+	}
+	return one.touched[r.homeOf(one, int(r.in[at]), at)]
 }
 
 // scopeOf gives the block that a name belongs to, at a place.
@@ -1445,8 +1474,11 @@ func (r *choiceReader) fieldsOf(class string) [][]string {
 // recordFields reads the names of a dataclass or a namedtuple of Python, and
 // of a record.
 func (r *choiceReader) recordFields(class string) (fields []string) {
-	for i, one := range r.blocks {
-		if one.kind != classBlock || one.name != class || r.language != "python" {
+	for i := range r.blocks {
+		one := &r.blocks[i]
+		if r.language != "python" {
+			break
+		} else if one.kind != classBlock || one.name != class {
 			continue
 		}
 		for at := one.from; at < one.to; at++ { // name: str
@@ -1546,7 +1578,7 @@ func (r *choiceReader) each(one codeGive, depth int) pieces {
 					out.add(pieces{list: []codePiece{{from: entry.from, to: entry.to, text: strconv.Quote(entry.key)}}, whole: true}, label)
 				}
 			case column < 0 || column == nameColumn || column == keyColumn+1:
-				out.add(r.expand(entry.from, entry.to, depth+1), label)
+				r.addTo(&out, entry.from, entry.to, depth+1, label)
 			default:
 				row := r.expand(entry.from, entry.to, depth+1)
 				for _, part := range row.list {
@@ -1555,7 +1587,7 @@ func (r *choiceReader) each(one codeGive, depth int) pieces {
 						out.whole = false
 						continue
 					}
-					out.add(r.expand(cells[column].from, cells[column].to, depth+1), label)
+					r.addTo(&out, cells[column].from, cells[column].to, depth+1, label)
 				}
 			}
 		}
@@ -1609,7 +1641,7 @@ func (r *choiceReader) indexed(base, key [2]int, depth int) pieces {
 			}
 			if wanted == nil || wanted[name] || strings.HasPrefix(name, someKey) {
 				some = true
-				out.add(r.expand(entry.from, entry.to, depth+1), table.label+asked+"\x00"+name+"\x00")
+				r.addTo(&out, entry.from, entry.to, depth+1, table.label+asked+"\x00"+name+"\x00")
 			}
 		}
 		if !some && len(tables.list) == 1 {
@@ -1706,7 +1738,7 @@ func (r *choiceReader) field(from, to int, name string, at, depth int) pieces {
 		found, some := false, false
 		for i, entry := range entries {
 			if entry.key == name || entry.key == "" && r.column(name, len(entries)) == i {
-				out.add(r.expand(entry.from, entry.to, depth+1), row.label)
+				r.addTo(&out, entry.from, entry.to, depth+1, row.label)
 				found = row.text != "" || !r.othersAfter(entry.to)
 				some = true
 				break
@@ -1864,7 +1896,7 @@ func (r *choiceReader) called(from, open, last, depth int) pieces {
 	case len(args) != 0 && defaultCalls[name] != 0 && r.defaultOf(from, open, args) != [2]int{}:
 		value := r.defaultOf(from, open, args)
 		out := pieces{moved: true} // From the settings, or this.
-		if out.add(r.expand(value[0], value[1], depth+1), "or\x00"); name == "get" && r.kind(open-2) == '.' {
+		if r.addTo(&out, value[0], value[1], depth+1, "or\x00"); name == "get" && r.kind(open-2) == '.' {
 			if table := r.indexed([2]int{from, open - 2}, args[0], depth); table.moved {
 				table.add(out, "")
 				table.whole = false
@@ -1875,7 +1907,7 @@ func (r *choiceReader) called(from, open, last, depth int) pieces {
 	case r.kind(open-2) == '.' && (name == "get" || name == "getOrDefault" || name == "fetch" || name == "at" || name == "GetValueOrDefault") && len(args) != 0:
 		out := r.indexed([2]int{from, open - 2}, args[0], depth)
 		if out.moved && len(args) == 2 {
-			out.add(r.expand(args[1][0], args[1][1], depth+1), "or\x00")
+			r.addTo(&out, args[1][0], args[1][1], depth+1, "or\x00")
 		}
 		return out
 	case len(args) == 0 && r.kind(open-2) == '.' && (name == "to_string" || name == "into" || name == "clone" || name == "to_owned" || name == "toString" || name == "as_str"):
@@ -1917,7 +1949,7 @@ func (r *choiceReader) called(from, open, last, depth int) pieces {
 				continue // return 0, err
 			}
 		}
-		out.add(r.expand(value[0], value[1], depth+1), "from"+strconv.Itoa(own[0])+"\x00"+strconv.Itoa(i)+"\x00")
+		r.addTo(&out, value[0], value[1], depth+1, "from"+strconv.Itoa(own[0])+"\x00"+strconv.Itoa(i)+"\x00")
 	}
 	if len(out.list) == 0 {
 		return pieces{}

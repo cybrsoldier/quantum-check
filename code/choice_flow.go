@@ -70,14 +70,17 @@ func (s codeState) or(other codeState) codeState {
 // A codeName is a name with the places that give it a value. With a key it is
 // one part of what the name holds, as in options.bits.
 type codeName struct {
-	name   string
-	base   *codeName // The name itself. Then the lists have only what is new.
-	gives  []codeGive
-	homes  []int         // The block that each of them has the name from.
-	starts map[int]int   // The blocks that have a name of their own, and from where on.
-	in     map[int][]int // The gives of each function, class or file.
-	below  map[int][]int // Those of the functions in it.
-	seen   map[[3]int]*codeSeen
+	name    string
+	base    *codeName // The name itself. Then the lists have only what is new.
+	gives   []codeGive
+	homes   []int         // The block that each of them has the name from.
+	starts  map[int]int   // The blocks that have a name of their own, and from where on.
+	in      map[int][]int // The gives of each function, class or file.
+	below   map[int][]int // Those of the functions in it.
+	seen    map[[3]int]*codeSeen
+	touched map[int]bool     // The homes of the places where it gets a value in a way that is not followed.
+	byHome  map[int][]int    // The gives with the same home.
+	from    map[[2]int][]int // What belowFrom has found.
 }
 
 type codeSeen struct {
@@ -94,10 +97,11 @@ type codeWays struct {
 	ends   []bool        // The code does not get to the end of the block.
 	groups map[int][]int // The parts between #if and #endif in a block.
 	uses   map[string][]int
-	risky  []int32                // How many calls there are before each token.
-	made   map[int]bool           // Where functions and names are made.
-	leads  map[string][]string    // For the name of a function, those that call it, also through others.
-	places map[string]*callPlaces // For a name, where it is called.
+	usesIn map[string]map[int][]int // The uses of a name by what is around them.
+	risky  []int32                  // How many calls there are before each token.
+	made   map[int]bool             // Where functions and names are made.
+	leads  map[string][]string      // For the name of a function, those that call it, also through others.
+	places map[string]*callPlaces   // For a name, where it is called.
 	runs   map[[2]int]int
 	inside map[string]map[int]*nameCalls // For a name, by the function that its uses stand in.
 }
@@ -340,9 +344,12 @@ func (r *choiceReader) codeName(name, key string) *codeName {
 			}
 		}
 	}
-	one.homes = make([]int, len(one.gives))
+	one.homes, one.byHome = make([]int, len(one.gives)), map[int][]int{}
 	for i := range one.gives {
 		one.homes[i] = r.homeOf(one, one.gives[i].block, one.gives[i].at)
+		if one.base == nil {
+			one.byHome[one.homes[i]] = append(one.byHome[one.homes[i]], i)
+		}
 	}
 	if r.tracked == nil {
 		r.tracked = map[[2]string]*codeName{}
@@ -391,6 +398,39 @@ func (one *codeName) under(around int) []int {
 		return list
 	}
 	return one.base.below[around]
+}
+
+// belowFrom gives those of under that have the name from the same block. In a
+// packed script, one short name has a home in thousands of functions.
+func (r *choiceReader) belowFrom(one *codeName, around, home int) []int {
+	key := [2]int{around, home}
+	if list, known := one.from[key]; known {
+		return list
+	}
+	var list []int
+	if all := one.under(around); one.base == nil && len(one.byHome[home]) < len(all)/8 {
+		w := r.codeWays()
+		for _, i := range one.byHome[home] {
+			block := int(w.around[one.gives[i].block])
+			for r.looks++; block != 0; r.looks++ {
+				if block = int(w.around[r.blocks[block].parent]); block == around {
+					list = append(list, i)
+					break
+				}
+			}
+		}
+	} else {
+		for _, i := range all {
+			if r.looks++; one.home(i) == home {
+				list = append(list, i)
+			}
+		}
+	}
+	if one.from == nil {
+		one.from = map[[2]int][]int{}
+	}
+	one.from[key] = list
+	return list
 }
 
 // homeOf gives the block that a name belongs to at a place. Two places with the
@@ -476,6 +516,26 @@ const (
 	useItem
 )
 
+// usesIn gives where a name stands in a function, a class or the file, without
+// the functions in it.
+func (r *choiceReader) usesIn(name string, around int) []int {
+	w := r.codeWays()
+	in, known := w.usesIn[name]
+	if !known {
+		in = map[int][]int{}
+		for _, at := range w.uses[name] {
+			r.looks++
+			block := int(w.around[r.in[at]])
+			in[block] = append(in[block], at)
+		}
+		if w.usesIn == nil {
+			w.usesIn = map[string]map[int][]int{}
+		}
+		w.usesIn[name] = in
+	}
+	return in[around]
+}
+
 // statesOf gives what a name can hold at each place of a function that uses it,
 // and at one more place.
 func (r *choiceReader) statesOf(one *codeName, around, home, more int) *codeSeen {
@@ -511,13 +571,9 @@ func (r *choiceReader) statesOf(one *codeName, around, home, more int) *codeSeen
 		}
 	}
 	here := r.blocks[around]
-	uses := f.w.uses[one.name]
-	first, _ := slices.BinarySearch(uses, here.from)
-	for _, at := range uses[first:] {
-		if r.looks++; at >= here.to {
-			break
-		}
-		if block := int(r.in[at]); int(f.w.around[block]) == around {
+	for _, at := range r.usesIn(one.name, around) {
+		if r.looks++; at >= here.from && at < here.to {
+			block := int(r.in[at])
 			f.uses[block] = append(f.uses[block], at)
 			f.mark(block)
 		}
@@ -967,7 +1023,7 @@ func (r *choiceReader) reachOf(one *codeName, at int) (found []codeGive, whole b
 		}
 	}
 	if local && (r.blocks[around].kind == functionBlock || around == 0 && runsLater[r.language]) {
-		for _, i := range one.under(around) { // A function in this one can change it.
+		for _, i := range r.belowFrom(one, around, home) { // A function in this one can change it.
 			give := one.give(i)
 			function := int(w.around[give.block])
 			if r.looks++; one.home(i) == home && !give.outer && (give.at < at || r.blocks[function].name != "") && !r.waits(function) {
@@ -1011,7 +1067,7 @@ func (r *choiceReader) reachOf(one *codeName, at int) (found []codeGive, whole b
 func (r *choiceReader) fromCalls(one *codeName, around, home, first, at int) (list []int) {
 	field := one.name[0] == '.'
 	answers := map[int]bool{}
-	for _, i := range one.under(0) {
+	for _, i := range r.belowFrom(one, 0, home) {
 		give := one.give(i)
 		function := r.functionOf(give.block)
 		if r.looks++; function < 0 || give.outer || give.how == givesParameter || give.how == givesNothing || one.home(i) != home || int(r.codeWays().around[give.block]) == around {
@@ -1236,8 +1292,8 @@ func (r *choiceReader) anywhere(one *codeName, scope, home, at int) (list []int,
 	if from >= 0 && !now { // It can also be called when all lines have run.
 		starts = append(slices.Clone(starts), states.end.gives...)
 	}
-	first := map[int]bool{}
-	for _, i := range one.under(scope) {
+	first, below := map[int]bool{}, r.belowFrom(one, scope, home)
+	for _, i := range below {
 		if function := int(r.codeWays().around[one.give(i).block]); !first[function] && r.runsFirst(function) {
 			first[function] = true
 			if end := r.statesOf(one, function, home, -1).end; end.live && end.first {
@@ -1257,7 +1313,7 @@ func (r *choiceReader) anywhere(one *codeName, scope, home, at int) (list []int,
 			}
 		}
 	}
-	for _, i := range one.under(scope) {
+	for _, i := range below {
 		if r.looks++; first[int(r.codeWays().around[one.give(i).block])] {
 			continue
 		}

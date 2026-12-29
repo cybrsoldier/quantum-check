@@ -162,7 +162,7 @@ func TestHostileChoices(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			ctx, stop := context.WithTimeout(t.Context(), 40*time.Second)
+			ctx, stop := context.WithTimeout(t.Context(), timeFactor*40*time.Second)
 			defer stop()
 			start := time.Now()
 			run := scanUntil(t, ctx, map[string]string{one[0]: one[1]}, Defaults())

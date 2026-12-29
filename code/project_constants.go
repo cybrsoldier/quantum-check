@@ -283,7 +283,7 @@ func (f *callFollower) withoutConstants(at int, out *calledFile) {
 	}
 	info := &f.s.project.files[at]
 	known, after := map[calledKey]bool{}, map[calledKey]bool{}
-	later := f.readAs(file, file.content, withUses(file.content, kept)).read(nearFunction{})
+	later, _ := f.readAs(file, file.content, withUses(file.content, kept)).read(nearFunction{}) // It only adds, so what is missing does no harm.
 	for _, item := range later {
 		after[keyOf(item)] = true
 	}

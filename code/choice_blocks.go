@@ -40,6 +40,12 @@ type codeBlock struct {
 	returns  [][2]int
 }
 
+// A codeTable has the entries of a table that is written out.
+type codeTable struct {
+	list  []codeEntry
+	whole bool
+}
+
 type blockKind byte
 
 const (
@@ -114,10 +120,10 @@ type choiceReader struct {
 	bounds    choiceBounds
 	text      []byte
 	tokens    []sourceToken
-	pair      []int32      // For a bracket, where the other end is.
-	in        []int32      // The block that each token is in.
-	outer     []int32      // For a bracket, the one around it. See bracketAround.
-	bodies    map[int]bool // Brackets that hold statements or parameters.
+	pair      []int32 // For a bracket, where the other end is.
+	in        []int32 // The block that each token is in.
+	outer     []int32 // For a bracket, the one around it. See bracketAround.
+	bodies    []bool  // Brackets that hold statements or parameters.
 	blocks    []codeBlock
 	chains    []codeChain
 	gives     map[string][]codeGive
@@ -135,26 +141,31 @@ type choiceReader struct {
 	groups    []codeGroup
 	jumps     []codeJump
 	checks    []codeCheck
-	loopLabel string       // The one before the statement that is read now.
-	atOnce    map[int]bool // Functions that a call such as map or forEach gets.
+	checksOf  map[string][]int // The same by the name that they look at.
+	loopLabel string           // The one before the statement that is read now.
+	atOnce    map[int]bool     // Functions that a call such as map or forEach gets.
 	ways      *codeWays
 	tracked   map[[2]string]*codeName
 	looks     int
-	asked     int                   // How often over was asked.
-	since     time.Time             // Up to then, the time of the search is counted.
-	late      bool                  // The choices had their part of the time.
-	members   map[int][]int         // The branches of a chain.
-	fields    map[string][][]string // What a class takes when it is made, with the names of its fields.
-	ownNames  []string              // The fields that a class gives a value, as .bits.
-	records   map[string]int        // Where the file says what a record or a namedtuple has.
-	structs   [][]string            // The fields of each struct in C and Go.
-	calls     map[string][][2]int   // Where each function of the file is called: its name and the bracket.
-	handed    map[string]bool       // Functions that the file also uses without calling them.
-	options   map[string][]pieces   // What a program takes for an option of its command line.
-	open      map[int]bool          // Classes that fill their fields in a way that is not followed.
-	pending   map[int]bool          // Parameters whose calls are looked at now.
-	known     map[[3]int]pieces     // The values of the places that were looked at, with these pending.
-	outside   *outsideNames         // What the other files have, when they are all read.
+	asked     int                        // How often over was asked.
+	since     time.Time                  // Up to then, the time of the search is counted.
+	late      bool                       // The choices had their part of the time.
+	members   map[int][]int              // The branches of a chain.
+	fields    map[string][][]string      // What a class takes when it is made, with the names of its fields.
+	ownNames  []string                   // The fields that a class gives a value, as .bits.
+	records   map[string]int             // Where the file says what a record or a namedtuple has.
+	structs   [][]string                 // The fields of each struct in C and Go.
+	calls     map[string][][2]int        // Where each function of the file is called: its name and the bracket.
+	handed    map[string]bool            // Functions that the file also uses without calling them.
+	tables    map[[2]int]codeTable       // The entries of the tables that were read, by where they stand.
+	options   map[string][]pieces        // What a program takes for an option of its command line.
+	open      map[int]bool               // Classes that fill their fields in a way that is not followed.
+	pending   map[int]bool               // Parameters whose calls are looked at now.
+	known     map[[3]int]pieces          // The values of the places that were looked at, with these pending.
+	always    map[[3]int]pieces          // Those that do not depend on what is pending.
+	settled   map[[3]int][]settledPieces // The others, for any that are pending. See choice_known.go.
+	asks      []pendingAsk               // What the values that are read now depend on.
+	outside   *outsideNames              // What the other files have, when they are all read.
 }
 
 var (
@@ -186,12 +197,13 @@ func (r *choiceReader) typeOf(from, to int) (name string) {
 }
 
 func newChoiceReader(values *valueReader, language string, bounds choiceBounds) *choiceReader {
-	r := &choiceReader{values: values, work: values.work, language: language, bounds: bounds, text: values.text, bodies: map[int]bool{}, gives: map[string][]codeGive{},
+	r := &choiceReader{values: values, work: values.work, language: language, bounds: bounds, text: values.text, gives: map[string][]codeGive{},
 		changed: map[string]bool{}, touched: map[string][]int{}, later: map[string][]laterEntry{}, functions: map[string][]int{}, imported: map[string]bool{}, blocks: []codeBlock{{}}, chains: []codeChain{{}}, atOnce: map[int]bool{}}
-	r.outside, r.known = outsideOf(values.work.ctx), map[[3]int]pieces{}
+	r.outside, r.known, r.always, r.settled = outsideOf(values.work.ctx), map[[3]int]pieces{}, map[[3]int]pieces{}, map[[3]int][]settledPieces{}
 	if !r.readTokens(values.sourceCursor) {
 		return nil
 	}
+	r.bodies = make([]bool, len(r.tokens)+1)
 	r.readGroups()
 	for i := range r.tokens {
 		if word := r.word(i); word != "" && r.touches(i) {
@@ -213,6 +225,13 @@ func newChoiceReader(values *valueReader, language string, bounds choiceBounds) 
 	r.otherForms()
 	r.givenAway()
 	return r
+}
+
+// isBody notes if a bracket holds statements or parameters.
+func (r *choiceReader) isBody(at int, yes bool) {
+	if at >= 0 && at < len(r.bodies) {
+		r.bodies[at] = yes
+	}
 }
 
 // touches says if a name gets another value here without a = sign.
@@ -323,6 +342,8 @@ func (r *choiceReader) readGroups() {
 // readTokens keeps all tokens of the file, and which brackets belong together.
 func (r *choiceReader) readTokens(c sourceCursor) bool {
 	var open []int
+	room := min(len(r.text)/3+16, r.bounds.tokens) // A packed file has the most words and signs for its size.
+	r.tokens, r.pair = make([]sourceToken, 0, room), make([]int32, 0, room)
 	for {
 		token := c.next()
 		if token.kind == 0 {
@@ -900,7 +921,7 @@ func (r *choiceReader) header(i, end, block, level int) int {
 		if r.kind(i) != '(' {
 			return i
 		}
-		r.bodies[i] = true
+		r.isBody(i, true)
 		r.inside(i+1, r.closing(i, end), block, level+1)
 		return r.closing(i, end) + 1
 	}
@@ -924,7 +945,7 @@ func (r *choiceReader) header(i, end, block, level int) int {
 // body reads what belongs to an if, a loop and so on: a block or one statement.
 func (r *choiceReader) body(i, end int, block codeBlock, level int) int {
 	if r.kind(i) == '{' {
-		r.bodies[i] = true
+		r.isBody(i, true)
 		block.from, block.to = i+1, r.closing(i, end)
 		r.child(block, level)
 		return block.to + 1
@@ -1166,7 +1187,7 @@ func (r *choiceReader) eachIn(from, to, block int) (found bool) {
 
 // cases reads the body of a switch.
 func (r *choiceReader) cases(at, to, block, level int) int {
-	r.bodies[at] = r.kind(at) == '{'
+	r.isBody(at, r.kind(at) == '{')
 	chain := r.newChain(pickChain)
 	r.chains[chain].whole = r.language == "go" && r.word(at-1) == "select" // It waits for one of them.
 	if level >= deepestBlock {
@@ -1304,7 +1325,7 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 				continue
 			}
 			if r.language == "c" && (r.word(i-1) == "namespace" || r.kind(i-1) == stringToken && r.word(i-2) == "extern") {
-				r.bodies[i] = true
+				r.isBody(i, true)
 				if level < deepestBlock { // What is in it stands in the file.
 					r.statements(i+1, to, block, level+1)
 				}
@@ -1317,7 +1338,7 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 			}
 			switch params, name, kind := r.opens(from, i); {
 			case kind == classBlock:
-				r.bodies[i] = true
+				r.isBody(i, true)
 				r.child(codeBlock{kind: classBlock, name: name, parent: block, from: i + 1, to: to}, level)
 				if r.language != "c" && r.language != "go" {
 					return to + 1
@@ -1338,7 +1359,7 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 				}
 			case kind == fileBlock && i > start: // int Bits { get { ... } }
 				if r.kind(i-1) == wordToken && (r.language == "csharp" || r.language == "java") && !r.holdsAssign(start, i) && r.word(start) != "new" {
-					r.bodies[i] = true
+					r.isBody(i, true)
 					if level < deepestBlock {
 						r.statements(i+1, to, block, level+1)
 					}
@@ -1514,7 +1535,7 @@ func (r *choiceReader) givenName(start, at int) string {
 
 // function reads the body of a function.
 func (r *choiceReader) function(name string, params [2]int, open, to, block, level int) {
-	r.bodies[open] = true
+	r.isBody(open, true)
 	made := len(r.blocks)
 	r.parameters(params, made)
 	from := r.tail(open+1, to)
@@ -1643,7 +1664,7 @@ func (r *choiceReader) inside(i, end, block, level int) {
 				r.function(name, params, i, to, block, level)
 				from = to + 1
 			} else if kind == classBlock {
-				r.bodies[i] = true
+				r.isBody(i, true)
 				r.child(codeBlock{kind: classBlock, name: name, parent: block, from: i + 1, to: to}, level)
 			} else {
 				r.inside(i+1, to, block, level+1)
@@ -1762,7 +1783,7 @@ func (r *choiceReader) parameters(params [2]int, block int) {
 	if params[0] < 0 {
 		return
 	}
-	r.bodies[params[0]] = true
+	r.isBody(params[0], true)
 	for i, column := params[0]+1, 0; i < params[1]; i, column = i+1, column+1 {
 		from := i
 		i = r.valueEnd(i, params[1])

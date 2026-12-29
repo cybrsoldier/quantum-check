@@ -30,6 +30,8 @@ type siteValue struct {
 	text string
 	at   int         // Where it stands in the file, or -1 when that is another file.
 	mark commentMark // Of its line, in that case.
+	dull bool        // It names nothing that a call could take, see isDull.
+	says bool        // It names a method or a version, and is no size alone.
 }
 
 // known gives the values that are known, each of them once.
@@ -109,6 +111,7 @@ func (r *choiceReader) sites(most int) (sites []choiceSite) {
 		if to-from == 1 && r.kind(from) != wordToken {
 			return
 		}
+		r.asks = r.asks[:0]
 		found := r.expand(from, to, 0)
 		if !found.moved {
 			return
@@ -251,6 +254,8 @@ func (r *choiceReader) site(from, to int, found pieces, callee bool) (choiceSite
 			text, known, of := r.valueText(one, callee)
 			if known {
 				value.text, wanted, some = text, wanted || of, true
+				value.says = of && (text[0] < '0' || text[0] > '9')
+				value.dull = (!of || !callee && strings.Count(text, " ") > 2 && !provider.MatchString(text)) && r.isDull(text, callee)
 			}
 			if one.from < len(r.tokens) {
 				value.at = r.tokens[one.from].start

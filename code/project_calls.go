@@ -2438,6 +2438,7 @@ type callerGroup struct {
 	added   []engine.Observation // What these values show.
 	removed map[calledKey]bool
 	changed map[int]bool // The lines of both.
+	settles map[int]bool // The lines where these values say which one of several it is.
 
 	at      []callerPlace // Where the values are written.
 	calls   []callerPlace // The calls of the function itself.
@@ -2451,6 +2452,7 @@ type callerGroup struct {
 type calledFinding struct {
 	item   engine.Observation
 	groups []*callerGroup
+	others []*callerGroup // For one of several: the calls of the same function that can give any of them.
 }
 
 // calledFile is what the calls show about the findings of one file.
@@ -2505,8 +2507,9 @@ func (f *callFollower) read() {
 func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *calledFile {
 	out := newCalledFile()
 	info := &f.s.project.files[file.at]
-	known := map[calledKey]bool{}   // What was found in the file.
-	several := map[calledKey]bool{} // The part of it that is one of several, which each caller can settle.
+	known := map[calledKey]bool{}            // What was found in the file.
+	several := map[calledKey]bool{}          // The part of it that is one of several, which each caller can settle.
+	others := map[calledKey][]*callerGroup{} // The callers that can give any of them, when another one settles it.
 	byLine := map[int][]calledKey{}
 	for list, items := range [][]engine.Observation{f.s.run.Observations, f.s.names, f.s.inventory} {
 		for i := info.found[list][0]; i < info.found[list][1]; i++ {
@@ -2587,7 +2590,7 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 				own = append(own, line)
 			}
 		}
-		var before map[calledKey]bool
+		var asItIs shownSet
 		var near nearFunction
 		var groups []*callerGroup
 		byValues, byUses := map[string]*callerGroup{}, map[string]*callerGroup{}
@@ -2641,24 +2644,37 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 				}
 				if len(uses) != 0 {
 					text := withUses(file.text, uses)
-					if before == nil {
+					if asItIs.keys == nil {
 						near = file.near(function, inside)
-						before = plain().shows(near)
+						asItIs = plain().shows(near)
 					}
-					after, later := map[calledKey]bool{}, f.again(file, text).read(near)
+					before, after := asItIs.keys, map[calledKey]bool{}
+					later, part := f.again(file, text).read(near)
 					for _, item := range later {
 						after[keyOf(item)] = true
 					}
-					for _, line := range ownLines {
-						for _, key := range byLine[line] {
-							if before[key] && !after[key] {
-								group.removed[key], group.changed[line] = true, true
+					if !part && !asItIs.part { // Else what is not there can be what was not looked at.
+						group.settles = map[int]bool{}
+						for key := range before {
+							group.settles[key.line] = group.settles[key.line] || !after[key]
+						}
+						for key := range after {
+							group.settles[key.line] = group.settles[key.line] || !before[key]
+						}
+						for _, item := range later { // A call that leaves the value out has the default.
+							group.settles[item.Line] = group.settles[item.Line] || several[keyOf(item)] && !item.OneOfSeveral
+						}
+						for _, line := range ownLines {
+							for _, key := range byLine[line] {
+								if before[key] && !after[key] {
+									group.removed[key], group.changed[line] = true, true
+								}
 							}
 						}
 					}
 					for _, item := range later {
 						// What is only named counts when it says which method an open call uses.
-						if key := keyOf(item); (several[key] || !before[key] && !known[key]) && inside(item.Line) && (item.Kind != engine.Named || group.changed[item.Line] || item.Line == head+1 && !function.builds && len(byLine[item.Line]) != 0) {
+						if key := keyOf(item); (several[key] && group.settles[item.Line] || !before[key] && !known[key]) && inside(item.Line) && (item.Kind != engine.Named || group.changed[item.Line] || item.Line == head+1 && !function.builds && len(byLine[item.Line]) != 0) {
 							group.added = append(group.added, item)
 						}
 					}
@@ -2695,6 +2711,27 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 			f.left = true
 			return out
 		}
+		settled := map[calledKey]bool{}
+		for _, group := range groups {
+			for _, item := range group.added {
+				if key := keyOf(item); several[key] {
+					settled[key] = true
+				}
+			}
+		}
+		for key := range settled {
+			// A finding without a method or a size beside it has these calls already.
+			if slices.ContainsFunc(byLine[key.line], func(other calledKey) bool {
+				return other.algorithm == "" || other.algorithm == key.algorithm && other.parameter == "" && other.bits == 0 && (key.parameter != "" || key.bits != 0)
+			}) {
+				continue
+			}
+			for _, group := range groups {
+				if !group.settles[key.line] {
+					others[key] = append(others[key], group)
+				}
+			}
+		}
 		removed, counts := map[calledKey]int{}, map[calledKey]bool{}
 		for _, group := range groups {
 			for _, item := range group.added {
@@ -2728,7 +2765,8 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 		}
 	}
 	for key := range several {
-		if out.fresh[key] != nil { // It is there with the calls that lead to it.
+		if one := out.fresh[key]; one != nil { // It is there with the calls that lead to it.
+			one.others = others[key]
 			delete(out.direct, key)
 			out.gone[key] = true
 		}
@@ -2780,9 +2818,15 @@ type readAgain struct {
 	file    *projectFile
 	found   []engine.Observation
 	cloud   map[calledKey]bool
-	changed bool                          // There are values of names in it.
-	choices *fileChoices                  // Of the whole file.
-	by      map[string]map[calledKey]bool // What it shows, by the choices that were read.
+	changed bool                // There are values of names in it.
+	choices *fileChoices        // Of the whole file.
+	by      map[string]shownSet // What it shows, by the choices that were read.
+	failed  bool                // Its choices could not be read.
+}
+
+type shownSet struct {
+	keys map[calledKey]bool
+	part bool // Not all of the choices were read, so others can be missing.
 }
 
 func (f *callFollower) again(file *projectFile, text []byte) *readAgain {
@@ -2798,7 +2842,7 @@ func (f *callFollower) readAs(file *projectFile, text, values []byte) *readAgain
 		language := sourceLanguage(file.name)
 		outside := &outsideNames{shared: &f.s.shared, family: sharedFamily(language), file: file.name, test: info.context != "", text: text}
 		if !f.s.shared.guarded(file.name, func() { a.choices = readChoices(withOutside(f.s.ctx, outside), values, language, f.s.choiceBounds()) }) {
-			a.choices = nil
+			a.choices, a.failed = nil, true
 		}
 	}
 	return a
@@ -2810,15 +2854,16 @@ func (f *callFollower) asItIs(file *projectFile) func() *readAgain {
 }
 
 // read also reads the choices, or only those that are near. What the others
-// show does not change with a value for one function.
-func (a *readAgain) read(near nearFunction) []engine.Observation {
+// show does not change with a value for one function. It says if there was no
+// room or no time for all of them.
+func (a *readAgain) read(near nearFunction) (found []engine.Observation, part bool) {
 	if a.choices == nil {
-		return a.found
+		return a.found, a.failed
 	}
 	return a.with(a.choices.only(near))
 }
 
-func (a *readAgain) with(choices *fileChoices) (found []engine.Observation) {
+func (a *readAgain) with(choices *fileChoices) (found []engine.Observation, part bool) {
 	shared := &a.f.s.shared
 	if !shared.guarded(a.file.name, func() {
 		chosen := a.f.s.chosenBy(choices, a.found, a.cloud, a.changed, func(content []byte) []engine.Observation { return a.f.readOnce(a.file, content, content) })
@@ -2826,15 +2871,15 @@ func (a *readAgain) with(choices *fileChoices) (found []engine.Observation) {
 			shared.leaves(a.file.name, chosen.gap)
 		}
 		counted, listed, named, _ := chosen.apply(splitInventory(a.found))
-		found = slices.Concat(counted, listed, named)
+		found, part = slices.Concat(counted, listed, named), chosen.part
 	}) {
-		return a.found
+		return a.found, true
 	}
-	return found
+	return found, part
 }
 
 // shows gives the same as a set. Functions with the same choices share it.
-func (a *readAgain) shows(near nearFunction) map[calledKey]bool {
+func (a *readAgain) shows(near nearFunction) shownSet {
 	var choices *fileChoices
 	var name strings.Builder
 	if a.choices != nil {
@@ -2843,19 +2888,19 @@ func (a *readAgain) shows(near nearFunction) map[calledKey]bool {
 			fmt.Fprintf(&name, "%d ", site.start)
 		}
 	}
-	if set := a.by[name.String()]; set != nil {
+	if set, known := a.by[name.String()]; known {
 		return set
 	}
-	items := a.found
+	items, part := a.found, a.failed
 	if choices != nil {
-		items = a.with(choices)
+		items, part = a.with(choices)
 	}
-	set := make(map[calledKey]bool, len(items))
+	set := shownSet{make(map[calledKey]bool, len(items)), part}
 	for _, item := range items {
-		set[keyOf(item)] = true
+		set.keys[keyOf(item)] = true
 	}
 	if a.by == nil {
-		a.by = map[string]map[calledKey]bool{}
+		a.by = map[string]shownSet{}
 	}
 	a.by[name.String()] = set
 	return set
@@ -2908,14 +2953,23 @@ func (f *callFollower) report(shown map[int]*calledFile) {
 			one := file.fresh[key]
 			item := one.item
 			item.Locator = s.locator(info.name)
-			if callers := placesIn(one.groups, func(group *callerGroup) *[]callerPlace { return &group.at }); len(callers) != 0 {
-				f.lists(&item, callers)
-			} else if callers := placesIn(one.groups, func(group *callerGroup) *[]callerPlace { return &group.open }); len(callers) != 0 {
+			callers := placesIn(one.groups, func(group *callerGroup) *[]callerPlace { return &group.at })
+			if len(callers) == 0 {
+				callers = placesIn(one.groups, func(group *callerGroup) *[]callerPlace { return &group.open })
+			}
+			// When a mark takes out all of these, others can still give this one.
+			if len(callers) == 0 {
+				callers = placesIn(one.others, func(group *callerGroup) *[]callerPlace { return &group.calls })
+			}
+			if len(callers) == 0 {
+				callers = placesIn(one.others, func(group *callerGroup) *[]callerPlace { return &group.open })
+			}
+			if len(callers) != 0 {
 				f.lists(&item, callers)
 			} else if len(one.groups) == 0 {
 				f.lists(&item, placesIn(file.direct[key], func(group *callerGroup) *[]callerPlace { return &group.calls }))
 			} else {
-				f.lists(&item, placesIn(one.groups, func(group *callerGroup) *[]callerPlace { return &group.ignored }))
+				f.lists(&item, placesIn(slices.Concat(one.groups, one.others), func(group *callerGroup) *[]callerPlace { return &group.ignored }))
 				if mark := one.groups[0].mark; !item.Ignored {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason, item.IgnoreUntil = true, mark.by, mark.reason, mark.until
 				}

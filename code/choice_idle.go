@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // Most places with several values have nothing to do with a method, as in
@@ -305,4 +306,17 @@ func (f *fileChoices) withoutIdle(asks map[int]bool, methods bool) {
 		}
 		return true
 	})
+}
+
+// isDull says if a value that names no method is one of those that a call reads
+// all in the same way: a text of words, as in a table of messages, or the name
+// of a function that no reader knows.
+func (r *choiceReader) isDull(text string, callee bool) bool {
+	if callee {
+		name := text[strings.LastIndexAny(text, ".:")+1:]
+		return !methodCalls()[strings.ToLower(name)] && !rulesFor(r.work.ctx, r.language).wanted[name]
+	}
+	word := strings.Trim(text, "\"'`")
+	_, cloud := cloudTexts[strings.ToUpper(word)]
+	return len(text) == len(word)+2 && !cloud && strings.ContainsFunc(word, unicode.IsLetter) && !strings.ContainsAny(word, "0123456789\\${}")
 }
