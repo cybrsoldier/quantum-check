@@ -3,7 +3,7 @@
 We ran Quantum Check on well known open source projects and compared the results with the code. We did this six times, each time with projects that were new to the tool. The last check was for version 0.19.0, with 20 programs.
 
 - **What it says is mostly right.** 7 of 178 findings were wrong. All 7 had the right place and a wrong detail, mostly the purpose. None named a wrong method and none was a false alarm. Our goal was at most 2 in 100, and we missed it with 3.9.
-- **It still misses a lot.** It showed 71% of the calls of a cryptographic library. Version 0.18.0 showed 61% of the same calls. Our goal was 60%.
+- **It still misses a lot.** It showed 71% of the calls of a cryptographic library. Version 0.18.0 showed 61% of the same calls. Our goal was 60%. After corrections from what the check taught us, it shows 74% of them, and [that is no test result](#the-sixth-check-after-the-corrections).
 - **It misses more of RSA and elliptic curves,** which matter most here. It showed 51% of these calls.
 - **It misses the most of everything else.** Counted together with later steps, settings and names, it showed 31% of all places.
 - **It is weakest in C, C# and Swift,** where it showed half of the calls or less.
@@ -164,7 +164,7 @@ We checked again with 20 programs that the tool had never seen. The tool, the ru
 - **One program weighs much.** neon has 37 of the 251 calls and 10 of the 25 that are new. Without it the result is 67%, and 60% for version 0.18.0.
 - No call that version 0.18.0 had right is lost.
 - By chance alone, the 71% could be anything from 65% to 76%.
-- Version 0.19.0 took 74 seconds for all 20 programs, and version 0.18.0 took 41. It follows values through more files. The last corrections took away a part of the extra time. We did not measure these programs again.
+- Version 0.19.0 took 74 seconds for all 20 programs, and version 0.18.0 took 41. It follows values through more files. After the corrections it takes 84 seconds, and version 0.18.0 took 42 on the same day.
 
 | Kind of place | Places | Right in 0.19.0 | Right in 0.18.0 |
 | --- | --- | --- | --- |
@@ -208,7 +208,15 @@ We took 178 findings by chance, at most 10 from each program. 160 were right. 11
 
 The files that the readers read have 2 false alarms as well, which were not among the 178. One key was listed twice. And SHA-256 was shown where a program gives its name to a function of its own, which [the tool does on purpose](using.md#functions-of-your-own).
 
-**We corrected the 7 details and the key that was listed twice after the check, and a library behind the project's own files is found more often now.** The check used a build from before these last corrections. We did not count again after them, so all figures here are the ones of that build.
+**We corrected the 7 details and the key that was listed twice after the check, and a library behind the project's own files is found more often now.** The check used a build from before these corrections, so all figures above are the ones of that build.
+
+### The sixth check after the corrections
+
+We corrected the tool with what we learned. We also wrote the part anew that follows [the methods that the code chooses](using.md#when-the-code-chooses-the-method). Then we ran it again on the same programs. The version that you get shows 186 of the 251 calls with the right method (74%). No call that was right before is lost. We did not judge its findings again.
+
+**74% is no test result.** We had seen these programs when we corrected the tool. All nine calls that are new are in two of the 20 programs: 7 in nginx, where the library stands behind the project's own headers, and 2 in yt-dlp, where it stands behind a module of the project. On other programs the gain can be smaller. The result of the test stays 71%.
+
+[sixth-check.csv](../accuracy/sixth-check.csv) has each of the 251 calls with its file, its line, a link to the code, and the result of version 0.18.0, of the check and after the corrections.
 
 ### What these numbers do not say
 

@@ -118,7 +118,7 @@ Nothing installed yet? The [free website scan](https://cybrsoldier.com/quantum/c
 This is the result for [Pebble Books](examples/pebble-books), a small made up bookshop. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.18.0 · code
+Quantum Check 0.19.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 Found: 3 used in code · 3 in files and settings · 1 for the inventory
 
@@ -176,7 +176,7 @@ There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.18.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.19.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -312,7 +312,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.18.0
+      - uses: cybrsoldier/quantum-check@v0.19.0
 ```
 
 The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that. It can also show only what a pull request adds, or write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)
@@ -322,7 +322,7 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 ## How accurate is it?
 
 - **The method it names is almost always right.** We checked it on 104 well known open source projects. The last check was for version 0.19.0, with 20 new programs. 7 of 178 findings were wrong: the place was right, but a detail was not, mostly the purpose. None named a wrong method and none was a false alarm.
-- **It finds more now, and still misses a lot.** In this check it showed 71% of the calls of a cryptographic library. Version 0.18.0 showed 61% of the same calls. For RSA and elliptic curves it was about half. Counted with settings, names and later steps it was 31% of all places. An empty list does not mean that there is nothing to find.
+- **It finds more now, and still misses a lot.** In this check it showed 71% of the calls of a cryptographic library, and version 0.18.0 showed 61% of the same calls. After corrections from what the check taught us, it shows 74% of them, which is no test result. For RSA and elliptic curves the check showed about half. Counted with settings, names and later steps it was 31% of all places. An empty list does not mean that there is nothing to find.
 - **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM. It cannot see if that code runs.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.

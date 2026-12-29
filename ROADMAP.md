@@ -10,6 +10,10 @@ Guides that walk through common tasks from start to end, such as checking your f
 
 ## Done
 
+### Methods that the code chooses
+
+When a table, a branch, a default or a constant of another file decides which method or size is used, the report has a finding for each one. It also knows many more libraries, such as Botan, Crypto++ and those for passkeys. See [When the code chooses the method](docs/using.md#when-the-code-chooses-the-method). It is part of version 0.19.0 and later.
+
 ### Ruby and Swift
 
 Quantum Check reads Ruby code, also of Rails apps, and Swift code of apps for iPhone and Mac and of servers. It also reads their dependency files, and there is a guide for changes in each language. See [Check Ruby code](docs/using.md#check-ruby-code) and [Check Swift code](docs/using.md#check-swift-code-and-apps-for-iphone-and-mac). It is part of version 0.18.0 and later.
