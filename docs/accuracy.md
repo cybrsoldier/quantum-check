@@ -164,7 +164,7 @@ We checked again with 20 programs that the tool had never seen. The tool, the ru
 - **One program weighs much.** neon has 37 of the 251 calls and 10 of the 25 that are new. Without it the result is 67%, and 60% for version 0.18.0.
 - No call that version 0.18.0 had right is lost.
 - By chance alone, the 71% could be anything from 65% to 76%.
-- Version 0.19.0 took 74 seconds for all 20 programs, and version 0.18.0 took 41. It follows values through more files.
+- Version 0.19.0 took 74 seconds for all 20 programs, and version 0.18.0 took 41. It follows values through more files. The last corrections took away a part of the extra time. We did not measure these programs again.
 
 | Kind of place | Places | Right in 0.19.0 | Right in 0.18.0 |
 | --- | --- | --- | --- |
@@ -204,7 +204,11 @@ There are few calls for each language, so this is only a rough hint. The files o
 
 ### The wrong findings
 
-We took 178 findings by chance, at most 10 from each program. 160 were right. 11 were true but said less than the code shows. 7 had a wrong detail: six of them the purpose, such as "key exchange" where the code loads a key for TLS, and one said that TLS 1.3 is not allowed where only a setting can turn it off. Six of the 7 are the same in version 0.18.0. A second judge looked at 50 of the findings without seeing the first answers, and all 50 answers were the same. None of the 7 was among them. The files that the readers read have 2 false alarms as well, which were not among the 178.
+We took 178 findings by chance, at most 10 from each program. 160 were right. 11 were true but said less than the code shows. 7 had a wrong detail: six of them the purpose, such as "key exchange" where the code loads a key for TLS, and one said that TLS 1.3 is not allowed where only a setting can turn it off. Six of the 7 are the same in version 0.18.0. A second judge looked at 50 of the findings without seeing the first answers, and all 50 answers were the same. None of the 7 was among them.
+
+The files that the readers read have 2 false alarms as well, which were not among the 178. One key was listed twice. And SHA-256 was shown where a program gives its name to a function of its own, which [the tool does on purpose](using.md#functions-of-your-own).
+
+**We corrected the 7 details and the key that was listed twice after the check, and a library behind the project's own files is found more often now.** The check used a build from before these last corrections. We did not count again after them, so all figures here are the ones of that build.
 
 ### What these numbers do not say
 
