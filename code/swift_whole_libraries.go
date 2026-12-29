@@ -231,7 +231,7 @@ func (r *swiftReader) wholeSecurity(name string, list []chainArgument, start int
 		r.makes(attributesOf(key), purpose, start)
 	case "SecItemAdd":
 		if elementOf(key, chainValue{sort: textValue, text: "kSecClass"}).last() == "kSecClassKey" {
-			r.makes(attributesOf(key), engine.KeyLoading, start)
+			r.inKeychain(key, start)
 		}
 	case "SecIdentityCopyPrivateKey", "SecIdentityCreateWithCertificate", "SecKeychainItemImport", "SecCertificateCreateFromData", "sec_identity_create",
 		"sec_identity_create_with_certificates":

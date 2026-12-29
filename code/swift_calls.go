@@ -1238,10 +1238,20 @@ func (r *swiftReader) security(name string, list []chainArgument, start int) cha
 		// A password in the keychain is nothing for this list.
 		if kind := elementOf(at(0), chainValue{sort: textValue, text: "kSecClass"}).last(); name == "SecItemCopyMatching" &&
 			(kind == "kSecClassKey" || kind == "kSecClassIdentity" || kind == "kSecClassCertificate") {
-			r.makes(attributesOf(at(0)), engine.KeyLoading, start)
+			r.inKeychain(at(0), start)
 		}
 	}
 	return nothing
+}
+
+// inKeychain is a question for a key in the keychain, or a key for it. One that
+// does not say its kind is only for the list, as a key from a file is.
+func (r *swiftReader) inKeychain(list chainValue, start int) {
+	if rule := attributesOf(list); rule.algorithm != "" {
+		r.makes(rule, engine.KeyLoading, start)
+	} else {
+		r.add(start, byKey(engine.KeyLoading))
+	}
 }
 
 // attributesOf reads the kind and the size of a key from a list such as

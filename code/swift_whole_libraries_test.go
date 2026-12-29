@@ -2,7 +2,11 @@
 
 package code
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestSwiftWholeLibraries(t *testing.T) {
 	checkBound(t, "input.swift", []boundCase{
@@ -35,4 +39,28 @@ func TestSwiftWholeLibraries(t *testing.T) {
 		{"names of the project", "import Foundation\nstruct TLS { }\nclass SSHClient { static func connect(host: String) { } }\nclass Verifier { }\nlet a = TLS()\nSSHClient.connect(host: h)\nlet b = Verifier()\nlet c = TOTP(secret: s)\nlet d = NIOSSLContext(configuration: c)\nlet e = KeyGenerator()\nlet f = JWS(payload: p)\nfunc crypto_box_keypair(_ a: Int) { }\ncrypto_box_keypair(1)\nlet g = SSHConnection(host: h)\nssh_connect(s)\n",
 			nil},
 	})
+}
+
+// A question for a key in the keychain that does not say its kind is only for
+// the list, and changes no exit code.
+func TestSwiftKeychainWithoutAKind(t *testing.T) {
+	const ask = "import Security\nlet query: [String: Any] = [kSecClass as String: %s, kSecAttrApplicationTag as String: tag%s]\nvar item: CFTypeRef?\nlet status = %s(query as CFDictionary, &item)\n"
+	for _, one := range []struct {
+		name, class, more, call, want string
+		exit                          int
+	}{
+		{"a question", "kSecClassKey", "", "SecItemCopyMatching", "a.swift:4 key_loading unknown", 0},
+		{"a new one", "kSecClassKey", "", "SecItemAdd", "a.swift:4 key_loading unknown", 0},
+		{"of a kind from outside", "kSecClassKey", ", kSecAttrKeyType as String: kind", "SecItemCopyMatching", "a.swift:4 key_loading unknown", 0},
+		{"RSA", "kSecClassKey", ", kSecAttrKeyType as String: kSecAttrKeyTypeRSA", "SecItemCopyMatching", "a.swift:4 RSA key_loading at_risk", 1},
+		{"a password", "kSecClassGenericPassword", "", "SecItemCopyMatching", "", 0},
+	} {
+		files := map[string]string{"a.swift": fmt.Sprintf(ask, one.class, one.more, one.call)}
+		if got := strings.Join(shownIn(t, files), ", "); got != one.want {
+			t.Errorf("%s gives %q, want %q", one.name, got, one.want)
+		}
+		if exit := scanFiles(t, files, Defaults()).Status(true); exit != one.exit {
+			t.Errorf("%s ends with %d, want %d", one.name, exit, one.exit)
+		}
+	}
 }

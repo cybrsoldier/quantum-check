@@ -535,7 +535,7 @@ Many lines use cryptography and name no method. The report lists them too, so th
 | --- | --- |
 | A connection with TLS that leaves the version to the library, such as `ssl.create_default_context()` in Python, `SslContextBuilder.forClient()` of Netty, `new SslStream()` in C# or `SSL_new()` in C | `TLS`, only in the list for a full inventory |
 | A key or a certificate that is read, such as `context.load_cert_chain()` in Python, `pool.AppendCertsFromPEM()` in Go or `SSL_CTX_use_PrivateKey_file()` in C | A line under `used, but the method is not clear from the code` |
-| A question to the keychain of Apple for a key, as in `SecItemCopyMatching()` | The method, when the question names it, as in `kSecAttrKeyTypeRSA`. A key with RSA or an elliptic curve is at risk |
+| A question to the keychain of Apple for a key, as in `SecItemCopyMatching()` | The method, when the question names it, as in `kSecAttrKeyTypeRSA`. A key with RSA or an elliptic curve is at risk. Without a kind, a line under `used, but the method is not clear from the code` |
 
 When a line reads a key, look at the key itself. A question for a password in the keychain is not listed.
 
