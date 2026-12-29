@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package code
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cybrsoldier/quantum-check/engine"
+)
+
+// No call in the tables of the readers may be left out because it only shows
+// or counts what it gets.
+func TestCallsThatOnlyShow(t *testing.T) {
+	both := []string{}
+	for _, words := range []map[string]bool{showsText, givesText} {
+		for name := range words {
+			if methodCalls()[strings.ToLower(name)] {
+				both = append(both, name)
+			}
+		}
+	}
+	if slices.Sort(both); len(both) != 0 {
+		t.Errorf("these calls are in a table: %q", both)
+	}
+}
+
+// A place that has nothing to do with a method does not cost a reading.
+func TestIdlePlaces(t *testing.T) {
+	for _, one := range []struct {
+		name, language, source string
+		readings               int
+	}{
+		{"a size to copy", "c", "#include <openssl/evp.h>\nvoid f(int wide) {\n\tmemcpy(a, b, wide ? 2048 : 1024);\n}\n", 0},
+		{"nothing or a text", "c", "#include <openssl/evp.h>\nvoid f(struct q *q) {\n\tshow_text(b, q ? q->ssl_name : NULL);\n}\n", 0},
+		{"nothing for a function of the project", "c", "#include <openssl/evp.h>\nvoid f(int on) {\n\topen_key(b, on ? NULL : q->ssl_name);\n}\n", 0},
+		{"a field with a long name", "c", "#include <openssl/evp.h>\nvoid f(int on) {\n\tshow_text(b, on ? NULL : q->pSslName);\n}\n", 0},
+		{"a text that only looks like a method", "python", "import hashlib\ndef f(old):\n    show('falcon-h1' if old else 'sha256sum.txt')\n", 0},
+		{"a kind of key in the cloud", "python", "import boto3, hashlib\ndef f(old):\n    show('RSA_2048' if old else 'ECC_NIST_P256')\n", 2},
+		{"an index", "go", "package a\nimport \"crypto/rsa\"\nfunc f(on bool) {\n\tname := \"P256\"\n\tif on {\n\t\tname = \"P384\"\n\t}\n\tuse(x[len(name):])\n\t_ = rsa.GenerateKey\n}\n", 0},
+		{"a text that is made of it", "python", "import hashlib\ndef f(old):\n    hashlib.new(format('sha1' if old else 'sha256'))\n", 2},
+		{"a size for a key", "c", "#include <openssl/rsa.h>\nvoid f(int wide) {\n\tRSA_generate_key_ex(r, wide ? 2048 : 1024, e, NULL);\n}\n", 2},
+		{"a size for a function of the project", "c", "#include <openssl/rsa.h>\nvoid f(int wide) {\n\tmy_key(r, wide ? 2048 : 1024);\n}\n", 2},
+		{"a method that is shown", "python", "import hashlib\ndef f(old):\n    assertIn('sha1' if old else 'sha256', x)\n", 0},
+		{"a method", "python", "import hashlib\ndef f(old):\n    hashlib.new('sha1' if old else 'sha256')\n", 2},
+		{"a method for another function", "python", "import hashlib\ndef f(old):\n    start('sha1' if old else 'sha256')\n", 2},
+		{"a method in a call that is shown", "python", "import hashlib\ndef f(old):\n    print(hashlib.new('sha1' if old else 'sha256'))\n", 2},
+	} {
+		choices := readChoices(context.Background(), []byte(one.source), one.language, choiceRoom)
+		if choices == nil || len(choices.sites) == 0 {
+			t.Errorf("%s: there is no place", one.name)
+			continue
+		}
+		choices.withoutIdle(nil)
+		choices.plan()
+		got := 0
+		for _, turns := range choices.tracks {
+			got += turns
+		}
+		if got != one.readings {
+			t.Errorf("%s: %d readings, want %d", one.name, got, one.readings)
+		}
+	}
+}
+
+// The line of a call that does not say its method is always read.
+func TestIdlePlaceBesideAnOpenCall(t *testing.T) {
+	const source = "import hashlib\ndef f(old):\n    assertIn('sha1' if old else 'sha256', x)\n"
+	choices := readChoices(context.Background(), []byte(source), "python", choiceRoom)
+	if choices == nil || len(choices.sites) != 1 {
+		t.Fatal("the place is not there")
+	}
+	if choices.withoutIdle(map[int]bool{3: true}); len(choices.sites) != 1 {
+		t.Error("the place is left out")
+	}
+}
+
+// A call that a user has added with a rule of their own takes a value like any
+// other one.
+func TestIdlePlacesAndRulesOfAUser(t *testing.T) {
+	const source = "import hashlib\nimport acme\ndef f(wide):\n    acme.begin(2048 if wide else 1024)\n    acme.append(2048 if wide else 1024)\n"
+	rules := rulesOf(t, Rule{Language: "python", Library: "acme", Calls: []string{"acme.begin", "acme.append"}, Method: "RSA", Purpose: "signature", Result: engine.AtRisk})
+	for want, ctx := range []context.Context{context.Background(), rules.with(context.Background())} {
+		choices := readChoices(ctx, []byte(source), "python", choiceRoom)
+		if choices == nil {
+			t.Fatal("no place is there")
+		}
+		if choices.withoutIdle(nil); len(choices.sites) != 2*want {
+			t.Errorf("%d places are left, want %d", len(choices.sites), 2*want)
+		}
+	}
+}
+
+// One function with many places does not take long.
+func TestManyIdlePlacesInOneFunction(t *testing.T) {
+	source := "#include <openssl/evp.h>\nvoid f(int wide) {\n" + strings.Repeat("\tstep(1, (2), a[3]);\n", 100_000) + strings.Repeat("\tcopy_it(a, wide ? 2048 : 1024);\n", 1000) + "}\n"
+	start := time.Now()
+	choices := readChoices(context.Background(), []byte(source), "c", choiceRoom)
+	if choices == nil || len(choices.sites) == 0 {
+		t.Fatal("no place is there")
+	}
+	if choices.withoutIdle(nil); len(choices.sites) != 0 {
+		t.Errorf("%d places are left", len(choices.sites))
+	}
+	if time.Since(start) > timeFactor*20*time.Second {
+		t.Errorf("it took %s", time.Since(start))
+	}
+}

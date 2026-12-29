@@ -85,6 +85,7 @@ type choiceReader struct {
 	tokens    []sourceToken
 	pair      []int32      // For a bracket, where the other end is.
 	in        []int32      // The block that each token is in.
+	outer     []int32      // For a bracket, the one around it. See bracketAround.
 	bodies    map[int]bool // Brackets that hold statements or parameters.
 	blocks    []codeBlock
 	chains    []codeChain

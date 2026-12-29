@@ -24,6 +24,7 @@ type choiceSite struct {
 	labels     string
 	function   int
 	track      int
+	idle       bool // It has nothing to do with a method, see choice_idle.go.
 }
 
 const everyTrack = -1
@@ -34,6 +35,7 @@ var methodClass = regexp.MustCompile(`(?i)rsa|dsa|dss|ecdh|ed25519|ed448|x25519|
 
 // sites finds the places that are worth a look.
 func (r *choiceReader) sites() (sites []choiceSite) {
+	open := -1 // The bracket that is looked into.
 	visit := func(from, to int, key string, callee bool) {
 		if from >= to || len(sites) >= mostSites || !r.work.more() || r.looks > mostLooks {
 			return
@@ -48,6 +50,7 @@ func (r *choiceReader) sites() (sites []choiceSite) {
 		from, to = r.inner(from, to)
 		if site, wanted := r.site(from, to, found, callee); wanted {
 			site.key = key
+			site.idle = !callee && r.idle(open, site)
 			sites = append(sites, site)
 		}
 	}
@@ -66,9 +69,14 @@ func (r *choiceReader) sites() (sites []choiceSite) {
 		case kind == '[' && after:
 			continue // An index, or a type.
 		case kind == '(' && after:
+			open = -1
 			r.calleeSites(i, visit)
 		case kind == '(' && !(i > 0 && r.kind(i-1) == '>'):
 			continue // Brackets of an expression.
+		}
+		open = -1
+		if kind == '(' && after {
+			open = i
 		}
 		for _, part := range r.split(i+1, end) {
 			from, to := part[0], part[1]
@@ -90,7 +98,10 @@ func (r *choiceReader) sites() (sites []choiceSite) {
 				if from = sign + 1; r.language == "php" && r.arrow(sign) {
 					from++
 				}
+				around := open
+				open = -1 // The name before the value can say that it is a setting.
 				visit(from, to, "", false)
+				open = around
 				continue
 			}
 			key := ""
@@ -100,6 +111,7 @@ func (r *choiceReader) sites() (sites []choiceSite) {
 			visit(from, to, key, false)
 		}
 	}
+	open = -1
 	for _, value := range r.assigned {
 		visit(value[0], value[1], "", false)
 	}
@@ -248,7 +260,8 @@ func (r *choiceReader) valueText(one codePiece, callee bool) (text string, known
 type fileChoices struct {
 	content []byte
 	sites   []choiceSite
-	tracks  [][][]byte // For each track, the texts to read.
+	room    int
+	tracks  []int // For each track, how many texts there are to read.
 }
 
 // readChoices finds the choices of a file, or gives nil. room is how many
@@ -270,11 +283,15 @@ func readChoices(ctx context.Context, content []byte, language string, room int)
 			kept, end = append(kept, site), site.end
 		}
 	}
-	sites = kept
+	return &fileChoices{content: content, sites: kept, room: room}
+}
+
+// plan says how often the file has to be read for its choices.
+func (f *fileChoices) plan() {
 	seen := map[int][]string{} // The choices of each function so far.
 	tracks := 0
-	for i := range sites {
-		site := &sites[i]
+	for i := range f.sites {
+		site := &f.sites[i]
 		if site.whole && len(site.values) == 1 { // It has no other value in any reading.
 			site.track, tracks = everyTrack, max(tracks, 1)
 			continue
@@ -285,27 +302,25 @@ func readChoices(ctx context.Context, content []byte, language string, room int)
 		}
 		tracks = max(tracks, site.track+1)
 	}
-	out := &fileChoices{content: content, sites: sites}
 	for track := range tracks {
 		most := 1
-		for _, site := range sites {
+		for _, site := range f.sites {
 			if site.track == track {
 				most = max(most, len(site.values)+oneMore(!site.whole))
 			}
 		}
-		var texts [][]byte
+		turns := 0
 		for turn := range most {
-			if room -= len(content); room < 0 && turn > 0 {
-				for i := range sites { // Not all values are read, so none of them is the last word.
-					sites[i].whole = sites[i].whole && sites[i].track != track
+			if f.room -= len(f.content); f.room < 0 && turn > 0 {
+				for i := range f.sites { // Not all values are read, so none of them is the last word.
+					f.sites[i].whole = f.sites[i].whole && f.sites[i].track != track
 				}
 				break
 			}
-			texts = append(texts, out.text(track, turn))
+			turns++
 		}
-		out.tracks = append(out.tracks, texts)
+		f.tracks = append(f.tracks, turns)
 	}
-	return out
 }
 
 func oneMore(yes bool) int {
@@ -365,13 +380,17 @@ type chosenFindings struct {
 // shows without them.
 func (f *fileChoices) read(first []engine.Observation, constants bool, again func([]byte) []engine.Observation) chosenFindings {
 	c := newComparison(first, f.lines(func(site choiceSite) []int { return site.written }))
+	f.withoutIdle(c.asks)
+	if f.plan(); len(f.tracks) == 0 {
+		return c.out
+	}
 	if constants { // Some methods count where the constant is, and not where it is used.
 		c.knows(again(f.content))
 	}
-	for _, texts := range f.tracks {
-		readings := make([][]engine.Observation, len(texts))
-		for i, text := range texts {
-			readings[i] = again(text)
+	for track, turns := range f.tracks {
+		readings := make([][]engine.Observation, turns)
+		for turn := range readings {
+			readings[turn] = again(f.text(track, turn))
 		}
 		c.compare(readings)
 	}
