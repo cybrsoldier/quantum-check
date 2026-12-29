@@ -145,7 +145,7 @@ jobs:
         run: |
           test "$COUNT" = 3
           test "$DATES" = 2
-          grep -q '1 weak today · 2 at risk · 3 unknown' "$BADGE"
+          grep -q '1 weak today · 2 at risk · 1 unknown' "$BADGE"
           grep -q '"uri": "examples/pebble-books/web/login.js"' "$SARIF"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
