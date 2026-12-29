@@ -30,7 +30,8 @@ var objectVerbs = func() map[string]map[string]string {
 			"hash":       "update digest doFinal", "mac": "init update doFinal",
 			"signature": "initSign initVerify update sign verify init generateSignature verifySignature", "key_establishment": "newEncapsulator newDecapsulator init doPhase generateSecret getSession",
 			"key_derivation": "generateSecret init generateBytes", "key_generation": "initialize init generateKeyPair genKeyPair generateKey",
-			derived: "getPublic getPrivate",
+			engine.KeyLoading: "init", // A key manager for TLS gets its keys after it is made.
+			derived:           "getPublic getPrivate",
 		},
 		"csharp": {
 			"encryption": "Encrypt Decrypt CreateEncryptor CreateDecryptor EncryptCbc DecryptCbc EncryptEcb DecryptEcb EncryptCfb DecryptCfb TryEncryptCbc TryDecryptCbc TryEncryptEcb TryDecryptEcb " +

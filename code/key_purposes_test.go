@@ -35,6 +35,8 @@ func TestKeyManagersInJava(t *testing.T) {
 			[]string{"4 TLS key_loading unknown", "5 TLS key_loading unknown"}},
 		{"beside the connection", "import javax.net.ssl.*;\nclass A {\nvoid f() {\nKeyManagerFactory.getInstance(\"SunX509\");\nSSLContext.getInstance(\"TLS\");\n}\n}\n",
 			[]string{"5 TLS unknown unknown", "4 TLS key_loading unknown"}},
+		{"it gets its keys later", "import java.security.*;\nimport javax.net.ssl.*;\nclass A {\nvoid f() {\nKeyManagerFactory keys = KeyManagerFactory.getInstance(\"SunX509\");\nkeys.init(store, password);\nTrustManagerFactory trust = TrustManagerFactory.getInstance(\"PKIX\");\ntrust.init(store);\nKeyFactory other = KeyFactory.getInstance(\"RSA\");\nother.init(store);\n}\n}\n",
+			[]string{"9 RSA key_loading at_risk", "5 TLS key_loading unknown", "7 TLS key_loading unknown", "6 TLS key_loading unknown", "8 TLS key_loading unknown"}},
 		{"a class of the project", "import com.example.KeyManagerFactory;\nclass A {\nvoid f() {\nKeyManagerFactory.getInstance(\"SunX509\");\n}\n}\n", nil},
 	})
 }
