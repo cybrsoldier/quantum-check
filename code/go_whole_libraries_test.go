@@ -46,6 +46,12 @@ func TestGoWholeLibraries(t *testing.T) {
 		{"kinds of keys without a call", start(`"github.com/caddyserver/certmagic"`, `"github.com/go-acme/lego/v4/certcrypto"`, `"github.com/miekg/pkcs11"`, `"github.com/flynn/noise"`) +
 			"func f() {\n\tcertmagic.Default.KeyType = certmagic.RSA4096\n\tcertcrypto.GeneratePrivateKey(certcrypto.EC256)\n\tpkcs11.NewMechanism(pkcs11.CKM_ECDSA, nil)\n\tnoise.NewCipherSuite(noise.DH25519, noise.CipherAESGCM, noise.HashSHA256)\n\tif kind == certcrypto.RSA2048 {\n\t}\n}\n",
 			[]string{"5 RSA 4096 key_generation at_risk", "6 ECC P-256 key_generation at_risk", "7 ECC signature at_risk", "8 X25519 key_establishment at_risk"}},
+		{"the size of an RSA key", start(`"github.com/spacemonkeygo/openssl"`, `"github.com/libp2p/go-libp2p/core/crypto"`, `"crypto/rsa"`) +
+			"func f() {\n\topenssl.GenerateRSAKeyWithExponent(2048, 65537)\n\tcrypto.GenerateRSAKeyPair(1024, r)\n\topenssl.GenerateRSAKey(4096)\n\trsa.GenerateMultiPrimeKey(r, 3, 3072)\n}\n",
+			[]string{"5 RSA 2048 key_generation at_risk", "6 RSA 1024 key_generation at_risk", "7 RSA 4096 key_generation at_risk", "8 RSA 3072 key_generation at_risk"}},
+		{"names for a log", start(`"github.com/miekg/pkcs11"`, `"github.com/go-acme/lego/v4/certcrypto"`) +
+			"var names = map[uint]string{pkcs11.CKM_ECDSA: \"a\", pkcs11.CKM_RSA_PKCS: \"b\"}\n\nfunc f() {\n\tnames[pkcs11.CKM_ECDSA_SHA256] = \"c\"\n\tkinds := map[string]certcrypto.KeyType{\"a\": certcrypto.RSA2048}\n}\n",
+			[]string{"8 RSA 2048 key_generation at_risk"}},
 		{"keys of one kind", start(`"github.com/nats-io/nkeys"`, `"filippo.io/age/agessh"`, `"github.com/btcsuite/btcd/btcec"`, `"github.com/libp2p/go-libp2p/core/crypto"`, `"k8s.io/client-go/util/cert"`, `"github.com/tjfoc/gmsm/sm2"`) +
 			"func f() {\n\tk, err := nkeys.CreateUser()\n\tk.Seed()\n\tagessh.NewRSAIdentity(k)\n\tbtcec.NewPrivateKey(btcec.S256())\n\tcrypto.GenerateSecp256k1Key(r)\n\tcrypto.UnmarshalPrivateKey(b)\n\tcert.GenerateSelfSignedCertKey(h, nil, nil)\n\tsm2.GenerateKey(r)\n}\n",
 			[]string{"5 Ed25519 key_generation at_risk", "7 RSA key_loading at_risk", "8 ECC secp256k1 key_generation at_risk", "9 ECC secp256k1 key_generation at_risk", "11 RSA 2048 key_generation at_risk", "12 ECC SM2 key_generation at_risk", "10 key_loading unknown"}},

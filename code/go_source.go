@@ -186,6 +186,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 	curved := map[ast.Node]bool{}   // A curve that is part of a call with a finding of its own.
 	outer := map[ast.Expr]string{}  // What the call around a size such as mldsa.MLDSA65() is for.
 	compared := map[ast.Expr]bool{} // A size after case or beside == is only a name.
+	labels := map[ast.Expr]bool{}   // And so is the key of a table: map[uint]string{pkcs11.CKM_ECDSA: "ECDSA"}.
 	blocks := map[string]bool{}     // Names that got their last value from aes.NewCipher.
 	made := map[ast.Expr]sourceRule{}
 	var lists map[string]bool // See goLists.
@@ -202,6 +203,14 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 				rule, known = goChoice(name, imports)
 			}
 			if known {
+				line := fset.PositionFor(name.Pos(), false).Line
+				if labels[name] {
+					if len(inventory) <= limit {
+						rule.result, rule.reason = engine.Unknown, engine.NamedReason
+						inventory = append(inventory, rule.observation("go", line))
+					}
+					return true
+				}
 				if hidden[pkg.Name] {
 					rule.result, rule.reason = engine.Unknown, twoMeanings
 				}
@@ -209,7 +218,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 					overflow = true
 					return false
 				}
-				found = append(found, rule.observation("go", fset.PositionFor(name.Pos(), false).Line))
+				found = append(found, rule.observation("go", line))
 			}
 			return true
 		}
@@ -227,6 +236,10 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			for _, value := range outside.List {
 				compared[value] = true
 			}
+		case *ast.KeyValueExpr:
+			labels[outside.Key] = true
+		case *ast.IndexExpr: // names[pkcs11.CKM_ECDSA] = "ECDSA"
+			labels[outside.Index] = true
 		case *ast.BinaryExpr:
 			if outside.Op == token.EQL || outside.Op == token.NEQ {
 				compared[outside.X], compared[outside.Y] = true, true
@@ -518,7 +531,7 @@ func goKeySize(rule sourceRule, call *ast.CallExpr, imports map[string]string) s
 	}
 	switch rule.algorithm {
 	case "RSA":
-		if size, ok := call.Args[len(call.Args)-1].(*ast.BasicLit); ok && size.Kind == token.INT {
+		if size, ok := call.Args[goSizeAt(call)].(*ast.BasicLit); ok && size.Kind == token.INT {
 			rule.bits = keySize(size.Value)
 		}
 	case "ECC":
@@ -535,6 +548,21 @@ func goKeySize(rule sourceRule, call *ast.CallExpr, imports map[string]string) s
 		}
 	}
 	return rule
+}
+
+// goSizeAt is the argument of a function for RSA keys that is the size: the last
+// one in most libraries, as in rsa.GenerateKey(random, 2048).
+func goSizeAt(call *ast.CallExpr) int {
+	at := len(call.Args) - 1
+	if name, is := goCalled(call).(*ast.SelectorExpr); is {
+		switch name.Sel.Name {
+		case "GenerateRSAKeyWithExponent", "GenerateRSAKeyPair": // (2048, 65537), (2048, random)
+			at = 0
+		case "GenerateRSAKeyWithPrimes": // (name, email, 2048, ...)
+			at = min(at, 2)
+		}
+	}
+	return at
 }
 
 // goDeclared finds imported names that the file also gives to a value.
