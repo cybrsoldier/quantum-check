@@ -85,3 +85,31 @@ func TestManyModulesInPython(t *testing.T) {
 		t.Errorf("it takes %s", took)
 	}
 }
+
+// Most of the folders that an import could mean are not there, and looking into
+// each of them takes long.
+func TestFoldersOfPythonFiles(t *testing.T) {
+	there := map[string]map[string]bool{
+		".":            {"shop/": true, "main.py": true, "closed/": true},
+		"shop":         {"__init__.py": true, "keys.py": true, "old.py": true, "till/": true},
+		"shop/till":    {"sums.py": true},
+		"closed/below": {"one.py": true},
+	}
+	var listed []string
+	files := newPythonFiles(nil, func(folder string) (map[string]bool, bool) {
+		listed = append(listed, folder)
+		return there[folder], folder != "closed"
+	})
+	for name, want := range map[string]bool{
+		"main.py": true, "shop/keys.py": true, "shop/till/sums.py": true, "shop/none.py": false, "none/__init__.py": false, "none/of/these/__init__.py": false,
+		"shop/keys/__init__.py": false, "shop/till/none/__init__.py": false, "closed/below/one.py": true, "closed/below/two.py": false,
+	} {
+		if files.has(name) != want {
+			t.Errorf("%s: got %t", name, !want)
+		}
+	}
+	slices.Sort(listed)
+	if want := []string{".", "closed", "closed/below", "shop", "shop/till"}; !slices.Equal(listed, want) {
+		t.Errorf("these folders were listed: %q, want %q", listed, want)
+	}
+}

@@ -44,9 +44,40 @@ func (s choiceSite) known() (texts []string) {
 // valueOfInterest knows: paramiko.RSAKey.
 var methodClass = regexp.MustCompile(`(?i)rsa|dsa|dss|ecdh|ed25519|ed448|x25519|sha[0-9]|md5|aes|triple_?des`)
 
+var (
+	nullWord  = regexp.MustCompile(`(?i)(^|[^a-z])null($|[^a-z])`)
+	smallNull = regexp.MustCompile(`(^|[^A-Za-z])null($|[^A-Za-z])`)
+	// sentence matches a text for people, as in a table of messages: at least
+	// four words. Names such as "Triple DES" and those of providers in Windows
+	// have spaces too.
+	sentence = regexp.MustCompile(`^["'` + "`" + `]?[A-Z][a-z]+(?: [^ ]+){3}|^["'` + "`" + `]?Unexpected `)
+	provider = regexp.MustCompile(`(?i)crypt|provider|triple|(?:sha-?[0-9]+|md5|rsa|dsa) with |with (?:sha|md5|rsa|dsa|ecdsa)`)
+)
+
+func isSentence(text string) bool { return sentence.MatchString(text) && !provider.MatchString(text) }
+
+// saysMethod says if the name of a class or a function is one of a method. The
+// letters of rsa are in conversation and universal too.
+func saysMethod(name string) bool {
+	return methodClass.MatchString(strings.ReplaceAll(strings.ReplaceAll(name, "versa", ""), "Versa", ""))
+}
+
+// withoutNull leaves out the word null, which is a cipher only as "NULL" in a
+// text and in the name EVP_enc_null.
+func withoutNull(text string) string {
+	switch {
+	case text == "EVP_enc_null" || !strings.Contains(strings.ToLower(text), "null"):
+		return text
+	case strings.IndexByte("\"'`", text[0]) >= 0:
+		return smallNull.ReplaceAllString(text, "$1$2")
+	}
+	return strings.ReplaceAll(nullWord.ReplaceAllString(text, "$1$2"), "Null", "") // createNull
+}
+
 // sites finds the places that are worth a look.
 func (r *choiceReader) sites(most int) (sites []choiceSite) {
-	open := -1 // The bracket that is looked into.
+	open := -1    // The bracket that is looked into.
+	made := false // What is called there has values too.
 	visit := func(from, to int, key string, callee bool) {
 		if from >= to || len(sites) >= most || !r.work.more() || r.looks > r.bounds.steps {
 			return
@@ -61,7 +92,7 @@ func (r *choiceReader) sites(most int) (sites []choiceSite) {
 		from, to = r.inner(from, to)
 		if site, wanted := r.site(from, to, found, callee); wanted {
 			site.key = key
-			site.idle = !callee && r.idle(open, site)
+			site.idle = !callee && r.idle(open, site, made)
 			sites = append(sites, site)
 		}
 	}
@@ -81,7 +112,9 @@ func (r *choiceReader) sites(most int) (sites []choiceSite) {
 			continue // An index, or a type.
 		case kind == '(' && after:
 			open = -1
+			before := len(sites)
 			r.calleeSites(i, visit)
+			made = len(sites) != before
 		case kind == '(' && !(i > 0 && r.kind(i-1) == '>'):
 			continue // Brackets of an expression.
 		}
@@ -210,10 +243,13 @@ func (r *choiceReader) site(from, to int, found pieces, callee bool) (choiceSite
 // and if it can say something about a method.
 func (r *choiceReader) valueText(one codePiece, callee bool) (text string, known, wanted bool) {
 	interests := func(text string) bool {
+		if text = withoutNull(text); text == "" || isSentence(text) {
+			return false
+		}
 		if _, known := plainName(text); known {
 			return true
 		}
-		return r.values.interests(text) || methodClass.MatchString(text[strings.LastIndexAny(text, ".:")+1:])
+		return r.values.interests(text) || saysMethod(text[strings.LastIndexAny(text, ".:")+1:])
 	}
 	if one.text != "" {
 		return one.text, !callee || !strings.HasPrefix(one.text, `"`), interests(strings.Trim(one.text, `"'`)) || one.text[0] >= '1' && one.text[0] <= '9'
@@ -235,7 +271,8 @@ func (r *choiceReader) valueText(one codePiece, callee bool) (text string, known
 	if text, known = r.values.value(&cursor); known {
 		next := cursor.peek()
 		if next.kind == 0 || to < len(r.tokens) && next.start >= r.tokens[to].start {
-			return text, true, true
+			plain := withoutNull(text)
+			return text, true, !isSentence(text) && (plain == text || interests(strings.Trim(plain, "\"'`")))
 		}
 	}
 	if to-from == 1 {

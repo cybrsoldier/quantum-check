@@ -106,13 +106,18 @@ var givesText = wordSet(`Sprintf Sprint Sprintln sprintf snprintf vsnprintf vspr
 
 // idle says if a place can show nothing about a method. open is where the
 // brackets around it start, or -1.
-func (r *choiceReader) idle(open int, site choiceSite) bool {
+// made says that what is called has values as well.
+func (r *choiceReader) idle(open int, site choiceSite, made bool) bool {
 	own := rulesFor(r.work.ctx, r.language) // The rules that a user has added.
 	if name := r.word(open - 1); open >= 0 && r.kind(open) == '(' && showsText[name] && !own.wanted[name] {
 		return true // Also for the name of a method, as in log.Println(jose.RS256).
 	}
-	nothing, named := true, false // One of the values can be the name of a method.
-	for _, text := range site.known() {
+	nothing, named, plain := true, false, true // One of the values can be the name of a method, or none has a text.
+	for _, value := range site.values {
+		text := value.text
+		if text == "" {
+			continue
+		}
 		switch first := text[0]; {
 		case nothingYet[text], text == "NULL", text == "nullptr", r.language == "c" && plainField.MatchString(text):
 		case first >= '0' && first <= '9', truths[text]:
@@ -121,13 +126,19 @@ func (r *choiceReader) idle(open int, site choiceSite) bool {
 			word := strings.Trim(text, "\"'`")
 			_, method := plainName(word)
 			_, cloud := cloudTexts[strings.ToUpper(word)]
-			nothing, named = false, named || method || cloud
+			nothing, named, plain = false, named || method || cloud, plain && !r.values.interests(word)
+		case r.isPlain(text, value.at):
+			nothing = false
 		default:
 			return false
 		}
 	}
-	if open < 0 {
-		return nothing // The value of a setting.
+	if open < 0 { // The value of a setting.
+		if nothing || !plain {
+			return nothing
+		}
+		key := r.settingAt(site.start)
+		return key != "" && !takesMethod.MatchString(key) && !takesSize.MatchString(key)
 	}
 	for i := open; i >= 0; i = r.bracketAround(i) {
 		name := r.word(i - 1)
@@ -138,7 +149,7 @@ func (r *choiceReader) idle(open int, site choiceSite) bool {
 			continue // An index.
 		case r.kind(i) != '(':
 			return nothing // A list or an object can be a setting.
-		case name == "" && r.kind(i-1) != 0 && strings.IndexByte("(,=;{}", r.kind(i-1)) < 0:
+		case name == "" && r.kind(i-1) != 0 && strings.IndexByte("(,=;{}&|?:+-*/%^~", r.kind(i-1)) < 0 && !(r.kind(i-1) == '>' && r.kind(i-2) == '='):
 			return false // make()(size) and make<Type>(size)
 		case name == "":
 			continue // Brackets of an expression.
@@ -152,12 +163,92 @@ func (r *choiceReader) idle(open int, site choiceSite) bool {
 		if methodCalls()[strings.ToLower(name)] || own.wanted[name] || alone && r.imported[name] || r.declares(i) {
 			return false
 		}
-		if !nothing && (named || takesMethod.MatchString(name) || alone && len(r.gives[name]) != 0) {
+		if !nothing && (named || takesMethod.MatchString(name) || alone && len(r.gives[name]) != 0 && (made && i == open || r.standsForMethod(name, i-1))) {
 			return false
 		}
 	}
 	return true
 }
+
+// standsForMethod says if the name of a call can be another one for a function
+// that takes a method or a size, as after make = rsa.generate_private_key.
+func (r *choiceReader) standsForMethod(name string, at int) bool {
+	gives, _ := r.reach(name, at, false)
+	return slices.ContainsFunc(gives, func(give codeGive) bool {
+		switch {
+		case give.how == givesParameter || give.how == givesNothing:
+			return false
+		case slices.ContainsFunc(r.functions[name], func(function int) bool { return r.blocks[function].params[0]-1 == give.at }):
+			return false // It is one of the file, and what it does with the value is seen there.
+		case give.how != givesValue || give.from >= give.to:
+			return true
+		case r.word(give.from) == "function" || r.word(give.from) == "async" || r.arrow(give.from+1) || r.kind(give.from) == '(' && r.arrow(r.other(give.from)+1):
+			return false // So is this one: const make = (size) => { ... }
+		}
+		return r.startsWithMethod(give)
+	})
+}
+
+// takesSize matches names of settings that hold a size or a number for a method.
+var takesSize = regexp.MustCompile(`(?i)size|len|bit|strength|modul|expo|iter|round|count|cost|level|min|max|kty|crv|enc|dec`)
+
+// settingAt gives the name of the setting that a value stands behind, as in
+// {lane: 8}, or nothing when that is not a plain name.
+func (r *choiceReader) settingAt(start int) string {
+	at, found := slices.BinarySearchFunc(r.tokens, start, func(one sourceToken, at int) int { return one.start - at })
+	if !found || r.kind(at-1) != ':' && r.kind(at-1) != '=' {
+		return ""
+	}
+	key := r.word(at - 2)
+	if len(key) < 3 || key[0] >= '0' && key[0] <= '9' {
+		return "" // n, e and 1 are keys of a method too.
+	}
+	return key
+}
+
+// givesMethod matches what a name can stand for that takes a method or a size.
+// Words that any program has, such as set and new, are not in it.
+var givesMethod = regexp.MustCompile(`(?i)key|pair|ciph|crypt|sign|verif|cert|x509|hash|digest|hmac|deriv|passw|prime|version|generat|secret|suite|subtle|require|import`)
+
+// startsWithMethod says if the first words of a value can name a method.
+func (r *choiceReader) startsWithMethod(give codeGive) bool {
+	start := r.tokens[give.from].start
+	text := string(r.text[start:min(start+80, r.tokens[give.to-1].end)])
+	return givesMethod.MatchString(text) || valueOfInterest.MatchString(text) || saysMethod(text)
+}
+
+// threeDigits are in most names of methods that have a number: ES256, P384.
+var threeDigits = regexp.MustCompile(`[0-9]{3}`)
+
+// isPlain says if a value that stands at a place of the text is a name that no
+// method has, as in event.target.
+func (r *choiceReader) isPlain(text string, at int) bool {
+	if !plainNameOnly.MatchString(text) || threeDigits.MatchString(text) || takesMethod.MatchString(strings.ReplaceAll(strings.ReplaceAll(text, "versa", ""), "Versa", "")) || r.values.interests(text) {
+		return false
+	}
+	for i, word := range strings.Split(text, ".") {
+		_, method := plainName(word)
+		if method || methodCalls()[strings.ToLower(word)] || saysMethod(word) || r.imported[word] || r.brought(word) {
+			return false
+		}
+		if i != 0 || len(r.gives[word]) == 0 {
+			continue
+		}
+		token, found := slices.BinarySearchFunc(r.tokens, at, func(one sourceToken, at int) int { return one.start - at })
+		if !found || r.word(token) != word {
+			return false
+		}
+		gives, _ := r.reach(word, token, false)
+		if slices.ContainsFunc(gives, func(give codeGive) bool {
+			return give.how == givesImport || give.how == givesValue && give.from < give.to && r.startsWithMethod(give)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+var plainNameOnly = regexp.MustCompile(`^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$`)
 
 // declares says if brackets belong to a new variable, as in Cipher one(16).
 func (r *choiceReader) declares(open int) bool {

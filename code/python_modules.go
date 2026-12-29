@@ -27,6 +27,7 @@ type pythonFiles struct {
 	read    func(name string) ([]byte, bool)            // A file of the scan, by its path in the folder.
 	list    func(folder string) (map[string]bool, bool) // The Python files in a folder.
 	folders map[string]map[string]bool
+	unread  map[string]bool           // Folders that could not be listed.
 	where   map[[2]string]string      // The file of a module, by the folder that looks for it and its name.
 	first   map[[2]string]string      // The same for the names in pythonOwnFirst.
 	known   map[[2]string]modulesName // What meansIn found, by the file and the name.
@@ -63,28 +64,48 @@ const pythonNameSteps = 64
 const ownModule = "./"
 
 func newPythonFiles(read func(string) ([]byte, bool), list func(string) (map[string]bool, bool)) *pythonFiles {
-	return &pythonFiles{read: read, list: list, folders: map[string]map[string]bool{}, where: map[[2]string]string{}, first: map[[2]string]string{}, known: map[[2]string]modulesName{}, files: map[string]*pythonModule{}, marked: map[string]string{}}
+	return &pythonFiles{read: read, list: list, folders: map[string]map[string]bool{}, unread: map[string]bool{}, where: map[[2]string]string{}, first: map[[2]string]string{}, known: map[[2]string]modulesName{}, files: map[string]*pythonModule{}, marked: map[string]string{}}
 }
 
 func withPythonFile(ctx context.Context, files *pythonFiles, name string) context.Context {
 	return context.WithValue(context.WithValue(ctx, pythonFilesKey{}, files), pythonFileKey{}, name)
 }
 
-// pythonNames lists the Python files in a folder of the scan.
+// pythonNames lists the Python files in a folder of the scan. Everything else in
+// it can be a folder and has a / behind its name.
 func (s *scanner) pythonNames(folder string) (map[string]bool, bool) {
-	return s.namesIn(folder, func(name string) (string, bool) { return name, strings.HasSuffix(name, ".py") })
+	return s.namesIn(folder, func(name string) (string, bool) {
+		if strings.HasSuffix(name, ".py") {
+			return name, true
+		}
+		return name + "/", true
+	})
 }
 
-// has says if a Python file is there. Each folder is listed once.
+// has says if a Python file is there.
 func (p *pythonFiles) has(name string) bool {
 	folder, base := path.Split(name)
-	folder = path.Clean(folder)
-	names, listed := p.folders[folder]
-	if !listed {
-		names, _ = p.list(folder)
-		p.folders[folder] = names
-	}
+	names, _ := p.namesIn(path.Clean(folder))
 	return names[base]
+}
+
+// namesIn lists each folder once, and only when the one above it has it: most of
+// the folders that an import could mean are not there. sure is false when a
+// folder could not be read.
+func (p *pythonFiles) namesIn(folder string) (names map[string]bool, sure bool) {
+	if known, listed := p.folders[folder]; listed {
+		return known, !p.unread[folder]
+	}
+	if above := path.Dir(folder); above != folder {
+		around, sure := p.namesIn(above)
+		if base := path.Base(folder); sure && !around[base] && !around[base+"/"] {
+			p.folders[folder] = nil
+			return nil, true
+		}
+	}
+	names, sure = p.list(folder)
+	p.folders[folder], p.unread[folder] = names, !sure
+	return names, sure
 }
 
 // file finds the file of a module that a Python file names, or nothing.

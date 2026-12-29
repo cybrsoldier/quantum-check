@@ -4,6 +4,7 @@ package code
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -48,10 +49,22 @@ func TestIdlePlaces(t *testing.T) {
 		{"a method", "python", "import hashlib\ndef f(old):\n    hashlib.new('sha1' if old else 'sha256')\n", 2},
 		{"a method for another function", "python", "import hashlib\ndef f(old):\n    start('sha1' if old else 'sha256')\n", 2},
 		{"a method in a call that is shown", "python", "import hashlib\ndef f(old):\n    print(hashlib.new('sha1' if old else 'sha256'))\n", 2},
+		{"nothing in a script", "typescript", "const c = require('crypto');\nfunction f(on) {\n\topenKey(on ? null : undefined);\n}\n", 0},
+		{"a message with NULL", "typescript", "const c = require('crypto');\nfunction f(on) {\n\tshowKey(on ? \"Unexpected NULL character\" : \"Unexpected end\");\n}\n", 0},
+		{"a name with rsa in it", "typescript", "const c = require('crypto');\nfunction f(on) {\n\tdraw({label: on ? t.hideConversation : t.showConversation});\n}\n", 0},
+		{"a size for a function of the file", "typescript", "const c = require('crypto');\nconst draw = (n) => n + 1;\nfunction f(on) {\n\tdraw(on ? 256 : 512);\n}\n", 0},
+		{"a size for another name of a method", "typescript", "const c = require('crypto');\nconst draw = c.generateKeyPairSync;\nfunction f(on) {\n\tdraw(on ? 1024 : 2048);\n}\n", 2},
+		{"a number for a plain setting", "typescript", "const c = require('crypto');\nfunction f(on) {\n\tconst o = {lane: on ? 256 : 512};\n}\n", 0},
+		{"a number for a size", "typescript", "const c = require('crypto');\nfunction f(on) {\n\tconst o = {modulusLength: on ? 1024 : 2048};\n}\n", 2},
+		{"a number for a setting with one letter", "typescript", "const c = require('crypto');\nfunction f(on) {\n\tconst o = {n: on ? 1024 : 2048};\n}\n", 2},
+		{"NULL as a cipher", "typescript", "const c = require('crypto');\nfunction f(on) {\n\topenKey(on ? 'NULL' : 'aes-128-gcm');\n}\n", 2},
+		{"a method with spaces", "csharp", "using System.Security.Cryptography;\nclass A {\n\tvoid F(bool on) {\n\t\tSymmetricAlgorithm.Create(on ? \"Triple DES\" : \"Rijndael\");\n\t}\n}\n", 2},
 	} {
 		choices := readChoices(context.Background(), []byte(one.source), one.language, Defaults().choiceBounds())
 		if choices == nil || len(choices.sites) == 0 {
-			t.Errorf("%s: there is no place", one.name)
+			if one.readings != 0 {
+				t.Errorf("%s: there is no place", one.name)
+			}
 			continue
 		}
 		choices.withoutIdle(nil)
@@ -127,5 +140,54 @@ func TestManyIdlePlacesInOneFunction(t *testing.T) {
 	}
 	if time.Since(start) > timeFactor*20*time.Second {
 		t.Errorf("it took %s", time.Since(start))
+	}
+}
+
+// Texts for people have spaces, and so have some names of methods.
+func TestSentences(t *testing.T) {
+	for text, want := range map[string]bool{
+		`"Unexpected NULL character"`:                 true,
+		`"Equivalent to a curve with high numbers"`:   true,
+		"Enter the text for the RSA key":              true,
+		`"Triple DES"`:                                false,
+		`"Triple DES with three keys"`:                false,
+		`"SHA256 with RSA"`:                           false,
+		`"Microsoft Software Key Storage Provider"`:   false,
+		`"Microsoft Base Smart Card Crypto Provider"`: false,
+		`"NULL"`: false,
+		"":       false,
+	} {
+		if isSentence(text) != want {
+			t.Errorf("%s: got %t", text, !want)
+		}
+	}
+	for text, want := range map[string]string{
+		`"NULL"`: `"NULL"`, "EVP_enc_null": "EVP_enc_null", "null": "", "e.createNull": "e.create", "G.NULL_CHARACTER": "G._CHARACTER", `"${1:null}"`: `"${1:}"`,
+		"TLS_RSA_WITH_NULL_SHA": "TLS_RSA_WITH__SHA", "nullable": "nullable",
+	} {
+		if got := withoutNull(text); got != want {
+			t.Errorf("%s: got %s, want %s", text, got, want)
+		}
+	}
+}
+
+// In a packed script, everything is in one function, and a name with one letter
+// belongs to thousands of functions. Looking for them takes no longer for it.
+func TestPackedScript(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("var c=require('crypto');(function(){function k(on){return c.generateKeyPairSync('rsa',{modulusLength:on?1024:2048})}")
+	for i := range 4000 {
+		name := string(rune('d' + i%20))
+		fmt.Fprintf(&source, "function %s(e,t){var s=null;function n(r){return r?s:%s(r,s)}function a(r){s=n(r);return a(s)}return t&&a(e),b(s?null:t)}", name, name)
+	}
+	source.WriteString("})();\n")
+	start := time.Now()
+	got := shownIn(t, map[string]string{"a.js": source.String()})
+	if took := time.Since(start); took > timeFactor*20*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	t.Log(source.Len(), time.Since(start).Round(time.Millisecond))
+	if want := []string{"a.js:1 RSA 1024 key_generation at_risk", "a.js:1 RSA 2048 key_generation at_risk"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -94,10 +94,18 @@ type codeWays struct {
 	ends   []bool        // The code does not get to the end of the block.
 	groups map[int][]int // The parts between #if and #endif in a block.
 	uses   map[string][]int
-	risky  []int32                  // How many calls there are before each token.
-	made   map[int]bool             // Where functions and names are made.
-	leads  map[string]map[int][]int // For the name of a function, the places in each other one that call it, also through others.
+	risky  []int32                // How many calls there are before each token.
+	made   map[int]bool           // Where functions and names are made.
+	leads  map[string][]string    // For the name of a function, those that call it, also through others.
+	places map[string]*callPlaces // For a name, where it is called.
 	runs   map[[2]int]int
+	inside map[string]map[int]*nameCalls // For a name, by the function that its uses stand in.
+}
+
+// A nameCalls says where the uses of a name stand in a function, a class or a file.
+type nameCalls struct {
+	first int   // The first one that is not in a function with a name, or -1.
+	named []int // The functions with a name that others are in.
 }
 
 // blockScoped are the languages where a name can be a new one in each block.
@@ -111,7 +119,7 @@ func (r *choiceReader) codeWays() *codeWays {
 		return r.ways
 	}
 	w := &codeWays{around: make([]int32, len(r.blocks)), in: map[int][]int{}, to: map[int][]int{}, labels: map[int][]int{}, stops: map[int]int{},
-		ends: make([]bool, len(r.blocks)), groups: map[int][]int{}, uses: map[string][]int{}, risky: make([]int32, len(r.tokens)+2), made: map[int]bool{}, runs: map[[2]int]int{}}
+		ends: make([]bool, len(r.blocks)), groups: map[int][]int{}, uses: map[string][]int{}, risky: make([]int32, len(r.tokens)+2), made: map[int]bool{}, runs: map[[2]int]int{}, inside: map[string]map[int]*nameCalls{}}
 	r.ways = w
 	for i, one := range r.blocks {
 		if w.around[i] = int32(i); i != 0 && one.kind != classBlock && (one.kind != functionBlock || r.runsAtOnce(i)) {
@@ -1033,7 +1041,18 @@ func (r *choiceReader) firstOf(one *codeName, given []int) int {
 // runsBetween says if a function is called in another one between two places of
 // it, or in a loop around the second one.
 func (r *choiceReader) runsBetween(function, around, first, at int, field bool) bool {
-	for _, use := range r.leadsTo(function)[around] {
+	names, inClass := r.leadsTo(function)
+	for _, name := range names {
+		if name != "" && r.callsBetween(r.placesOf(name, inClass).in[around], around, first, at, field) {
+			return true
+		}
+	}
+	return false
+}
+
+// callsBetween says it for the places of the calls.
+func (r *choiceReader) callsBetween(uses []int, around, first, at int, field bool) bool {
+	for _, use := range uses {
 		if r.looks++; field && r.kind(use-1) == '.' && !ownWords[strings.TrimPrefix(r.word(use-2), "$")] && r.kind(use-2) != '>' {
 			continue // It is the one of another object.
 		}
@@ -1049,38 +1068,69 @@ func (r *choiceReader) runsBetween(function, around, first, at int, field bool) 
 	return false
 }
 
-// leadsTo gives the places that call a function, by the function that they stand
-// in. A call of another function that calls this one counts too.
-func (r *choiceReader) leadsTo(function int) map[int][]int {
-	w, name, inClass := r.codeWays(), r.blocks[function].name, r.classOf(function) != 0
+// leadsTo gives the names of a function and of those that call it, also through
+// others.
+func (r *choiceReader) leadsTo(function int) (names []string, inClass bool) {
+	w, name := r.codeWays(), r.blocks[function].name
+	inClass = r.classOf(function) != 0
 	id := name
 	if inClass {
 		id = "." + name
 	}
-	if known := w.leads[id]; known != nil {
+	if known, looked := w.leads[id]; looked {
+		return known, inClass
+	}
+	names = []string{name}
+	for n := 0; n < len(names) && names[n] != ""; n++ {
+		for _, name := range r.placesOf(names[n], inClass).names {
+			if r.looks++; len(names) == mostLinks {
+				break
+			} else if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	if w.leads == nil {
+		w.leads = map[string][]string{}
+	}
+	w.leads[id] = names
+	return names, inClass
+}
+
+// A callPlaces has the places that call a name.
+type callPlaces struct {
+	in    map[int][]int // By each function that they stand in, up to the first one with a name.
+	names []string      // Of those functions.
+}
+
+// placesOf looks once for the calls of a name. Those of a method can have an
+// object before them.
+func (r *choiceReader) placesOf(name string, inClass bool) *callPlaces {
+	w, id := r.codeWays(), name
+	if inClass {
+		id = "." + name
+	}
+	if known := w.places[id]; known != nil {
 		return known
 	}
-	out := map[int][]int{}
-	if w.leads == nil {
-		w.leads = map[string]map[int][]int{}
+	out, seen := &callPlaces{in: map[int][]int{}}, map[string]bool{}
+	if w.places == nil {
+		w.places = map[string]*callPlaces{}
 	}
-	w.leads[id] = out
-	names := []string{name}
-	for n := 0; n < len(names) && n < mostLinks && names[n] != ""; n++ {
-		for _, use := range w.uses[names[n]] {
-			if r.looks++; w.made[use] || r.kind(use+1) != '(' || !inClass && r.kind(use-1) == '.' {
-				continue
-			}
-			for block := r.aroundToken(use); block > 0; block = int(w.around[r.blocks[block].parent]) {
-				out[block] = append(out[block], use)
-				if name := r.blocks[block].name; r.blocks[block].kind == classBlock {
-					break
-				} else if name != "" {
-					if !slices.Contains(names, name) {
-						names = append(names, name)
-					}
-					break
+	w.places[id] = out
+	for _, use := range w.uses[name] {
+		if r.looks++; w.made[use] || r.kind(use+1) != '(' || !inClass && r.kind(use-1) == '.' {
+			continue
+		}
+		for block := r.aroundToken(use); block > 0; block = int(w.around[r.blocks[block].parent]) {
+			out.in[block] = append(out.in[block], use)
+			if r.blocks[block].kind == classBlock {
+				break
+			} else if name := r.blocks[block].name; name != "" {
+				if !seen[name] {
+					seen[name], out.names = true, append(out.names, name)
 				}
+				break
 			}
 		}
 	}
@@ -1267,32 +1317,65 @@ func (r *choiceReader) runsFrom(scope, at int) (from int, now bool) {
 		return first, false
 	}
 	names, first := []string{one.name}, -1
-	for n := 0; n < len(names) && n < mostLinks; n++ {
-		for _, use := range w.uses[names[n]] {
-			if r.looks++; w.made[use] || classLike[r.word(use-1)] {
-				continue // Where it is made.
+	for n := 0; n < len(names); n++ {
+		calls := r.callsOf(names[n])[scope]
+		if r.looks++; calls == nil {
+			continue
+		}
+		if calls.first >= 0 && (first < 0 || calls.first < first) {
+			first = calls.first
+		}
+		for _, block := range calls.named {
+			if r.looks++; len(names) == mostLinks {
+				break
 			}
-			block := r.aroundToken(use)
-			for block != scope && block != 0 && int(w.around[r.blocks[block].parent]) != scope {
-				block = int(w.around[r.blocks[block].parent])
-			}
-			switch {
-			case block == scope:
-			case block == 0 || block == inner:
-				continue
-			case r.blocks[block].name != "":
-				if name := r.blocks[block].name; !slices.Contains(names, name) {
-					names = append(names, name)
-				}
-				continue
-			default:
-				use = r.blocks[block].from - 1
-			}
-			if r.aroundToken(use) == scope && (first < 0 || use < first) {
-				first = use
+			if name := r.blocks[block].name; block != inner && !slices.Contains(names, name) {
+				names = append(names, name)
 			}
 		}
 	}
 	w.runs[[2]int{scope, inner}] = first
 	return first, false
+}
+
+// callsOf looks once at all uses of a name. In a packed file, one letter is the
+// name of many functions and has thousands of them.
+func (r *choiceReader) callsOf(name string) map[int]*nameCalls {
+	w := r.codeWays()
+	if known, looked := w.inside[name]; looked {
+		return known
+	}
+	out, seen := map[int]*nameCalls{}, map[[2]int]bool{}
+	w.inside[name] = out
+	in := func(scope int) *nameCalls {
+		if out[scope] == nil {
+			out[scope] = &nameCalls{first: -1}
+		}
+		return out[scope]
+	}
+	add := func(scope, use int) {
+		if calls := in(scope); calls.first < 0 || use < calls.first {
+			calls.first = use
+		}
+	}
+	for _, use := range w.uses[name] {
+		if r.looks++; w.made[use] || classLike[r.word(use-1)] {
+			continue // Where it is made.
+		}
+		block := r.aroundToken(use)
+		add(block, use)
+		for block != 0 {
+			scope := int(w.around[r.blocks[block].parent])
+			if key := [2]int{scope, block}; seen[key] {
+				break // The ones around it are known too.
+			} else if seen[key] = true; r.blocks[block].name != "" {
+				calls := in(scope)
+				calls.named = append(calls.named, block)
+			} else if head := r.blocks[block].from - 1; head >= 0 && r.aroundToken(head) == scope {
+				add(scope, head)
+			}
+			block = scope
+		}
+	}
+	return out
 }
