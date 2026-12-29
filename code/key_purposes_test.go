@@ -33,6 +33,9 @@ func TestKeyManagersInJava(t *testing.T) {
 	checkBound(t, "Input.java", []boundCase{
 		{"keys and trust", "import javax.net.ssl.*;\nclass A {\nvoid f() {\nKeyManagerFactory.getInstance(\"SunX509\");\nTrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());\n}\n}\n",
 			[]string{"4 TLS key_loading unknown", "5 TLS key_loading unknown"}},
+		{"beside the connection", "import javax.net.ssl.*;\nclass A {\nvoid f() {\nKeyManagerFactory.getInstance(\"SunX509\");\nSSLContext.getInstance(\"TLS\");\n}\n}\n",
+			[]string{"5 TLS unknown unknown", "4 TLS key_loading unknown"}},
+		{"a class of the project", "import com.example.KeyManagerFactory;\nclass A {\nvoid f() {\nKeyManagerFactory.getInstance(\"SunX509\");\n}\n}\n", nil},
 	})
 }
 
