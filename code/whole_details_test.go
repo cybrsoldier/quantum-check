@@ -136,7 +136,7 @@ func TestMorePackages(t *testing.T) {
 	})
 	checkBound(t, "Input.cs", []boundCase{
 		{"mail and GOST", "using MimeKit.Cryptography;\nusing Org.BouncyCastle.Crypto.Signers;\nclass A { void f() {\nnew DkimSigner(\"k.pem\", \"example.com\", \"s1\");\nnew Gost3410DigestSigner(s, d);\nnew OtherSigner(s);\n} }\n",
-			[]string{"5 ECC signature at_risk", "4 signature unknown"}},
+			[]string{"4 signature unknown", "5 signature unknown"}},
 	})
 	checkBound(t, "input.rb", []boundCase{
 		{"signed mail", "Dkim.sign(mail)\nMail.sign(mail)\n", []string{"1 RSA signature at_risk"}},

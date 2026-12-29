@@ -88,6 +88,9 @@ func (l *looseCalls) add(s *boundSource, call sourceCall, rule sourceRule, line,
 		l.full = l.full || !rule.listed()
 		return
 	}
+	if rule.reason == engine.OtherNameReason && !rule.wraps {
+		l.inside(call, rule) // It says more than the call around it.
+	}
 	l.items = append(l.items, looseCall{rule: rule, line: line, at: call.begin})
 	if rule.wraps {
 		l.open = append(slices.Clip(lastOf(l.open)), wrapper{len(l.items) - 1, call.begin, s.callEnd(call.arguments)})

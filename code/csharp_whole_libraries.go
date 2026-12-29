@@ -221,8 +221,9 @@ func addBouncyCSharp(add func(place, names, members string, rule sourceRule)) {
 	add(generators, "SlhDsaKeyPairGenerator", "", slhDSA.making())
 
 	add(signers, "Iso9796d2Signer Iso9796d2PssSigner X931Signer", "", signsRSA)
-	add(signers, "DsaDigestSigner GenericSigner", "", signsByKey.wrapping())
-	add(signers, "ECNRSigner Gost3410DigestSigner", "", signsECC)
+	add(signers, "DsaDigestSigner GenericSigner Gost3410DigestSigner", "", signsByKey.wrapping())
+	add(signers, "ECNRSigner ECGost3410Signer", "", signsECC)
+	add(signers, "Gost3410Signer", "", otherName("signature")) // The one of 1994 is on no curve.
 	add(signers, "SM2Signer", "", atRisk("ECC", "SM2", "signature", classicalSignature))
 	add(signers, "Ed25519ctxSigner Ed25519phSigner", "", signsEd25519)
 	add(signers, "Ed448Signer Ed448phSigner", "", cEd448Signs)
@@ -506,11 +507,17 @@ func (s *boundSource) csharpWholeCall(path string, call sourceCall) ([]sourceRul
 	case "OpenPgp.PgpKeyPair", "OpenPgp.PgpSignatureGenerator":
 		rule, known := pgpKeys[pgpKinds[first.text]]
 		known = known && first.dotted
-		if method == "PgpSignatureGenerator" {
+		if method == "PgpSignatureGenerator" { // (PublicKeyAlgorithmTag.RsaGeneral, HashAlgorithmTag.Sha256)
+			rules := []sourceRule{byKey("signature")}
 			if known && rule.purpose == "signature" {
-				return one(rule)
+				rules[0] = rule
 			}
-			return one(byKey("signature"))
+			if len(arguments) > 1 && arguments[1].dotted {
+				if old := oldHash(arguments[1].text); old != "" {
+					rules = append(rules, atRisk(old, "", "signature", jsLegacyHash))
+				}
+			}
+			return rules, true
 		}
 		switch {
 		case !known:

@@ -693,7 +693,9 @@ func (s *boundSource) heldCall(name, end string) (sourceRule, bool) {
 	case "wrap_socket", "wrap_bio": // context.wrap_socket(connection)
 		return connectsTLS, true
 	case "load_dh_params", "load_tmp_dh":
-		return diffieHellman(0), true
+		if owner := name[:len(name)-len(end)-1]; s.tlsContexts()[owner] || contextNamed.MatchString(owner) {
+			return diffieHellman(0), true
+		}
 	case "use_privatekey", "use_certificate", "load_client_ca":
 		return byKey(engine.KeyLoading), true
 	}
@@ -705,6 +707,10 @@ func (s *boundSource) heldCall(name, end string) (sourceRule, bool) {
 var (
 	contextBefore = regexp.MustCompile(`([\pL\d_.]+)[ \t]*(?::[ \t]*[\pL\d_.\[\]|"' ]+)?=[ \t(]*$`)
 	contextAfter  = regexp.MustCompile(`^[ \t)]*as[ \t]+([\pL\d_.]+)`)
+
+	// contextNamed matches the name of a context that comes from elsewhere:
+	// server.ssl_context.
+	contextNamed = regexp.MustCompile(`(?i)(?:ctx|context|ssl|tls)[^.]*$`)
 )
 
 // wrapsAgain says if the call wraps a connection with a context that this file
@@ -714,9 +720,11 @@ func (s *boundSource) wrapsAgain(call sourceCall) bool {
 	if !wraps {
 		name, wraps = strings.CutSuffix(call.name, ".wrap_bio")
 	}
-	if !wraps || s.language != "python" {
-		return false
-	}
+	return wraps && s.language == "python" && s.tlsContexts()[name]
+}
+
+// tlsContexts are the names that get a context for TLS in this file.
+func (s *boundSource) tlsContexts() map[string]bool {
 	if s.contexts == nil {
 		s.contexts = map[string]bool{}
 		for _, one := range s.calls {
@@ -731,7 +739,7 @@ func (s *boundSource) wrapsAgain(call sourceCall) bool {
 			}
 		}
 	}
-	return s.contexts[name]
+	return s.contexts
 }
 
 // signedCookies are the calls on an object of Tornado or Django that sign a

@@ -660,13 +660,13 @@ func (s *boundSource) javaWholeObject(class string, call sourceCall, arguments [
 	name := class[strings.LastIndexByte(class, '.')+1:]
 	switch {
 	case class == "org.apache.xml.security.signature.XMLSignature": // new XMLSignature(document, "", XMLSignature.ALGO_ID_SIGNATURE_RSA_SHA256)
-		rule := byKey("signature")
+		rules := one(byKey("signature"))
 		for _, given := range arguments[min(2, len(arguments)):] {
-			if known, found := signedXML(given); found {
-				rule = known
+			if known := signedXML(given); len(known) != 0 {
+				rules = known
 			}
 		}
-		return one(rule)
+		return rules
 	case strings.HasPrefix(class, "org.apache.xml.security.encryption.XMLCipher."): // XMLCipher.getInstance(XMLCipher.RSA_OAEP)
 		return one(lockedXML(first))
 	case class == "javax.crypto.KDF.getInstance":
@@ -861,7 +861,7 @@ func (s *boundSource) javaWholeObject(class string, call sourceCall, arguments [
 		}
 		return one(atRisk("X25519", "", engine.KeyLoading, classicalKeyLoaded))
 	case strings.HasPrefix(class, "org.bitcoinj.") && name == "ECKey": // new ECKey() makes a key, and so does new ECKey(random).
-		if len(arguments) == 0 || len(arguments) == 1 && strings.Contains(strings.ToLower(first.text), "random") {
+		if len(arguments) == 0 || len(arguments) == 1 && (strings.Contains(strings.ToLower(first.text), "random") || s.takesRandom(call)) {
 			return one(onCurve("secp256k1", "key_generation", jsKeyGeneration))
 		}
 		return one(onCurve("secp256k1", engine.KeyLoading, classicalKeyLoaded))
@@ -1015,36 +1015,47 @@ func (s *boundSource) javaFunction(name string) bool {
 }
 
 // signedXML reads a method of Apache Santuario: XMLSignature.ALGO_ID_SIGNATURE_RSA_SHA256
-// or its address in quotes.
-func signedXML(given sourceArgument) (sourceRule, bool) {
+// or its address in quotes. An old hash in it is a finding of its own.
+func signedXML(given sourceArgument) []sourceRule {
 	name, found := strings.CutPrefix(given.text, "ALGO_ID_")
 	if given.quoted {
 		_, name, found = strings.Cut(strings.ToUpper(strings.ReplaceAll(given.text, "-", "_")), "#")
 	}
 	if !found || !given.plain {
-		return sourceRule{}, false
+		return nil
 	}
 	if hash, shared := strings.CutPrefix(strings.TrimPrefix(name, "MAC_"), "HMAC_"); shared {
-		if rules := macWith(hash); len(rules) != 0 {
-			return rules[0], true
-		}
-		return listed("HMAC", "mac"), true
+		return macWith(strings.TrimPrefix(hash, "NOT_RECOMMENDED_"))
 	}
-	switch name = strings.TrimPrefix(name, "SIGNATURE_"); {
+	name = strings.TrimPrefix(name, "SIGNATURE_")
+	name = strings.TrimPrefix(name, "NOT_RECOMMENDED_")
+	var rule sourceRule
+	switch {
 	case strings.Contains(name, "RSA") && strings.HasSuffix(name, "_MGF1"), name == "RSA_PSS":
-		return atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS), true
-	case strings.HasPrefix(name, "RSA_"), name == "NOT_RECOMMENDED_RSA_MD5":
-		return atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1), true
+		rule = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPSS)
+	case strings.HasPrefix(name, "RSA_"):
+		rule = atRisk("RSA", "", "signature", jsRSASignature).padded(paddingPKCS1)
 	case strings.HasPrefix(name, "DSA"):
-		return atRisk("DSA", "", "signature", classicalSignature), true
+		rule = atRisk("DSA", "", "signature", classicalSignature)
 	case strings.HasPrefix(name, "ECDSA_"):
-		return atRisk("ECC", "", "signature", classicalSignature), true
+		rule = atRisk("ECC", "", "signature", classicalSignature)
 	case name == "EDDSA_ED25519":
-		return atRisk("Ed25519", "", "signature", classicalSignature), true
+		rule = atRisk("Ed25519", "", "signature", classicalSignature)
 	case name == "EDDSA_ED448":
-		return atRisk("ECC", "ed448", "signature", classicalSignature), true
+		rule = atRisk("ECC", "ed448", "signature", classicalSignature)
+	default:
+		return nil
 	}
-	return sourceRule{}, false
+	rules := []sourceRule{rule}
+	for _, part := range strings.Split(name, "_") {
+		if old := oldHash(part); old != "" {
+			return append(rules, atRisk(old, "", "signature", jsLegacyHash))
+		}
+	}
+	if name == "DSA" { // Its name stands for the one with SHA-1.
+		rules = append(rules, atRisk("SHA-1", "", "signature", jsLegacyHash))
+	}
+	return rules
 }
 
 // lockedXML reads the ciphers of the same library, such as XMLCipher.AES_256_GCM.
@@ -1068,6 +1079,7 @@ func lockedXML(given sourceArgument) sourceRule {
 		case !strings.HasSuffix(name, "KeyWrap"):
 			return rule.in("cbc")
 		}
+		rule.purpose = "key_wrap" // AES_256_KeyWrap
 		return rule
 	}
 	return chosen("encryption")

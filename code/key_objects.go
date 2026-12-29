@@ -19,30 +19,32 @@ func (s *boundSource) heldKey(rule sourceRule, call sourceCall) sourceRule {
 	return rule
 }
 
-// randomSource matches RandomNumberGenerator.GetBytes( and new SecureRandom(,
-// and otherwise the name of a variable that stands alone.
-var randomSource = regexp.MustCompile(`^\s*(?:(?:new\s+)?(?:\w{1,60}\.){0,8}(?:SecureRandom|RandomNumberGenerator|RNGCryptoServiceProvider)\b|([A-Za-z_]\w{0,100})\s*[,)])`)
+var (
+	// randomSource matches RandomNumberGenerator.GetBytes( and new SecureRandom(,
+	// and otherwise the name of a variable that stands alone.
+	randomSource = regexp.MustCompile(`^\s*(?:(?:new\s+)?(?:\w{1,60}\s*\.\s*){0,8}(?:(?:SecureRandom|RandomNumberGenerator|RNGCryptoServiceProvider)\b|getSecureRandom\s*\()|(?:this\s*\.\s*)?([A-Za-z_]\w{0,100})\s*[,)])`)
+
+	// randomNamed matches SecureRandom random = ..., a parameter, and
+	// var random = new SecureRandom().
+	randomNamed = regexp.MustCompile(`\bSecureRandom\s+([A-Za-z_]\w{0,100})|\b([A-Za-z_]\w{0,100})\s*=\s*(?:new\s+)?(?:\w{1,60}\s*\.\s*){0,8}(?:SecureRandom\b|getSecureRandom\s*\()`)
+)
 
 // takesRandom says if the first argument of a call is a source of random numbers.
 func (s *boundSource) takesRandom(call sourceCall) bool {
-	text := s.text[call.arguments:min(len(s.text), call.arguments+600)]
-	found := randomSource.FindSubmatch(text)
-	if found == nil {
-		return false
-	}
-	name := found[1]
-	if name == nil {
-		return true
-	}
-	for rest := s.text; ; { // SecureRandom random = ..., or a parameter.
-		at := bytes.Index(rest, []byte("SecureRandom"))
-		if at < 0 {
-			return false
-		}
-		rest = rest[at+len("SecureRandom"):]
-		declared := bytes.TrimLeft(rest, " \t\r\n")
-		if len(declared) < len(rest) && bytes.HasPrefix(declared, name) && (len(declared) == len(name) || !wordByte(declared[len(name)])) {
-			return true
+	found := randomSource.FindSubmatch(s.text[call.arguments:min(len(s.text), call.arguments+600)])
+	return found != nil && (found[1] == nil || s.randomNames()[string(found[1])])
+}
+
+// randomNames are the names of the file for a source of random numbers. It is
+// read once for them.
+func (s *boundSource) randomNames() map[string]bool {
+	if s.randoms == nil {
+		s.randoms = map[string]bool{}
+		if bytes.Contains(s.text, []byte("SecureRandom")) {
+			for _, name := range randomNamed.FindAllSubmatch(s.text, -1) {
+				s.randoms[string(name[1])+string(name[2])] = true
+			}
 		}
 	}
+	return s.randoms
 }

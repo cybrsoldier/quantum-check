@@ -174,7 +174,7 @@ type boundSource struct {
 	mails      bool            // In Python, a library is imported that has starttls.
 	secures    bool            // In Python, ssl or pyOpenSSL is imported.
 	cookies    bool            // In Python, Tornado or Django is imported. Both sign cookies.
-	contexts   map[string]bool // In Python, the names that get a context for TLS here, for wrapsAgain.
+	contexts   map[string]bool // In Python, the names that get a context for TLS here, see tlsContexts.
 	tokens     bool            // In a script, NestJS or Fastify gives an object for tokens.
 	signal     bool            // In Java, something of libsignal is imported.
 	declared   map[string]bool // Names of csharpNamedAlone, javaOwnNames or javaFunction that the file has a method for.
@@ -200,8 +200,9 @@ type boundSource struct {
 	lists     map[int][]parameterList // By how many brackets are around it.
 	lines     []int                   // In Python, where a line starts that goes on with no bracket of the one before.
 
-	keysRead bool           // The next one was looked for.
-	android  *androidReader // What the file says about keys in the Android Keystore.
+	keysRead bool            // The next one was looked for.
+	android  *androidReader  // What the file says about keys in the Android Keystore.
+	randoms  map[string]bool // In Java and C#, the names for random numbers. Nil until they are looked for.
 
 	open   []openBracket // In C, PHP and Solidity, the brackets that are open at this place.
 	closes map[int]int   // Where the brackets in the arguments of a call end.
@@ -962,6 +963,11 @@ func tokenSource(ctx context.Context, language string, bound bool) func([]byte, 
 					rule.parameter, rule.bits, rule.variant, rule.mode, rule.padding = item.Parameter, item.Bits, item.Variant, item.Mode, item.Padding
 					made[call.begin] = rule
 				}
+				named := sourceRule{algorithm: item.Algorithm, purpose: item.Purpose}
+				if strings.Contains(strings.ToUpper(text), "WITH") { // SHA256withRSA
+					named.purpose = "signature"
+				}
+				loose.inside(call, named) // new CipherInputStream(in, Cipher.getInstance("AES/GCM/NoPadding"))
 				if language == "python" && item.Kind != engine.Inventory && source.notForSecurity(call) {
 					item.Ignored, item.IgnoredBy, item.IgnoreReason = true, "code", notForSecurity
 				}
