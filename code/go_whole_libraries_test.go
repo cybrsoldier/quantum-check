@@ -40,6 +40,13 @@ func TestGoWholeLibraries(t *testing.T) {
 		{"a list of methods", start(`"github.com/go-jose/go-jose/v4"`) +
 			"func f() {\n\tall := []jose.SignatureAlgorithm{jose.RS256}\n\tjose.ParseSigned(t, all)\n\tjose.ParseSigned(t, []jose.SignatureAlgorithm{jose.ES256})\n\tjose.ParseSigned(t, other)\n}\n",
 			[]string{"5 RSA signature at_risk", "7 ECC P-256 signature at_risk", "8 signature unknown"}},
+		{"a list for each method", start(`"github.com/go-jose/go-jose/v4"`, `"github.com/go-jose/go-jose/v4/jwt"`) +
+			"func f() {\n\tkeys := []jose.KeyAlgorithm{jose.RSA_OAEP}\n\ttexts := []jose.ContentEncryption{jose.A128GCM}\n\tjose.ParseEncrypted(t, keys, texts)\n\tjose.ParseEncrypted(t, other, texts)\n\tjose.ParseEncrypted(t, keys, other)\n" +
+			"\tjwt.ParseSignedAndEncrypted(t, keys, texts, []jose.SignatureAlgorithm{jose.ES256})\n\tjwt.ParseSignedAndEncrypted(t, other, texts, []jose.SignatureAlgorithm{jose.ES256})\n}\n",
+			[]string{"5 RSA unknown at_risk", "10 ECC P-256 signature at_risk", "11 ECC P-256 signature at_risk", "8 encryption unknown", "9 encryption unknown", "11 encryption unknown"}},
+		{"two versions of OpenPGP", start(`"github.com/ProtonMail/go-crypto/openpgp"`, `"github.com/ProtonMail/go-crypto/openpgp/v2"`) +
+			"func f() {\n\tv2.NewEntity(a, b, c, nil)\n\topenpgp.ReadArmoredKeyRing(r)\n\tv3.NewEntity(a, b, c, nil)\n}\n",
+			[]string{"5 key_generation unknown", "6 key_loading unknown"}},
 		{"Tink", start(`"github.com/tink-crypto/tink-go/v2/aead"`, `"github.com/tink-crypto/tink-go/v2/keyset"`, `"github.com/tink-crypto/tink-go/v2/signature"`, `"github.com/tink-crypto/tink-go/v2/hybrid"`) +
 			"func f() {\n\tkeyset.NewHandle(signature.ECDSAP256KeyTemplate())\n\tkeyset.NewHandle(signature.RSA_SSA_PSS_4096_SHA512_64_F4_Key_Template())\n\tkeyset.NewHandle(aead.AES256GCMKeyTemplate())\n\thybrid.DHKEM_X25519_HKDF_SHA256_HKDF_SHA256_AES_128_GCM_Key_Template()\n\taead.New(h)\n\tkeyset.NewManager()\n}\n",
 			[]string{"5 ECC P-256 key_generation at_risk", "6 RSA 4096 key_generation at_risk", "8 X25519 key_generation at_risk", "7 AES 256 encryption unknown", "9 encryption unknown"}},

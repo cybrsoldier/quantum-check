@@ -204,6 +204,8 @@ func goPackageName(path string) string {
 		return "miscreant"
 	case "github.com/quic-go/quic-go":
 		return "quic"
+	case "github.com/ProtonMail/go-crypto/openpgp/v2": // The first version is openpgp, and a file can have both.
+		return "v2"
 	case "github.com/opencontainers/go-digest":
 		return "digest"
 	case "github.com/SherClockHolmes/webpush-go":

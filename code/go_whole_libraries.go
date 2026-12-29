@@ -555,16 +555,32 @@ func goLists(file *ast.File) map[string]bool {
 	return lists
 }
 
-// goListed says if a call gets such a list as its last argument.
-func goListed(call *ast.CallExpr, lists map[string]bool) bool {
-	if len(call.Args) == 0 {
+// goListed says if a call gets such a list for each of the methods that it asks
+// for: ParseEncrypted has one for the key and one for the text.
+func goListed(call *ast.CallExpr, name string, lists map[string]bool) bool {
+	wanted := 1
+	switch {
+	case strings.Contains(name, "SignedAndEncrypted"):
+		wanted = 3
+	case strings.Contains(name, "Encrypted"):
+		wanted = 2
+	}
+	if len(call.Args) <= wanted {
 		return false
 	}
-	switch last := call.Args[len(call.Args)-1].(type) {
-	case *ast.CompositeLit:
-		return len(last.Elts) != 0
-	case *ast.Ident:
-		return lists[last.Name]
+	for _, given := range call.Args[len(call.Args)-wanted:] {
+		switch given := given.(type) {
+		case *ast.CompositeLit:
+			if len(given.Elts) == 0 {
+				return false
+			}
+		case *ast.Ident:
+			if !lists[given.Name] {
+				return false
+			}
+		default:
+			return false
+		}
 	}
-	return false
+	return true
 }

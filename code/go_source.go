@@ -361,7 +361,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 				if lists == nil {
 					lists = goLists(file)
 				}
-				if goListed(call, lists) {
+				if goListed(call, sel.Sel.Name, lists) {
 					return true // The methods in the list have findings of their own.
 				}
 			}
