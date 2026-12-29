@@ -255,6 +255,32 @@ func TestRedisSettingsOfAProject(t *testing.T) {
 	}
 }
 
+func TestSSHClientConfigOfAProject(t *testing.T) {
+	config := "Host old-router\n    KexAlgorithms diffie-hellman-group1-sha1\n    HostKeyAlgorithms ssh-rsa\n"
+	options := Defaults()
+	options.ShowPaths = true
+	run := scanTree(t, map[string]string{
+		"etc/ssh_config":            config,
+		"etc/ssh_config.d/old.conf": config,
+		"other/ssh.txt":             config,
+	}, options)
+	var atRisk []string
+	for _, item := range run.Observations {
+		if item.Result == engine.AtRisk {
+			atRisk = append(atRisk, fmt.Sprintf("%s:%d %s", item.Locator, item.Line, item.Algorithm))
+		}
+	}
+	want := []string{
+		"etc/ssh_config:2 SHA-1",
+		"etc/ssh_config:3 SHA-1",
+		"etc/ssh_config.d/old.conf:2 SHA-1",
+		"etc/ssh_config.d/old.conf:3 SHA-1",
+	}
+	if !reflect.DeepEqual(atRisk, want) {
+		t.Errorf("at risk: %q, want %q", atRisk, want)
+	}
+}
+
 func TestLongSettingsLineIsReadOnce(t *testing.T) {
 	const repeats = 2000
 	line := []byte("bind :443 ssl " + strings.Repeat("ssl-min-ver TLSv1.0 ciphers RC4-SHA ", repeats))
