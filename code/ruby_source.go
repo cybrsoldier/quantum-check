@@ -34,7 +34,7 @@ func rubySource(ctx context.Context) func([]byte, int) ([]engine.Observation, bo
 			return nil, false, ""
 		}
 		said := map[string]bool{}
-		return withSides(ctx, content, limit, func(turn int) (*chainReader, []engine.Observation, bool, string) {
+		return withSides(ctx, content, "ruby", limit, func(turn int) (*chainReader, []engine.Observation, bool, string) {
 			r := &rubyReader{chainReader: newChainReader(ctx, content, "ruby", limit)}
 			r.turnOf, r.said = turn, said
 			tokens, _ := rubyTokens(r.work, r.source)

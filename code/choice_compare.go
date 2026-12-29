@@ -67,12 +67,13 @@ func timesOf(items []engine.Observation) map[calledKey]int {
 // compare looks at the readings for one choice. from gives the lines where the
 // values stand that a call has in a reading. open says if there can be others for
 // it that are not known, and others that some of them are no method.
-func (c *comparison) compare(readings [][]engine.Observation, from func(turn, line int) []int, open func(line int) (open, others bool)) {
+func (c *comparison) compare(readings [][]engine.Observation, from func(turn, line int) []standing, open func(line int) (open, others bool)) {
 	times := map[calledKey]int{}
 	left := map[calledKey]int{}             // How many calls without a method have one in each reading.
 	absent := map[calledKey]int{}           // How many of a finding are in none of the readings.
 	lines := map[int][]engine.Observation{} // What a line shows in one of the readings only.
 	var fresh []engine.Observation
+	marks := map[calledKey]commentMark{} // Of the lines with the values that lead to a finding.
 	for turn, items := range readings {
 		here := timesOf(items)
 		more := map[int][]engine.Observation{} // What a line shows only with the values.
@@ -89,7 +90,8 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 			if item.Kind == engine.Named && !c.asks[item.Line] {
 				continue
 			}
-			counts := c.countsAt(item, from(turn, item.Line))
+			stand := from(turn, item.Line)
+			counts := c.countsAt(item, stand)
 			if c.known[key] != 0 {
 				continue
 			}
@@ -103,8 +105,11 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 				}
 				done[key] = true
 			}
+			mark := markOf(stand)
 			if times[key]++; times[key] == 1 {
-				fresh = append(fresh, item)
+				fresh, marks[key] = append(fresh, item), mark
+			} else {
+				marks[key] = bothMarks(marks[key], mark)
 			}
 		}
 		for line, items := range more {
@@ -139,9 +144,13 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 		unknown, others := open(item.Line)
 		item.OneOfSeveral = times[key] < len(readings) || unknown || others
 		if at, before := c.seen[key]; before {
-			c.out.added[at].OneOfSeveral = c.out.added[at].OneOfSeveral && item.OneOfSeveral
+			one := &c.out.added[at]
+			one.OneOfSeveral = one.OneOfSeveral && item.OneOfSeveral
+			both := bothMarks(commentMark{one.Choice.Reason, one.Choice.Until}, marks[key])
+			one.Choice.Reason, one.Choice.Until = both.reason, both.until
 			continue
 		}
+		item.Choice = &engine.Choice{Plain: c.plain(item), Reason: marks[key].reason, Until: marks[key].until}
 		c.seen[key] = len(c.out.added)
 		c.out.added = append(c.out.added, item)
 	}
@@ -163,6 +172,45 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 	}
 }
 
+// A standing is a line with a value, or 0 for one in another file, and its mark.
+type standing struct {
+	line int
+	mark commentMark
+}
+
+// markOf gives the mark of values when each of their lines has one: the one
+// that ends first.
+func markOf(stand []standing) commentMark {
+	if len(stand) == 0 {
+		return commentMark{}
+	}
+	mark := stand[0].mark
+	for _, place := range stand[1:] {
+		mark = bothMarks(mark, place.mark)
+	}
+	return mark
+}
+
+func bothMarks(one, other commentMark) commentMark {
+	switch {
+	case one.reason == "" || other.reason == "":
+		return commentMark{}
+	case other.until != "" && (one.until == "" || other.until < one.until):
+		return other
+	}
+	return one
+}
+
+// plain gives what the line of a finding shows without the values.
+func (c *comparison) plain(item engine.Observation) (plain *engine.Observation) {
+	for i, one := range c.lines[item.Line] {
+		if one.Kind != engine.Named && (plain == nil || one.Algorithm == item.Algorithm) {
+			plain = &c.lines[item.Line][i]
+		}
+	}
+	return plain
+}
+
 // notCounted gives a finding that shows a method and does not count.
 func notCounted(item engine.Observation) engine.Observation {
 	item.Kind, item.Confidence, item.Result, item.Reason = engine.Named, "POSSIBLE", engine.Unknown, engine.NamedReason
@@ -172,8 +220,12 @@ func notCounted(item engine.Observation) engine.Observation {
 // countsAt says if a method counts already where its value stands, in one of
 // these lines. It stays there, and is not there again with the call. A name that
 // does not count is used now.
-func (c *comparison) countsAt(item engine.Observation, lines []int) (counts bool) {
-	for _, line := range lines {
+func (c *comparison) countsAt(item engine.Observation, stand []standing) (counts bool) {
+	for _, place := range stand {
+		line := place.line
+		if line == 0 {
+			continue
+		}
 		for _, one := range c.lines[line] {
 			switch {
 			case methodOnly(one) != methodOnly(item) || one.Purpose != item.Purpose && one.Purpose != "unknown" && item.Purpose != "unknown":

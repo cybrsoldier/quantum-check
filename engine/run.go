@@ -20,7 +20,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.26"
+	RuleVersion = "version-three.27"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -188,6 +188,10 @@ type Observation struct {
 	// Authority says that a certificate is for a certificate authority.
 	Authority bool `json:"-"`
 
+	// Choice is there while a file is read, for a finding whose method or size
+	// the code chooses.
+	Choice *Choice `json:"-"`
+
 	// Certificate is the certificate itself, only for quantum-check p256.
 	Certificate []byte `json:"-"`
 
@@ -203,9 +207,15 @@ type Observation struct {
 	MatchKey     string `json:"match_key,omitempty"`
 
 	// LineKey is the match key that the same line has when nobody knows what
-	// the callers of its function give, as in a check of only that file.
+	// the callers of its function give, or what the code chooses from.
 	LineKey string `json:"line_key,omitempty"`
 	New     *bool  `json:"new,omitempty"` // Set only when a baseline was given.
+}
+
+// A Choice is what is known of a finding whose value stands at another place.
+type Choice struct {
+	Plain         *Observation // What its line shows without the value, if that is something.
+	Reason, Until string       // The mark that all lines with its value have.
 }
 
 type Coverage struct {
@@ -656,8 +666,8 @@ func MatchKey(item Observation, path, content string) string {
 }
 
 // GivenBy makes the match key of a finding whose size or version of TLS the
-// callers of a function give. Another one is another finding, although its line
-// stays the same.
+// callers of a function give, or a table, a branch or another file. Another one
+// is another finding, although its line stays the same.
 func GivenBy(item Observation) string {
 	if item.Bits == 0 && item.ProtocolVersion == "" {
 		return item.MatchKey

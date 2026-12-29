@@ -30,6 +30,7 @@ type outsideFound struct {
 type outsideValue struct {
 	text, file string
 	line       int
+	mark       commentMark
 }
 
 // A nameUse says how a file uses a name.
@@ -114,7 +115,7 @@ func (o *outsideNames) look(parts []string, use nameUse, depth int) (values []ou
 		if whole = whole && !open && text != ""; text == "" || slices.ContainsFunc(values, func(other outsideValue) bool { return other.text == text }) {
 			continue
 		}
-		if values = append(values, outsideValue{text, one.file, one.line}); len(values) > mostOutside {
+		if values = append(values, outsideValue{text, one.file, one.line, one.mark}); len(values) > mostOutside {
 			return nil, false
 		}
 	}

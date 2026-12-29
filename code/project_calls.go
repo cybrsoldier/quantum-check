@@ -2897,15 +2897,18 @@ func (f *callFollower) report(shown map[int]*calledFile) {
 				where := s.facts(info.name)
 				where.read(s.ctx, source.content, false, fresh)
 				for i := range fresh {
+					chosen := fresh[i].Choice != nil
 					where.annotate(&fresh[i])
 					if len(file.fresh[file.order[i]].groups) == 0 {
 						continue // It is one of the line itself.
 					}
-					fresh[i].MatchKey = engine.GivenBy(fresh[i])
+					if !chosen { // Else it is there already.
+						fresh[i].MatchKey = engine.GivenBy(fresh[i])
+					}
 					for _, list := range [][]engine.Observation{s.run.Observations[info.found[0][0]:info.found[0][1]], s.inventory[info.found[2][0]:info.found[2][1]]} {
 						for _, item := range list { // What the line shows without the callers.
 							if item.Line == fresh[i].Line && (fresh[i].LineKey == "" || item.Algorithm == fresh[i].Algorithm) {
-								fresh[i].LineKey = item.MatchKey
+								fresh[i].LineKey = cmp.Or(item.LineKey, item.MatchKey)
 							}
 						}
 					}

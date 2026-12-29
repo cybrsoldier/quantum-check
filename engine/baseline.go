@@ -27,6 +27,7 @@ type Baseline struct {
 	unread  unreadPlaces
 	Partial bool // That check stopped before the end.
 	older   bool // That check did not follow calls of functions, and it lists none.
+	plain   bool // That check did not look for the values that the code chooses from.
 }
 
 // Why a file is no baseline.
@@ -50,6 +51,7 @@ func ReadBaseline(data []byte) (*Baseline, error) {
 		return nil, ErrNoKeys
 	}
 	out.older = (!followsCalls(earlier.Rules) || slices.Contains(earlier.Limitations, CallsFailed)) && !slices.ContainsFunc(out.found, func(item Observation) bool { return len(item.Callers) != 0 })
+	out.plain = !KnowsChoices(earlier.Rules)
 	return out, nil
 }
 
@@ -59,10 +61,16 @@ const CallsFailed = "The calls of functions of the project were not followed, be
 
 // followsCalls says if a check with these rules followed the calls of functions
 // of the project.
-func followsCalls(rules string) bool {
+func followsCalls(rules string) bool { return rulesFrom(rules, 20) }
+
+// KnowsChoices says if a check with these rules looked for the values that the
+// code chooses from.
+func KnowsChoices(rules string) bool { return rulesFrom(rules, 27) }
+
+func rulesFrom(rules string, first int) bool {
 	number, found := strings.CutPrefix(rules, "version-three.")
 	step, err := strconv.Atoi(number)
-	return rules == RuleVersion || found && err == nil && step >= 20
+	return rules == RuleVersion || found && err == nil && step >= first
 }
 
 func BaselineOf(found []Observation, coverage Coverage) *Baseline {
@@ -251,8 +259,8 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 		item := &r.Observations[i]
 		if fresh[i] && item.LineKey == "" && lines.has(*item) {
 			fresh[i], still[item.MatchKey] = false, item.Algorithm // The line is known, and what its callers gave is not there or not seen.
-		} else if fresh[i] && baseline.older && item.LineKey != "" && methods[item.LineKey] == item.Algorithm {
-			fresh[i] = false // That check did not see what the callers give.
+		} else if fresh[i] && (baseline.older || baseline.plain && len(item.Callers) == 0) && item.LineKey != "" && methods[item.LineKey] == item.Algorithm {
+			fresh[i] = false // That check did not see what the callers give, or what the code chooses from.
 			left.take(item.LineKey, aside(*item))
 		}
 		if !fresh[i] && item.Kind != Inventory { // It is a list, and nothing to compare.

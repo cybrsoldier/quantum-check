@@ -36,6 +36,7 @@ type Finding struct {
 
 	key, place, kind string
 	line             string // The key of its line without what the callers of a function give.
+	given            bool   // Calls of functions lead to it.
 	unlisted         bool   // An inventory of the same check has no entry for it.
 }
 
@@ -129,7 +130,7 @@ func readReport(data []byte) (*Side, error) {
 			Where: item.Locator, Line: item.Line, Method: item.Algorithm, Parameter: item.Parameter, Bits: item.Bits,
 			Package: item.Package, Version: item.Version, Purpose: item.Purpose, Result: item.Result, Risks: item.Risks,
 			NotAfter: item.NotAfter, Counts: run.Counts(item),
-			key: item.MatchKey, line: item.LineKey, place: placeOf(item.Locator), kind: item.Source,
+			key: item.MatchKey, line: item.LineKey, given: len(item.Callers) != 0, place: placeOf(item.Locator), kind: item.Source,
 			unlisted: item.Algorithm == "" && item.Package == "" || item.Kind == engine.Named && !run.CountNames,
 		})
 	}

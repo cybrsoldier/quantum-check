@@ -35,7 +35,7 @@ func swiftSource(ctx context.Context) func([]byte, int) ([]engine.Observation, b
 			return nil, false, ""
 		}
 		said := map[string]bool{}
-		return withSides(ctx, content, limit, func(turn int) (*chainReader, []engine.Observation, bool, string) {
+		return withSides(ctx, content, "swift", limit, func(turn int) (*chainReader, []engine.Observation, bool, string) {
 			r := &swiftReader{chainReader: newChainReader(ctx, content, "swift", limit), imports: map[string]bool{}}
 			r.turnOf, r.said = turn, said
 			tokens, _ := swiftTokens(r.work, r.source)

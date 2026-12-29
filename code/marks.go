@@ -478,6 +478,10 @@ func (p fileFacts) annotate(item *engine.Observation) {
 	if item.Line > 0 {
 		mark = p.marks[item.Line]
 	}
+	choice := item.Choice
+	if item.Choice = nil; choice != nil && mark.reason == "" {
+		mark = commentMark{choice.Reason, choice.Until} // Those who marked the values mean what is made with them.
+	}
 	switch {
 	case item.Ignored: // The code itself says that it is not for security.
 	case mark.reason != "" && !ended(mark.until, p.today):
@@ -494,6 +498,12 @@ func (p fileFacts) annotate(item *engine.Observation) {
 		content = p.lines(item.Line)
 	}
 	item.MatchKey = engine.MatchKey(*item, p.name, content)
+	if choice != nil {
+		if choice.Plain != nil {
+			item.LineKey = engine.MatchKey(*choice.Plain, p.name, content)
+		}
+		item.MatchKey = engine.GivenBy(*item)
+	}
 	item.ReplaceWith = engine.Replacement(*item)
 	item.Fix = engine.FixFor(*item)
 	if item.Fix == "java" && path.Ext(p.name) == ".kt" {

@@ -29,6 +29,7 @@ type outsideConstant struct {
 	put   bool   // Another file gives it this value: sizes.LARGE = 1024.
 	test  bool
 	line  int
+	mark  commentMark // Of that line.
 }
 
 type sharedConstants struct {
@@ -188,6 +189,7 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 		return
 	}
 	var blocks []sharedBlock
+	marks := commentMarks(ctx, content, language)
 	lines, start, checked := 0, 0, false
 	var code []bool // Where code is, in a file that can have constants in a comment.
 	keep := func(key, value string, open bool) {
@@ -199,7 +201,7 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 		if start < len(code) && !code[start] {
 			return
 		}
-		one := outsideConstant{file: name, open: open, test: where != "", value: value, line: lines}
+		one := outsideConstant{file: name, open: open, test: where != "", value: value, line: lines, mark: marks[lines]}
 		owner, last, dotted := cutLast(key)
 		for _, block := range blocks {
 			if block.kind == 'f' && !dotted {

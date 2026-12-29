@@ -148,6 +148,9 @@ func (r *chainReader) stand(sides []chainValue) {
 		return
 	}
 	for _, side := range sides {
+		if !side.open() && side.start > 0 {
+			r.valuesAt[side.start] = true
+		}
 		if !side.open() && side.start > 0 && side.sort != numberValue && side.sort != objectValue {
 			r.sidesAt[side.start] = true
 		}
@@ -156,7 +159,7 @@ func (r *chainReader) stand(sides []chainValue) {
 
 // withSides reads a file, and then once more for each of the values that a name
 // in it can have.
-func withSides(ctx context.Context, content []byte, limit int, once func(turn int) (r *chainReader, found []engine.Observation, overflow bool, reason string)) (found []engine.Observation, overflow bool, reason string) {
+func withSides(ctx context.Context, content []byte, language string, limit int, once func(turn int) (r *chainReader, found []engine.Observation, overflow bool, reason string)) (found []engine.Observation, overflow bool, reason string) {
 	r, first, overflow, reason := once(0)
 	if r == nil || r.most == 0 || overflow || reason != "" {
 		return first, overflow, reason
@@ -169,7 +172,7 @@ func withSides(ctx context.Context, content []byte, limit int, once func(turn in
 		}()
 	}
 	var readings [][]engine.Observation
-	given := map[int]bool{}
+	given, marked := map[int]bool{}, map[int]bool{} // The lines with values, and those that count.
 	most := r.most
 	for turn := 1; turn <= min(most, mostSides); turn++ {
 		if turn*len(content) > sideRoom {
@@ -180,6 +183,9 @@ func withSides(ctx context.Context, content []byte, limit int, once func(turn in
 		if ctx.Err() != nil || full || gap != "" {
 			return first, false, ""
 		}
+		for start := range next.valuesAt {
+			marked[1+sort.SearchInts(next.breaks, start)] = true
+		}
 		for start := range next.sidesAt {
 			if next.foundAt[start] {
 				given[1+sort.SearchInts(next.breaks, start)] = true
@@ -187,9 +193,19 @@ func withSides(ctx context.Context, content []byte, limit int, once func(turn in
 		}
 		most, readings = max(most, next.most), append(readings, again)
 	}
-	stand := slices.Sorted(maps.Keys(given))
+	marks, mark := commentMarks(ctx, content, language), commentMark{}
+	for i, line := range slices.Sorted(maps.Keys(marked)) { // It is not known which of them a call has.
+		if i == 0 {
+			mark = marks[line]
+		}
+		mark = bothMarks(mark, marks[line])
+	}
+	stand := []standing{{0, mark}}
+	for _, line := range slices.Sorted(maps.Keys(given)) {
+		stand = append(stand, standing{line, mark})
+	}
 	c := newComparison(first)
-	c.compare(readings, func(int, int) []int { return stand }, func(int) (open, others bool) { return false, false })
+	c.compare(readings, func(int, int) []standing { return stand }, func(int) (open, others bool) { return false, false })
 	counted, listed, named, _ := c.out.apply(splitInventory(first))
 	if len(counted) > limit { // The other files need room too.
 		if names, _ := ctx.Value(outsideKey{}).(*outsideNames); names != nil {

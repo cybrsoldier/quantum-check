@@ -24,8 +24,9 @@ import (
 // A codePiece is one of the values that a place can have.
 type codePiece struct {
 	from, to int
-	text     string // When it does not stand in the file like this.
-	label    string // What has to be so that the place has this value.
+	text     string      // When it does not stand in the file like this.
+	mark     commentMark // Of its line, when that is in another file.
+	label    string      // What has to be so that the place has this value.
 }
 
 // pieces are all the values that are known for a place.
@@ -227,7 +228,7 @@ func (r *choiceReader) shared(parts []string, use nameUse) pieces {
 	}
 	out := pieces{whole: whole, moved: true}
 	for _, value := range values {
-		out.list = append(out.list, codePiece{from: len(r.tokens), to: len(r.tokens), text: value.text, label: "outside\x00" + strings.Join(parts, ".") + "\x00"})
+		out.list = append(out.list, codePiece{from: len(r.tokens), to: len(r.tokens), text: value.text, mark: value.mark, label: "outside\x00" + strings.Join(parts, ".") + "\x00"})
 	}
 	return out
 }

@@ -21,6 +21,7 @@ type fileChoices struct {
 	sure    choiceTrack // The places with only one value, which they have in all readings.
 	tracks  []choiceTrack
 	breaks  []int // Where the lines of the file end.
+	marks   map[int]commentMark
 }
 
 // A choiceTrack has the places that get their values in the same readings.
@@ -36,6 +37,7 @@ type choiceTrack struct {
 type choiceGroup struct {
 	sites []int
 	turns [][]int // For each reading, which of its values a place has.
+	alike [][]int // For each reading, which turns of the places have these values.
 	open  bool    // There are values that are not known.
 	none  bool    // One of them is no method, as "none" for a token.
 }
@@ -43,7 +45,7 @@ type choiceGroup struct {
 // only gives the choices in the lines that are near, and those outside of every
 // function, which can be used anywhere. Without near, it gives all.
 func (f *fileChoices) only(near func(line int) bool) *fileChoices {
-	kept := &fileChoices{content: f.content, room: f.room, cut: f.cut}
+	kept := &fileChoices{content: f.content, room: f.room, cut: f.cut, marks: f.marks}
 	line, at := 1, 0
 	for _, site := range f.sites {
 		line += bytes.Count(f.content[at:site.start], []byte("\n"))
@@ -66,7 +68,11 @@ func (f *fileChoices) plan() {
 	var all []choiceGroup
 	for i, site := range f.sites {
 		if site.whole && len(site.known()) == 1 {
-			f.sure.groups, f.sure.turns = append(f.sure.groups, choiceGroup{sites: []int{i}, turns: [][]int{{0}}}), 1
+			all := make([]int, len(site.values))
+			for turn := range all {
+				all[turn] = turn
+			}
+			f.sure.groups, f.sure.turns = append(f.sure.groups, choiceGroup{sites: []int{i}, turns: [][]int{{0}}, alike: [][]int{all}}), 1
 			continue
 		}
 		key := together{site.function, site.labels}
@@ -116,7 +122,7 @@ func (f *fileChoices) plan() {
 // turnsOf puts the values of the places of a group together: the first ones, the
 // second ones and so on. The same ones are read once.
 func (f *fileChoices) turnsOf(group *choiceGroup) {
-	seen := map[string]bool{}
+	seen := map[string]int{} // Which reading has these values, counted from one.
 	for turn := range len(f.sites[group.sites[0]].values) {
 		var texts strings.Builder
 		which, known, none := make([]int, len(group.sites)), false, false
@@ -131,8 +137,11 @@ func (f *fileChoices) turnsOf(group *choiceGroup) {
 			group.none = true
 		} else if !known {
 			group.open = true
-		} else if key := texts.String(); !seen[key] {
-			seen[key], group.turns = true, append(group.turns, which)
+		} else if key := texts.String(); seen[key] == 0 {
+			group.turns, group.alike = append(group.turns, which), append(group.alike, []int{turn})
+			seen[key] = len(group.turns)
+		} else {
+			group.alike[seen[key]-1] = append(group.alike[seen[key]-1], turn)
 		}
 	}
 	for _, at := range group.sites {
@@ -276,14 +285,21 @@ func (f *fileChoices) compare(c *comparison, track *choiceTrack, again func([]by
 	for turn := range readings {
 		readings[turn] = again(f.text(f.put(track, turn)))
 	}
-	c.compare(readings, func(turn, line int) (lines []int) { // Where the values of this reading stand.
+	c.compare(readings, func(turn, line int) (stand []standing) { // Where the values of this reading are.
 		for _, place := range near(line) {
-			value := f.sites[place.group.sites[place.which]].values[place.group.turn(turn)[place.which]]
-			if value.text != "" && value.at >= 0 {
-				lines = append(lines, f.line(value.at))
+			for _, at := range place.group.alike[turn%len(place.group.turns)] {
+				value := f.sites[place.group.sites[place.which]].values[at]
+				switch {
+				case value.text == "":
+				case value.at < 0:
+					stand = append(stand, standing{0, value.mark})
+				default:
+					here := f.line(value.at)
+					stand = append(stand, standing{here, f.marks[here]})
+				}
 			}
 		}
-		return lines
+		return stand
 	}, func(line int) (open, others bool) {
 		for _, place := range near(line) {
 			open, others = open || place.group.open, others || place.group.none

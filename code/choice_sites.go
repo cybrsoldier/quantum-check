@@ -26,7 +26,8 @@ type choiceSite struct {
 // not known, and the place stays as it is written.
 type siteValue struct {
 	text string
-	at   int // Where it stands in the file, or -1 when that is another file.
+	at   int         // Where it stands in the file, or -1 when that is another file.
+	mark commentMark // Of its line, in that case.
 }
 
 // known gives the values that are known, each of them once.
@@ -183,7 +184,7 @@ func (r *choiceReader) site(from, to int, found pieces, callee bool) (choiceSite
 	wanted, some := false, false
 	var labels strings.Builder
 	for _, one := range found.list {
-		value := siteValue{at: -1}
+		value := siteValue{at: -1, mark: one.mark}
 		if one.from > from || one.to < to || one.text != "" {
 			text, known, of := r.valueText(one, callee)
 			if known {
@@ -282,5 +283,5 @@ func readChoices(ctx context.Context, content []byte, language string, room int)
 			kept, end = append(kept, site), site.end
 		}
 	}
-	return &fileChoices{content: content, sites: kept, room: room, cut: cut}
+	return &fileChoices{content: content, sites: kept, room: room, cut: cut, marks: commentMarks(ctx, content, language)}
 }

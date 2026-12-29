@@ -309,7 +309,8 @@ type chainReader struct {
 	parts    int             // To number the parts, functions and loops.
 	turnOf   int             // Which of its values a name with several has. Zero is none of them.
 	most     int             // How many values one name has at most.
-	sidesAt  map[int]bool    // Where they stand,
+	valuesAt map[int]bool    // Where values stand that a name can have.
+	sidesAt  map[int]bool    // Where those of them are that count there,
 	foundAt  map[int]bool    // and where the findings do.
 	said     map[string]bool // If a text can say something, for all readings of the file.
 	usually  bool            // A parameter gets values that can stay unused.
@@ -343,7 +344,7 @@ func newChainReader(ctx context.Context, content []byte, language string, limit 
 	work := &parseWork{ctx: ctx}
 	return chainReader{
 		work: work, outside: outsideOf(ctx), language: language, source: string(content), limit: limit, known: map[lineRule]bool{},
-		defined: map[string]bool{}, sidesAt: map[int]bool{}, foundAt: map[int]bool{},
+		defined: map[string]bool{}, valuesAt: map[int]bool{}, sidesAt: map[int]bool{}, foundAt: map[int]bool{},
 		tls: &tlsReader{method: language, content: content, limit: limit, known: map[tlsFinding]bool{}, at: map[tlsFinding]int{},
 			added: map[[2]string]bool{}, sourceCursor: sourceCursor{language: language, work: work}},
 	}

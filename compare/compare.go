@@ -90,7 +90,7 @@ func Compare(old, fresh *Side) *Result {
 	ours := old.Format != "other_inventory" && fresh.Format != "other_inventory"
 	if old.Format == "report" && fresh.Format == "report" {
 		pair(func(f Finding) string { return f.key })
-		if old.Rules != fresh.Rules && !old.called { // One finding of an older version can be several, one for each value that callers give.
+		if plain := !engine.KnowsChoices(old.Rules); old.Rules != fresh.Rules && (plain || !old.called) { // One finding of an older version can be several, one for each value that callers give or the code chooses from.
 			lines := map[string]int{}
 			for i, item := range old.found {
 				if name := join(item.key, item.Method); item.key != "" && lines[name] == 0 {
@@ -98,7 +98,7 @@ func Compare(old, fresh *Side) *Result {
 				}
 			}
 			for i, item := range fresh.found {
-				if at := lines[join(item.line, item.Method)]; partner[i] == 0 && item.line != "" && at != 0 {
+				if at := lines[join(item.line, item.Method)]; partner[i] == 0 && item.line != "" && at != 0 && (!old.called || !item.given) {
 					partner[i], used[at-1] = at, true
 				}
 			}
