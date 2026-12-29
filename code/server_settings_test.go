@@ -210,10 +210,10 @@ func TestDovecotSettingsOfAProject(t *testing.T) {
 	options := Defaults()
 	options.ShowPaths = true
 	run := scanTree(t, map[string]string{
-		"mail/dovecot.conf":    config,
-		"conf.d/10-ssl.conf":   config,
-		"safe/dovecot.conf":    safe,
-		"other/dovecot.txt":    config,
+		"mail/dovecot.conf":  config,
+		"conf.d/10-ssl.conf": config,
+		"safe/dovecot.conf":  safe,
+		"other/dovecot.txt":  config,
 	}, options)
 	var atRisk []string
 	for _, item := range run.Observations {
