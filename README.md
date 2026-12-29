@@ -322,8 +322,9 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 ## How accurate is it?
 
 - **The method it names is almost always right.** We checked it on 104 well known open source projects. The last check was for version 0.19.0, with 20 new programs. 7 of 178 findings were wrong: the place was right, but a detail was not, mostly the purpose. None named a wrong method and none was a false alarm.
-- **It finds more now, and still misses a lot.** In this check it showed 71% of the calls of a cryptographic library, and version 0.18.0 showed 61% of the same calls. After corrections from what the check taught us, it shows 74% of them, which is no test result. For RSA and elliptic curves the check showed about half. Counted with settings, names and later steps it was 31% of all places. An empty list does not mean that there is nothing to find.
-- **A new method in code is not `ready` yet.** The tool sees that your code names ML-KEM. It cannot see if that code runs.
+- **It finds more now, and still misses a lot.** In this check it showed 71% of the calls of a cryptographic library, and version 0.18.0 showed 61% of the same calls. After corrections from what the check taught us, it shows 74% of them, which is no test result. For RSA and elliptic curves the check showed about half. An empty list does not mean that there is nothing to find.
+- **Not every place is a call.** Counted with settings, later steps and names in lists, version 0.19.0 showed 31% of all 724 places, and version 0.18.0 showed 27%.
+- **A new method in code is not `ready` yet.** If your code uses ML-KEM, the report shows it as `new_method`, because reading code cannot prove that it runs. [`quantum-check watch`](docs/using.md#see-what-your-own-programs-use) starts your program and shows if its connections really use it.
 - **A `ready` website is about that one connection.** It says nothing about the servers behind it.
 - **It is not a certificate or an audit,** and it is no promise that you are safe from quantum computers.
 
