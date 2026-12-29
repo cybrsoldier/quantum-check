@@ -45,10 +45,10 @@ func (s choiceSite) known() (texts []string) {
 var methodClass = regexp.MustCompile(`(?i)rsa|dsa|dss|ecdh|ed25519|ed448|x25519|sha[0-9]|md5|aes|triple_?des`)
 
 // sites finds the places that are worth a look.
-func (r *choiceReader) sites() (sites []choiceSite) {
+func (r *choiceReader) sites(most int) (sites []choiceSite) {
 	open := -1 // The bracket that is looked into.
 	visit := func(from, to int, key string, callee bool) {
-		if from >= to || len(sites) >= mostSites || !r.work.more() || r.looks > mostLooks {
+		if from >= to || len(sites) >= most || !r.work.more() || r.looks > mostLooks {
 			return
 		}
 		if to-from == 1 && r.kind(from) != wordToken {
@@ -263,18 +263,20 @@ func (r *choiceReader) valueText(one codePiece, callee bool) (text string, known
 	return text, to-from > 1, to-from > 1 && interests(r.word(to-1))
 }
 
-// readChoices finds the choices of a file, or gives nil. room is how many
-// bytes all the readings may have together.
-func readChoices(ctx context.Context, content []byte, language string, room int) *fileChoices {
+// readChoices finds the choices of a file, or gives nil.
+func readChoices(ctx context.Context, content []byte, language string, bounds choiceBounds) *fileChoices {
 	r := newChoices(ctx, content, language)
 	if r == nil {
 		return nil
 	}
-	sites := r.sites()
+	sites := r.sites(bounds.places)
 	if len(sites) == 0 || ctx.Err() != nil {
 		return nil
 	}
-	cut := len(sites) >= mostSites || r.looks > mostLooks
+	gap := noGap
+	if len(sites) >= bounds.places || r.looks > mostLooks {
+		gap = choicesCut
+	}
 	slices.SortStableFunc(sites, func(a, b choiceSite) int { return cmp.Or(a.start-b.start, b.end-a.end) })
 	kept := sites[:0]
 	end := 0
@@ -283,5 +285,5 @@ func readChoices(ctx context.Context, content []byte, language string, room int)
 			kept, end = append(kept, site), site.end
 		}
 	}
-	return &fileChoices{content: content, sites: kept, room: room, cut: cut, marks: commentMarks(ctx, content, language)}
+	return &fileChoices{content: content, sites: kept, room: bounds.bytes, late: bounds.late, gap: gap, marks: commentMarks(ctx, content, language)}
 }

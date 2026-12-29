@@ -319,9 +319,10 @@ func calledWords(item engine.Observation) string {
 	return " (" + strings.ToLower(words[:1]) + words[1:] + ")"
 }
 
-// givenSize is the size, the curve or the version that the callers give.
+// givenSize is the size, the curve or the version that the callers give. What
+// the code chooses is no word about its callers.
 func givenSize(item engine.Observation) string {
-	if item.LineKey == "" {
+	if item.LineKey == "" || item.OneOfSeveral {
 		return ""
 	}
 	return sizeWords(item)
@@ -351,14 +352,16 @@ func sizeWords(item engine.Observation) string {
 	return ""
 }
 
+const oneOfSeveral = "one of several that the code can choose"
+
 // chosenNote says that the code can choose this method, and others: "one of
 // several that the code can choose, with 1024 bits".
 func chosenNote(item engine.Observation) string {
 	if !item.OneOfSeveral {
 		return ""
 	}
-	note := "one of several that the code can choose"
-	if size := sizeWords(item); size != "" && len(item.Callers) == 0 {
+	note := oneOfSeveral
+	if size := sizeWords(item); size != "" {
 		note += ", with " + size
 	}
 	return note

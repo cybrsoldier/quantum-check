@@ -412,18 +412,22 @@ at risk from quantum
 | --- | --- |
 | A branch, or a question sign | `size = 1024 if old else 3072`, `switch`, `match`, `when` |
 | A table, a list or a loop over one | `CURVES[name]`, `sizes.get(kind, 2048)`, `for size in (1024, 2048)` |
-| What is taken when nothing is set | `os.environ.get("ALG", "RS256")`, `process.env.BITS ?? 2048`, `def make(bits=2048)` |
+| What is taken when nothing is set | `os.environ.get("BITS", 2048)`, `process.env.BITS ?? 2048`, `def make(bits=2048)` |
 | A function of the same file that gives it back | `return ec.SECP256R1() if small else ec.SECP384R1()` |
 | An enum, a record or an option of the command line | `kind.bits`, `parser.add_argument("--bits", default=2048)` |
 | A constant or a setting in another file | `settings.ALGORITHM`, `Sizes.OLD`, `config('jwt.algo')`, `from sizes import SIZE` |
 
 This works in Go, JavaScript, TypeScript, Python, Java, Kotlin, C#, Rust, C, C++, PHP, Ruby and Swift.
 
-- **The finding stands at the call that uses the method**, and not at the line of the table. A method that is written in the call itself, or as the key type for a [cloud service](#keys-in-aws-google-cloud-and-azure), stays where it is written.
-- **What is not known stays open.** When the code can also get a value from outside, as in `os.environ.get("ALG", "RS256")`, the call without a method or a size stays in the report next to the others.
+- **The finding stands at the call that uses the method**, when the table has only a name or a number, such as `"md5"` or `1024`. A method that counts at the line where it is written, such as `jwt.SigningMethodRS256` in Go, `EVP_sha1()` in C or the key type for a [cloud service](#keys-in-aws-google-cloud-and-azure), stays there. A call that has no method of its own then names it, without counting it a second time.
+- **What is not known stays open.** When the code can also get a value from outside, as in `os.environ.get("BITS", 2048)`, the call without a method or a size stays in the report next to the others.
+- **A branch that ends the program gives no value.** After `if old: raise ValueError()` the call has only the values of the other branches.
 - **It does not know when each one is used.** The tool reads the code and does not run it. So a method in a table counts also when your program never picks it. When you have checked that, [mark the line](#mark-a-finding-you-have-checked).
+- **A mark can stand at the call or at the value.** At the call it holds for all of its methods. At a value, such as an entry of the table, it holds for that one only, also in another file. When several lines give the same value to a call, each of them needs a mark, and the one that ends first says until when.
 - **A constant of another file has to be clear.** The file has to be named, as with an import or `sizes.OLD_SIZE`, or only one value of that name may be in the project. Product code gets no values from tests. With more than four values of one name, the call stays open.
-- **With a [baseline](#stop-only-on-new-problems-baseline) of an older version** a method can be new at the call and gone at the line of its table.
+- **With a [baseline](#stop-only-on-new-problems-baseline)** a size or a method that comes to a table later is a new finding, even if the call is old. A baseline of a version before 0.19.0 knows no such choices. There a call with a known method stays known with every size that it can get. A method is new at a call that had none, such as MD5 in `hashlib.new(NAMES[kind])`.
+- **With `--only-files`** values in files that are not in the list are not seen, and the call stays open. That is no new finding when the baseline has the call.
+- **Very many values take time**, because the file is read again for each one. This takes up to a quarter of `--timeout`, and as many bytes for one file as `--max-file-bytes`. The report says when some values were not tried.
 
 In the JSON report such a finding has the field `one_of_several`.
 

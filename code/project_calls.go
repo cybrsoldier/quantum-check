@@ -2776,7 +2776,9 @@ func (f *callFollower) readAs(file *projectFile, text, values []byte) *readAgain
 	if info := &f.s.project.files[file.at]; info.chooses {
 		language := sourceLanguage(file.name)
 		outside := &outsideNames{shared: &f.s.shared, family: sharedFamily(language), file: file.name, test: info.context != "", text: text}
-		a.choices = readChoices(withOutside(f.s.ctx, outside), values, language, choiceRoom)
+		if !f.s.shared.guarded(file.name, func() { a.choices = readChoices(withOutside(f.s.ctx, outside), values, language, f.s.choiceBounds()) }) {
+			a.choices = nil
+		}
 	}
 	return a
 }
@@ -2795,10 +2797,19 @@ func (a *readAgain) read(near func(line int) bool) []engine.Observation {
 	return a.with(a.choices.only(near))
 }
 
-func (a *readAgain) with(choices *fileChoices) []engine.Observation {
-	chosen := a.f.s.chosenBy(choices, a.found, a.cloud, a.changed, func(content []byte) []engine.Observation { return a.f.readOnce(a.file, content, content) })
-	counted, listed, named, _ := chosen.apply(splitInventory(a.found))
-	return slices.Concat(counted, listed, named)
+func (a *readAgain) with(choices *fileChoices) (found []engine.Observation) {
+	shared := &a.f.s.shared
+	if !shared.guarded(a.file.name, func() {
+		chosen := a.f.s.chosenBy(choices, a.found, a.cloud, a.changed, func(content []byte) []engine.Observation { return a.f.readOnce(a.file, content, content) })
+		if chosen.gap != noGap {
+			shared.leaves(a.file.name, chosen.gap)
+		}
+		counted, listed, named, _ := chosen.apply(splitInventory(a.found))
+		found = slices.Concat(counted, listed, named)
+	}) {
+		return a.found
+	}
+	return found
 }
 
 // shows gives the same as a set. Functions with the same choices share it.

@@ -49,7 +49,7 @@ func TestIdlePlaces(t *testing.T) {
 		{"a method for another function", "python", "import hashlib\ndef f(old):\n    start('sha1' if old else 'sha256')\n", 2},
 		{"a method in a call that is shown", "python", "import hashlib\ndef f(old):\n    print(hashlib.new('sha1' if old else 'sha256'))\n", 2},
 	} {
-		choices := readChoices(context.Background(), []byte(one.source), one.language, choiceRoom)
+		choices := readChoices(context.Background(), []byte(one.source), one.language, Defaults().choiceBounds())
 		if choices == nil || len(choices.sites) == 0 {
 			t.Errorf("%s: there is no place", one.name)
 			continue
@@ -89,7 +89,7 @@ func TestMethodsInAMessage(t *testing.T) {
 // The line of a call that does not say its method is always read.
 func TestIdlePlaceBesideAnOpenCall(t *testing.T) {
 	const source = "import hashlib\ndef f(old):\n    assertIn('sha1' if old else 'sha256', x)\n"
-	choices := readChoices(context.Background(), []byte(source), "python", choiceRoom)
+	choices := readChoices(context.Background(), []byte(source), "python", Defaults().choiceBounds())
 	if choices == nil || len(choices.sites) != 1 {
 		t.Fatal("the place is not there")
 	}
@@ -104,7 +104,7 @@ func TestIdlePlacesAndRulesOfAUser(t *testing.T) {
 	const source = "import hashlib\nimport acme\ndef f(wide):\n    acme.begin(2048 if wide else 1024)\n    acme.append(2048 if wide else 1024)\n"
 	rules := rulesOf(t, Rule{Language: "python", Library: "acme", Calls: []string{"acme.begin", "acme.append"}, Method: "RSA", Purpose: "signature", Result: engine.AtRisk})
 	for want, ctx := range []context.Context{context.Background(), rules.with(context.Background())} {
-		choices := readChoices(ctx, []byte(source), "python", choiceRoom)
+		choices := readChoices(ctx, []byte(source), "python", Defaults().choiceBounds())
 		if choices == nil {
 			t.Fatal("no place is there")
 		}
@@ -118,7 +118,7 @@ func TestIdlePlacesAndRulesOfAUser(t *testing.T) {
 func TestManyIdlePlacesInOneFunction(t *testing.T) {
 	source := "#include <openssl/evp.h>\nvoid f(int wide) {\n" + strings.Repeat("\tstep(1, (2), a[3]);\n", 100_000) + strings.Repeat("\tcopy_it(a, wide ? 2048 : 1024);\n", 1000) + "}\n"
 	start := time.Now()
-	choices := readChoices(context.Background(), []byte(source), "c", choiceRoom)
+	choices := readChoices(context.Background(), []byte(source), "c", Defaults().choiceBounds())
 	if choices == nil || len(choices.sites) == 0 {
 		t.Fatal("no place is there")
 	}

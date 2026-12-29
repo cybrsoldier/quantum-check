@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -101,6 +102,8 @@ type scanner struct {
 	moved     []engine.Observation // What stands in such a call now, and stood where the value is written.
 	names     []engine.Observation // Added last, so they never take the room of other findings.
 	namesLeft int                  // Names that had no room in the report.
+
+	choiceTime, choiceLimit time.Duration // For reading files again for their choices, see choiceBounds. Zero is no limit.
 
 	inventory     []engine.Observation // What is there for the inventory only. It comes after the names.
 	inventoryLeft bool                 // Some of it had no room.
@@ -258,6 +261,9 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	s.java = &javaFollower{types: map[string]*javaType{}, alone: map[string]*javaType{}, loose: map[string]*javaType{}, named: map[string]bool{}, room: followedCalls * options.MaxFindings}
 	s.project = newProjectIndex()
 	s.shared.scan = s
+	if deadline, limited := ctx.Deadline(); limited {
+		s.choiceLimit = max(1, time.Until(deadline)/choiceShare)
+	}
 	s.crates, s.counted = newCrateModules(ctx, s.moduleFile, s.rustOwner, s.rustNames), map[string]int64{}
 	s.rustFiles = map[string]string{}
 	s.includes = newCIncludes(ctx, s.moduleFile, s.headerNames, s.headerPlaces)
@@ -303,13 +309,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		}
 		run.Add(name)
 	}
-	if left := len(s.shared.left); left != 0 {
-		files := "1 file"
-		if left > 1 {
-			files = fmt.Sprintf("%d files", left)
-		}
-		run.Limitations = append(run.Limitations, fmt.Sprintf("In %s, the methods that the code chooses from were left out, because the observations budget was reached. The calls are there without them. Set the budget with --max-findings.", files))
-	}
+	run.Limitations = append(run.Limitations, s.shared.notes()...)
 	if s.namesLeft != 0 {
 		run.Limitations = append(run.Limitations, fmt.Sprintf("%d methods that are only named were left out, because the observations budget was reached. Set it with --max-findings.", s.namesLeft))
 	}
@@ -884,26 +884,28 @@ func (s *scanner) finish(name string, file readFile, reason string, overflow boo
 	}
 }
 
-// choiceRoom is how many bytes a file may have in all the readings for its
-// choices. A file with more is read with the first ones, and keeps its calls
-// without a method.
-const choiceRoom = 1 << 25
-
 // withChoices reads the file again for the calls that get one of several
 // methods. See choices.go.
 func (s *scanner) withChoices(name string, text, values []byte, language string, outside *outsideNames, cloud map[calledKey]bool, scan func([]byte, int) ([]engine.Observation, bool, string), observations, inventory, named []engine.Observation, findingsLeft int) (found, listed, names []engine.Observation, overflow bool) {
 	first := [3][]engine.Observation{slices.Clone(observations), slices.Clone(inventory), slices.Clone(named)}
-	if !panicsEndScan {
-		defer func() { // A mistake here costs only what the choices show.
-			if recover() != nil {
-				found, listed, names, overflow = first[0], first[1], first[2], false
-				s.chooses, s.moved = false, nil
-			}
-		}()
+	if !s.shared.guarded(name, func() {
+		found, listed, names = s.chosenIn(name, text, values, language, outside, cloud, scan, observations, inventory, named, findingsLeft)
+	}) {
+		s.chooses, s.moved = false, nil
+		return first[0], first[1], first[2], false
 	}
-	choices := readChoices(withOutside(s.ctx, outside), values, language, choiceRoom)
+	if len(found) > findingsLeft { // The other files need room too.
+		s.shared.leaves(name, choicesFull)
+		s.chooses, s.moved = false, nil
+		return first[0], first[1], first[2], false
+	}
+	return found, listed, names, false
+}
+
+func (s *scanner) chosenIn(name string, text, values []byte, language string, outside *outsideNames, cloud map[calledKey]bool, scan func([]byte, int) ([]engine.Observation, bool, string), observations, inventory, named []engine.Observation, findingsLeft int) (found, listed, names []engine.Observation) {
+	choices := readChoices(withOutside(s.ctx, outside), values, language, s.choiceBounds())
 	if choices == nil {
-		return observations, inventory, named, false
+		return observations, inventory, named
 	}
 	s.chooses = true
 	script := sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx")
@@ -920,15 +922,13 @@ func (s *scanner) withChoices(name string, text, values []byte, language string,
 		return slices.Concat(counted, listed, curves)
 	})
 	if s.ctx.Err() != nil {
-		return observations, inventory, named, false
+		return observations, inventory, named
+	}
+	if chosen.gap != noGap {
+		s.shared.leaves(name, chosen.gap)
 	}
 	observations, inventory, named, s.moved = chosen.apply(observations, inventory, named)
-	if len(observations) > findingsLeft { // The other files need room too.
-		s.shared.leaves(name)
-		s.chooses, s.moved = false, nil
-		return first[0], first[1], first[2], false
-	}
-	return observations, inventory, named, false
+	return observations, inventory, named
 }
 
 // chosenBy reads the choices. The setting of a cloud service counts where it
@@ -936,6 +936,7 @@ func (s *scanner) withChoices(name string, text, values []byte, language string,
 // those of the first reading.
 func (s *scanner) chosenBy(choices *fileChoices, first []engine.Observation, cloud map[calledKey]bool, constants bool, again func([]byte) []engine.Observation) chosenFindings {
 	return choices.read(first, constants, func(content []byte) []engine.Observation {
+		defer s.choiceBounds().took(time.Now())
 		s.cloud = nil
 		return slices.DeleteFunc(again(content), func(item engine.Observation) bool {
 			key := methodOnly(item)

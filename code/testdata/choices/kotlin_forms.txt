@@ -1,0 +1,88 @@
+=== an if in a call
+== A.kt
+import java.security.*
+fun a(k: Int) { MessageDigest.getInstance(if (k == 1) "MD5" else if (k == 2) "SHA-1" else "SHA-256") }
+-> A.kt:2 MD5, one of several
+-> A.kt:2 SHA-1, one of several
+-> A.kt:2 SHA-256, one of several
+
+=== blocks in a call
+== A.kt
+import java.security.*
+fun a(k: Int) { val g = KeyPairGenerator.getInstance("RSA")
+ g.initialize(if (k == 1) { log(k); 1024 } else 3072) }
+-> A.kt:2 RSA 1024, at risk, one of several
+-> A.kt:2 RSA 3072, at risk, one of several
+
+=== an if that ends the program
+== A.kt
+import java.security.*
+fun a(k: Int) { MessageDigest.getInstance(if (k == 1) "MD5" else throw X()) }
+-> A.kt:2 MD5
+
+=== a table with a default
+== A.kt
+import java.security.*
+val names = mapOf("a" to "MD5")
+fun a(k: String) { MessageDigest.getInstance(names[k] ?: "SHA-1") }
+-> A.kt:3 MD5, one of several
+-> A.kt:3 SHA-1, one of several
+
+=== constants of the file
+== A.kt
+import java.security.*
+private const val SMALL = 1024
+private const val LARGE = 3072
+fun a(k: Boolean) { val g = KeyPairGenerator.getInstance("RSA")
+ g.initialize(if (k) SMALL else LARGE) }
+-> A.kt:4 RSA 1024, at risk, one of several
+-> A.kt:4 RSA 3072, at risk, one of several
+
+=== a loop over a list of the file
+== A.kt
+import java.security.*
+val SIZES = listOf(1024, 3072)
+fun a() { for (size in SIZES) { val g = KeyPairGenerator.getInstance("RSA")
+ g.initialize(size) } }
+-> A.kt:3 RSA 1024, at risk, one of several
+-> A.kt:3 RSA 3072, at risk, one of several
+
+=== a when in a call
+== A.kt
+import java.security.*
+fun a(k: Int) = MessageDigest.getInstance(when (k) { 1 -> "MD5"; else -> "SHA-256" })
+-> A.kt:2 MD5, one of several
+-> A.kt:2 SHA-256, one of several
+
+=== a when with blocks
+== A.kt
+import java.security.*
+fun a(k: Int) { MessageDigest.getInstance(when (k) {
+ 1 -> "MD5"
+ 2 -> { log(k); "SHA-1" }
+ else -> throw X() }) }
+-> A.kt:2 MD5, one of several
+-> A.kt:2 SHA-1, one of several
+
+=== a when without a value
+== A.kt
+import java.security.*
+fun a(k: Int) { MessageDigest.getInstance(when { k == 1 -> "MD5"; else -> "SHA-256" }) }
+-> A.kt:2 MD5, one of several
+-> A.kt:2 SHA-256, one of several
+
+=== a table in capitals
+== A.kt
+import java.security.*
+val NAMES = mapOf("a" to "MD5", "b" to "SHA-256")
+fun make(kind: String) = MessageDigest.getInstance(NAMES[kind])
+-> A.kt:3 MD5, one of several
+-> A.kt:3 SHA-256, one of several
+
+=== sizes in capitals
+== A.kt
+import java.security.*
+val NAMES = mapOf("a" to 1024, "b" to 3072)
+fun b(k: String) { val g = KeyPairGenerator.getInstance("RSA"); g.initialize(NAMES[k]) }
+-> A.kt:3 RSA 1024, at risk, one of several
+-> A.kt:3 RSA 3072, at risk, one of several

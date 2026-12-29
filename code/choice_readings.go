@@ -17,7 +17,8 @@ type fileChoices struct {
 	content []byte
 	sites   []choiceSite
 	room    int
-	cut     bool        // Not all places, or not all of their values, were looked at.
+	late    func() bool
+	gap     choiceGap   // Not all places, or not all of their values, are looked at.
 	sure    choiceTrack // The places with only one value, which they have in all readings.
 	tracks  []choiceTrack
 	breaks  []int // Where the lines of the file end.
@@ -45,7 +46,7 @@ type choiceGroup struct {
 // only gives the choices in the lines that are near, and those outside of every
 // function, which can be used anywhere. Without near, it gives all.
 func (f *fileChoices) only(near func(line int) bool) *fileChoices {
-	kept := &fileChoices{content: f.content, room: f.room, cut: f.cut, marks: f.marks}
+	kept := &fileChoices{content: f.content, room: f.room, late: f.late, gap: f.gap, marks: f.marks}
 	line, at := 1, 0
 	for _, site := range f.sites {
 		line += bytes.Count(f.content[at:site.start], []byte("\n"))
@@ -110,13 +111,19 @@ func (f *fileChoices) plan() {
 			}
 			track.turns++
 		}
-		for j := range track.groups { // Not all values are read, so none of them is the last word.
-			if group := &track.groups[j]; len(group.turns) > track.turns {
-				group.open, f.cut = true, true
-			}
-		}
+		f.ends(track, choicesCut)
 	}
 	f.tracks = slices.DeleteFunc(f.tracks, func(track choiceTrack) bool { return track.turns == 0 })
+}
+
+// ends says that a track has no more readings. When not all values are read, none
+// of them is the last word.
+func (f *fileChoices) ends(track *choiceTrack, why choiceGap) {
+	for i := range track.groups {
+		if group := &track.groups[i]; len(group.turns) > track.turns {
+			group.open, f.gap = true, why
+		}
+	}
 }
 
 // turnsOf puts the values of the places of a group together: the first ones, the
@@ -250,11 +257,15 @@ type nearPlace struct {
 
 // read reads the file with each of the values, and compares that with what it
 // shows without them.
-func (f *fileChoices) read(first []engine.Observation, constants bool, again func([]byte) []engine.Observation) chosenFindings {
+func (f *fileChoices) read(first []engine.Observation, constants bool, again func([]byte) []engine.Observation) (out chosenFindings) {
 	c := newComparison(first)
 	f.withoutIdle(c.asks)
 	f.plan()
-	c.out.cut = f.cut
+	defer func() {
+		if slices.ContainsFunc(first, isOpen) { // Else no call needs a value.
+			out.gap = f.gap
+		}
+	}()
 	if len(f.tracks) == 0 && f.sure.turns == 0 {
 		return c.out
 	}
@@ -262,7 +273,9 @@ func (f *fileChoices) read(first []engine.Observation, constants bool, again fun
 		c.knows(again(f.content))
 	}
 	if f.sure.turns != 0 {
-		c.knows(f.compare(c, &f.sure, again))
+		if with := f.compare(c, &f.sure, again); with != nil {
+			c.knows(with)
+		}
 	}
 	for i := range f.tracks {
 		f.compare(c, &f.tracks[i], again)
@@ -281,9 +294,17 @@ func (f *fileChoices) compare(c *comparison, track *choiceTrack, again func([]by
 		}
 		return found
 	}
-	readings := make([][]engine.Observation, track.turns)
-	for turn := range readings {
-		readings[turn] = again(f.text(f.put(track, turn)))
+	readings := make([][]engine.Observation, 0, track.turns)
+	for turn := range track.turns {
+		if f.late != nil && f.late() {
+			track.turns = turn
+			f.ends(track, choicesLate)
+			break
+		}
+		readings = append(readings, again(f.text(f.put(track, turn))))
+	}
+	if len(readings) == 0 {
+		return nil
 	}
 	c.compare(readings, func(turn, line int) (stand []standing) { // Where the values of this reading are.
 		for _, place := range near(line) {

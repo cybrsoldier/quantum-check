@@ -264,6 +264,9 @@ func shareOf(run *engine.Run, credit bool) shared {
 		if item.RuleSource != "" {
 			one.Why = strings.TrimSuffix(one.Why, ".") + ". " + sentence(ruleNote(item))
 		}
+		if item.OneOfSeveral { // The size stands in the method.
+			one.Why = strings.TrimSuffix(one.Why, ".") + ". " + sentence(oneOfSeveral)
+		}
 		key := strings.Join([]string{part, one.Method, one.Use, one.Why, one.Replace}, "\x00")
 		at, known := index[key]
 		if !known {

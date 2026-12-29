@@ -199,7 +199,7 @@ func FuzzChoices(f *testing.F) {
 	f.Fuzz(func(t *testing.T, source string) {
 		content := []byte(source)
 		for _, language := range []string{"python", "java", "typescript", "javascript", "csharp", "rust", "c", "php", "go"} {
-			choices := readChoices(context.Background(), content, language, 1<<16)
+			choices := readChoices(context.Background(), content, language, choiceBounds{bytes: 1 << 16, places: 1000})
 			if choices == nil {
 				continue
 			}

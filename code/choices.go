@@ -49,10 +49,9 @@ func (p *pieces) add(other pieces, label string) {
 }
 
 const (
-	deepestChoice = 12  // Names that lead to names.
-	mostPieces    = 64  // Values of one place. With more, the call also stays as it is.
-	mostSites     = 512 // Places of one file.
-	mostTracks    = 8   // Choices of one function that do not depend on each other.
+	deepestChoice = 12 // Names that lead to names.
+	mostPieces    = 64 // Values of one place. With more, the call also stays as it is.
+	mostTracks    = 8  // Choices of one function that do not depend on each other.
 )
 
 // expand finds the values of an expression.
@@ -317,7 +316,7 @@ func (r *choiceReader) either(from, to, depth int) pieces {
 			out.add(r.expand(other+1, to, depth+1), asked+"\x00no")
 			return out
 		}
-	case r.language == "rust" && (word == "if" || word == "match"):
+	case r.language == "rust" && (word == "if" || word == "match"), r.language == "java" && word == "if": // Java has the second one from Kotlin.
 		return r.rustChoice(from, to, depth)
 	case word == "switch" && r.language == "java" || word == "match" && r.language == "php":
 		if r.kind(from+1) == '(' {
@@ -350,7 +349,13 @@ func (r *choiceReader) either(from, to, depth int) pieces {
 				return pieces{}
 			}
 			asked := r.written(from, ask)
-			out.add(r.expand(ask+1, other, depth+1), asked+"\x00yes")
+			first := r.expand(ask+1, other, depth+1)
+			if r.language == "java" && other == ask+2 && r.word(ask+1) == "null" { // names[kind] ?: "MD5" of Kotlin.
+				if value := r.expand(from, ask, depth+1); value.moved {
+					first = value
+				}
+			}
+			out.add(first, asked+"\x00yes")
 			out.add(r.expand(other+1, to, depth+1), asked+"\x00no")
 			return out
 		}
@@ -391,7 +396,16 @@ func (r *choiceReader) arms(from, to int, asked string, depth int) pieces {
 		if !r.throws(arrow + 2) {
 			value := [2]int{arrow + 2, end}
 			if r.kind(arrow+2) == '{' && r.language == "java" { // -> { yield "RSA"; }
-				inner := r.top(arrow+3, r.closing(arrow+2, to), func(i int) bool { return r.word(i) == "yield" })
+				end = r.closing(arrow+2, to)
+				if !r.has(arrow+3, end, "yield") { // Of Kotlin: -> { "RSA"; }
+					last := r.beforeEnd(arrow+3, end)
+					if start := r.lastStart(arrow+3, last); start < last && !r.throws(start) {
+						out.add(r.expand(start, last, depth+1), asked+"\x00"+r.written(i, arrow)+"\x00")
+					}
+					i = end + 1
+					continue
+				}
+				inner := r.top(arrow+3, end, func(i int) bool { return r.word(i) == "yield" })
 				if inner < 0 {
 					out.whole = false
 					i = end + 1
@@ -415,7 +429,8 @@ func (r *choiceReader) throws(i int) bool {
 	return false
 }
 
-// rustChoice reads if a { x } else { y } and match a { b => x, c => y }.
+// rustChoice reads if a { x } else { y } and match a { b => x, c => y }. The if
+// of Kotlin comes here as if(a){x;}else{y;}.
 func (r *choiceReader) rustChoice(from, to, depth int) pieces {
 	out := pieces{whole: true, moved: true}
 	open := r.top(from+1, to, func(i int) bool { return r.kind(i) == '{' })
@@ -425,7 +440,10 @@ func (r *choiceReader) rustChoice(from, to, depth int) pieces {
 	asked := r.written(from+1, open)
 	block := func(open int, label string) {
 		end := r.closing(open, to)
-		if start := r.tail(open+1, end); start < end && !r.throws(start) {
+		if r.language == "java" {
+			end = r.beforeEnd(open+1, end)
+		}
+		if start := r.lastStart(open+1, end); start < end && !r.throws(start) {
 			out.add(r.expand(start, end, depth+1), label)
 		}
 	}
@@ -823,8 +841,7 @@ func (r *choiceReader) classOf(block int) int {
 }
 
 // own finds the values of self.bits, this.bits and self::BITS.
-func (r *choiceReader) own(name string, at, depth int) pieces {
-	class := r.classOf(int(r.in[at]))
+func (r *choiceReader) own(name string, class, depth int) pieces {
 	if r.language == "go" || r.language == "rust" || class == 0 || r.language == "python" && r.setsAny(class) {
 		return pieces{}
 	}
@@ -1411,7 +1428,14 @@ func (r *choiceReader) indexed(base, key [2]int, depth int) pieces {
 // field reads the part of each row that has this name.
 func (r *choiceReader) field(from, to int, name string, at, depth int) pieces {
 	if to-from == 1 && ownWords[strings.TrimPrefix(r.word(from), "$")] {
-		return r.own(name, at, depth)
+		return r.own(name, r.classOf(int(r.in[at])), depth)
+	}
+	if to-from == 1 && r.language == "java" && strings.HasSuffix(r.word(from), "Kt") { // What is in no class of a Kotlin file.
+		for i, class := range r.blocks {
+			if class.kind == classBlock && class.name == r.word(from) {
+				return r.own(name, i, depth)
+			}
+		}
 	}
 	if to-from == 1 && r.kind(from) == wordToken && len(r.gives[strings.TrimPrefix(r.word(from), "$")]) == 0 {
 		return r.fromOutside(from, name, depth)

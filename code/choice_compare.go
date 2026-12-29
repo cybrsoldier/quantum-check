@@ -27,7 +27,7 @@ type chosenFindings struct {
 	added   []engine.Observation
 	removed map[calledKey]int  // How many calls without a method have one for each value now.
 	used    map[calledKey]bool // Names of methods, by line, that a call is known to use.
-	cut     bool               // Not everything was looked at.
+	gap     choiceGap          // Why not everything was looked at.
 }
 
 // A comparison finds what the readings of a file with one value each show, and

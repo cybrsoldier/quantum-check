@@ -54,9 +54,24 @@ func TestOneOfSeveralInTheReports(t *testing.T) {
 		}
 	}
 
-	run.Observations[0].Callers = []engine.Caller{{Locator: "app.py", Line: 4}}
-	if got := chosenNote(run.Observations[0]); got != "one of several that the code can choose" {
-		t.Errorf("the callers have the size already: %q", got)
+	page, err := HTML(run, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack, err := Audit(run, false, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, page := range map[string]string{"HTML": string(page), "audit": string(pack)} {
+		if count := strings.Count(page, "Makes a key. One of several that the code can choose.</p>"); count != 3 || strings.Count(page, "Makes a key.</p>") != 1 {
+			t.Errorf("the %s page says it %d times", name, count)
+		}
+	}
+
+	called := run.Observations[0]
+	called.Callers, called.LineKey = []engine.Caller{{Locator: "app.py", Line: 4}}, "key"
+	if note, from := chosenNote(called), calledFrom(called, callerPlace); note != "one of several that the code can choose, with 1024 bits" || from != "Called from app.py:4" {
+		t.Errorf("the code chooses the size and not its caller: %q, %q", note, from)
 	}
 
 	raw, err := SARIF(run, "")

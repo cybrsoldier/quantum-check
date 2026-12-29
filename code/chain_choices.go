@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -17,10 +18,7 @@ import (
 // the file is read once more for each of them, and each time every name has its
 // next one. So the first value of a branch goes with the others of that branch.
 
-const (
-	mostSides = 16      // More values of one name are not followed.
-	sideRoom  = 1 << 22 // How many bytes a file may have in all its readings.
-)
+const mostSides = 16 // More values of one name are not followed.
 
 // says says if a value can say something about a method or a size.
 func (v chainValue) says() bool {
@@ -164,24 +162,37 @@ func withSides(ctx context.Context, content []byte, language string, limit int, 
 	if r == nil || r.most == 0 || overflow || reason != "" {
 		return first, overflow, reason
 	}
-	if !panicsEndScan {
-		defer func() { // A mistake here costs only what these values show.
-			if recover() != nil {
-				found, overflow, reason = first, false, ""
-			}
-		}()
+	names, _ := ctx.Value(outsideKey{}).(*outsideNames)
+	shared, file, bounds := &sharedConstants{}, "", Defaults().choiceBounds()
+	if names != nil && names.shared.scan != nil {
+		shared, file, bounds = names.shared, names.file, names.shared.scan.choiceBounds()
 	}
+	if !shared.guarded(file, func() {
+		found = sidesRead(ctx, content, language, limit, r.most, first, once, bounds, func(why choiceGap) { shared.leaves(file, why) })
+	}) {
+		found = first
+	}
+	return found, false, ""
+}
+
+func sidesRead(ctx context.Context, content []byte, language string, limit, most int, first []engine.Observation, once func(turn int) (r *chainReader, found []engine.Observation, overflow bool, reason string), bounds choiceBounds, leaves func(choiceGap)) []engine.Observation {
 	var readings [][]engine.Observation
 	given, marked := map[int]bool{}, map[int]bool{} // The lines with values, and those that count.
-	most := r.most
 	for turn := 1; turn <= min(most, mostSides); turn++ {
-		if turn*len(content) > sideRoom {
+		if late := bounds.late(); late || turn*len(content) > bounds.bytes/8 { // One reading is slower here.
 			readings = append(readings, first) // The values that are left are not known.
+			if late {
+				leaves(choicesLate)
+			} else {
+				leaves(choicesCut)
+			}
 			break
 		}
+		start := time.Now()
 		next, again, full, gap := once(turn)
+		bounds.took(start)
 		if ctx.Err() != nil || full || gap != "" {
-			return first, false, ""
+			return first
 		}
 		for start := range next.valuesAt {
 			marked[1+sort.SearchInts(next.breaks, start)] = true
@@ -208,12 +219,10 @@ func withSides(ctx context.Context, content []byte, language string, limit int, 
 	c.compare(readings, func(int, int) []standing { return stand }, func(int) (open, others bool) { return false, false })
 	counted, listed, named, _ := c.out.apply(splitInventory(first))
 	if len(counted) > limit { // The other files need room too.
-		if names, _ := ctx.Value(outsideKey{}).(*outsideNames); names != nil {
-			names.shared.leaves(names.file)
-		}
-		return first, false, ""
+		leaves(choicesFull)
+		return first
 	}
-	return slices.Concat(counted, listed, named), false, ""
+	return slices.Concat(counted, listed, named)
 }
 
 // usual gives a parameter the value that it has when a call gives none.

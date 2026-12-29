@@ -38,7 +38,7 @@ type sharedConstants struct {
 	count int
 	ready bool // All files are read.
 	looks int
-	left  map[string]bool // Files with more values than there is room for.
+	left  map[choiceGap]map[string]bool // Files with values that are not in the report.
 
 	files    map[string]*sharedFile
 	order    []string            // The same in the order in which they were read.
@@ -46,14 +46,6 @@ type sharedConstants struct {
 	index    *projectIndex       // To find what an import names.
 	listed   bool                // Files that the check was not asked for are there too.
 	programs map[string]bool     // Folders with a program of their own.
-}
-
-// leaves notes that the values of a file are left out.
-func (c *sharedConstants) leaves(file string) {
-	if c.left == nil {
-		c.left = map[string]bool{}
-	}
-	c.left[file] = true
 }
 
 // mostSharedLooks is how many constants are compared with the names that are

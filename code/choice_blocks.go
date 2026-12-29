@@ -741,6 +741,13 @@ func (r *choiceReader) cases(at, end, block, level int) int {
 // plain reads any other statement: a value for a name, a call, a function or a
 // class.
 func (r *choiceReader) plain(start, end, block, level int) int {
+	from, parts := start, 0 // Where the part starts that a { or an arrow belongs to.
+	next := func(i int) int {
+		if parts++; parts > 32 { // Hundreds of entries, or of statements that are not known as such.
+			from = i + 1
+		}
+		return i
+	}
 	for i := start; i < end && r.work.more(); i++ {
 		if i > start && r.breaks(i) {
 			r.finish(start, i, block)
@@ -760,13 +767,15 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 			i = r.closing(i, end)
 		case '=', '-':
 			if r.arrow(i) && r.kind(i+2) != '{' && r.arrowed(i+2) {
-				i = r.short(r.arrowParams(i), i, i+2, end, block, level, start)
+				i = next(r.short(r.arrowParams(i), i, i+2, end, block, level, from))
 			}
 		case '|':
-			i = r.closure(i, end, block, level, start, -1)
+			if at := r.closure(i, end, block, level, from, -1); at > i {
+				i = next(at)
+			}
 		case '{':
 			to := r.closing(i, end)
-			switch params, name, kind := r.opens(start, i); {
+			switch params, name, kind := r.opens(from, i); {
 			case kind == classBlock:
 				r.bodies[i] = true
 				r.child(codeBlock{kind: classBlock, name: name, parent: block, from: i + 1, to: to}, level)
@@ -793,7 +802,7 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 					r.inside(i+1, to, block, level+1)
 				}
 			}
-			i = to
+			i = next(to)
 		}
 	}
 	r.finish(start, end, block)
@@ -819,7 +828,7 @@ func (r *choiceReader) opens(start, at int) (params [2]int, name string, kind bl
 	bracket := -1
 	for i := start; i < at; i++ {
 		word := r.word(i)
-		if classLike[word] && r.kind(i-1) != '.' && !(r.kind(i+1) == '=' || r.kind(i+1) == '(') {
+		if classLike[word] && r.kind(i-1) != '.' && strings.IndexByte("=(.:,", r.kind(i+1)) < 0 {
 			if r.language == "go" || r.language == "c" && r.kind(i+1) == '{' {
 				return params, "", fileBlock // The type of a list, or of a name.
 			}
@@ -930,6 +939,29 @@ func (r *choiceReader) tail(from, to int) int {
 	if r.language != "rust" {
 		return to
 	}
+	return r.lastStart(from, to)
+}
+
+// beforeEnd leaves out the ; signs at the end of a block.
+func (r *choiceReader) beforeEnd(from, to int) int {
+	for to > from && r.kind(to-1) == ';' {
+		to--
+	}
+	return to
+}
+
+// has says if a word stands anywhere in a block.
+func (r *choiceReader) has(from, to int, word string) bool {
+	for i := from; i < to && r.work.more(); i++ {
+		if r.word(i) == word {
+			return true
+		}
+	}
+	return false
+}
+
+// lastStart finds where the last statement of a block starts.
+func (r *choiceReader) lastStart(from, to int) int {
 	start := from
 	for i := from; i < to; i++ {
 		switch r.kind(i) {
@@ -986,11 +1018,11 @@ func (r *choiceReader) inside(i, end, block, level int) {
 	if level >= deepestBlock {
 		return
 	}
-	first := i
+	first, from, braces := i, i, 0
 	for ; i < end && r.work.more(); i++ {
 		switch r.kind(i) {
 		case ',':
-			first = i + 1
+			first, from = i+1, i+1
 		case '=', '-':
 			if r.arrow(i) && r.kind(i+2) != '{' && r.arrowed(i+2) && r.language != "csharp" && r.language != "java" || r.arrow(i) && r.arrowed(i+2) && r.kind(i+2) != '{' && r.kind(i-1) != stringToken && r.kind(i-1) != ']' && r.kind(first-1) == '(' {
 				r.eachCall(r.arrowParams(i), first, len(r.blocks))
@@ -1003,7 +1035,11 @@ func (r *choiceReader) inside(i, end, block, level int) {
 			i = r.closing(i, end)
 		case '{':
 			to := r.closing(i, end)
-			if params, name, kind := r.opens(first, i); kind == functionBlock {
+			params, name, kind := r.opens(from, i)
+			if braces++; braces > 32 {
+				from = to + 1 // Many statements that are not known as such.
+			}
+			if kind == functionBlock {
 				r.eachCall(params, first, len(r.blocks))
 				r.function(name, params, i, to, block, level)
 			} else if kind == classBlock {

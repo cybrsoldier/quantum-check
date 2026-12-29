@@ -13,7 +13,7 @@ import (
 // A value for one function has nothing to do with the choices of another one.
 func TestChoicesThatAreNear(t *testing.T) {
 	const source = "import hashlib\nNAME = 'sha1' if OLD else 'sha256'\nhashlib.new(NAME)\ndef f(old):\n    hashlib.new('md5' if old else 'sha512')\ndef g(old):\n    hashlib.new('sha384' if old else 'sha224')\n"
-	choices := readChoices(context.Background(), []byte(source), "python", choiceRoom)
+	choices := readChoices(context.Background(), []byte(source), "python", Defaults().choiceBounds())
 	if choices == nil {
 		t.Fatal("there are no choices")
 	}
