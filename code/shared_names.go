@@ -186,6 +186,31 @@ func (o *outsideNames) in(file string, way []string, name string) (found []outsi
 	return found
 }
 
+// put gives what other files give a class of this one: Keys.SIZE = 1024.
+func (o *outsideNames) put(way []string, name string) (found []outsideConstant) {
+	if len(way) != 1 {
+		return nil
+	}
+	for _, one := range o.shared.named[o.family+"\x00"+name] {
+		if o.shared.looks++; o.shared.looks > mostSharedLooks {
+			return nil
+		}
+		if !one.put || one.file == o.file || one.test && !o.test || len(found) > mostOutside {
+			continue
+		}
+		other := o.of(one.file)
+		from, known := other.imports().names[one.owner]
+		if !known || from.name != way[0] && !(from.name == givenByFile && one.owner == way[0]) {
+			continue
+		}
+		if o.family == "python" && o.file == other.pythonFile(from.module) || o.family == "script" && o.file == other.scriptFile(from.module) {
+			one.open = true // It has its own value, too.
+			found = append(found, one)
+		}
+	}
+	return found
+}
+
 // stands says if a constant is in these classes or tables.
 func (one outsideConstant) stands(way []string) bool {
 	if len(way) == 0 {
@@ -247,6 +272,8 @@ func (o *outsideNames) scriptFile(module string) string {
 // python finds KEY_SIZE, sizes.KEY_SIZE and settings.KEY_SIZE.
 func (o *outsideNames) python(way []string, name string, use nameUse) []outsideConstant {
 	if found := o.pythonNames(way, name, 0); len(found) != 0 {
+		return found
+	} else if found := o.put(way, name); len(found) != 0 {
 		return found
 	}
 	if len(way) != 0 {
@@ -322,7 +349,9 @@ func (o *outsideNames) member(file string, way []string, name string, depth int)
 
 // script finds SIZE, sizes.SIZE and config.jwt.algorithm.
 func (o *outsideNames) script(way []string, name string, use nameUse) []outsideConstant {
-	if found := o.scriptNames(way, name, 0); len(found) != 0 || use != usedAsKey || len(way) == 0 {
+	if found := o.scriptNames(way, name, 0); len(found) != 0 || len(way) == 0 {
+		return found
+	} else if found := o.put(way, name); len(found) != 0 || use != usedAsKey {
 		return found
 	}
 	if _, known := o.imports().names[way[0]]; known {

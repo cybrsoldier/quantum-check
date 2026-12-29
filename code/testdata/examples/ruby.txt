@@ -849,11 +849,11 @@ end
 
 === memo with its own setter
 class Digester
-  def klass = @klass ||= OpenSSL::Digest::MD5
+  def klass = @klass ||= OpenSSL::Digest::MD5 #=> MD5 unknown
   def klass=(k)
     @klass = k
   end
-  def go(x) = klass.hexdigest(x) #=> MD5 unknown
+  def go(x) = klass.hexdigest(x)
 end
 
 === memo with accessor

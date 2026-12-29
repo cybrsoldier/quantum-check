@@ -66,17 +66,17 @@ func TestIdlePlaces(t *testing.T) {
 	}
 }
 
-// A method counts where it is used, and not where a program only writes about
-// it.
+// A method that counts in its list stays there, and is not there again with the
+// call.
 func TestMethodsInAMessage(t *testing.T) {
 	const head = "package a\n\nimport (\n\t\"crypto/rsa\"\n\t\"github.com/go-jose/go-jose/v4\"\n)\n\nfunc f(key *rsa.PrivateKey) {\n\tlist := []jose.SignatureAlgorithm{jose.RS256, jose.ES256}\n\tfor _, alg := range list {\n"
-	used, listed := []string{"a.go:11 ECC 256 signature at_risk", "a.go:11 RSA signature at_risk"}, []string{"a.go:9 ECC 256 signature at_risk", "a.go:9 RSA signature at_risk"}
+	listed := []string{"a.go:9 ECC 256 signature at_risk", "a.go:9 RSA signature at_risk"}
 	for _, one := range []struct {
 		name, source string
 		want         []string
 	}{
-		{"used", "\t\tsign(alg)\n", used},
-		{"used and written", "\t\tsign(alg)\n\t\tt.Error(\"done\", alg)\n", used},
+		{"used", "\t\tsign(alg)\n", listed},
+		{"used and written", "\t\tsign(alg)\n\t\tt.Error(\"done\", alg)\n", listed},
 		{"only written", "\t\tt.Error(\"done\", alg)\n", listed},
 	} {
 		got := shownIn(t, map[string]string{"a.go": head + one.source + "\t}\n}\n"})

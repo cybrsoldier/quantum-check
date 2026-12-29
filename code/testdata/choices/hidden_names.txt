@@ -1,0 +1,581 @@
+=== js destructuring assign
+== a.js
+const crypto = require('crypto');
+let size = 1024;
+exports.f = (o) => { let size; ({ size } = o); return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+-> a.js:3 RSA, at risk
+
+=== js destructuring const
+== a.js
+const crypto = require('crypto');
+const size = 1024;
+exports.f = (o) => { const { size } = o; return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.g = (o) => { const [, size] = o; return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.h = (o) => { const { x: { size } } = o; return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.i = (o) => { for (const size of o) crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.j = (o) => { for (const [k, size] of Object.entries(o)) crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.k = (o) => { try { o(); } catch (size) { crypto.generateKeyPairSync('rsa', { modulusLength: size }); } };
+-> a.js:3 RSA, at risk
+-> a.js:4 RSA, at risk
+-> a.js:5 RSA, at risk
+-> a.js:6 RSA, at risk
+-> a.js:7 RSA, at risk
+-> a.js:8 RSA, at risk
+
+=== js destructuring param
+== a.js
+const crypto = require('crypto');
+const size = 1024;
+exports.f = ({ size }) => crypto.generateKeyPairSync('rsa', { modulusLength: size });
+exports.g = ({ bits: size }) => crypto.generateKeyPairSync('rsa', { modulusLength: size });
+exports.h = ([a, size]) => crypto.generateKeyPairSync('rsa', { modulusLength: size });
+exports.i = (...size) => crypto.generateKeyPairSync('rsa', { modulusLength: size });
+exports.j = function (a, size) { return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.k = async size => crypto.generateKeyPairSync('rsa', { modulusLength: size });
+class A { m(size) { return crypto.generateKeyPairSync('rsa', { modulusLength: size }); } }
+const o = { m(size) { return crypto.generateKeyPairSync('rsa', { modulusLength: size }); }, n: size => crypto.generateKeyPairSync('rsa', { modulusLength: size }) };
+-> a.js:10 RSA, at risk
+-> a.js:3 RSA, at risk
+-> a.js:4 RSA, at risk
+-> a.js:5 RSA, at risk
+-> a.js:6 RSA, at risk
+-> a.js:7 RSA, at risk
+-> a.js:8 RSA, at risk
+-> a.js:9 RSA, at risk
+
+=== js logical assign
+== a.js
+const crypto = require('crypto');
+exports.f = (o) => { let size = 1024; size *= 4; return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.g = (o) => { let size = o.size; size ||= 3072; return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+exports.h = (o) => { let size = 1024; size <<= 2; return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+-> a.js:2 RSA, at risk
+-> a.js:3 RSA, at risk
+-> a.js:4 RSA, at risk
+
+=== py augmented
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(q):
+    size = 1024
+    size *= 4
+    return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA, at risk
+
+=== py class attr set outside
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    bits = 1024
+    def f(self):
+        return rsa.generate_private_key(65537, self.bits)
+K.bits = 4096
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA 4096, at risk, one of several
+
+=== py import as shadows
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(q):
+    size = 1024
+    from other import size
+    return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA, at risk
+
+=== py keyword only param
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+size = 1024
+def f(*, size): return rsa.generate_private_key(65537, size)
+def g(a, /, *size): return rsa.generate_private_key(65537, size)
+-> a.py:3 RSA, at risk
+-> a.py:4 RSA, at risk
+
+=== py lambda param
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+size = 1024
+f = lambda size: rsa.generate_private_key(65537, size)
+-> a.py:3 RSA, at risk
+
+=== py match capture
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+size = 1024
+def f(q):
+    match q:
+        case ("key", size):
+            return rsa.generate_private_key(65537, size)
+-> a.py:6 RSA, at risk
+
+=== py shift
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(q):
+    size = 1024
+    size <<= 2
+    return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA, at risk
+
+=== py unpack star
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+size = 1024
+def f(q):
+    (a, size), *rest = q
+    return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA, at risk
+
+=== py walrus
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(q):
+    size = 1024
+    if (size := q.get()) > 5:
+        return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA, at risk
+
+=== py with as
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(q):
+    size = 1024
+    with q as (a, size):
+        return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA, at risk
+
+=== c shadows
+== a.c
+#include <openssl/rsa.h>
+int bits = 1024;
+void a(EVP_PKEY_CTX *c, int bits) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+void b(EVP_PKEY_CTX *c, char *s) { int bits; sscanf(s, "%d", &bits); EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+void d(EVP_PKEY_CTX *c, char *s) { int bits = 1024; int *p = &bits; read_it(s, p); EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+void e(EVP_PKEY_CTX *c, char *s) { int bits = 1024; get_bits(s, &bits); EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+void f(EVP_PKEY_CTX *c, int bits[]) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits[0]); }
+void g(EVP_PKEY_CTX *c, struct s *x) { int bits = 1024; while ((bits = next(x)) > 0) EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+void h(EVP_PKEY_CTX *c, struct s *x) { int bits = 1024; if ((bits = next(x)) < 0) return; EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+void i(c, bits) EVP_PKEY_CTX *c; int bits; { EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+-> a.c:10 RSA, at risk
+-> a.c:3 RSA, at risk
+-> a.c:4 RSA, at risk
+-> a.c:5 RSA 1024, at risk, one of several
+-> a.c:5 RSA, at risk
+-> a.c:6 RSA 1024, at risk, one of several
+-> a.c:6 RSA, at risk
+-> a.c:7 RSA, at risk
+-> a.c:8 RSA, at risk
+-> a.c:9 RSA, at risk
+
+=== cs shadows
+== A.cs
+using System.Security.Cryptography;
+class A {
+  private int size = 1024;
+  RSA F(string s) { int.TryParse(s, out int size); return RSA.Create(size); }
+  RSA G(string s) { int.TryParse(s, out var size); return RSA.Create(size); }
+  RSA H(object s) { if (s is int size) return RSA.Create(size); return null; }
+  RSA I(object s) { var (a, size) = Split(s); return RSA.Create(size); }
+  RSA J(int[] s) { foreach (var size in s) RSA.Create(size); return null; }
+  RSA K(int[] s) { return Run(size => RSA.Create(size)); }
+  RSA L(object s) { switch (s) { case int size: return RSA.Create(size); } return null; }
+  RSA M(int size) => RSA.Create(size);
+  RSA N(int[] s) { return (from size in s select RSA.Create(size)).First(); }
+  RSA O(object s) => s switch { int size => RSA.Create(size), _ => null };
+  RSA P(S s) { if (s is { Bits: var size }) return RSA.Create(size); return null; }
+}
+-> A.cs:10 RSA, at risk
+-> A.cs:11 RSA, at risk
+-> A.cs:12 RSA, at risk
+-> A.cs:13 RSA, at risk
+-> A.cs:14 RSA, at risk
+-> A.cs:4 RSA, at risk
+-> A.cs:5 RSA, at risk
+-> A.cs:6 RSA, at risk
+-> A.cs:7 RSA, at risk
+-> A.cs:8 RSA, at risk
+-> A.cs:9 RSA, at risk
+
+=== go pointer
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+func F(s string) { size := 1024; p := &size; read(s, p); rsa.GenerateKey(rand.Reader, size) }
+func G(s string) { size := 1024; if err := parse(s, &size); err != nil { return }; rsa.GenerateKey(rand.Reader, size) }
+-> a.go:3 RSA 1024, at risk, one of several
+-> a.go:3 RSA, at risk
+-> a.go:4 RSA 1024, at risk, one of several
+-> a.go:4 RSA, at risk
+
+=== go shadows
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "fmt"; "strconv"; "flag")
+const size = 1024
+func F(size int) { rsa.GenerateKey(rand.Reader, size) }
+func G(s string) { size, err := strconv.Atoi(s); if err == nil { rsa.GenerateKey(rand.Reader, size) } }
+func H(s string) (size int) { rsa.GenerateKey(rand.Reader, size); return }
+func I(ch chan int) { for size := range ch { rsa.GenerateKey(rand.Reader, size) } }
+func J(ch chan int) { select { case size := <-ch: rsa.GenerateKey(rand.Reader, size) } }
+func K(s string) { var size int; fmt.Sscan(s, &size); rsa.GenerateKey(rand.Reader, size) }
+func L(a, size int) { rsa.GenerateKey(rand.Reader, size) }
+func M(v any) { switch size := v.(type) { case int: rsa.GenerateKey(rand.Reader, size) } }
+func N(v any) { if size, ok := v.(int); ok { rsa.GenerateKey(rand.Reader, size) } }
+func O() { f := func(size int) { rsa.GenerateKey(rand.Reader, size) }; f(3072) }
+func P() { var size int; flag.IntVar(&size, "bits", 3072, "x"); rsa.GenerateKey(rand.Reader, size) }
+-> a.go:10 RSA, at risk
+-> a.go:11 RSA, at risk
+-> a.go:12 RSA, at risk
+-> a.go:13 RSA, at risk
+-> a.go:14 RSA, at risk
+-> a.go:4 RSA, at risk
+-> a.go:5 RSA, at risk
+-> a.go:6 RSA, at risk
+-> a.go:7 RSA, at risk
+-> a.go:8 RSA, at risk
+-> a.go:9 RSA, at risk
+
+=== java shadows
+== A.java
+import java.security.*;
+class A {
+  private final String alg = "MD5";
+  MessageDigest a(String alg) throws Exception { return MessageDigest.getInstance(alg); }
+  MessageDigest b(Object o) throws Exception { if (o instanceof String alg) return MessageDigest.getInstance(alg); return null; }
+  MessageDigest c(String[] l) throws Exception { for (String alg : l) return MessageDigest.getInstance(alg); return null; }
+  Object d() { return run(alg -> MessageDigest.getInstance(alg)); }
+  Object e() { return run((alg, x) -> { return MessageDigest.getInstance(alg); }); }
+  Object f(Object o) { return switch (o) { case String alg -> MessageDigest.getInstance(alg); default -> null; }; }
+  Object g() { return new Object() { MessageDigest z(String alg) throws Exception { return MessageDigest.getInstance(alg); } }; }
+  Object h(R r) throws Exception { if (r instanceof R(String alg, int n)) return MessageDigest.getInstance(alg); return null; }
+}
+-> A.java:10 ?
+-> A.java:11 ?
+-> A.java:4 ?
+-> A.java:5 ?
+-> A.java:6 ?
+-> A.java:7 ?
+-> A.java:8 ?
+-> A.java:9 ?
+
+=== kotlin shadows
+== A.kt
+import java.security.MessageDigest
+private const val alg = "MD5"
+fun a(alg: String) = MessageDigest.getInstance(alg)
+fun b(l: List<String>) = l.map { alg -> MessageDigest.getInstance(alg) }
+fun c(l: List<String>) { for (alg in l) MessageDigest.getInstance(alg) }
+fun d(p: Pair<Int, String>) { val (n, alg) = p; MessageDigest.getInstance(alg) }
+fun e(p: P) = when (val alg = p.name()) { "x" -> null; else -> MessageDigest.getInstance(alg) }
+fun f(m: Map<Int, String>) { for ((k, alg) in m) MessageDigest.getInstance(alg) }
+fun g(m: Map<Int, String>) = m.map { (k, alg) -> MessageDigest.getInstance(alg) }
+fun h(s: String) { val alg = s.trim(); MessageDigest.getInstance(alg) }
+-> A.kt:10 ?
+-> A.kt:3 ?
+-> A.kt:4 ?
+-> A.kt:5 ?
+-> A.kt:6 ?
+-> A.kt:7 ?
+-> A.kt:8 ?
+-> A.kt:9 ?
+
+=== php shadows
+== a.php
+<?php
+$alg = 'md5';
+function f($d, $alg) { return hash($alg, $d); }
+function g($d) { global $alg; return hash($alg, $d); }
+function h($d) { return hash($alg, $d); }
+function i($d) { $alg = 'md5'; read($alg); return hash($alg, $d); }
+function j($d, $l) { $alg = 'md5'; foreach ($l as $alg) { hash($alg, $d); } }
+function k($d, $l) { $alg = 'md5'; [$a, $alg] = $l; return hash($alg, $d); }
+function l($d, $l) { $alg = 'md5'; list('x' => $alg) = $l; return hash($alg, $d); }
+function m($d, $l) { $alg = 'sha'; $alg .= '256'; return hash($alg, $d); }
+function n($d, $l) { $alg = 'md5'; extract($l); return hash($alg, $d); }
+function o($d, $l) { $alg = 'md5'; return array_map(function ($alg) use ($d) { return hash($alg, $d); }, $l); }
+function p($d, $l) { $alg = 'md5'; return array_map(fn($alg) => hash($alg, $d), $l); }
+function q($d) { $alg = 'md5'; $n = 'alg'; $$n = 'sha256'; return hash($alg, $d); }
+-> a.php:10 ?
+-> a.php:11 ?
+-> a.php:12 ?
+-> a.php:13 ?
+-> a.php:14 ?
+-> a.php:3 ?
+-> a.php:4 ?
+-> a.php:5 ?
+-> a.php:6 MD5
+-> a.php:7 ?
+-> a.php:8 ?
+-> a.php:9 ?
+
+=== rust shadows
+== a.rs
+use rsa::RsaPrivateKey;
+const N: usize = 1024;
+pub fn a(rng: &mut R, bits: usize) { RsaPrivateKey::new(rng, bits); }
+pub fn b(rng: &mut R, o: Option<usize>) { let bits = 1024; if let Some(bits) = o { RsaPrivateKey::new(rng, bits); } }
+pub fn c(rng: &mut R, o: Option<usize>) { let bits = 1024; match o { Some(bits) => { RsaPrivateKey::new(rng, bits); } None => {} } }
+pub fn d(rng: &mut R) { let mut bits = 1024; parse(&mut bits); RsaPrivateKey::new(rng, bits); }
+pub fn e(rng: &mut R, o: O) { let bits = 1024; let O { bits, .. } = o; RsaPrivateKey::new(rng, bits); }
+pub fn f(rng: &mut R, o: O) { let bits = 1024; let (a, bits) = o; RsaPrivateKey::new(rng, bits); }
+pub fn g(rng: &mut R, o: V) { let bits = 1024; for bits in o { RsaPrivateKey::new(rng, bits); } }
+pub fn h(rng: &mut R, o: V) { let bits = 1024; o.go(|bits| RsaPrivateKey::new(rng, bits)); }
+pub fn i(rng: &mut R, o: V) { let bits = 1024; while let Some(bits) = o.next() { RsaPrivateKey::new(rng, bits); } }
+pub fn j(rng: &mut R) { let mut bits = 1024; bits *= 4; RsaPrivateKey::new(rng, bits); }
+pub fn k(rng: &mut R, o: Option<usize>) { let bits = 1024; let Some(bits) = o else { return }; RsaPrivateKey::new(rng, bits); }
+-> a.rs:10 RSA, at risk
+-> a.rs:11 RSA, at risk
+-> a.rs:12 RSA, at risk
+-> a.rs:13 RSA, at risk
+-> a.rs:3 RSA, at risk
+-> a.rs:4 RSA, at risk
+-> a.rs:5 RSA, at risk
+-> a.rs:6 RSA 1024, at risk, one of several
+-> a.rs:6 RSA, at risk
+-> a.rs:7 RSA, at risk
+-> a.rs:8 RSA, at risk
+-> a.rs:9 RSA, at risk
+
+=== comprehension shadows
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+size = 3072
+small = [size for size in (512, 1024)]
+key = rsa.generate_private_key(65537, size)
+-> a.py:4 RSA 3072, at risk
+
+=== constant condition
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    if False:
+        size = 1024
+    else:
+        size = 3072
+    return rsa.generate_private_key(65537, size)
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 3072, at risk, one of several
+
+=== dead value overwritten
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f():
+    size = 1024
+    size = 3072
+    return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA 3072, at risk
+
+=== early return
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(k):
+    size = 3072
+    if k:
+        size = 1024
+        log(size)
+        return None
+    return rsa.generate_private_key(65537, size)
+-> a.py:8 RSA 3072, at risk
+
+=== global set again
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZE = 1024
+def f():
+    return rsa.generate_private_key(65537, SIZE)
+SIZE = 3072
+-> a.py:4 RSA 3072, at risk
+
+=== inherited overriding
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    bits = 1024
+    def make(self):
+        return rsa.generate_private_key(65537, self.bits)
+class B(A):
+    bits = 3072
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA, at risk
+
+=== local shadows global
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZE = 1024
+def f():
+    SIZE = 3072
+    return rsa.generate_private_key(65537, SIZE)
+-> a.py:5 RSA 3072, at risk
+
+=== loop with continue filter
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make():
+    for size in (1024, 3072):
+        if size < 2048:
+            continue
+        yield rsa.generate_private_key(65537, size)
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 3072, at risk, one of several
+
+=== method in other class but local
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    def size():
+        return 1024
+def make():
+    return rsa.generate_private_key(65537, size())
+-> a.py:6 RSA, at risk
+
+=== method in other object
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    def size(self):
+        return 1024
+class B(Base):
+    def make(self):
+        return rsa.generate_private_key(65537, self.size())
+-> a.py:7 RSA, at risk
+
+=== minimum by max
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(size=1024):
+    size = max(size, 3072)
+    return rsa.generate_private_key(65537, size)
+-> a.py:4 RSA, at risk
+
+=== minimum enforced
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(size=1024):
+    if size < 2048:
+        size = 3072
+    return rsa.generate_private_key(65537, size)
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA 3072, at risk, one of several
+-> a.py:5 RSA, at risk
+
+=== minimum raise
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZES = {"old": 1024, "new": 3072}
+def f(kind):
+    size = SIZES[kind]
+    if size < 2048:
+        raise ValueError("too small")
+    return rsa.generate_private_key(65537, size)
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 3072, at risk, one of several
+
+=== nested function
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def outer():
+    size = 1024
+    def inner(size):
+        return size
+    size = 3072
+    return rsa.generate_private_key(65537, size)
+-> a.py:7 RSA 3072, at risk
+
+=== or default
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def make(size=None):
+    size = size or 3072
+    return rsa.generate_private_key(65537, size)
+-> a.py:4 RSA 3072, at risk, one of several
+-> a.py:4 RSA, at risk
+
+=== overwritten in both branches
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(k):
+    size = 1024
+    if k:
+        size = 3072
+    else:
+        size = 4096
+    return rsa.generate_private_key(65537, size)
+-> a.py:8 RSA 3072, at risk, one of several
+-> a.py:8 RSA 4096, at risk, one of several
+
+=== same name in another class
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    bits = 1024
+class B:
+    bits = 3072
+    def make(self):
+        return rsa.generate_private_key(65537, self.bits)
+-> a.py:7 RSA 3072, at risk
+
+=== same name in another function
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def g():
+    size = 1024
+    return size
+def f(size):
+    return rsa.generate_private_key(65537, size)
+-> a.py:6 RSA, at risk
+
+=== table deleted key
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZES = {"old": 1024, "new": 3072}
+del SIZES["old"]
+def f(kind):
+    return rsa.generate_private_key(65537, SIZES[kind])
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA 3072, at risk, one of several
+-> a.py:5 RSA, at risk
+
+=== table for something else same key
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import hashlib
+LIMITS = {"small": 1024, "big": 4096}
+def f(kind):
+    buf = bytearray(LIMITS[kind])
+    return rsa.generate_private_key(65537, 3072)
+-> a.py:6 RSA 3072, at risk
+
+=== table popped key
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZES = {"old": 1024, "new": 3072}
+SIZES.pop("old")
+def f(kind):
+    return rsa.generate_private_key(65537, SIZES[kind])
+-> a.py:5 RSA 1024, at risk, one of several
+-> a.py:5 RSA 3072, at risk, one of several
+-> a.py:5 RSA, at risk
+
+=== two functions same name
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    def size(self):
+        return 1024
+class B:
+    def size(self):
+        return 3072
+    def make(self):
+        return rsa.generate_private_key(65537, self.size())
+-> a.py:9 RSA 3072, at risk
+
+=== while loop later
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def outer():
+    size = 3072
+    for i in range(3):
+        key = rsa.generate_private_key(65537, size)
+    size = 1024
+    return key
+-> a.py:5 RSA 3072, at risk

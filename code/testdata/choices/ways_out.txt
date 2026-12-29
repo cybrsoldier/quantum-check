@@ -1,0 +1,219 @@
+=== cs continue
+== A.cs
+using System.Security.Cryptography;
+class A { void F(string[] kinds) { foreach (var k in kinds) { int size = 1024; if (k == "a") size = 3072; else continue; RSA.Create(size); } } }
+-> A.cs:2 RSA 3072, at risk
+
+=== go default panic
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "log")
+func F(k string) {
+	bits := 1024
+	switch k {
+	case "a":
+		bits = 3072
+	case "b":
+		bits = 4096
+	default:
+		log.Fatalf("unknown kind %s", k)
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func G(k string) {
+	bits := 1024
+	switch k {
+	case "a":
+		bits = 3072
+	default:
+		panic("unknown")
+	}
+	rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:13 RSA 3072, at risk, one of several
+-> a.go:13 RSA 4096, at risk, one of several
+-> a.go:23 RSA 3072, at risk
+
+=== go method by name in other package level type realistic
+== bits.go
+package signer
+func bits() int { return 3072 }
+== signer.go
+package signer
+import ("crypto/rand"; "crypto/rsa")
+type legacy struct{}
+func (legacy) bits() int { return 1024 }
+type modern struct{ n int }
+func New(m modern) (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, bits()) }
+-> signer.go:6 RSA, at risk
+
+=== java break continue
+== A.java
+import java.security.*;
+class A { void f(String[] kinds) throws Exception { for (String k : kinds) { String a = "MD5"; if (k.equals("a")) { a = "SHA-256"; } else { continue; } MessageDigest.getInstance(a); } } }
+-> A.java:2 SHA-256
+
+=== js process exit
+== a.js
+const crypto = require('crypto');
+exports.f = (k) => {
+  let bits = 1024;
+  if (k === 'a') { bits = 3072; } else { process.exit(1); }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+};
+-> a.js:5 RSA 3072, at risk
+
+=== php die
+== a.php
+<?php
+function f($k, $d) {
+  $alg = 'md5';
+  if ($k == 'a') { $alg = 'sha256'; } else { die('unknown'); }
+  return hash($alg, $d);
+}
+-> a.php:5 SHA-256
+
+=== py continue
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(kinds):
+    for kind in kinds:
+        size = 1024
+        if kind == "a":
+            size = 3072
+        else:
+            continue
+        yield rsa.generate_private_key(65537, size)
+-> a.py:9 RSA 3072, at risk
+
+=== rust continue
+== a.rs
+use rsa::RsaPrivateKey;
+fn f(ks: &[u8], rng: &mut R) { for k in ks { let mut bits = 1024; if *k == 1 { bits = 3072; } else { continue; } RsaPrivateKey::new(rng, bits); } }
+fn g(k: u8, rng: &mut R) { let mut bits = 1024; if k == 1 { bits = 3072; } else { panic!("no"); } RsaPrivateKey::new(rng, bits); }
+fn h(k: u8, rng: &mut R) { let bits = if k == 1 { 3072 } else { panic!("no") }; RsaPrivateKey::new(rng, bits); }
+-> a.rs:2 RSA 3072, at risk
+-> a.rs:3 RSA 3072, at risk
+-> a.rs:4 RSA 3072, at risk
+
+=== csharp concat
+== A.cs
+using System.Security.Cryptography;
+class A { HashAlgorithm F() { string alg = "SHA"; alg += "256"; return HashAlgorithm.Create(alg); } }
+-> A.cs:2 ?
+
+=== java concat
+== A.java
+import java.security.*;
+class A { 
+ MessageDigest f() throws Exception { String alg = "SHA"; alg += "-256"; return MessageDigest.getInstance(alg); }
+ MessageDigest g(int n) throws Exception { String alg = "SHA"; alg = alg + "-" + n; return MessageDigest.getInstance(alg); }
+ MessageDigest h(int n) throws Exception { String alg = "SHA"; alg = alg.concat("-512"); return MessageDigest.getInstance(alg); }
+}
+-> A.java:3 ?
+-> A.java:4 ?
+-> A.java:5 ?
+
+=== js concat
+== a.js
+const crypto = require('crypto');
+exports.f = (d, n) => { let alg = 'sha'; alg += '256'; return crypto.createHash(alg).update(d); };
+exports.g = (d, n) => { let alg = 'sha'; alg = alg + '256'; return crypto.createHash(alg).update(d); };
+exports.h = (d, n) => { const alg = n ? 'sha' + '256' : 'sha' + '512'; return crypto.createHash(alg).update(d); };
+-> a.js:2 ?
+-> a.js:3 ?
+-> a.js:4 ?
+
+=== kotlin string
+== A.kt
+import java.security.MessageDigest
+fun f(d: Boolean): MessageDigest { var alg = "SHA"; alg += "-256"; return MessageDigest.getInstance(alg) }
+-> A.kt:2 SHA-1
+
+=== php append
+== a.php
+<?php
+function m($d, $new) { $alg = 'sha'; $alg .= $new ? '512' : '256'; return hash($alg, $d); }
+function e($d, $k, $iv) { $c = 'des'; $c .= '-ede3-cbc'; return openssl_encrypt($d, $c, $k, 0, $iv); }
+function r($d, $k) { $a = 'RS256'; if ($k->type === 'ec') { $a = 'ES'; $a .= '256'; } return \Firebase\JWT\JWT::encode($d, $k, $a); }
+-> a.php:2 ?
+-> a.php:3 ?
+-> a.php:4 ?
+-> a.php:4 RSA, at risk, one of several
+
+=== py format
+== a.py
+import hashlib
+def f(d, n):
+    alg = "sha"
+    alg = alg + "256"
+    return hashlib.new(alg, d)
+def g(d, n):
+    alg = "sha%d" % n
+    return hashlib.new(alg, d)
+def h(d, n):
+    alg = "md5"
+    alg = alg.replace("md5", "sha256")
+    return hashlib.new(alg, d)
+-> a.py:12 ?
+-> a.py:5 ?
+-> a.py:8 ?
+
+=== ruby append
+== a.rb
+require 'openssl'
+def f(d)
+  alg = 'SHA'
+  alg << '256'
+  OpenSSL::Digest.new(alg)
+end
+def g(d, k)
+  alg = 'SHA'
+  alg += '256'
+  OpenSSL::Digest.new(alg)
+end
+-> a.rb:10 SHA-256
+-> a.rb:5 ?
+
+=== ruby shadows
+== a.rb
+require 'openssl'
+def f(l)
+  bits = 1024
+  l.each { |bits| OpenSSL::PKey::RSA.new(bits) }
+  l.each do |k, bits|
+    OpenSSL::PKey::RSA.new(bits)
+  end
+end
+def g(l)
+  bits = 1024
+  a, bits = l
+  OpenSSL::PKey::RSA.new(bits)
+end
+def h(l)
+  bits = 1024
+  bits = Integer(l) if l
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:12 RSA, at risk
+-> a.rb:17 RSA 1024, at risk, one of several
+-> a.rb:17 RSA, at risk
+-> a.rb:4 RSA, at risk
+-> a.rb:6 RSA, at risk
+
+=== swift append
+== a.swift
+import CryptoSwift
+func f(k: Bool) throws { var bits = 1024; bits *= 2; _ = try RSA(keySize: bits) }
+func g(k: Bool) throws { var bits = 1024; if k { bits += 2048 }; _ = try RSA(keySize: bits) }
+func h(o: Int?) throws { let bits = 1024; if let bits = o { _ = try RSA(keySize: bits) } }
+func i(o: Int?) throws { let bits = 1024; guard let bits = o else { return }; _ = try RSA(keySize: bits) }
+func j(o: [Int]) throws { let bits = 1024; for bits in o { _ = try RSA(keySize: bits) } }
+func k(o: [Int]) throws { let bits = 1024; try o.forEach { bits in _ = try RSA(keySize: bits) } }
+-> a.swift:2 RSA 2048, at risk
+-> a.swift:3 RSA 1024, at risk, one of several
+-> a.swift:3 RSA 3072, at risk, one of several
+-> a.swift:4 RSA, at risk
+-> a.swift:5 RSA, at risk
+-> a.swift:6 RSA, at risk
+-> a.swift:7 RSA, at risk

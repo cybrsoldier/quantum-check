@@ -193,7 +193,7 @@ func main() {
 	Three(1024)
 }
 -> main.go:9 RSA 4096 <- main.go:28
--> main.go:16 RSA <- main.go:29
+-> main.go:16 RSA 1024 <- main.go:29
 -> main.go:22 RSA <- main.go:30
 
 === one function for each system

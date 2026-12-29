@@ -26,6 +26,11 @@ type codeBlock struct {
 	parent   int
 	chain    int    // The branches of one if or switch have the same one.
 	leaves   bool   // It ends with return or throw, so what it sets is not seen after it.
+	skips    int    // It ends with break or continue, which leave this block.
+	again    bool   // That was continue.
+	label    int    // It ends with goto, and this is the token of the label there.
+	one      bool   // A case of a switch, which break leaves.
+	turns    bool   // The body of do, which runs once or more.
 	params   [2]int // The bracket with the parameters of a function.
 	returns  [][2]int
 }
@@ -56,6 +61,7 @@ type codeGive struct {
 	declares bool // The name is a new one here.
 	guarded  bool // It is between #if and #endif.
 	closed   bool // No other file can change it.
+	outer    bool // The name is one from around the function: global size
 	typed    int  // Where the type of a parameter stands, when it is a name.
 }
 
@@ -66,7 +72,8 @@ const (
 	givesNothing          // The name is only declared.
 	givesUnknown
 	givesParameter
-	givesEach // One of a list, as in a loop.
+	givesEach   // One of a list, as in a loop.
+	givesImport // The one of another file.
 )
 
 const (
@@ -95,27 +102,30 @@ type choiceReader struct {
 	later     map[string][]laterEntry
 	functions map[string][]int
 	imported  map[string]bool
-	assigned  [][2]int // Values that a part of an object gets: config.MinVersion = version.
-	branched  [][2]int // Between #if and #endif in C.
+	brings    []codeGive // The names that imports of Python give.
+	assigned  [][2]int   // Values that a part of an object gets: config.MinVersion = version.
+	branched  [][2]int   // Between #if and #endif in C.
 	looks     int
-	members   map[int][]int       // The branches of a chain.
-	fields    map[string][]string // What a class takes when it is made.
-	records   map[string]int      // Where the file says what a record or a namedtuple has.
-	structs   [][]string          // The fields of each struct in C and Go.
-	calls     map[string][]int    // The brackets of the calls of each function of the file.
-	handed    map[string]bool     // Functions that the file also uses without calling them.
-	options   map[string][]pieces // What a program takes for an option of its command line.
-	open      map[int]bool        // Classes that fill their fields in a way that is not followed.
-	pending   map[int]bool        // Parameters whose calls are looked at now.
-	known     map[[3]int]pieces   // The values of the places that were looked at, with these pending.
-	outside   *outsideNames       // What the other files have, when they are all read.
+	members   map[int][]int         // The branches of a chain.
+	fields    map[string][][]string // What a class takes when it is made, with the names of its fields.
+	ownNames  []string              // The fields that a class gives a value, as .bits.
+	records   map[string]int        // Where the file says what a record or a namedtuple has.
+	structs   [][]string            // The fields of each struct in C and Go.
+	calls     map[string][][2]int   // Where each function of the file is called: its name and the bracket.
+	handed    map[string]bool       // Functions that the file also uses without calling them.
+	options   map[string][]pieces   // What a program takes for an option of its command line.
+	open      map[int]bool          // Classes that fill their fields in a way that is not followed.
+	pending   map[int]bool          // Parameters whose calls are looked at now.
+	known     map[[3]int]pieces     // The values of the places that were looked at, with these pending.
+	outside   *outsideNames         // What the other files have, when they are all read.
 }
 
 var (
 	classLike   = wordSet("class interface struct enum trait impl namespace module mod object record union")
 	noFunction  = wordSet("if for foreach while switch match catch using lock synchronized fixed with select elseif return new throw in and or not when")
 	declaring   = wordSet("const let var static final auto readonly")
-	leavingCall = wordSet("exit die abort panic _exit unreachable process.exit sys.exit os.Exit")
+	leavingCall = wordSet("exit die abort panic _exit _Exit quick_exit unreachable todo unimplemented process.exit process.abort sys.exit os.Exit os._exit os.abort System.exit Environment.Exit " +
+		"Environment.FailFast exitProcess std.process.exit std.exit std.abort log.Fatal log.Fatalf log.Fatalln log.Panic log.Panicf log.Panicln")
 	eachCalls   = wordSet("map forEach filter some every flatMap find Select ForEach Any All for_each filter_map flat_map any all")
 	noValueName = wordSet("null None nil undefined NULL nullptr false true False True throw raise panic unreachable unimplemented todo die exit abort Err default Nothing")
 )
@@ -159,6 +169,7 @@ func newChoiceReader(values *valueReader, language string) *choiceReader {
 		r.statements(0, len(r.tokens), 0, 0)
 	}
 	r.fill(0, len(r.in), 0)
+	r.otherForms()
 	return r
 }
 
@@ -169,8 +180,10 @@ func (r *choiceReader) touches(i int) bool {
 		return r.language != "python" && r.language != "rust"
 	}
 	switch before := r.word(i - 1); r.language {
+	case "rust":
+		return before == "mut" && r.kind(i-2) == '&'
 	case "csharp":
-		return before == "ref" || before == "out"
+		return before == "ref"
 	case "c", "go":
 		return r.kind(i-1) == '&' && (r.kind(i-2) == '(' || r.kind(i-2) == ',') && (r.kind(i+1) == ',' || r.kind(i+1) == ')')
 	}
@@ -289,6 +302,9 @@ func (r *choiceReader) assigns(i int) bool {
 		return false
 	}
 	before := r.text[token.start-1]
+	if before == '.' && r.language == "php" {
+		return false // $name .= '256'
+	}
 	return strings.IndexByte("=!<>+-*/%&|^@~?", before) < 0 && (before != ':' || r.language == "go" || r.language == "python")
 }
 
@@ -369,6 +385,9 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 	case "for", "foreach", "while", "loop":
 		return r.loop(i, end, block, level)
 	case "do", "try", "finally", "unsafe", "else":
+		if word == "do" && r.kind(i+1) == '{' {
+			return r.body(i+1, end, codeBlock{kind: fileBlock, parent: block, turns: true}, level)
+		}
 		return i + 1 // What follows runs here.
 	case "catch":
 		return r.body(r.header(i+1, end, block, level), end, codeBlock{kind: branchBlock, parent: block, chain: r.newChain()}, level)
@@ -404,6 +423,12 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 		return stop
 	case "throw", "raise":
 		r.blocks[block].leaves = true
+	case "break", "continue":
+		if r.kind(i+1) != wordToken || r.breaks(i+1) { // And not break outer;
+			r.skip(block, word == "continue")
+		}
+	case "goto":
+		r.blocks[block].label = i + 1
 	case "import", "use", "package", "from":
 		if level == 0 || r.blocks[block].kind != functionBlock {
 			stop := r.stop(i, end)
@@ -419,7 +444,43 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 			}
 		}
 	}
+	if r.leavingAt(i) {
+		r.blocks[block].leaves = true
+	}
 	return r.plain(i, end, block, level)
+}
+
+// leavingAt says if a statement ends the program, as os.Exit(1) does.
+func (r *choiceReader) leavingAt(i int) bool {
+	name := r.word(i)
+	for i++; r.kind(i) == '.' && r.kind(i+1) == wordToken && len(name) < longestName; i += 2 {
+		name += "." + r.word(i+1)
+	}
+	if r.language == "php" && r.kind(i) == ';' && (name == "exit" || name == "die") {
+		return true
+	}
+	if r.language == "rust" && r.kind(i) == '!' { // panic!("no")
+		i++
+	}
+	if r.kind(i) != '(' {
+		return false
+	}
+	return leavingCall[name] || r.language == "go" && (strings.HasSuffix(name, ".Fatal") || strings.HasSuffix(name, ".Fatalf") || strings.HasSuffix(name, ".Fatalln"))
+}
+
+// skip notes that a block ends with break or continue.
+func (r *choiceReader) skip(block int, again bool) {
+	for at := block; at > 0; at = r.blocks[at].parent {
+		switch one := r.blocks[at]; {
+		case one.kind == functionBlock || one.kind == classBlock:
+			return
+		case one.kind == loopBlock || one.turns || one.one && !again:
+			if at != block { // Else it is the end of the loop or the case itself.
+				r.blocks[block].skips, r.blocks[block].again = at, again
+			}
+			return
+		}
+	}
 }
 
 // functionOf finds the function that a block is in.
@@ -478,6 +539,9 @@ func (r *choiceReader) header(i, end, block, level int) int {
 			r.inside(i+1, r.closing(i, end), block, level+1)
 			i = r.closing(i, end)
 		}
+	}
+	if r.language == "go" && r.holdsAssign(from, i) { // switch size := value.(type) {
+		r.finish(from, i, block)
 	}
 	return i
 }
@@ -666,7 +730,7 @@ func (r *choiceReader) cases(at, end, block, level int) int {
 		}
 		if next = min(next, to); next > from {
 			if r.chains[chain].whole = r.chains[chain].whole || other; from < next {
-				r.child(codeBlock{kind: branchBlock, parent: block, chain: chain, from: from, to: next}, level)
+				r.child(codeBlock{kind: branchBlock, parent: block, chain: chain, from: from, to: next, one: true}, level)
 			}
 		}
 		i = max(next, i+1)
@@ -784,24 +848,26 @@ func (r *choiceReader) opens(start, at int) (params [2]int, name string, kind bl
 			if i >= at {
 				return params, "", fileBlock
 			}
-			if name == "" {
+			if name == "" && r.language != "php" { // There it is called as $make().
 				name = r.givenName(start, i)
 			}
 			return [2]int{i, r.closing(i, at)}, name, functionBlock
 		}
 		if kind := r.kind(i); kind == '(' || kind == '[' || kind == '{' {
+			if open := r.closing(i, at) + 1; kind == '[' && r.language == "c" && r.kind(open) == '(' && (i == start || r.kind(i-1) == '=' || r.word(i-1) == "return") {
+				return [2]int{open, r.closing(open, at)}, r.givenName(start, i), functionBlock // [&](int bits) {
+			}
 			if kind == '(' && r.kind(i-1) == wordToken && !noFunction[r.word(i-1)] && r.word(i-2) != "new" {
 				bracket = i
 			}
 			i = r.closing(i, at)
 		} else if r.assigns(i) {
-			bracket = -1
-			if r.language != "typescript" {
+			if bracket = -1; r.language == "java" || r.language == "rust" {
 				return params, "", fileBlock
 			}
 		}
 	}
-	if bracket < 0 || r.language == "go" || r.language == "rust" {
+	if bracket < 0 || r.language == "go" || r.language == "rust" || r.language != "typescript" && r.holdsAssign(start, bracket) {
 		return params, "", fileBlock
 	}
 	for i := r.closing(bracket, at) + 1; i < at; i++ { // : string, throws IOException, const and the like.
@@ -1243,6 +1309,14 @@ func (r *choiceReader) withoutValue(from, to, block int) {
 			return
 		}
 	}
+	if r.word(from) == "global" {
+		for i := from; i < to; i++ {
+			if r.kind(i) == wordToken && i > from {
+				r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block, outer: true})
+			}
+		}
+		return
+	}
 	if last > from && (r.kind(last-1) == wordToken || strings.IndexByte("*>&?]", r.kind(last-1)) >= 0) && (r.language == "java" || r.language == "csharp" || r.language == "c") {
 		r.give(r.word(last), codeGive{how: givesNothing, at: last, block: block, declares: true, closed: r.onlyHere(from, last)})
 	}
@@ -1308,6 +1382,12 @@ func (r *choiceReader) assign(from, equals, value, end, block int) {
 			if name, at, plain := r.target(part[0], part[1]); plain {
 				one.at = at
 				r.give(name, one)
+			} else if r.opening(at) == part[0] && at > part[0] { // (name, size), *others = pairs
+				for i := part[0]; i < at; i++ {
+					if r.kind(i) == wordToken && r.kind(i+1) != '.' && r.kind(i-1) != '.' {
+						r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block, declares: declares})
+					}
+				}
 			}
 		}
 		return

@@ -192,15 +192,26 @@ func (r *choiceReader) simplePython(from, to, block int) {
 			for i := names; i < end; i++ {
 				if r.kind(i) == wordToken && r.kind(i-1) != '.' {
 					r.imported[r.word(i)] = true
+					if r.word(i) != "as" && r.word(i+1) != "as" && r.kind(i+1) != '.' {
+						r.brings = append(r.brings, codeGive{how: givesImport, at: i, block: block, declares: true})
+					}
 				}
 			}
 		case "global", "nonlocal":
 			for i := from + 1; i < end; i++ {
 				if r.kind(i) == wordToken {
-					r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block})
+					r.give(r.word(i), codeGive{how: givesUnknown, at: i, block: block, outer: true})
 				}
 			}
-		case "del", "pass", "assert":
+		case "break", "continue":
+			r.skip(block, r.word(from) == "continue")
+		case "del":
+			for i := from + 1; i < end; i++ {
+				if r.kind(i) == wordToken && r.kind(i+1) == '[' { // del SIZES["old"]
+					r.changed[r.word(i)] = true
+				}
+			}
+		case "pass", "assert":
 		default:
 			if r.leavingPython(from) {
 				r.blocks[block].leaves = true

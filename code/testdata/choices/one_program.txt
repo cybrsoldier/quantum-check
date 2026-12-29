@@ -1,0 +1,412 @@
+=== C define local to other file
+== a.c
+#include <openssl/rsa.h>
+#include "config.h"
+void f(EVP_PKEY_CTX *c) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, KEY_BITS); }
+== config.h
+#define KEY_BITS 3072
+== tool.c
+#include <stdio.h>
+#define KEY_BITS 1024
+int g(void) { return KEY_BITS; }
+-> a.c:3 RSA 3072, at risk
+
+=== C static const in other file
+== a.c
+#include <openssl/rsa.h>
+extern const int KEY_BITS;
+void f(EVP_PKEY_CTX *c) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, KEY_BITS); }
+== b.c
+static const int KEY_BITS = 1024;
+int g(void) { return KEY_BITS; }
+-> a.c:3 RSA, at risk
+
+=== C two programs
+== p1/a.c
+#include <openssl/rsa.h>
+#include "config.h"
+void f(EVP_PKEY_CTX *c) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, KEY_BITS); }
+== p1/config.h
+#define KEY_BITS 3072
+== p2/config.h
+#define KEY_BITS 1024
+-> p1/a.c:3 RSA 3072, at risk
+
+=== csharp two
+== game/KeyConfig.cs
+static class KeyConfig { public const int Bits = 1024; }
+== shop/KeyConfig.cs
+static class KeyConfig { public const int Bits = 3072; }
+== shop/Keys.cs
+using System.Security.Cryptography;
+class Keys { RSA F() => RSA.Create(KeyConfig.Bits); }
+-> shop/Keys.cs:2 RSA 3072, at risk
+
+=== go two modules config
+== game/config/config.go
+package config
+const Bits = 1024
+== shop/config/config.go
+package config
+const Bits = 3072
+== shop/keys.go
+package shop
+import ("crypto/rand"; "crypto/rsa"; "example.com/shop/config")
+func F() { rsa.GenerateKey(rand.Reader, config.Bits) }
+-> shop/keys.go:3 RSA 3072, at risk
+
+=== import of a library with same name of file
+== game/config.ts
+export const HASH = 'md5';
+== shop/keys.ts
+import * as crypto from 'crypto';
+import { HASH } from 'acme-lib/config';
+export const f = (d) => crypto.createHash(HASH).update(d);
+-> shop/keys.ts:3 ?
+
+=== java two classes of same name
+== game/src/com/game/Config.java
+package com.game;
+public class Config { public static final int BITS = 1024; }
+== shop/src/com/shop/Keys.java
+package com.shop;
+import java.security.*;
+import com.shop.conf.Config;
+public class Keys { KeyPairGenerator f() throws Exception { KeyPairGenerator g = KeyPairGenerator.getInstance("RSA"); g.initialize(Config.BITS); return g; } }
+== shop/src/com/shop/conf/Config.java
+package com.shop.conf;
+public class Config { public static final int BITS = 3072; }
+-> shop/src/com/shop/Keys.java:4 RSA 3072, at risk
+
+=== php two configs
+== game/config.php
+<?php
+const KEY_BITS = 1024;
+== shop/config.php
+<?php
+const KEY_BITS = 3072;
+== shop/keys.php
+<?php
+require 'config.php';
+openssl_pkey_new(['private_key_bits' => KEY_BITS, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+-> shop/keys.php:3 RSA 3072, at risk
+
+=== ruby two
+== game/config.rb
+KEY_BITS = 1024
+== shop/config.rb
+KEY_BITS = 3072
+== shop/keys.rb
+require 'openssl'
+require_relative 'config'
+OpenSSL::PKey::RSA.new(KEY_BITS)
+-> shop/keys.rb:3 RSA 3072, at risk
+
+=== rust two crates
+== game/src/config.rs
+pub const BITS: usize = 1024;
+== shop/src/config.rs
+pub const BITS: usize = 3072;
+== shop/src/keys.rs
+use rsa::RsaPrivateKey;
+use crate::config::BITS;
+pub fn f(rng: &mut R) { RsaPrivateKey::new(rng, BITS); }
+-> shop/src/keys.rs:3 RSA 3072, at risk
+
+=== swift two
+== game/KeyConfig.swift
+enum KeyConfig { static let bits = 1024 }
+== shop/KeyConfig.swift
+enum KeyConfig { static let bits = 3072 }
+== shop/Keys.swift
+import CommonCrypto
+import Security
+func f() { let a: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: KeyConfig.bits]
+ SecKeyCreateRandomKey(a as CFDictionary, nil) }
+-> shop/Keys.swift:4 RSA, at risk
+
+=== two packages relative import python
+== game/config.py
+BITS = 1024
+== shop/config.py
+BITS = 3072
+== shop/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from .config import BITS
+def f():
+    return rsa.generate_private_key(65537, BITS)
+-> shop/keys.py:4 RSA 3072, at risk
+
+=== two packages relative import ts
+== game/config.ts
+export const BITS = 1024;
+== shop/config.ts
+export const BITS = 3072;
+== shop/keys.ts
+import * as crypto from 'crypto';
+import { BITS } from './config';
+export const f = () => crypto.generateKeyPairSync('rsa', { modulusLength: BITS });
+-> shop/keys.ts:3 RSA 3072, at risk
+
+=== two services with a config each python
+== game/config.py
+BITS = 1024
+== game/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import config
+def f():
+    return rsa.generate_private_key(65537, config.BITS)
+== shop/config.py
+BITS = 3072
+== shop/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import config
+def f():
+    return rsa.generate_private_key(65537, config.BITS)
+-> game/keys.py:4 RSA 1024, at risk
+-> shop/keys.py:4 RSA 3072, at risk
+
+=== c block comment
+== a.c
+#include <openssl/rsa.h>
+#include "config.h"
+void f(EVP_PKEY_CTX *c) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, KEY_BITS); }
+== config.h
+/* Before version 2 this was
+#define KEY_BITS 1024
+*/
+#define KEY_BITS 3072
+-> a.c:3 RSA 3072, at risk
+
+=== c if 0
+== a.c
+#include <openssl/rsa.h>
+#include "config.h"
+void f(EVP_PKEY_CTX *c) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, KEY_BITS); }
+== config.h
+#if 0
+#define KEY_BITS 1024
+#endif
+#define KEY_BITS 3072
+-> a.c:3 RSA 3072, at risk
+
+=== csharp private const
+== A.cs
+using System.Security.Cryptography;
+class A { RSA F() => RSA.Create(Sizes.Key); }
+== Old.cs
+namespace Old { class Sizes { public const int Key = 1024; } }
+== Sizes.cs
+class Sizes { public static readonly int Key = Read(); }
+-> A.cs:2 RSA, at risk
+
+=== go other file comment
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+func F() { rsa.GenerateKey(rand.Reader, keyBits) }
+== b.go
+package a
+/*
+const keyBits = 1024
+*/
+const keyBits = 3072
+-> a.go:3 RSA 3072, at risk
+
+=== java enum constant other class
+== A.java
+import java.security.*;
+class A { MessageDigest f() throws Exception { return MessageDigest.getInstance(Names.DIGEST); } }
+== Names.java
+public class Names { public static final String DIGEST = Lib.pick(); }
+== other/Names.java
+package other;
+public class Names { public static final String DIGEST = "MD5"; }
+-> A.java:2 ?
+
+=== js block comment
+== a.js
+const crypto = require('crypto');
+const { KEY_BITS } = require('./config');
+exports.f = () => crypto.generateKeyPairSync('rsa', { modulusLength: KEY_BITS });
+== config.js
+/*
+Before version 2 this was
+const KEY_BITS = 1024;
+*/
+const KEY_BITS = 3072;
+module.exports = { KEY_BITS };
+-> a.js:3 RSA 3072, at risk
+
+=== js param object same name as file
+== keys.js
+const crypto = require('crypto');
+exports.f = (options, d) => crypto.createHash(options.HASH).update(d);
+exports.g = (options, d) => crypto.createHash(options.hash).update(d);
+== other/options.js
+exports.HASH = 'md5';
+exports.hash = 'md5';
+-> keys.js:2 ?
+-> keys.js:3 ?
+
+=== php config key other file
+== a.php
+<?php
+function f($d) { return hash(config('app.hash'), $d); }
+== config/app.php
+<?php
+return [
+    'hash' => env('APP_HASH', 'sha256'),
+];
+== vendorish/other.php
+<?php
+return [
+    'app' => [
+        'hash' => 'md5',
+    ],
+];
+-> a.php:2 ?
+-> a.php:2 SHA-256, one of several
+
+=== py docstring
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+def f():
+    return rsa.generate_private_key(65537, settings.KEY_SIZE)
+== settings.py
+"""
+Before version 2 this was
+KEY_SIZE = 1024
+"""
+KEY_SIZE = 3072
+-> keys.py:4 RSA 3072, at risk
+
+=== py from package import module
+== app/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from app import settings
+def f():
+    return rsa.generate_private_key(65537, settings.KEY_SIZE)
+== app/settings.py
+KEY_SIZE = 3072
+== app/thumbnails.py
+KEY_SIZE = 1024
+-> app/keys.py:4 RSA 3072, at risk
+
+=== py from package import module relative
+== app/keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from . import settings
+def f():
+    return rsa.generate_private_key(65537, settings.KEY_SIZE)
+== app/settings.py
+KEY_SIZE = 3072
+== app/thumbnails.py
+KEY_SIZE = 1024
+-> app/keys.py:4 RSA 3072, at risk
+
+=== py global in other module
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sizes import *
+def f():
+    return rsa.generate_private_key(65537, KEY_SIZE)
+== sizes.py
+import other
+== unrelated/images.py
+KEY_SIZE = 1024
+-> keys.py:4 RSA, at risk
+
+=== py undefined name not star
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(cfg):
+    return rsa.generate_private_key(65537, cfg.KEY_SIZE)
+== unrelated/cfg.py
+KEY_SIZE = 1024
+-> keys.py:3 RSA, at risk
+
+=== ruby other class constant
+== a.rb
+require 'openssl'
+class A
+  def f; OpenSSL::PKey::RSA.new(SIZE); end
+end
+== b.rb
+SIZE = 1024
+module B
+  SIZE = 3072
+end
+-> a.rb:3 RSA 1024, at risk
+
+=== go signer pq
+== a.go
+package a
+import ("crypto/tls")
+func F(old bool) *tls.Config { v := uint16(tls.VersionTLS13); if old { v = tls.VersionTLS10; panic("not supported") }; return &tls.Config{MinVersion: v} }
+
+=== hs256 service next to rs256 service
+== partners/config.py
+JWT_ALGORITHM = "RS256"
+== shop/config.py
+JWT_ALGORITHM = "HS256"
+== shop/tokens.py
+import jwt
+from .config import JWT_ALGORITHM
+def make(claims, key):
+    return jwt.encode(claims, key, algorithm=JWT_ALGORITHM)
+-> partners/config.py:1 RSA, only named
+-> shop/config.py:1 HMAC-SHA-256, only named
+-> shop/tokens.py:4 HMAC-SHA-256, only named
+
+=== jwt comment in other file
+== config.js
+/*
+ Until 2025:
+const JWT_ALG = 'RS256';
+*/
+const JWT_ALG = 'HS256';
+module.exports = { JWT_ALG };
+== tokens.js
+const jwt = require('jsonwebtoken');
+const { JWT_ALG } = require('./config');
+exports.make = (c, k) => jwt.sign(c, k, { algorithm: JWT_ALG });
+-> config.js:5 HMAC-SHA-256, only named
+-> tokens.js:3 HMAC-SHA-256, only named
+
+=== jwt table other function
+== a.js
+const jwt = require('jsonwebtoken');
+exports.a = (c, k, kind) => { const algs = { x: 'HS256', y: 'HS512' }; return jwt.sign(c, k, { algorithm: algs[kind] }); };
+exports.b = (list) => { const algs = {}; algs['z'] = 'RS256'; return list.filter(x => x in algs); };
+-> a.js:2 HMAC-SHA-256, only named
+-> a.js:2 HMAC-SHA-512, only named
+-> a.js:3 RSA, only named
+
+=== tls version service
+== probe/config/config.go
+package config
+import "crypto/tls"
+const MinTLS = tls.VersionTLS10
+== shop/config/config.go
+package config
+import "crypto/tls"
+const MinTLS = tls.VersionTLS13
+== shop/server.go
+package shop
+import ("crypto/tls"; "example.com/shop/config")
+func F() *tls.Config { return &tls.Config{MinVersion: config.MinTLS} }
+
+=== ts jwt two packages
+== packages/partners/src/config.ts
+export const JWT_ALG = 'RS256';
+== packages/shop/src/config.ts
+export const JWT_ALG = 'HS256';
+== packages/shop/src/tokens.ts
+import jwt from 'jsonwebtoken';
+import { JWT_ALG } from './config';
+export const make = (c: object, k: string) => jwt.sign(c, k, { algorithm: JWT_ALG });
+-> packages/partners/src/config.ts:1 RSA, only named
+-> packages/shop/src/config.ts:1 HMAC-SHA-256, only named
+-> packages/shop/src/tokens.ts:3 HMAC-SHA-256, only named

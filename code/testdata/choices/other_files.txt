@@ -19,8 +19,7 @@ void a(void) {
 #endif
 -> keys.c:5 RSA 1024, at risk
 -> keys.c:6 ECC P-256, at risk
--> keys.c:7 RSA 1024, at risk, one of several
--> keys.c:7 RSA 2048, at risk, one of several
+-> keys.c:7 RSA 1024, at risk
 
 === a class of constants in C#
 == Consts.cs

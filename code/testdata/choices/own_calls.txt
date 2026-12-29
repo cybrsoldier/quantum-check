@@ -1,0 +1,398 @@
+=== c method of other class
+== a.cpp
+#include <openssl/rsa.h>
+class Old { int bits() { return 1024; } };
+class A : public Base { void f(EVP_PKEY_CTX *c) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits()); } };
+-> a.cpp:3 RSA, at risk
+
+=== csharp method of other class
+== A.cs
+using System.Security.Cryptography;
+class Old { int Size() { return 1024; } }
+class A : Base { RSA F() { return RSA.Create(Size()); } }
+-> A.cs:3 RSA, at risk
+
+=== go method and function
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+type old struct{}
+func (o old) keySize() int { return 1024 }
+func F() { rsa.GenerateKey(rand.Reader, keySize()) }
+== b.go
+package a
+func keySize() int { return 3072 }
+-> a.go:5 RSA, at risk
+
+=== java method of nested class
+== A.java
+import java.security.*;
+class A extends Base {
+  static class Old { String name() { return "MD5"; } }
+  MessageDigest f() throws Exception { return MessageDigest.getInstance(name()); }
+}
+-> A.java:4 ?
+
+=== js imported function same name as a method
+== a.js
+const crypto = require('crypto');
+const { hashName } = require('@acme/policy');
+class Legacy { hashName() { return 'md5'; } }
+module.exports.f = d => crypto.createHash(hashName()).update(d);
+-> a.js:4 ?
+
+=== kotlin method of other class
+== A.kt
+import java.security.MessageDigest
+class Old { fun name(): String { return "MD5" } }
+class A : Base() { fun f() = MessageDigest.getInstance(name()) }
+-> A.kt:3 ?
+
+=== php method and function
+== a.php
+<?php
+class Old { function name() { return 'md5'; } }
+function f($d) { return hash(name(), $d); }
+-> a.php:3 ?
+
+=== php this method other class
+== a.php
+<?php
+class Old { function name() { return 'md5'; } }
+class New_ extends Base { function f($d) { return hash($this->name(), $d); } }
+-> a.php:3 ?
+
+=== py imported function same name as a method
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from policy import key_size
+class Old:
+    def key_size(self):
+        return 1024
+def f():
+    return rsa.generate_private_key(65537, key_size())
+-> a.py:7 RSA, at risk
+
+=== ruby method of other class
+== a.rb
+require 'openssl'
+class Old
+  def size
+    1024
+  end
+end
+class A < Base
+  def f
+    OpenSSL::PKey::RSA.new(size)
+  end
+end
+-> a.rb:9 RSA, at risk
+
+=== rust method and function
+== a.rs
+use rsa::RsaPrivateKey;
+use crate::policy::bits;
+struct Old;
+impl Old { fn bits() -> usize { 1024 } }
+pub fn f(rng: &mut R) { RsaPrivateKey::new(rng, bits()); }
+-> a.rs:5 RSA, at risk
+
+=== swift method of other class
+== a.swift
+import CryptoSwift
+import CommonCrypto
+class Old { func bits() -> Int { return 1024 } }
+class A: Base { func f() throws { _ = try RSA(keySize: bits()) } }
+-> a.swift:4 RSA, at risk
+
+=== c struct
+== a.c
+#include <openssl/rsa.h>
+struct suite { const char *name; int bits; };
+static const struct suite suites[] = { {"a", 1024}, {"b", 3072} };
+struct other { int x; int bits; };
+void f(EVP_PKEY_CTX *c, struct other *o) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, o->bits); }
+-> a.c:5 RSA, at risk
+
+=== class constant java shadow
+== A.java
+import java.security.*;
+class A { static final String ALG = "MD5"; }
+class B extends C { MessageDigest f() throws Exception { return MessageDigest.getInstance(ALG); } }
+-> A.java:3 MD5
+
+=== go map same name other function
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+func F(k string) { sizes := map[string]int{"a": 2048, "b": 3072}; rsa.GenerateKey(rand.Reader, sizes[k]) }
+func G() { sizes := map[string]int{}; sizes["thumb"] = 1024; show(sizes) }
+-> a.go:3 RSA 2048, at risk, one of several
+-> a.go:3 RSA 3072, at risk, one of several
+
+=== java enum field getter other owner
+== A.java
+import java.security.*;
+class A {
+  enum Kind { OLD("RSA"), NEW("Ed25519"); final String name; Kind(String a) { name = a; } }
+  KeyPairGenerator f(Provider p, Request request) throws Exception { return KeyPairGenerator.getInstance(request.name); }
+}
+-> A.java:3 Ed25519, only named
+-> A.java:4 ?
+
+=== java enum field other owner
+== A.java
+import java.security.*;
+class A {
+  enum Color { RED("MD5"), BLUE("SHA-256"); final String algorithm; Color(String a) { algorithm = a; } }
+  MessageDigest f(Request request) throws Exception { return MessageDigest.getInstance(request.algorithm); }
+}
+-> A.java:4 ?
+
+=== js attr of other object literal
+== a.js
+const crypto = require('crypto');
+exports.f = (d) => { const opts = { x: 1 }; return crypto.createHash(opts.hash).update(d); };
+exports.g = () => { const opts = {}; opts.hash = 'md5'; show(opts); };
+-> a.js:2 ?
+
+=== js attr of other object same name
+== a.js
+const crypto = require('crypto');
+exports.f = (opts, d) => crypto.createHash(opts.hash).update(d);
+exports.g = () => { const opts = {}; opts.hash = 'md5'; show(opts); };
+-> a.js:2 ?
+
+=== js class const
+== a.js
+const crypto = require('crypto');
+class A { static ALG = 'md5'; }
+class B { static ALG = 'sha256'; f(d) { return crypto.createHash(B.ALG).update(d); } }
+-> a.js:3 SHA-256
+
+=== js table same name other function
+== a.js
+const crypto = require('crypto');
+exports.f = (kind, d) => { const names = { a: 'sha256', b: 'sha512' }; return crypto.createHash(names[kind]).update(d); };
+exports.g = () => { const names = {}; names['x'] = 'md5'; show(names); };
+-> a.js:2 SHA-256, one of several
+-> a.js:2 SHA-512, one of several
+
+=== kotlin enum field other owner
+== A.kt
+import java.security.*
+enum class Kind(val algorithm: String) { OLD("MD5"), NEW("SHA-256") }
+fun f(request: Request) = MessageDigest.getInstance(request.algorithm)
+-> A.kt:3 ?
+
+=== php static other class
+== a.php
+<?php
+class Old { const ALG = 'md5'; }
+class New_ extends Base { function f($d) { return hash(self::ALG, $d) . hash(static::ALG, $d) . hash(parent::ALG, $d); } }
+-> a.php:3 ?
+
+=== py args option vs other args
+== a.py
+import argparse
+from cryptography.hazmat.primitives.asymmetric import rsa
+def main():
+    p = argparse.ArgumentParser(); p.add_argument("--bits", type=int, default=1024)
+    show(p.parse_args().bits)
+def f(kwargs):
+    return rsa.generate_private_key(65537, kwargs.bits)
+-> a.py:7 RSA, at risk
+
+=== py attr other object
+== a.py
+import hashlib, jwt
+def f(cfg):
+    opts = Options(name="x")
+    return jwt.encode({}, "k", algorithm=opts.alg)
+def g():
+    opts = Other()
+    opts.alg = "RS256"
+-> a.py:4 ?
+-> a.py:7 RSA, at risk
+
+=== py class attr of two classes
+== a.py
+import hashlib
+from cryptography.hazmat.primitives.asymmetric import rsa
+class A:
+    BITS = 1024
+class B:
+    BITS = 3072
+def f():
+    return rsa.generate_private_key(65537, B.BITS)
+-> a.py:8 RSA 3072, at risk
+
+=== py table same name other function
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(kind):
+    sizes = {"a": 2048, "b": 3072}
+    return rsa.generate_private_key(65537, sizes[kind])
+def g():
+    sizes = {}
+    sizes["thumb"] = 1024
+    show(sizes)
+-> a.py:4 RSA 2048, at risk, one of several
+-> a.py:4 RSA 3072, at risk, one of several
+
+=== c call on another object
+== a.cpp
+#include <openssl/rsa.h>
+class K { void make(EVP_PKEY_CTX *c, int bits) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }
+ public: void f(EVP_PKEY_CTX *c) { make(c, 3072); } };
+void g(Image *image) { image->make(image, 1024); }
+-> a.cpp:2 RSA 3072, at risk, one of several
+-> a.cpp:2 RSA, at risk
+
+=== c goto
+== a.c
+#include <openssl/rsa.h>
+#include <stdlib.h>
+int f(EVP_PKEY_CTX *c, int k) { int bits = 3072; if (k) { bits = 1024; resize(bits); goto end; } EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); end: return 0; }
+int g(EVP_PKEY_CTX *c, int k) { int bits = 3072; if (k) { bits = 1024; resize(bits); exit(1); } EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); return 0; }
+-> a.c:3 RSA 3072, at risk
+-> a.c:4 RSA 3072, at risk
+
+=== csharp call on another object
+== A.cs
+using System.Security.Cryptography;
+class KeyMaker { private RSA Make(int bits) { return RSA.Create(bits); }
+ public RSA F() { return Make(3072); } }
+class T { object G(Image image) { return image.Make(1024); } }
+-> A.cs:2 RSA 3072, at risk
+
+=== filter list
+== a.js
+const crypto = require('crypto');
+const SIZES = [1024, 3072];
+exports.f = () => SIZES.filter(s => s >= 2048).map(s => crypto.generateKeyPairSync('rsa', { modulusLength: s }));
+exports.g = () => crypto.generateKeyPairSync('rsa', { modulusLength: Math.max(...SIZES) });
+exports.h = () => crypto.generateKeyPairSync('rsa', { modulusLength: SIZES[SIZES.length - 1] });
+exports.i = () => crypto.generateKeyPairSync('rsa', { modulusLength: SIZES.at(-1) });
+exports.j = () => crypto.generateKeyPairSync('rsa', { modulusLength: SIZES.slice(1)[0] });
+exports.k = () => crypto.generateKeyPairSync('rsa', { modulusLength: SIZES.find(s => s > 2048) });
+-> a.js:3 RSA, at risk
+-> a.js:4 RSA, at risk
+-> a.js:5 RSA 1024, at risk, one of several
+-> a.js:5 RSA 3072, at risk, one of several
+-> a.js:6 RSA 1024, at risk, one of several
+-> a.js:6 RSA 3072, at risk, one of several
+-> a.js:7 RSA, at risk
+-> a.js:8 RSA, at risk
+
+=== go guard fatal
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "log"; "os")
+func F(k string) { size := 3072; if k == "old" { size = 1024; log.Fatal("too small") }; rsa.GenerateKey(rand.Reader, size) }
+func G(k string) { size := 3072; if k == "old" { size = 1024; os.Exit(1) }; rsa.GenerateKey(rand.Reader, size) }
+func H(k string) { size := 3072; if k == "old" { size = 1024; panic("no") }; rsa.GenerateKey(rand.Reader, size) }
+-> a.go:3 RSA 3072, at risk
+-> a.go:4 RSA 3072, at risk
+-> a.go:5 RSA 3072, at risk
+
+=== index known key
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZES = {"a": 1024, "b": 3072}
+KIND = "b"
+def f(): return rsa.generate_private_key(65537, SIZES[KIND])
+def g(): return rsa.generate_private_key(65537, SIZES["b"])
+def h(): return rsa.generate_private_key(65537, [1024, 3072][-1])
+def i(): return rsa.generate_private_key(65537, [1024, 3072][1])
+def j(): return rsa.generate_private_key(65537, sorted([3072, 1024])[1])
+-> a.py:4 RSA 3072, at risk
+-> a.py:5 RSA 3072, at risk
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 3072, at risk, one of several
+-> a.py:7 RSA 3072, at risk
+-> a.py:8 RSA 1024, at risk, one of several
+-> a.py:8 RSA 3072, at risk, one of several
+
+=== js break
+== a.js
+const crypto = require('crypto');
+exports.f = (l) => { for (const k of l) { let size = 3072; if (k.thumb) { size = 1024; resize(size); continue; } crypto.generateKeyPairSync('rsa', { modulusLength: size }); } };
+-> a.js:2 RSA 3072, at risk
+
+=== php call on another object
+== a.php
+<?php
+class KeyMaker { private function make($bits) { return openssl_pkey_new(['private_key_bits' => $bits, 'private_key_type' => OPENSSL_KEYTYPE_RSA]); }
+ function f() { return $this->make(3072); } }
+function thumb($image) { return $image->make(1024); }
+-> a.php:2 RSA 3072, at risk, one of several
+-> a.php:2 RSA, at risk
+
+=== py break
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(l):
+    for k in l:
+        size = 3072
+        if k == "thumb":
+            size = 1024
+            resize(size)
+            continue
+        rsa.generate_private_key(65537, size)
+-> a.py:9 RSA 3072, at risk
+
+=== py enum members
+== a.py
+from enum import IntEnum
+from cryptography.hazmat.primitives.asymmetric import rsa
+class S(IntEnum):
+    OLD = 1024
+    NEW = 3072
+def f(): return rsa.generate_private_key(65537, S.NEW)
+def g(): return rsa.generate_private_key(65537, S.NEW.value)
+def h(s: S): return rsa.generate_private_key(65537, s.value)
+def i(s: S = S.NEW): return rsa.generate_private_key(65537, s)
+-> a.py:6 RSA 3072, at risk
+-> a.py:7 RSA, at risk
+-> a.py:8 RSA 1024, at risk, one of several
+-> a.py:8 RSA 3072, at risk, one of several
+-> a.py:9 RSA 3072, at risk, one of several
+-> a.py:9 RSA, at risk
+
+=== py unreachable after exit
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def f(k):
+    size = 3072
+    if k:
+        size = 1024
+        exit_with("no")
+    return rsa.generate_private_key(65537, size)
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 3072, at risk, one of several
+
+=== rust call on another object
+== a.rs
+use rsa::RsaPrivateKey;
+struct K;
+impl K { fn make(&self, bits: usize) { RsaPrivateKey::new(&mut rng(), bits); }
+ pub fn f(&self) { self.make(3072); } }
+fn g(image: Image) { image.make(1024); }
+-> a.rs:3 RSA 3072, at risk
+
+=== switch without break js
+== a.js
+const crypto = require('crypto');
+exports.f = (k) => { let size; switch (k) { case 'a': size = 1024; case 'b': size = 3072; break; default: throw new Error('x'); } return crypto.generateKeyPairSync('rsa', { modulusLength: size }); };
+-> a.js:2 RSA 1024, at risk, one of several
+-> a.js:2 RSA 3072, at risk, one of several
+
+=== table in dead position
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZES = {"a": 1024, "a": 3072}
+def f(k): return rsa.generate_private_key(65537, SIZES[k])
+def g(): return rsa.generate_private_key(65537, SIZES["a"])
+-> a.py:3 RSA 3072, at risk
+-> a.py:4 RSA 3072, at risk

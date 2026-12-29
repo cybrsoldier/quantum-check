@@ -40,7 +40,8 @@ func (r *choiceReader) defaultOf(from, open int, args [][2]int) [2]int {
 
 // fromOutside reads args.bits for an option of the command line, and
 // kind.title for an enum of Java and Kotlin.
-func (r *choiceReader) fromOutside(owner, name string, depth int) pieces {
+func (r *choiceReader) fromOutside(at int, name string, depth int) pieces {
+	owner := r.word(at)
 	switch r.language {
 	case "python":
 		if r.options == nil {
@@ -51,11 +52,11 @@ func (r *choiceReader) fromOutside(owner, name string, depth int) pieces {
 				}
 			}
 		}
-		if all := r.options[name]; len(all) == 1 && (strings.Contains(owner, "arg") || strings.HasPrefix(owner, "opt") || owner == "ns" || owner == "namespace") {
+		if all := r.options[name]; len(all) == 1 && owner != "kwargs" && (strings.Contains(owner, "arg") || strings.HasPrefix(owner, "opt") || owner == "ns" || owner == "namespace") {
 			return all[0]
 		}
 	case "java":
-		return r.enumField(name, depth)
+		return r.enumField(r.typeAt(at), name, depth)
 	}
 	return pieces{}
 }
@@ -103,13 +104,13 @@ func (r *choiceReader) option(args [][2]int, depth int) {
 // enumField gives what the entries of an enum have in one of their fields:
 //
 //	enum Kind { SMALL("SHA-1"), LARGE("SHA-512"); final String title; }
-func (r *choiceReader) enumField(name string, depth int) pieces {
+func (r *choiceReader) enumField(owner, name string, depth int) pieces {
 	out := pieces{}
 	for i, class := range r.blocks {
-		if class.kind != classBlock || !r.isEnum(class) {
+		if class.kind != classBlock || class.name != owner || owner == "" || !r.isEnum(class) {
 			continue
 		}
-		column := slices.Index(r.fieldsOf(class.name), name)
+		column := slices.IndexFunc(r.fieldsOf(class.name), func(names []string) bool { return slices.Contains(names, name) })
 		if column < 0 {
 			continue
 		}
@@ -240,7 +241,7 @@ func (r *choiceReader) callers(one codeGive, depth int) pieces {
 		return pieces{}
 	}
 	if r.calls == nil {
-		r.calls, r.handed, r.pending = map[string][]int{}, map[string]bool{}, map[int]bool{}
+		r.calls, r.handed, r.pending = map[string][][2]int{}, map[string]bool{}, map[int]bool{}
 		for i := range r.tokens {
 			name := r.word(i)
 			if name == "" || r.functions[name] == nil {
@@ -251,7 +252,7 @@ func (r *choiceReader) callers(one codeGive, depth int) pieces {
 			case r.kind(i+1) != '(' && r.typed(i+1) == 0:
 				r.handed[name] = true
 			case !r.bodies[i+1]:
-				r.calls[name] = append(r.calls[name], cmp.Or(r.typed(i+1), i+1))
+				r.calls[name] = append(r.calls[name], [2]int{i, cmp.Or(r.typed(i+1), i+1)})
 			}
 		}
 	}
@@ -266,12 +267,10 @@ func (r *choiceReader) callers(one codeGive, depth int) pieces {
 	if first := r.word(function.params[0] + 1); r.language == "rust" && (first == "self" || r.kind(function.params[0]+1) == '&' && r.word(function.params[0]+2) == "self" || first == "mut" && r.word(function.params[0]+2) == "self") {
 		column--
 	}
-	class := ""
-	if around := r.classOf(function.parent); around != 0 {
-		class = r.blocks[around].name
-	}
-	for i, open := range r.calls[function.name] {
-		if of := r.word(open - 3); r.kind(open-2) == '.' && of != "" && of[0] >= 'A' && of[0] <= 'Z' && class != of && of != "Self" && r.language != "c" {
+	for i, call := range r.calls[function.name] {
+		open := call[1]
+		if yes, sure := r.callsIt(one.block, call[0]); !yes {
+			out.whole = out.whole && sure
 			continue // UnboundKey::new(...), when the function is Nonces::new.
 		}
 		args := r.split(open+1, r.closing(open, len(r.tokens)))

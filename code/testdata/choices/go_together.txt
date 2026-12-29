@@ -1,0 +1,340 @@
+=== c pairs
+== a.c
+#include <openssl/evp.h>
+void f(EVP_PKEY_CTX *c, int kind) {
+  int type, bits;
+  if (kind == 1) { type = EVP_PKEY_RSA; bits = 2048; }
+  else if (kind == 2) { type = EVP_PKEY_RSA; bits = 3072; }
+  else { type = EVP_PKEY_DSA; bits = 1024; }
+  EVP_PKEY_CTX *x = EVP_PKEY_CTX_new_id(type, NULL);
+  if (type == EVP_PKEY_RSA) EVP_PKEY_CTX_set_rsa_keygen_bits(x, bits);
+}
+-> a.c:7 DSA, at risk, one of several
+-> a.c:7 RSA, at risk, one of several
+-> a.c:8 RSA 1024, at risk, one of several
+-> a.c:8 RSA 2048, at risk, one of several
+-> a.c:8 RSA 3072, at risk, one of several
+
+=== csharp pairs aes
+== A.cs
+using System.Security.Cryptography;
+class A { void F(string kind, byte[] d) {
+  HashAlgorithmName h; int bits;
+  switch (kind) {
+    case "a": h = HashAlgorithmName.SHA256; bits = 2048; break;
+    case "b": h = HashAlgorithmName.SHA256; bits = 3072; break;
+    default: h = HashAlgorithmName.SHA1; bits = 1024; break;
+  }
+  var rsa = RSA.Create(bits); rsa.SignData(d, h, RSASignaturePadding.Pkcs1);
+} }
+-> A.cs:9 RSA 1024, at risk, one of several
+-> A.cs:9 RSA 2048, at risk, one of several
+-> A.cs:9 RSA 3072, at risk, one of several
+
+=== go pairs
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "crypto/x509")
+func F(kind string) {
+  bits := 0; alg := x509.SHA256WithRSA
+  switch kind {
+  case "a": bits = 2048; alg = x509.SHA256WithRSA
+  case "b": bits = 3072; alg = x509.SHA256WithRSA
+  default: bits = 1024; alg = x509.SHA1WithRSA
+  }
+  k, _ := rsa.GenerateKey(rand.Reader, bits)
+  t := &x509.Certificate{SignatureAlgorithm: alg}
+  x509.CreateCertificate(rand.Reader, t, t, &k.PublicKey, k)
+}
+-> a.go:10 RSA 1024, at risk, one of several
+-> a.go:10 RSA 2048, at risk, one of several
+-> a.go:10 RSA 3072, at risk, one of several
+-> a.go:12 ?
+
+=== java switch pairs
+== A.java
+import java.security.*;
+class A {
+  KeyPair f(String kind) throws Exception {
+    String alg; int size;
+    switch (kind) {
+      case "a": alg = "RSA"; size = 2048; break;
+      case "b": alg = "RSA"; size = 3072; break;
+      default: alg = "EC"; size = 256;
+    }
+    KeyPairGenerator g = KeyPairGenerator.getInstance(alg);
+    g.initialize(size);
+    return g.generateKeyPair();
+  }
+}
+-> A.java:10 ECC 256, at risk, one of several
+-> A.java:10 RSA 2048, at risk, one of several
+-> A.java:10 RSA 3072, at risk, one of several
+-> A.java:12 ECC 256, at risk, one of several
+-> A.java:12 RSA 2048, at risk, one of several
+-> A.java:12 RSA 3072, at risk, one of several
+
+=== java table of pairs same key
+== A.java
+import java.security.*; import java.util.*;
+class A {
+  static final Map<String,String> ALGS = Map.of("a", "RSA", "b", "RSA", "c", "EC");
+  static final Map<String,Integer> SIZES = Map.of("a", 2048, "b", 3072, "c", 256);
+  KeyPair f(String kind) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance(ALGS.get(kind));
+    g.initialize(SIZES.get(kind));
+    return g.generateKeyPair();
+  }
+}
+-> A.java:6 ECC 256, at risk, one of several
+-> A.java:6 RSA 2048, at risk, one of several
+-> A.java:6 RSA 3072, at risk, one of several
+-> A.java:8 ECC 256, at risk, one of several
+-> A.java:8 RSA 2048, at risk, one of several
+-> A.java:8 RSA 3072, at risk, one of several
+
+=== js switch pairs
+== a.js
+const crypto = require('crypto');
+exports.f = (kind) => {
+  let type, size;
+  switch (kind) {
+    case 'a': type = 'rsa'; size = 2048; break;
+    case 'b': type = 'rsa'; size = 3072; break;
+    default: type = 'dsa'; size = 1024;
+  }
+  return crypto.generateKeyPairSync(type, { modulusLength: size });
+};
+-> a.js:9 DSA 1024, at risk, one of several
+-> a.js:9 RSA 2048, at risk, one of several
+-> a.js:9 RSA 3072, at risk, one of several
+
+=== js table of rows
+== a.js
+const crypto = require('crypto');
+const KINDS = { a: { type: 'rsa', size: 2048 }, b: { type: 'rsa', size: 3072 }, c: { type: 'dsa', size: 1024 } };
+exports.f = (kind) => { const k = KINDS[kind]; return crypto.generateKeyPairSync(k.type, { modulusLength: k.size }); };
+-> a.js:3 DSA 1024, at risk, one of several
+-> a.js:3 RSA 2048, at risk, one of several
+-> a.js:3 RSA 3072, at risk, one of several
+
+=== py tables pairs
+== a.py
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+def f(kind, key, iv):
+    if kind == "a":
+        alg = algorithms.AES; mode = modes.GCM
+    elif kind == "b":
+        alg = algorithms.AES; mode = modes.CBC
+    else:
+        alg = algorithms.TripleDES; mode = modes.ECB
+    return Cipher(alg(key), mode(iv))
+-> a.py:9 3DES, one of several
+-> a.py:9 AES cbc, one of several
+-> a.py:9 AES gcm, one of several
+
+=== k1
+== A.kt
+import java.security.*
+val names = mapOf("a" to "MD5", "b" to "SHA-256")
+fun make(kind: String) = MessageDigest.getInstance(names[kind])
+-> A.kt:3 MD5, one of several
+-> A.kt:3 SHA-256, one of several
+
+=== k2
+== A.kt
+import java.security.*
+val ALGS = mapOf("a" to "MD5", "b" to "SHA-256")
+fun make(kind: String) = MessageDigest.getInstance(ALGS[kind])
+-> A.kt:3 ?
+
+=== k3
+== A.kt
+import java.security.*
+val names = mapOf("a" to "MD5", "b" to "SHA-256")
+val sizes = mapOf("a" to 1024, "b" to 3072)
+fun make(kind: String) = MessageDigest.getInstance(names[kind])
+-> A.kt:4 MD5, one of several
+-> A.kt:4 SHA-256, one of several
+
+=== k4
+== A.kt
+import java.security.*
+val names = mapOf("a" to "MD5", "b" to "SHA-256")
+fun make(kind: String) = MessageDigest.getInstance(names[kind]!!)
+-> A.kt:3 MD5, one of several
+-> A.kt:3 SHA-256, one of several
+
+=== k5
+== A.kt
+import java.security.*
+val sizes = mapOf("a" to 1024, "b" to 3072)
+fun b(k: String) { val g = KeyPairGenerator.getInstance("RSA"); g.initialize(sizes[k]) }
+-> A.kt:3 RSA 1024, at risk, one of several
+-> A.kt:3 RSA 3072, at risk, one of several
+
+=== k6
+== A.kt
+import java.security.*
+fun b(k: Boolean) { val g = KeyPairGenerator.getInstance("RSA"); g.initialize(if (k) 1024 else 3072) }
+-> A.kt:2 RSA, at risk
+
+=== k7
+== A.kt
+import java.security.*
+fun make(k: Boolean) = MessageDigest.getInstance(if (k) "MD5" else "SHA-256")
+-> A.kt:2 ?
+
+=== c table evp
+== a.c
+#include <openssl/evp.h>
+static const EVP_MD *(*const mds[])(void) = { EVP_md5, EVP_sha1, EVP_sha256 };
+const EVP_MD *f(int i) { return mds[i](); }
+const EVP_MD *g(int i) { return i ? EVP_md5() : EVP_sha256(); }
+int h(EVP_MD_CTX *c, int i) { return EVP_DigestInit_ex(c, g(i), NULL); }
+-> a.c:4 MD5
+-> a.c:4 SHA-256
+
+=== csharp switch
+== A.cs
+using System.Security.Cryptography;
+class A { HashAlgorithm F(string k) { return k switch { "a" => MD5.Create(), "b" => SHA1.Create(), _ => SHA256.Create() }; }
+  byte[] G(string k, byte[] d) { return F(k).ComputeHash(d); }
+  byte[] H(string k, byte[] d) { using var h = F(k); return h.ComputeHash(d); } }
+-> A.cs:2 MD5
+-> A.cs:2 SHA-1
+-> A.cs:2 SHA-256
+
+=== go table of ciphers
+== a.go
+package a
+import "crypto/tls"
+var old = []uint16{tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA, tls.TLS_RSA_WITH_RC4_128_SHA}
+var good = []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+func F(legacy bool) *tls.Config { s := good; if legacy { s = old }; return &tls.Config{CipherSuites: s, MinVersion: tls.VersionTLS10} }
+-> a.go:5 legacy TLS 1.0, at risk
+
+=== go tls version
+== a.go
+package a
+import "crypto/tls"
+func F(legacy bool) *tls.Config { v := uint16(tls.VersionTLS12); if legacy { v = tls.VersionTLS10 }; return &tls.Config{MinVersion: v} }
+func G(legacy bool) *tls.Config { c := &tls.Config{MinVersion: tls.VersionTLS12}; if legacy { c.MinVersion = tls.VersionTLS10 }; return c }
+-> a.go:3 legacy TLS 1.0, at risk, one of several
+-> a.go:4 TLS 1.2
+-> a.go:4 legacy TLS 1.0, at risk
+
+=== java table
+== A.java
+import java.security.*; import java.util.*;
+class A {
+  static final Map<String,String> ALGS = Map.of("a", "MD5withRSA", "b", "SHA256withECDSA");
+  Signature f(String k) throws Exception { return Signature.getInstance(ALGS.get(k)); }
+  Signature g(String k) throws Exception { return Signature.getInstance(ALGS.getOrDefault(k, "SHA1withDSA")); }
+}
+-> A.java:4 ECC, at risk, one of several
+-> A.java:4 MD5, at risk, one of several
+-> A.java:4 RSA, at risk, one of several
+-> A.java:5 ?
+-> A.java:5 DSA, at risk, one of several
+-> A.java:5 SHA-1, at risk, one of several
+
+=== js object table of functions
+== a.js
+const crypto = require('crypto');
+const H = { a: d => crypto.createHash('md5').update(d), b: d => crypto.createHash('sha1').update(d) };
+exports.f = (k, d) => H[k](d);
+-> a.js:2 MD5
+-> a.js:2 SHA-1
+
+=== js same line other use
+== a.js
+const jwt = require('jsonwebtoken');
+exports.f = (old, d, k) => { const alg = old ? 'RS256' : 'ES256'; jwt.sign(d, k, { algorithm: 'RS256' });
+  return jwt.sign(d, k, { algorithm: alg }); };
+-> a.js:2 ECC P-256, at risk
+-> a.js:2 RSA, at risk
+-> a.js:3 ECC P-256, only named, one of several
+-> a.js:3 RSA, only named, one of several
+
+=== php table
+== a.php
+<?php
+$algs = ['a' => 'md5', 'b' => 'sha1'];
+function f($k, $d) { global $algs; return hash($algs[$k], $d); }
+const M = ['a' => OPENSSL_ALGO_SHA1, 'b' => OPENSSL_ALGO_SHA256];
+function g($d, $k, $x) { openssl_sign($d, $s, $k, M[$x]); }
+-> a.php:3 ?
+-> a.php:5 ?
+-> a.php:5 SHA-1, at risk, one of several
+
+=== py function gives object
+== a.py
+import hashlib
+def pick(old):
+    return hashlib.md5() if old else hashlib.sha256()
+def f(old, d):
+    h = pick(old)
+    h.update(d)
+    return h.digest()
+-> a.py:3 MD5
+-> a.py:3 SHA-256
+
+=== py line with two uses
+== a.py
+import jwt
+def f(old, d, k):
+    alg = "RS256" if old else "ES256"; x = jwt.encode(d, k, algorithm="RS256")
+    return jwt.encode(d, k, algorithm=alg)
+-> a.py:3 ECC P-256, at risk
+-> a.py:3 RSA, at risk
+-> a.py:4 ECC P-256, only named, one of several
+-> a.py:4 RSA, only named, one of several
+
+=== py ssl version
+== a.py
+import ssl
+V = {"1.0": ssl.TLSVersion.TLSv1, "1.2": ssl.TLSVersion.TLSv1_2}
+def f(k):
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    c.minimum_version = V[k]
+    return c
+-> a.py:4 TLS
+-> a.py:5 TLS 1.2, one of several
+-> a.py:5 legacy TLS 1.0, at risk, one of several
+
+=== py table unused by crypto
+== a.py
+import ssl
+V = {"1.0": ssl.PROTOCOL_TLSv1, "1.2": ssl.PROTOCOL_TLSv1_2}
+def f(k):
+    return ssl.SSLContext(V[k])
+-> a.py:4 TLS 1.2, at risk, one of several
+-> a.py:4 legacy TLS 1.0, at risk, one of several
+
+=== ruby
+== a.rb
+require 'openssl'
+def pick(k)
+  k ? OpenSSL::Digest::MD5.new : OpenSSL::Digest::SHA256.new
+end
+def f(k, d)
+  pick(k).digest(d)
+end
+def g(k, key, d)
+  dig = k ? 'MD5' : 'SHA256'; OpenSSL::Digest::MD5.new
+  key.sign(OpenSSL::Digest.new(dig), d)
+end
+-> a.rb:10 MD5, one of several
+-> a.rb:10 SHA-256, one of several
+-> a.rb:3 MD5
+-> a.rb:3 SHA-256
+-> a.rb:9 MD5
+
+=== rust match
+== a.rs
+use ring::digest;
+fn pick(k: &str) -> &'static digest::Algorithm { match k { "a" => &digest::SHA1_FOR_LEGACY_USE_ONLY, _ => &digest::SHA256 } }
+fn f(k: &str, d: &[u8]) { digest::digest(pick(k), d); }
+-> a.rs:3 SHA-1, one of several
+-> a.rs:3 SHA-256, one of several

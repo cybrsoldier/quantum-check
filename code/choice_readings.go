@@ -37,6 +37,7 @@ type choiceGroup struct {
 	sites []int
 	turns [][]int // For each reading, which of its values a place has.
 	open  bool    // There are values that are not known.
+	none  bool    // One of them is no method, as "none" for a token.
 }
 
 // only gives the choices in the lines that are near, and those outside of every
@@ -118,15 +119,17 @@ func (f *fileChoices) turnsOf(group *choiceGroup) {
 	seen := map[string]bool{}
 	for turn := range len(f.sites[group.sites[0]].values) {
 		var texts strings.Builder
-		which, known := make([]int, len(group.sites)), false
+		which, known, none := make([]int, len(group.sites)), false, false
 		for i, at := range group.sites {
 			which[i] = turn
 			text := f.sites[at].values[turn].text
-			known = known || text != ""
+			known, none = known || text != "", none || isNone(strings.Trim(text, `"'`))
 			texts.WriteString(text)
 			texts.WriteByte(0)
 		}
-		if !known {
+		if none {
+			group.none = true
+		} else if !known {
 			group.open = true
 		} else if key := texts.String(); !seen[key] {
 			seen[key], group.turns = true, append(group.turns, which)
@@ -136,6 +139,9 @@ func (f *fileChoices) turnsOf(group *choiceGroup) {
 		group.open = group.open || !f.sites[at].whole
 	}
 }
+
+// isNone says if a text stands for no method.
+func isNone(text string) bool { return strings.EqualFold(text, "none") }
 
 // turn gives the values that a group has in a reading.
 func (g choiceGroup) turn(turn int) []int { return g.turns[turn%len(g.turns)] }
@@ -278,8 +284,11 @@ func (f *fileChoices) compare(c *comparison, track *choiceTrack, again func([]by
 			}
 		}
 		return lines
-	}, func(line int) bool {
-		return slices.ContainsFunc(near(line), func(place nearPlace) bool { return place.group.open })
+	}, func(line int) (open, others bool) {
+		for _, place := range near(line) {
+			open, others = open || place.group.open, others || place.group.none
+		}
+		return open, others
 	})
 	return readings[len(readings)-1]
 }

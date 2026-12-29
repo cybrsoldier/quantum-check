@@ -379,8 +379,8 @@ let a = hash(Data(), with: Insecure.MD5.self) #=> MD5 unknown
 let b = hash(Data(), with: SHA256.self) #=> SHA-256 hash
 func mac<H>(_ d: Data, _ k: SymmetricKey, _ h: H.Type) -> Data where H: HashFunction { Data(HMAC<H>.authenticationCode(for: d, using: k)) } #=> HMAC mac
 let c = mac(Data(), SymmetricKey(size: .bits256), Insecure.SHA1.self) #=> SHA-1 unknown
-let hashes: [any HashFunction.Type] = [SHA256.self, SHA512.self, Insecure.MD5.self]
-func all() { for h in hashes { _ = h.hash(data: Data()) } } #=> MD5 unknown, SHA-256 hash, SHA-512 hash
+let hashes: [any HashFunction.Type] = [SHA256.self, SHA512.self, Insecure.MD5.self] #=> MD5 unknown, SHA-256 hash, SHA-512 hash
+func all() { for h in hashes { _ = h.hash(data: Data()) } }
 
 === pq
 import CryptoKit
@@ -1852,15 +1852,15 @@ let hashes: [any HashFunction.Type] = [SHA256.self, Insecure.SHA1.self] #=> SHA-
 import CryptoKit
 #if os(macOS)
 typealias Key = P256.Signing.PrivateKey
-typealias Hash = SHA256
+typealias Hash = SHA256 #=> SHA-256 hash
 #else
 typealias Key = SecureEnclave.P256.Signing.PrivateKey
-typealias Hash = Insecure.SHA1
+typealias Hash = Insecure.SHA1 #=> SHA-1 unknown
 #endif
 func f(_ d: Data) throws {
     let k = try Key() #=> ECC P-256 key_generation!
     _ = try k.signature(for: d) #=> ECC P-256 signature!
-    _ = Hash.hash(data: d) #=> SHA-1 unknown, SHA-256 hash
+    _ = Hash.hash(data: d)
 }
 
 === certificates with an old hash

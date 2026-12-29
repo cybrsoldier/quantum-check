@@ -45,6 +45,9 @@ func (v chainValue) constant() bool {
 // open says if nothing is known of a value.
 func (v chainValue) open() bool { return v.sort == unknownValue && !v.constant() }
 
+// none says if a value stands for no method, as "none" for a token.
+func (v chainValue) none() bool { return v.sort == textValue && isNone(v.text) }
+
 // alike says if two of the values that a name can have are the same.
 func (v chainValue) alike(other chainValue) bool {
 	return v.open() && other.open() || v.constant() && other.constant() && v.text == other.text || v.same(other)
@@ -130,6 +133,9 @@ func (r *chainReader) oneOf(values []chainValue, once bool) chainValue {
 	for r.turnOf > len(sides) && at > 0 && sides[at].open() {
 		at--
 	}
+	if sides[at].none() { // The call has a method in the other cases.
+		at = max(0, slices.IndexFunc(sides, func(side chainValue) bool { return !side.none() && !side.open() }))
+	}
 	picked := sides[at]
 	picked.sides = sides
 	return picked
@@ -183,7 +189,7 @@ func withSides(ctx context.Context, content []byte, limit int, once func(turn in
 	}
 	stand := slices.Sorted(maps.Keys(given))
 	c := newComparison(first)
-	c.compare(readings, func(int, int) []int { return stand }, func(int) bool { return false })
+	c.compare(readings, func(int, int) []int { return stand }, func(int) (open, others bool) { return false, false })
 	counted, listed, named, _ := c.out.apply(splitInventory(first))
 	if len(counted) > limit { // The other files need room too.
 		if names, _ := ctx.Value(outsideKey{}).(*outsideNames); names != nil {

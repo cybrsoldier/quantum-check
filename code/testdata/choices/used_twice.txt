@@ -1,0 +1,175 @@
+=== go1
+== a.go
+package a
+import "github.com/golang-jwt/jwt/v5"
+var method = jwt.SigningMethodES256
+func A(c jwt.Claims, k any) (string, error) { return jwt.NewWithClaims(method, c).SignedString(k) }
+-> a.go:3 ECC P-256, at risk
+-> a.go:4 ?
+
+=== hs1
+== a.py
+import jwt
+def a(c, k):
+    algorithm = "HS256"
+    return jwt.encode(c, k, algorithm=algorithm)
+-> a.py:3 HMAC-SHA-256, only named
+-> a.py:4 HMAC-SHA-256, only named
+
+=== hs2
+== a.js
+const jwt = require("jsonwebtoken");
+const algorithm = "HS256";
+module.exports = (c, k) => jwt.sign(c, k, { algorithm });
+-> a.js:2 HMAC-SHA-256, only named
+-> a.js:3 HMAC-SHA-256, only named
+
+=== hs3
+== a.py
+import hashlib
+def a(c, k):
+    algorithm = "sha256"
+    return hashlib.new(algorithm, c)
+-> a.py:4 SHA-256
+
+=== java1
+== A.java
+import com.auth0.jwt.algorithms.Algorithm;
+class A { static final String ALG = "SHA256withECDSA";
+ java.security.Signature a() throws Exception { return java.security.Signature.getInstance(ALG); } }
+-> A.java:2 ECC, only named
+-> A.java:3 ECC, at risk
+
+=== js1
+== a.js
+const jwt = require("jsonwebtoken");
+const options = { algorithm: "ES256" };
+module.exports = (c, k) => jwt.sign(c, k, options);
+-> a.js:2 ECC P-256, at risk
+-> a.js:3 ?
+
+=== js2
+== a.js
+const jwt = require("jsonwebtoken");
+const algorithm = "ES256";
+module.exports = (c, k) => jwt.sign(c, k, { algorithm });
+-> a.js:2 ECC P-256, at risk
+-> a.js:3 ECC P-256, only named
+
+=== py1
+== a.py
+import jwt
+ALGORITHM = "ES256"
+def a(c, k):
+    return jwt.encode(c, k, algorithm=ALGORITHM)
+-> a.py:2 ECC P-256, at risk
+-> a.py:4 ECC P-256, only named
+
+=== py2
+== a.py
+import jwt
+CONFIG = {"algorithm": "ES256"}
+def a(c, k):
+    return jwt.encode(c, k, algorithm=CONFIG["algorithm"])
+-> a.py:2 ECC P-256, at risk
+-> a.py:4 ECC P-256, only named
+
+=== py3
+== a.py
+import jwt
+def a(c, k):
+    algorithm = "ES256"
+    return jwt.encode(c, k, algorithm=algorithm)
+-> a.py:3 ECC P-256, at risk
+-> a.py:4 ECC P-256, only named
+
+=== py4
+== a.py
+import jwt
+class A:
+    algorithm = "ES256"
+    def a(self, c, k):
+        return jwt.encode(c, k, algorithm=self.algorithm)
+-> a.py:3 ECC P-256, at risk
+-> a.py:5 ECC P-256, only named
+
+=== rb1
+== a.rb
+require "jwt"
+ALGORITHM = "ES256"
+def a(c, k) = JWT.encode(c, k, ALGORITHM)
+-> a.rb:2 ECC P-256, only named
+-> a.rb:3 ECC P-256, at risk
+
+=== a
+== t.py
+import jwt
+
+
+def issue(subject, key, minutes: int = 30, algorithm: str = "ES256", **claims) -> str:
+    return jwt.encode({}, key, algorithm=algorithm)
+-> t.py:4 ECC P-256, at risk
+-> t.py:5 ?
+-> t.py:5 ECC P-256, only named, one of several
+
+=== b
+== t.py
+import jwt
+
+
+def read(token: str, key, algorithm: str = "ES256") -> dict:
+    return jwt.decode(token, key, algorithms=[algorithm])
+-> t.py:4 ECC P-256, at risk
+-> t.py:5 ?
+-> t.py:5 ECC P-256, only named, one of several
+
+=== c
+== t.py
+import jwt
+
+
+def read(token, key, algorithm="ES256"):
+    return jwt.encode(token, key, algorithm)
+-> t.py:4 ECC P-256, at risk
+-> t.py:5 ?
+-> t.py:5 ECC P-256, only named, one of several
+
+=== cpp lambda
+== a.cpp
+#include <openssl/rsa.h>
+int bits = 1024;
+void f(EVP_PKEY_CTX *c) { auto make = [&](int bits) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }; make(3072); }
+void g(EVP_PKEY_CTX *c) { run([&](int bits) { EVP_PKEY_CTX_set_rsa_keygen_bits(c, bits); }); }
+-> a.cpp:3 RSA 3072, at risk, one of several
+-> a.cpp:3 RSA, at risk
+-> a.cpp:4 RSA, at risk
+
+=== go closure
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+const size = 1024
+func O() { f := func(size int) { rsa.GenerateKey(rand.Reader, size) }; f(3072) }
+-> a.go:4 RSA, at risk
+
+=== go function in a name
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+const size = 1024
+func O() {
+	f := func(size int) { rsa.GenerateKey(rand.Reader, size) }
+	f(3072)
+}
+-> a.go:5 RSA, at risk
+
+=== php closure
+== a.php
+<?php
+$alg = 'md5';
+$f = function ($alg, $d) { return hash($alg, $d); };
+$g = function ($d) use ($alg) { return hash($alg, $d); };
+function h($d) { $alg = 'sha1'; $f = function ($alg) use ($d) { return hash($alg, $d); }; return $f('sha256'); }
+-> a.php:3 ?
+-> a.php:4 MD5
+-> a.php:5 ?

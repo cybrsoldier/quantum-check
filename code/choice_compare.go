@@ -65,11 +65,13 @@ func timesOf(items []engine.Observation) map[calledKey]int {
 }
 
 // compare looks at the readings for one choice. from gives the lines where the
-// values stand that a call has in a reading, and open says if there can be
-// others for it.
-func (c *comparison) compare(readings [][]engine.Observation, from func(turn, line int) []int, open func(line int) bool) {
+// values stand that a call has in a reading. open says if there can be others for
+// it that are not known, and others that some of them are no method.
+func (c *comparison) compare(readings [][]engine.Observation, from func(turn, line int) []int, open func(line int) (open, others bool)) {
 	times := map[calledKey]int{}
-	left := map[calledKey]int{} // How many calls without a method have one in each reading.
+	left := map[calledKey]int{}             // How many calls without a method have one in each reading.
+	absent := map[calledKey]int{}           // How many of a finding are in none of the readings.
+	lines := map[int][]engine.Observation{} // What a line shows in one of the readings only.
 	var fresh []engine.Observation
 	for turn, items := range readings {
 		here := timesOf(items)
@@ -87,25 +89,45 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 			if item.Kind == engine.Named && !c.asks[item.Line] {
 				continue
 			}
-			if c.countsAt(item, from(turn, item.Line)) || c.known[key] != 0 {
+			counts := c.countsAt(item, from(turn, item.Line))
+			if c.known[key] != 0 {
 				continue
+			}
+			if counts { // It is one finding, and the call only shows that it uses the method.
+				if !c.asks[item.Line] || item.Kind == engine.Named || item.Kind == engine.Inventory {
+					continue
+				}
+				item = notCounted(item)
+				if key = keyOf(item); done[key] {
+					continue
+				}
+				done[key] = true
 			}
 			if times[key]++; times[key] == 1 {
 				fresh = append(fresh, item)
 			}
 		}
+		for line, items := range more {
+			lines[line] = append(lines[line], items...)
+		}
 		for _, item := range c.first {
+			key := keyOf(item)
+			known := max(0, c.known[key]-here[key])
+			if before, looked := absent[key]; looked {
+				absent[key] = min(known, before)
+			} else {
+				absent[key] = known
+			}
 			if !isOpen(item) || item.ProtocolVersion != "" {
 				continue
 			}
-			key := keyOf(item)
 			shown := 0
 			for _, one := range more[item.Line] {
 				if keyOf(one) != key && saysMore(one, item) {
 					shown++
 				}
 			}
-			known := max(0, min(c.known[key]-here[key], shown))
+			known = min(known, shown)
 			if before, looked := left[key]; looked {
 				known = min(known, before)
 			}
@@ -114,7 +136,8 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 	}
 	for _, item := range fresh {
 		key := keyOf(item)
-		item.OneOfSeveral = times[key] < len(readings) || open(item.Line)
+		unknown, others := open(item.Line)
+		item.OneOfSeveral = times[key] < len(readings) || unknown || others
 		if at, before := c.seen[key]; before {
 			c.out.added[at].OneOfSeveral = c.out.added[at].OneOfSeveral && item.OneOfSeveral
 			continue
@@ -122,11 +145,28 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 		c.seen[key] = len(c.out.added)
 		c.out.added = append(c.out.added, item)
 	}
-	for key, known := range left {
-		if known != 0 && !open(key.line) {
+	for _, item := range c.first {
+		key := keyOf(item)
+		known := left[key]
+		// HMAC(old ? EVP_sha1() : EVP_sha256(), key) shows SHA-1 by itself, and
+		// with the values as a part of HMAC.
+		if known == 0 && absent[key] != 0 && slices.ContainsFunc(lines[item.Line], func(one engine.Observation) bool {
+			return keyOf(one) != key && one.Bits == item.Bits && strings.TrimPrefix(one.Algorithm, "HMAC-") == item.Algorithm
+		}) {
+			known = absent[key]
+		}
+		if known == 0 {
+			continue
+		} else if unknown, _ := open(item.Line); !unknown {
 			c.out.removed[key] = max(c.out.removed[key], known)
 		}
 	}
+}
+
+// notCounted gives a finding that shows a method and does not count.
+func notCounted(item engine.Observation) engine.Observation {
+	item.Kind, item.Confidence, item.Result, item.Reason = engine.Named, "POSSIBLE", engine.Unknown, engine.NamedReason
+	return item
 }
 
 // countsAt says if a method counts already where its value stands, in one of
