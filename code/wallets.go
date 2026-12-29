@@ -84,6 +84,9 @@ func addPythonWallets(add func(module, names string, rule sourceRule)) {
 		add(module, "PublicKey.from_signature_and_message", walletSigns)
 	}
 	add("coincurve.", "verify_signature utils.verify_signature", walletSigns)
+	for _, module := range []string{"ellipticcurve.", "ellipticcurve.privateKey."} {
+		add(module, "PrivateKey", curveKeyLoaded)
+	}
 	add("ecdsa.", "VerifyingKey.from_public_key_recovery VerifyingKey.from_public_key_recovery_with_digest", cCurveSigns)
 	add("ecdsa.", "ECDH", atRisk("ECC", "", "key_establishment", classicalAgreement))
 }

@@ -146,7 +146,7 @@ func pythonRules(path string, arguments []sourceArgument) []sourceRule {
 			rule.parameter, rule.bits = pythonCurve(text)
 		}
 	}
-	if len(arguments) == 0 && (path == "coincurve.PrivateKey" || path == "coincurve.keys.PrivateKey") {
+	if len(arguments) == 0 && (path == "coincurve.PrivateKey" || path == "coincurve.keys.PrivateKey" || path == "ellipticcurve.PrivateKey" || path == "ellipticcurve.privateKey.PrivateKey") {
 		return []sourceRule{walletMade} // Without a value it makes a new key.
 	}
 	if strings.HasPrefix(path, "hmac.") {
