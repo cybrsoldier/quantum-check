@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -104,12 +106,14 @@ const (
 	recordedWhy  = "Someone can record this data today and open it later, when a large quantum computer exists. So data that must stay private for many years comes first."
 	laterWhy     = "A large quantum computer could break it. Nothing here is broken today, so there is time to plan the change well."
 	hybridLater  = "Let the post quantum key exchange in too. The guide says how, and which versions it needs."
+	noGuideLater = "Let the post quantum key exchange in too, when the software or the service that reads these settings has it."
 )
 
 // The kinds of tasks, in the order to do them in. In a title, %s is what the
 // task is about, and the places follow it.
 var planKinds = []struct{ kind, priority, title, why, now, later string }{
 	{"secret", planNow, "Replace the published secret key", "Anyone who sees it can use it.", "Have a new key made today, and the old one taken away.", ""},
+	{"open connection", planNow, "Protect the connection", "Without encryption or a message check, anyone on the way can read or change what is sent. That needs no quantum computer.", "Turn the protection on, with TLS 1.2 or TLS 1.3 or a current SSH method, and turn the open way off. Look first at who still uses it.", ""},
 	{"settings", planNow, "Turn off %s", weakTodayWhy, "Change the settings as the guide says. One change can repair every place in this list. Look first at who still needs the old ones.", hybridLater},
 	{"renew", planNow, "Renew the certificate", "It is weak today, it has expired, or it ends soon.", "Find out if it is in use. If it is, get a new one with an RSA key of 3072 bits or an elliptic curve key, signed with SHA-256 or stronger. If not, take it away.", "Ask who issues your certificates from when they offer ML-DSA."},
 	{"small", planNow, "Replace small %s keys", "An RSA, DSA or Diffie-Hellman key below 2048 bits is weak today, also without a quantum computer.", "Make new keys of 3072 bits or more, give the new public key to everyone who needs it, and then take the old one away.", "Plan the move to a post quantum method, as for every classical key."},
@@ -132,7 +136,9 @@ var planQuestions = []struct{ kind, title, question, yes, no string }{
 		"It is weak today, so change it soon to the suggested replacement.", "It can stay, for example when it only names a file or finds two that are the same."},
 	{"cipher", "Is %s still in use", "Does this code still encrypt or open something with it?",
 		"It is weak today, so change it soon to the suggested replacement. Look first at data that was written the old way.", "Take the code away, or leave it with a reason."},
-	{"key", "What is the %s key for", "Does this key still encrypt, agree on keys or sign?",
+	{"certificate question", "Is the %s certificate still needed", "Does a server, a program or a person still show this certificate to someone?",
+		"Keep renewing it as usual. Ask who issues it from when they offer ML-DSA, and plan the change then.", "Take it away, or leave it with a reason."},
+	{"key question", "What is the %s key for", "Does this key still encrypt, agree on keys or sign?",
 		"If it encrypts or agrees on keys, plan its change first, because that data can be copied today. If it signs, plan a move to ML-DSA. If the file holds a private key, look also at who can read it.", "Take the key away, or leave it with a reason."},
 	{"tls", "What does the running server offer", "Do your visitors get TLS 1.3 with a post quantum key exchange? For a website, `quantum-check web --authorized <site>` shows it.",
 		"Nothing has to change here.", "Change the settings as the guide for your server says. `quantum-check fix` lists the guides."},
@@ -191,7 +197,12 @@ func MakePlan(run *engine.Run, file string) *Plan {
 		}
 	}
 	left := map[string]int{}
-	for i, item := range items {
+	for at, item := range items {
+		if at >= len(run.Observations) {
+			if at = connectionOf(run, item); at < 0 {
+				continue // An entry without a fingerprint is no certificate that a check wrote.
+			}
+		}
 		if why := leftOut(run, item); why != "" {
 			left[why]++
 			continue
@@ -223,10 +234,6 @@ func MakePlan(run *engine.Run, file string) *Plan {
 				plan.Tasks = append(plan.Tasks, task)
 			}
 		}
-		at := i
-		if i >= len(run.Observations) {
-			at = connectionOf(run, item)
-		}
 		task.add(run, side.All()[at], item, at)
 	}
 	for _, task := range plan.Tasks {
@@ -247,7 +254,7 @@ func MakePlan(run *engine.Run, file string) *Plan {
 
 // These kinds have one task for each file or server. One change of a setting
 // repairs one file, and the files can belong to different servers.
-var perPlace = map[string]bool{"settings": true, "new settings": true, "renew": true}
+var perPlace = map[string]bool{"settings": true, "new settings": true, "renew": true, "open connection": true}
 
 const (
 	inInventory  = "for the inventory only, such as AES and SHA-256"
@@ -265,7 +272,7 @@ var leftOutReasons = []string{inComparison, inInventory, inOpenCalls, inNames, i
 // leftOut says why a finding is in no task.
 func leftOut(run *engine.Run, item engine.Observation) string {
 	switch {
-	case comparison(run, item):
+	case comparison(run, item) || olderSSH(run, item):
 		return inComparison
 	case item.Ignored:
 		return inIgnored
@@ -285,6 +292,13 @@ func leftOut(run *engine.Run, item engine.Observation) string {
 	return ""
 }
 
+// olderSSH says if an SSH server offers this key exchange only for older
+// programs, beside the new one.
+func olderSSH(run *engine.Run, item engine.Observation) bool {
+	return item.Source == "ssh_server" && item.Purpose == "key_establishment" && stepFor(item) == "agreement" &&
+		run.SSH != nil && run.SSH.Server == item.Locator && run.SSH.Result == engine.Ready
+}
+
 var certificateSource = map[string]bool{"pem_certificate": true, "der_certificate": true, "certificate_signature": true, servedCertificate: true}
 
 // connectionOf gives the number that the comparison has for the certificate of
@@ -292,14 +306,15 @@ var certificateSource = map[string]bool{"pem_certificate": true, "der_certificat
 func connectionOf(run *engine.Run, item engine.Observation) int {
 	at := len(run.Observations)
 	for _, entry := range run.TLS {
+		if entry.Fingerprint == "" {
+			continue
+		}
 		if entry.Fingerprint == item.Fingerprint && cmp.Or(entry.Server, run.Target) == item.Locator {
 			return at
 		}
-		if entry.Fingerprint != "" {
-			at++
-		}
+		at++
 	}
-	return at
+	return -1
 }
 
 // badCertificates are the places with a certificate that needs renewing now.
@@ -322,6 +337,15 @@ func planKind(item engine.Observation, bad map[string]bool) (kind string, review
 		if item.Result == engine.AtRisk {
 			return "certificate", false
 		}
+		if item.Algorithm != "" && stepFor(item) == "unknown" {
+			return "certificate question", true
+		}
+	}
+	if item.Algorithm == engine.NoEncryption || item.Algorithm == engine.NoMessageCheck {
+		return "open connection", false
+	}
+	if item.Source == "tls" && item.Result == engine.AtRisk {
+		return "agreement", false // Whatever the name of its curve is.
 	}
 	setting := item.Purpose == "protocol_configuration" || item.Source == "server_settings" || item.Source == "ssh_server"
 	step := stepFor(item)
@@ -351,7 +375,7 @@ func planKind(item engine.Observation, bad map[string]bool) (kind string, review
 	case "TLS", "legacy TLS":
 		return "tls", true
 	case "RSA", "ECC", "DSA", "DH", "Ed25519", "X25519":
-		return "key", true
+		return "key question", true
 	}
 	return "open", true
 }
@@ -359,7 +383,7 @@ func planKind(item engine.Observation, bad map[string]bool) (kind string, review
 // planSubject is what a task is about.
 func planSubject(kind string, item engine.Observation) string {
 	switch kind {
-	case "settings", "new settings", "renew", "secret", "contract", "proof", "tls", "together":
+	case "settings", "new settings", "renew", "secret", "contract", "proof", "tls", "together", "open connection":
 		return ""
 	case "open":
 		return item.Reason
@@ -420,10 +444,12 @@ func (t *Task) finish() {
 		subject := compare.Plain(t.subject)
 		if t.kind == "settings" {
 			subject = t.oldSettings()
-			if len(t.Guides) == 0 {
-				t.Now = "Allow only TLS 1.2 and TLS 1.3 there, and take old ciphers out. One change can repair every place in this list. Look first at who still needs the old ones."
-				t.Later = "Let the post quantum key exchange in too, when the software or the service that reads these settings has it."
-			}
+		}
+		if noGuide := map[string]string{
+			"settings":     "Allow only TLS 1.2 and TLS 1.3 there, and take old ciphers out. One change can repair every place in this list. Look first at who still needs the old ones.",
+			"new settings": "Allow TLS 1.3 beside TLS 1.2, when the software or the service that reads these settings has it.",
+		}[t.kind]; noGuide != "" && len(t.Guides) == 0 {
+			t.Now, t.Later = noGuide, noGuideLater
 		}
 		if len(t.Findings) == 1 {
 			for _, more := range [][2]string{{"Replace small %s keys", "Replace the small %s key"}, {"Find out what the %s keys are for", "Find out what the %s key is for"}} {
@@ -573,10 +599,22 @@ func (p *Plan) gaps(run *engine.Run) {
 // JSON form has all of them.
 const PlanPlaces = 10
 
-// planText keeps words of a report from being read as Markdown.
-var planText = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "`", "'", "*", `\*`, "[", `\[`, "]", `\]`)
+// planText keeps words of a report from being read as Markdown, and names in
+// them from calling someone when a plan is pasted into an issue.
+var planText = strings.NewReplacer(`\`, `\\`, "@", "@&#8203;", "://", `:\//`, "&", "&amp;", "<", "&lt;", ">", "&gt;", "`", "'", "*", `\*`, "[", `\[`, "]", `\]`)
 
-var plainFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+// plainFile is a name that is safe in a command, here or in a folder above.
+var plainFile = regexp.MustCompile(`^((?:\.\./)*)([A-Za-z0-9][A-Za-z0-9._-]*)$`)
+
+// PlanFile gives the name of a report for a plan. A folder above shows no name,
+// and any other folder is left out.
+func PlanFile(place string) string {
+	place = filepath.ToSlash(place)
+	if plainFile.MatchString(place) {
+		return place
+	}
+	return path.Base(place)
+}
 
 // Markdown gives the plan as text for people, with at most this many places for
 // each task, or all of them with 0.
@@ -657,7 +695,7 @@ func (p *Plan) Markdown(most int) []byte {
 			say("- **Later:** %s", task.Later)
 		}
 		advice(task)
-		say("- **After the change,** [the comparison](#check-a-change) must say \"gone\" or \"no longer counts\" for:")
+		say("- **After the change,** [the comparison](#check-a-change) must say \"gone\", \"repaired\" or \"no longer counted\" for:")
 		places(task)
 	}
 	if len(p.Review) != 0 {
@@ -676,12 +714,15 @@ func (p *Plan) Markdown(most int) []byte {
 		places(task)
 	}
 	if len(p.Tasks)+len(p.Review) != 0 {
-		say("\n## Check a change\n\nMake one change, and run the test in its guide. Then check the same place again, with the same options as the first time, and compare:\n")
-		say("```sh\n%s\nquantum-check diff --tasks %s after.json\n```\n", p.again(), p.before())
+		say("\n## Check a change\n\nMake one change, and run the test in its guide. Then check the same place again, with the same options as the first time, and compare.%s\n", map[bool]string{true: " The words in capital letters stand for what you checked."}[strings.Contains(p.again(), " SAME-")])
+		before, after := p.files()
+		say("```sh\n%s > %s\nquantum-check diff --tasks %s %s\n```\n", p.again(), after, before, after)
 		say("For each task, the comparison says one of these:\n")
-		say("- **gone**: the place was read again, and the finding is not there any more.")
-		say("- **no longer counts**: the finding has an ignore mark now, or the setting around it is good now.")
+		say("- **gone**: the check looked there again, and the finding is not there any more.")
+		say("- **repaired**: it is still there, and what was wrong with it is not, such as a key that was too small. A new plan can have another task for it, such as the move to a post quantum method.")
+		say("- **no longer counted**: the finding has an ignore mark now, or the setting around it is good now.")
 		say("- **still there**: the change did not reach it, or not yet.")
+		say("- **changed**: it is still there, and something else about it is different. The comparison says what.")
 		say("- **could not recheck**: the second check did not read the place, so nobody knows.")
 		say("\nGone means that the code or the setting changed. That everything still works is what the test in the guide is for.")
 	}
@@ -714,12 +755,17 @@ func (p *Plan) Markdown(most int) []byte {
 	return []byte(out.String())
 }
 
-// before is the name of the first report, when it is safe in a command.
-func (p *Plan) before() string {
-	if plainFile.MatchString(p.Report.File) {
-		return p.Report.File
+// files are the names of the first report and of the one to make. The second
+// one stands beside the first, and never takes its place.
+func (p *Plan) files() (before, after string) {
+	parts := plainFile.FindStringSubmatch(p.Report.File)
+	switch {
+	case parts == nil:
+		return "before.json", "after.json"
+	case strings.EqualFold(parts[2], "after.json"):
+		return p.Report.File, parts[1] + "after-2.json"
 	}
-	return "before.json"
+	return p.Report.File, parts[1] + "after.json"
 }
 
 // names says if the report hides names of files, and if it shows some.
@@ -740,11 +786,13 @@ func (p *Plan) names() (hidden, shown bool) {
 func (p *Plan) again() string {
 	switch {
 	case p.Report.Mode == computerMode:
-		return "quantum-check computer --format json > after.json"
+		return "quantum-check computer --format json"
 	case p.Report.Mode == watchMode:
-		return "quantum-check watch --format json -- SAME-PROGRAM > after.json"
-	case !readsFiles(p.Report.Mode):
-		return "quantum-check " + p.Report.Mode + " --authorized --format json SAME-PLACE > after.json"
+		return "quantum-check watch --format json -- SAME-PROGRAM"
+	case slices.Contains([]string{"web", "ssh", "mail", loginMode}, p.Report.Mode):
+		return "quantum-check " + p.Report.Mode + " --authorized --format json SAME-PLACE"
+	case !slices.Contains([]string{"code", "program", "image"}, p.Report.Mode): // Text of a file is no command.
+		return "quantum-check SAME-CHECK --format json"
 	}
 	shown := ""
 	if _, names := p.names(); names {
@@ -752,9 +800,9 @@ func (p *Plan) again() string {
 	}
 	place := "SAME-FILE"
 	if p.Report.Mode == "code" {
-		place = "."
+		place = "SAME-FOLDER"
 	}
-	return "quantum-check " + p.Report.Mode + shown + " --format json " + place + " > after.json"
+	return "quantum-check " + p.Report.Mode + shown + " --format json " + place
 }
 
 // A TaskOutcome is what a comparison says about a task of the old report.
@@ -763,7 +811,8 @@ type TaskOutcome struct {
 	Title        string   `json:"title"`
 	Result       string   `json:"result"` // done, still_there, changed, could_not_recheck or partly_done
 	Gone         []string `json:"gone,omitempty"`
-	NoLonger     []string `json:"no_longer_counts,omitempty"`
+	Repaired     []string `json:"repaired,omitempty"`
+	NoLonger     []string `json:"no_longer_counted,omitempty"`
 	StillThere   []string `json:"still_there,omitempty"`
 	Changed      []string `json:"changed,omitempty"`
 	NotRechecked []string `json:"could_not_recheck,omitempty"`
@@ -780,6 +829,8 @@ func (p *Plan) Outcomes(result *compare.Result) []TaskOutcome {
 			switch became := result.Became(one.at); became.State {
 			case compare.Gone:
 				out.Gone = append(out.Gone, one.Words)
+			case compare.Repaired:
+				out.Repaired = append(out.Repaired, one.Words+" · "+strings.Join(became.What, " · "))
 			case compare.NoLongerCount:
 				out.NoLonger = append(out.NoLonger, one.Words)
 			case compare.StillThere:
@@ -790,8 +841,9 @@ func (p *Plan) Outcomes(result *compare.Result) []TaskOutcome {
 				out.NotRechecked = append(out.NotRechecked, one.Words)
 			}
 		}
+		done := len(out.Gone) + len(out.Repaired) + len(out.NoLonger)
 		switch len(task.Findings) {
-		case len(out.Gone) + len(out.NoLonger):
+		case done:
 			out.Result = taskDone
 		case len(out.StillThere):
 			out.Result = compare.StillThere
@@ -801,7 +853,7 @@ func (p *Plan) Outcomes(result *compare.Result) []TaskOutcome {
 			out.Result = compare.NotRechecked
 		default:
 			out.Result = "partly_done"
-			if len(out.Gone)+len(out.NoLonger) == 0 {
+			if done == 0 {
 				out.Result = compare.Differs
 			}
 		}
@@ -819,7 +871,7 @@ func WriteOutcomes(list []TaskOutcome) string {
 		for _, part := range []struct {
 			name  string
 			items []string
-		}{{"gone", one.Gone}, {"no longer counted", one.NoLonger}, {"still there", one.StillThere}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
+		}{{"gone", one.Gone}, {"repaired", one.Repaired}, {"no longer counted", one.NoLonger}, {"still there", one.StillThere}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
 			if len(part.items) != 0 {
 				words = append(words, fmt.Sprintf("%d %s", len(part.items), part.name))
 			}

@@ -2,7 +2,7 @@
 
 You take a small made up bookshop, find its old cryptography, turn the list into tasks, make one change and see that it worked. The bookshop comes with the program. Nothing is sent anywhere, and after step 1 you need no internet.
 
-You need version 0.20.0 or newer. `quantum-check version` shows yours.
+You need version 0.20.0 or newer. `quantum-check version` shows yours. To update, run `brew upgrade quantum-check` or `scoop update quantum-check`.
 
 ## 1. Install it
 
@@ -35,7 +35,7 @@ Copy-Item -Recurse "$(scoop prefix quantum-check)\examples\pebble-books" .
 cd pebble-books
 ```
 
-With a download, copy the folder `examples/pebble-books` out of it into a new folder, and go into the copy. In the commands below, write the place of the program instead of `quantum-check`, such as `/Users/me/Downloads/quantum-check_0.20.0_darwin_arm64/quantum-check`.
+With a download, copy the folder `examples/pebble-books` out of it into a new folder, and go into the copy. In the commands below, write the place of the program instead of `quantum-check`, such as `/Users/me/Downloads/quantum-check_0.20.0_darwin_arm64/quantum-check`. A Mac or Windows can warn you the first time, because the files are not signed with Apple or Microsoft yet. You can [check that a download is really ours](using.md#check-that-your-download-is-really-ours).
 
 ## 3. Check it
 
@@ -45,7 +45,7 @@ Save the result as a file. It goes beside the shop and not into it:
 quantum-check code --show-paths --format json . > ../before.json
 ```
 
-The command prints nothing, and it ends with [exit code](using.md#exit-codes-for-scripts) 2. That is no error. It means that the check has finished and has a question for you.
+The command prints nothing, and it ends with [exit code](using.md#exit-codes-for-scripts) 2. That is no error. It means that the check has finished and has a question for you. In your own project it can also mean that something could not be read. The plan says what, under "Not checked".
 
 To read the list yourself, run `quantum-check code --show-paths .` too. [How to read a report](reading-a-report.md) explains each word.
 
@@ -68,9 +68,9 @@ The plan begins like this:
 
 Below that, each task says why it has this place in the list, what to do now and what later, which guide helps, and what to look for after the change.
 
-- **now** is weak today. **next** is about data that someone can copy today and open later. **later** needs a plan and no hurry.
+- **now** is weak today. **next** is about data that someone can copy today and open later. **later** can wait, but first find out what the key does. If it encrypts data, change it earlier.
 - **review** is a question that no tool can answer. Open `web/login.js` and look at line 7: here MD5 only makes a name for a picture. So nothing is wrong, and [a comment with the reason](using.md#mark-a-finding-you-have-checked) ends the question.
-- `QC-d823da28` is the name of a task. It stays the same when you make the plan again, so you can use it in your own task tool.
+- `QC-d823da28` is the name of a task. It stays the same when you make the plan again, so you can use it in your own task tool. Another project can have a task with the same name, so write the name of the project beside it.
 
 The plan is Markdown, so you can put it into an issue or a wiki. `--save ../plan.md` saves it as a file. It names your files, so think about who can read it there.
 
@@ -89,7 +89,7 @@ The guide says which versions you need, what to change, how to test it and how t
 +  ssl_protocols TLSv1.2 TLSv1.3;
 ```
 
-**On a real server, now do the test in the guide:** `nginx -t`, load the settings, and make a connection. The bookshop has no server, so here you go on.
+**On a real server, now do the test in the guide:** `nginx -t`, load the settings, and make a connection. The bookshop has no running server, so here you go on.
 
 ## 6. Check again and compare
 
@@ -108,7 +108,7 @@ tasks of the old report: 4
   QC-2c280f5d · What is MD5 for in web/login.js? · 1 still there
 ```
 
-**Gone** means that the second check read the file again, and the old setting is not in it any more.
+**Gone** means that the second check looked there again, and the old setting is not in the file any more. Always check the same folder as the first time, or everything looks gone.
 
 ## 7. See what happens when a file is left out
 

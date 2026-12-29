@@ -6,7 +6,7 @@ This is what we plan to build next. Plans can change, and there are no dates. To
 
 ### Step by step guides on the website
 
-Guides that walk through common tasks from start to end, such as reading the report and adding the check to a pipeline. The first one, from a check to a change, is [here already](docs/quick-start.md).
+Guides that walk through common tasks from start to end, such as reading the report and adding the check to a pipeline. The first one, from a check to a change, is [in this repository already](docs/quick-start.md).
 
 ### Advice that fits the place better
 

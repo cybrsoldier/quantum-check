@@ -26,8 +26,8 @@ import (
 const notProxy = "file has no settings of Traefik or Envoy"
 
 var (
-	proxyKeys  = wordSet("minVersion cipherSuites curvePreferences keyType")
-	proxyHints = [][]byte{[]byte("minVersion"), []byte("cipherSuites"), []byte("curvePreferences"), []byte("keyType"), []byte("tls_params"), []byte("tlsParams")}
+	proxyKeys  = wordSet("minVersion maxVersion cipherSuites curvePreferences keyType")
+	proxyHints = [][]byte{[]byte("minVersion"), []byte("maxVersion"), []byte("cipherSuites"), []byte("curvePreferences"), []byte("keyType"), []byte("tls_params"), []byte("tlsParams")}
 	proxyMarks = [][]byte{[]byte("tls_params"), []byte("tlsParams"), []byte("certificatesResolvers"), []byte("serversTransports"), []byte("curvePreferences")}
 )
 
@@ -91,6 +91,8 @@ func proxyFindings(work *parseWork, setting yamlSetting) (found []configuredFind
 			return nil, true // The program decides.
 		}
 		return minimumTLS(text), true
+	case envoy && (key == "tls_maximum_protocol_version" || key == "tlsMaximumProtocolVersion"), options && key == "maxVersion" && strings.HasPrefix(text, "VersionTLS"):
+		return newestTLS(text), true
 	case envoy && (key == "cipher_suites" || key == "cipherSuites"), options && key == "cipherSuites":
 		// Envoy takes one of a group such as [A|B].
 		return fromDirective(work, "ssl_ciphers", strings.NewReplacer("[", " ", "]", " ", "|", " ").Replace(text)), true

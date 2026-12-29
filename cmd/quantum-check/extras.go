@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/cybrsoldier/quantum-check/cbom"
@@ -222,7 +221,7 @@ func makePlan(args []string, stdout, stderr io.Writer, publisher *cbom.Publisher
 	if err != nil {
 		return commandError(stderr, 4, "the report could not be read")
 	}
-	plan, err := report.ReadPlan(data, filepath.Base(flags.Arg(0)))
+	plan, err := report.ReadPlan(data, report.PlanFile(flags.Arg(0)))
 	if err != nil {
 		return commandError(stderr, 4, "the file "+err.Error())
 	}

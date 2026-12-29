@@ -316,6 +316,7 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	}
 	run.Limitations = append(run.Limitations, s.shared.notes()...)
 	if s.namesLeft != 0 {
+		run.ListsLeft = true
 		run.Limitations = append(run.Limitations, fmt.Sprintf("%d methods that are only named were left out, because the observations budget was reached. Set it with --max-findings.", s.namesLeft))
 	}
 	// What is there for the inventory only comes last, so it takes no room from
@@ -325,12 +326,16 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 		run.Add(item)
 	}
 	if s.inventoryLeft || len(s.inventory) > room {
+		run.ListsLeft = true
 		run.Limitations = append(run.Limitations, "Some methods that are listed for the inventory only were left out, because the observations budget was reached. Set it with --max-findings.")
 	}
 	for _, item := range run.Observations {
 		if item.IgnoreProblem != "" && !strings.Contains(item.IgnoreProblem, IgnoreFile) {
 			s.unreadMark(item.Locator, item.Line)
 		}
+	}
+	if count := len(run.Coverage.PartOnly); count != 0 {
+		run.Limitations = append(run.Limitations, fmt.Sprintf("Long files in folders for sites that were left out, because the part that was read shows no setting: %d. Read more of them with --max-site-probe-bytes.", count))
 	}
 	if marks := slices.Sorted(maps.Keys(s.unreadMarks)); len(marks) != 0 {
 		more := ""
@@ -744,6 +749,9 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 	if reason == nonTextSiteSettingsScope || reason == unrecognizedSiteSettingsScope {
 		s.run.Coverage.Selected--
 		s.run.Coverage.Excluded++
+		if reason == unrecognizedSiteSettingsScope {
+			s.run.Coverage.PartOnly = append(s.run.Coverage.PartOnly, locator)
+		}
 		return
 	}
 	if reason != "" && reason != protectedSettingsGap {

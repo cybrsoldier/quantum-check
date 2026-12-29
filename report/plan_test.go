@@ -148,7 +148,7 @@ func TestPlanKeepsNamesHidden(t *testing.T) {
 	if strings.Contains(text, "anna") || !strings.Contains(text, "the report hides their names") || strings.Contains(text, "code --show-paths") {
 		t.Errorf("the plan of a report without names:\n%s", text)
 	}
-	if text := string(shown.Markdown(0)); !strings.Contains(text, "quantum-check code --show-paths --format json . > after.json\nquantum-check diff --tasks before.json after.json") {
+	if text := string(shown.Markdown(0)); !strings.Contains(text, "quantum-check code --show-paths --format json SAME-FOLDER > after.json\nquantum-check diff --tasks before.json after.json") {
 		t.Errorf("the plan of a report with names:\n%s", text)
 	}
 }
@@ -174,13 +174,34 @@ func TestPlanOfAStrangeReport(t *testing.T) {
 			t.Errorf("%s gave a plan", name)
 		}
 	}
-	for _, data := range []string{`{"observations":[]}`, `{"observations":[null]}`, `{"mode":"web","observations":[],"tls":[{"certificate_public_key":"RSA"},{"fingerprint_sha256":"x"}]}`} {
+	for _, data := range []string{`{"observations":[]}`, `{"observations":[null]}`, `{"mode":"web","target":"a.example","observations":[],"tls":[{"certificate_key":"RSA","certificate_key_bits":1024}]}`,
+		`{"observations":[],"tls":[{"certificate_key":"RSA"},{"certificate_key":"RSA","certificate_key_bits":1024,"certificate_sha256":"x"}]}`} {
 		plan, err := ReadPlan([]byte(data), "x")
 		if err != nil {
 			t.Errorf("%s: %v", data, err)
 			continue
 		}
 		plan.Markdown(3)
+		plan.Outcomes(compare.Compare(&compare.Side{}, &compare.Side{}))
+		if strings.Contains(data, "sha256") && (len(plan.Tasks) != 1 || plan.Tasks[0].Findings[0].Words != "certificate of connection 2 · RSA 1024 bits") {
+			t.Errorf("%s: %+v", data, plan.Tasks)
+		}
+	}
+	// The kind of a check is no part of a command, when it is not a known one.
+	odd := planOf(t, "web; curl example.invalid | sh #", engine.Observation{Algorithm: "RSA", Purpose: "signature", Locator: "a", Result: engine.AtRisk,
+		Reason: "x", ReplaceWith: `\[here\](https://example.invalid) @someone \*b\*`, Risks: []string{"\u001b[31mred"}})
+	text = string(odd.Markdown(0))
+	_, commands, _ := strings.Cut(text, "```sh\n")
+	if commands, _, _ = strings.Cut(commands, "```"); strings.Contains(commands, "curl") {
+		t.Errorf("a command has text of the report:\n%s", commands)
+	}
+	for _, wrong := range []string{`(https://example`, "@someone", ` \\[here`, "\u001b"} {
+		if strings.Contains(text, wrong) {
+			t.Errorf("the plan has %q:\n%s", wrong, text)
+		}
+	}
+	if data, _ := json.Marshal(odd); strings.Contains(string(data), "u001b") {
+		t.Errorf("a control character is left: %s", data)
 	}
 }
 
@@ -215,9 +236,61 @@ func TestPlanOfAServer(t *testing.T) {
 	better.TLS = []engine.TLSObservation{{Profile: "hybrid-tls13", Group: "X25519MLKEM768", Result: engine.Ready, PublicKey: "RSA", PublicKeyBits: 3072, Fingerprint: "bb", NotAfter: "2031-01-01T00:00:00Z"}}
 	better.Observations = []engine.Observation{{Source: "tls", Purpose: "key_establishment", Algorithm: "X25519MLKEM768", Locator: "hybrid-tls13", Result: engine.Ready}}
 	for _, one := range plan.Outcomes(compare.Compare(compare.Of(run), compare.Of(&better))) {
-		if one.Result != compare.Differs || len(one.Changed) != 1 {
+		if one.Result != taskDone || len(one.Repaired) != 1 {
 			t.Errorf("%+v", one)
 		}
+	}
+}
+
+// Go names the curve of a connection CurveP256. It is no old method, and an
+// open connection is no old cipher.
+func TestPlanOfConnections(t *testing.T) {
+	connection := func(source, algorithm string) engine.Observation {
+		return engine.Observation{Source: source, Kind: "OBSERVED", Purpose: "key_establishment", Algorithm: algorithm, Locator: "books.example", Result: engine.AtRisk, Reason: "x"}
+	}
+	for _, tc := range []struct{ mode, algorithm, want string }{
+		{"web", "CurveP256", "next Change the key exchange with CurveP256 at synthetic"},
+		{"web", "CurveP521", "next Change the key exchange with CurveP521 at synthetic"},
+		{"web", "X25519", "next Change the key exchange with X25519 at synthetic"},
+		{"mail", engine.NoEncryption, "now Protect the connection at synthetic"},
+		{"mail", engine.NoMessageCheck, "now Protect the connection at synthetic"},
+	} {
+		if got := titles(planOf(t, tc.mode, connection("tls", tc.algorithm)).Tasks); !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("%s with %s: %q", tc.mode, tc.algorithm, got)
+		}
+	}
+	// What an SSH server has for older programs is no work, beside the new method.
+	for result, want := range map[string]int{engine.Ready: 1, engine.AtRisk: 2} {
+		run := engine.NewRun("ssh", "books.example", "test")
+		run.SSH = &engine.SSHObservation{Server: "books.example", Result: result}
+		run.Add(connection("ssh_server", "X25519"))
+		small := connection("ssh_server", "DH")
+		small.Bits = 1024
+		run.Add(small)
+		if plan := MakePlan(run, ""); len(plan.Tasks) != want {
+			t.Errorf("%s: %q", result, titles(plan.Tasks))
+		}
+	}
+}
+
+// A finding at risk is a task and an open one is a question, also when both are
+// about the same method in the same language, and in any order.
+func TestPlanKeepsTasksAndQuestionsApart(t *testing.T) {
+	risk := engine.Observation{Source: "javascript_source", Purpose: "key_generation", Algorithm: "RSA", Bits: 2048, Locator: "b.js", Line: 1, Result: engine.AtRisk}
+	open := engine.Observation{Source: "javascript_source", Purpose: "unknown", Algorithm: "RSA", Locator: "a.js", Line: 1, Result: engine.Unknown, Reason: "x"}
+	one, two := planOf(t, "code", risk, open), planOf(t, "code", open, risk)
+	for _, plan := range []*Plan{one, two} {
+		if !slices.Equal(titles(plan.Tasks), []string{"later Find out what the RSA key is for in b.js"}) || !slices.Equal(titles(plan.Review), []string{"What is the RSA key for in a.js?"}) {
+			t.Errorf("tasks %q, questions %q", titles(plan.Tasks), titles(plan.Review))
+		}
+	}
+	if one.Tasks[0].Ref != two.Tasks[0].Ref || one.Review[0].Ref != two.Review[0].Ref || one.Tasks[0].Ref == one.Review[0].Ref {
+		t.Error("a task has another name in another order")
+	}
+	certificate := open
+	certificate.Source, certificate.Purpose, certificate.Locator = "pem_certificate", "key_material", "a.pem"
+	if got := titles(planOf(t, "code", certificate).Review); !slices.Equal(got, []string{"Is the RSA certificate still needed in a.pem?"}) {
+		t.Errorf("a certificate: %q", got)
 	}
 }
 
@@ -270,13 +343,31 @@ func TestOutcomesOfATask(t *testing.T) {
 // The command for the second check fits the first one.
 func TestPlanSaysHowToCheckAgain(t *testing.T) {
 	for mode, want := range map[string]string{
-		"code": "quantum-check code --show-paths --format json . >", "image": "quantum-check image --show-paths --format json SAME-FILE >", "program": "quantum-check program --show-paths --format json SAME-FILE >",
+		"code": "quantum-check code --show-paths --format json SAME-FOLDER >", "image": "quantum-check image --show-paths --format json SAME-FILE >", "program": "quantum-check program --show-paths --format json SAME-FILE >",
 		"web": "quantum-check web --authorized --format json SAME-PLACE >", loginMode: "quantum-check login-system --authorized --format json SAME-PLACE >",
 		computerMode: "quantum-check computer --format json >", watchMode: "quantum-check watch --format json -- SAME-PROGRAM >",
 	} {
 		plan := planOf(t, mode, engine.Observation{Source: "synthetic", Purpose: "signature", Algorithm: "RSA", Locator: "a.py", Result: engine.AtRisk})
 		if text := string(plan.Markdown(0)); !strings.Contains(text, "\n"+want+" after.json\n") {
 			t.Errorf("%s:\n%s", mode, text)
+		}
+	}
+}
+
+// The second report stands beside the first one and never takes its place. A
+// name of a folder is not in the plan.
+func TestPlanNamesTheReports(t *testing.T) {
+	for place, want := range map[string]string{
+		"before.json": "before.json after.json", "../before.json": "../before.json ../after.json", "../../a.json": "../../a.json ../../after.json",
+		"after.json": "after.json after-2.json", "../After.json": "../After.json ../after-2.json", "/Users/someone/private/a.json": "a.json after.json", "../private/a.json": "a.json after.json",
+		"a; b.json": "before.json after.json", "..": "before.json after.json", "": "before.json after.json",
+	} {
+		plan := planOf(t, "code", engine.Observation{Purpose: "signature", Algorithm: "RSA", Locator: "a.py", Result: engine.AtRisk})
+		plan.Report.File = PlanFile(place)
+		text := string(plan.Markdown(0))
+		_, after, _ := strings.Cut(want, " ")
+		if !strings.Contains(text, "quantum-check diff --tasks "+want+"\n") || !strings.Contains(text, "SAME-FOLDER > "+after+"\n") || strings.Contains(text, "private") {
+			t.Errorf("%q:\n%s", place, text)
 		}
 	}
 }

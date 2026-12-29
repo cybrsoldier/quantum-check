@@ -254,6 +254,10 @@ type Coverage struct {
 	Excluded int        `json:"excluded"`
 	Skipped  []Skip     `json:"skipped,omitempty"`
 	NotRead  []Language `json:"not_read,omitempty"` // Source code among the excluded files, the most files first.
+
+	// PartOnly are long files of sites where the part that was read shows no
+	// setting. They count as excluded.
+	PartOnly []string `json:"read_in_part,omitempty"`
 }
 
 // Language is a programming language that this version does not read.
@@ -548,6 +552,13 @@ type Run struct {
 	// CallsLeft says that some calls of functions of the project were not
 	// followed, so a finding can be without what its callers give.
 	CallsLeft bool `json:"calls_left_out,omitempty"`
+
+	// ListsLeft says that methods that are only named or only for the inventory
+	// were left out, because of --max-findings.
+	ListsLeft bool `json:"lists_left_out,omitempty"`
+
+	// RuleFiles are the names of the files of --rules that were used.
+	RuleFiles []string `json:"rule_files,omitempty"`
 
 	Listed []string `json:"listed_files,omitempty"`
 

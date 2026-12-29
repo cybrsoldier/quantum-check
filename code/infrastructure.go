@@ -338,15 +338,31 @@ func minimumTLS(text string) []configuredFinding {
 	return unknownTLS(configuredNewName)
 }
 
-// allowedTLS reads a list of versions, of which the oldest one matters.
-func allowedTLS(texts []string) []configuredFinding {
-	oldest, newest, order := "", false, []string{"SSL 3.0", "1.0", "1.1", "1.2", "1.3"}
+// newestTLS reads a setting for the newest version. One that lets TLS 1.3 in
+// says nothing, and the program decides when there is none.
+func newestTLS(text string) []configuredFinding {
+	version := tlsVersion(text)
+	if version == "" || version == "1.3" {
+		return nil
+	}
+	return withoutNewTLS(lowestTLS(version))
+}
+
+func withoutNewTLS(found []configuredFinding) []configuredFinding {
+	if found[0].algorithm == "TLS" {
+		found[0].reason, found[0].listed = engine.NoTLS13+configuredUnseen, false
+	}
+	return found
+}
+
+// oldestTLS reads a list of versions, of which the oldest one matters.
+func oldestTLS(texts []string) []configuredFinding {
+	oldest, order := "", []string{"SSL 3.0", "1.0", "1.1", "1.2", "1.3"}
 	for _, text := range texts {
 		version := tlsVersion(text)
 		if version == "" {
 			return unknownTLS(configuredNewName)
 		}
-		newest = newest || version == "1.3"
 		for _, known := range order {
 			if known == version || known == oldest {
 				oldest = known
@@ -357,11 +373,7 @@ func allowedTLS(texts []string) []configuredFinding {
 	if oldest == "" {
 		return nil
 	}
-	found := lowestTLS(oldest)
-	if found[0].algorithm == "TLS" && !newest {
-		found[0].reason, found[0].listed = engine.NoTLS13+configuredUnseen, false
-	}
-	return found
+	return lowestTLS(oldest)
 }
 
 // fromDirective gives what the same setting shows in a file of NGINX.

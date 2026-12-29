@@ -36,7 +36,7 @@ quantum-check code --show-paths .
 
 Exit codes 0, 1 and 2 all mean that the check has finished. 2 means that something is unknown or could not be read. With 3 or more it did not run, and the message says why.
 
-If your tool has the MCP server of Quantum Check, `scan_folder`, `explain_finding`, `compare_inventories` and `get_fix_guide` do the same.
+If your tool has the MCP server of Quantum Check, `scan_folder`, `explain_finding`, `compare_inventories` and `get_fix_guide` do the same. It has no tool for the plan in step 4, so run the command for that.
 
 ## 3. Explain it
 
@@ -60,7 +60,7 @@ quantum-check plan REPORTS/before.json
 
 It joins the places that one change repairs into one task, puts the urgent ones first, and names the guide for each. Under "Needs review" are questions that only a person can answer. Show the person the short list at the top, and add the places that you found yourself. The plan does not know the project, so change the order when you or the person know better.
 
-The order behind it is this one. Use it also without a plan, then let the person choose:
+The plan follows about the order below. It cannot know what an MD5 or a SHA-1 protects, so those are questions at its end. When the answer is that they protect something, they come first. Without a plan, use this order. Then let the person choose:
 
 1. **Weak today:** old TLS versions, small keys, MD5 or SHA-1 where they protect something.
 2. **Key exchange for data that must stay private for years.** Somebody can record it now and open it later.
@@ -97,7 +97,7 @@ With version 0.13.0 or later, `--dates nist` shows until when official rules let
    quantum-check diff --tasks REPORTS/before.json REPORTS/after.json
    ```
 
-   `gone` means that the check read the place again and the finding is not there. `could not recheck` means that it did not read the place, so do not call that done: check the whole folder again, with the same options as the first time. A version before 0.20.0 does not know `--tasks`, so leave it out there.
+   Check the same folder both times. `gone` means that the check looked there again and does not find it. If the file was moved, the finding is under `new` too. `repaired` means that it is still there, but what was wrong with it is not. `could not recheck` means that it did not read the place, so do not call that done: check the whole folder again, with the same options as the first time. A version before 0.20.0 does not know `--tasks`, so leave it out there.
 
 3. If a test fails because of the change, undo it as the guide says and tell the person.
 4. If all is well, go back to step 5 with the next one, if the person wants to go on.

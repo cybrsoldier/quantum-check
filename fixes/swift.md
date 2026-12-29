@@ -20,7 +20,7 @@ Then look for these in your code, because they turn the method off:
 3. The functions that begin with `SSL`, such as `SSLCreateContext`. Apple has replaced this old library, which has no TLS 1.3. Use the Network library.
 4. With SwiftNIO, `maximumTLSVersion = .tlsv12`, or `curves` with a list of your own. Remove them, or put `.x25519_MLKEM768` first in the list.
 
-`tlsMinimumSupportedProtocolVersion = .TLSv12` can stay, because it only sets the lowest version. So can `NSExceptionMinimumTLSVersion` in `Info.plist` with `TLSv1.2` or `TLSv1.3`. The report still lists that one as `unknown`, as it does for the lowest version in the settings of a server, because the file does not say what a connection really uses. Lower ones are weak today, so remove them.
+`tlsMinimumSupportedProtocolVersion = .TLSv12` can stay, because it only sets the lowest version. So can `NSExceptionMinimumTLSVersion` in `Info.plist` with `TLSv1.2` or `TLSv1.3`. The report lists that one only for a full inventory, as it does for the lowest version in the settings of a server. Lower ones are weak today, so remove them.
 
 This protects what someone records today and wants to read later. When the server does not know the new method, the connection normally still works, with the old key exchange. A few old servers and firewalls fail because the first message is larger, so test the ones that you depend on.
 

@@ -57,6 +57,13 @@ func TestUnrecognizedOrBinarySiteFilesAreScopeExclusions(t *testing.T) {
 			if err := Scan(t.Context(), folder, s.options, s.run); err != nil {
 				t.Fatal(err)
 			}
+			part := 0 // A long file can have a setting after the part that was read.
+			if len(fixture.content) > 64 && !strings.ContainsAny(fixture.content, "\x00\x03") {
+				part = 1
+			}
+			if len(s.run.Coverage.PartOnly) != part || strings.Contains(strings.Join(s.run.Limitations, " "), "--max-site-probe-bytes") != (part != 0) {
+				t.Errorf("read in part: %q, notes %q", s.run.Coverage.PartOnly, s.run.Limitations)
+			}
 			if s.run.Coverage.Selected != 1 || s.run.Coverage.Checked != 1 || s.run.Coverage.Excluded != 1 ||
 				len(s.run.Coverage.Skipped) != 0 || s.run.Status(false) != 0 {
 				t.Fatalf("out-of-scope input changed scan status: coverage=%+v status=%d", s.run.Coverage, s.run.Status(false))

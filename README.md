@@ -13,7 +13,7 @@
   <a href="LICENSE">Free, Apache 2.0 license</a>
 </p>
 
-**Quantum Check finds the cryptography in your code, container images and servers that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. You get the file and the line, a short list of tasks, and guides that say how to change, test and undo each one. A check of code runs on your computer and sends nothing anywhere.
+**Quantum Check finds the cryptography in your code, container images and servers that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. You get the file and the line, a short list of tasks, and guides for the common changes that say how to test and undo them. A check of code runs on your computer and sends nothing anywhere.
 
 It is a free **cryptography scanner** for the command line, GitHub and AI coding tools. It makes a **cryptographic inventory** (CBOM) of the encryption, signatures and hashes you use, and helps you plan the move to **quantum safe** methods.
 
@@ -51,26 +51,23 @@ Someone can copy your locked data today and wait for the key. If that data must 
 - **Looks at your computer**, and says which of its programs are ready
 - **Watches** your own programs, and says if the program or the server has to change
 - **Explains** each finding in plain words, and says so when it is not sure
-- **Plans the work**, because it turns the list into a few tasks and says which one comes first
-- **Helps you change it**, with guides that say how to test and undo each change
-- **Checks your change**, and says what is gone, what is still there and what it could not check again
-- **Writes the lists** that auditors and customers ask for, such as a CBOM (cryptography bill of materials)
+- **Goes on after the list**, with tasks, guides and a second check. The next part shows how
 - **Keeps watch** in GitHub, GitLab, Azure Pipelines, your editor and AI coding tools
 
 ## More than a list
 
-A list alone changes nothing. So Quantum Check goes with you to the end:
+A list alone changes nothing. So Quantum Check also helps with the steps after it:
 
 | Step | What you get | Command |
 | --- | --- | --- |
-| **1. Find** | Each place, with the file and the line | `quantum-check code --show-paths --format json . > before.json` |
-| **2. Plan** | A few tasks, the most urgent first. Places that one change repairs are one task. What only a person can answer is a question | `quantum-check plan before.json` |
-| **3. Change** | A guide: what to change, how to test it and how to undo it | `quantum-check fix nginx` |
-| **4. Check again** | What is gone, what is still there, and what could not be checked again | `quantum-check diff --tasks before.json after.json` |
+| **1. Find** | Each place, with the file and the line | `quantum-check code --show-paths --format json . > ../before.json` |
+| **2. Plan** | A few tasks, the most urgent first. When one change repairs several places, they are one task. When only a person can know, it is a question | `quantum-check plan ../before.json` |
+| **3. Change** | A guide for each common change, with a test and a way back | `quantum-check fix nginx` |
+| **4. Check again** | What is gone, what is still there, and what could not be checked again | Step 1 again, into `../after.json`, then `quantum-check diff --tasks ../before.json ../after.json` |
 | **5. Keep it that way** | A check that stops only on new problems | [GitHub Action](#check-every-pull-request) or [baseline](docs/using.md#stop-only-on-new-problems-baseline) |
-| **6. Show it to others** | One folder with a report, a table of every place, the inventory (CBOM) and draft answers | `quantum-check code --audit-pack audit .` |
+| **6. Show it to others** | One folder for auditors and customers: a report, a table of every place, the inventory (CBOM) and draft answers | `quantum-check code --audit-pack ../audit .` |
 
-It never changes your files. You do, or your AI coding tool does after you say yes.
+The files go beside your project and not into it, because they describe your systems.
 
 **[Go through steps 1 to 4 with a small example](docs/quick-start.md)**
 
@@ -149,13 +146,13 @@ Pebble Books is a small online bookshop. Nora buys books for many schools and wa
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/cast-dark.svg">
-    <img src="docs/images/cast-light.svg" width="92%" alt="The people in the story. Asha writes the code. Ravi owns the bookshop. Nora is a big customer. The collector copies now and reads later. Quantum Check, a green shield with a magnifying glass, looks at every lock.">
+    <img src="docs/images/cast-light.svg" width="92%" alt="The people in the story. Asha writes the code. Ravi owns the bookshop. Nora is a big customer. The collector copies now and reads later. Quantum Check, a green shield with a magnifying glass, looks for the locks.">
   </picture>
 </p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/story-dark.svg">
-  <img src="docs/images/story-light.svg" width="100%" alt="Comic in six parts. Monday, 9:00, the question: Nora asks by email, are you ready for post quantum? Asha and Ravi ask where they even use RSA. 9:10, one command: Asha runs quantum-check on the shop's code, and the shield says, I only read your files, I never run them. 9:11, a short plan: turn off old TLS now, look at two RSA keys later, and ask what MD5 is for. The shield says, start with number one, it is weak today. Later that morning, one change: Asha takes the old TLS out of the settings and tests it. The shield says, the guide shows how, you make the change. After the test, checked again: old TLS is gone, two RSA keys are still there, and MD5 only names a picture. The shield says, I read the file again, so I can say gone. Later that week, an honest answer: Ravi shows Nora what they use, what changed and what is left. Nora says, clear, thank you both.">
+  <img src="docs/images/story-light.svg" width="100%" alt="Comic in six parts. Monday, 9:00, the question: Nora asks by email, are you ready for post quantum? Asha and Ravi ask where they even use RSA. 9:10, one command: Asha runs quantum-check on the shop's code, and the shield says, I only read your files, I never run them. 9:11, a short plan: turn off old TLS now, look at two RSA keys later, and ask what MD5 is for. The shield says, start with number one, it is weak today. Later that morning, one change: Asha takes the old TLS out of the settings and tests it. The shield says, the guide shows how, you make the change. After the test, checked again: old TLS is gone, two RSA keys are still there, and Asha looked at the MD5, which only names a picture. The shield says, I read the file again, so I can say gone. Later that week, an honest answer: Ravi shows Nora what they use, what changed and what is left. Nora says, clear, thank you both.">
 </picture>
 
 The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself. This is what it says. The long notes are cut here, so it is easier to read.
@@ -198,8 +195,8 @@ Each line gives the file, the line number and what was found. So `web/login.js:4
 
 | Word | What it means | What to do |
 | --- | --- | --- |
-| 🟠 `weak today` | It can be broken without a quantum computer, such as TLS 1.1 or an RSA key below 2048 bits | Change it soon |
-| 🔴 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
+| 🔴 `weak today` | It can be broken without a quantum computer, such as TLS 1.1 or an RSA key below 2048 bits | Change it soon |
+| 🟠 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 | 🟢 `ready` | A server used or offered a method made to resist quantum computers. Only checks of servers give this, so it is empty for code | Nothing today. Check again after changes |
 
@@ -225,7 +222,7 @@ For the bookshop, the plan begins like this:
 > - [ ] 3. **later** · Find out what the RSA key is for in `web/login.js` · QC-d7a14e4f
 > - [ ] 4. **review** · What is MD5 for in `web/login.js`? · QC-2c280f5d
 
-Below that, each task says why it has this place in the list, what to do now and later, which guide helps, and what to look for after the change. A plan has no owners and no days. Copy it into the tool where you plan your other work.
+Below that, each task says why it has this place in the list, what to do now and later, which guide helps when there is one, and what to look for after the change. It does not say who does it or when, so copy it into the tool where you plan your other work.
 
 **Then make one change.** Each guide says what to change, how to test it and how to undo it:
 
@@ -242,11 +239,14 @@ quantum-check diff --tasks before.json after.json
 
 | Answer | What it means |
 | --- | --- |
-| `gone` | The place was read again, and the finding is not there any more |
+| `gone` | The new check looked there again and does not find it any more |
 | `still there` | The change did not reach it, or not yet |
 | `could not recheck` | The new check did not read the place, for example because a file was left out. So it does not say `gone` |
+| `repaired` | It is still there, but what was wrong with it is not, such as a key that was too small |
+| `no longer counted` | You marked it as checked, or the setting around it is good now |
+| `changed` | It is still there, and something else about it is different |
 
-The [quick start](docs/quick-start.md) shows all three answers with the bookshop.
+Check the same folder both times, or everything looks gone. The [quick start](docs/quick-start.md) shows the first three answers with the bookshop.
 
 There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, C and C++, C#, Rust, PHP, Ruby, Swift, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
 

@@ -32,6 +32,7 @@ func readRules(paths []string, stderr io.Writer, run *engine.Run) *code.Rules {
 			continue
 		}
 		files = append(files, file)
+		run.RuleFiles = append(run.RuleFiles, file.Name)
 		run.Limitations = append(run.Limitations, fmt.Sprintf("The rule file %s was used. Its rules are not part of Quantum Check.", file.Name))
 	}
 	if len(files) == 0 {

@@ -40,9 +40,12 @@ type Finding struct {
 	key, place, kind string
 	line             string // The key of its line without what the callers of a function give.
 	callers          []engine.Caller
-	more             int  // Of the callers, not listed.
-	several          bool // The code chooses it.
-	unlisted         bool // An inventory of the same check can have no entry for it.
+	more             int    // Of the callers, not listed.
+	several          bool   // The code chooses it.
+	unlisted         bool   // An inventory of the same check can have no entry for it.
+	status, rules    string // The kind of evidence, and the rule file of the user that found it.
+	expiry           string
+	poor             bool // A certificate of a server with a small key or an old signature.
 }
 
 // A Side is one of the two files.
@@ -57,24 +60,27 @@ type Side struct {
 	Gaps     int       `json:"coverage_gaps"`
 
 	found   []Finding
-	reads   func(string) bool // Says if the check read a file.
-	silent  bool              // It does not say which files it read.
-	listed  bool
-	left    bool // Not every call of a function of the project was followed.
+	scope   engine.Scope
+	silent  bool // It does not say which files it read.
+	empty   bool // It found no file to read.
 	called  bool // It says which calls of functions lead to a finding.
 	partial bool // An inventory of an older version, which only counts the calls without a method.
 }
 
-// covers says if the check would have seen a finding that is still there. A size
-// that callers or a constant give is only seen when their files are read too.
-func (s *Side) covers(item Finding) bool {
-	if !s.reads(item.Where) {
-		return false
+// covers gives a function that says if the check would have seen a finding of
+// the other one that is still there. A size that callers or a constant give is
+// only seen when their files are read too.
+func (s *Side) covers(other *Side) func(Finding) bool {
+	reads := s.scope.Covers(other.scope)
+	return func(item Finding) bool {
+		if s.silent || !reads(item.Where) || !s.scope.LooksFor(item.status, item.rules) {
+			return false
+		}
+		if len(item.callers) != 0 && s.scope.CallsLeft || item.more != 0 && (s.scope.ListedOnly || s.Gaps != 0) || item.several && s.scope.ListedOnly {
+			return false
+		}
+		return !slices.ContainsFunc(item.callers, func(at engine.Caller) bool { return !reads(at.Locator) })
 	}
-	if len(item.callers) != 0 && s.left || item.more != 0 && (s.listed || s.Gaps != 0) || item.several && s.listed {
-		return false
-	}
-	return !slices.ContainsFunc(item.callers, func(at engine.Caller) bool { return !s.reads(at.Locator) })
 }
 
 // Plain keeps text from a file to characters that cannot change how a report
@@ -136,6 +142,10 @@ func (s *Side) tidy() {
 		item.Where, item.Method, item.Parameter, item.Protocol = Plain(item.Where), Plain(item.Method), Plain(item.Parameter), Plain(item.Protocol)
 		item.Package, item.Version, item.NotAfter = Plain(item.Package), Plain(item.Version), Plain(item.NotAfter)
 		item.Purpose, item.Result, item.Line = Plain(item.Purpose), Plain(item.Result), max(item.Line, 0)
+		item.Risks = slices.Clone(item.Risks)
+		for at := range item.Risks {
+			item.Risks[at] = Plain(item.Risks[at])
+		}
 	}
 	s.Tool, s.Rules, s.Mode, s.Target = Plain(s.Tool), Plain(s.Rules), Plain(s.Mode), Plain(s.Target)
 	s.Findings = len(s.found)
@@ -159,10 +169,9 @@ func readReport(data []byte) (*Side, error) {
 }
 
 func sideOf(run *engine.Run) *Side {
-	scope := run.Scope()
 	side := &Side{
 		Format: "report", Tool: "quantum-check " + run.Build, Rules: run.Rules, Mode: run.Mode, Target: run.Target, Made: run.StartedAt,
-		Gaps: len(run.Coverage.Skipped), reads: scope.Covers(), listed: scope.ListedOnly, left: scope.CallsLeft,
+		Gaps: len(run.Coverage.Skipped), scope: run.Scope(), empty: run.FoundNothing(),
 	}
 	for _, item := range run.Observations {
 		side.called = side.called || len(item.Callers) != 0
@@ -172,6 +181,7 @@ func sideOf(run *engine.Run) *Side {
 			NotAfter: item.NotAfter, Counts: run.Counts(item),
 			key: item.MatchKey, line: item.LineKey, callers: item.Callers, more: item.MoreCallers, several: item.OneOfSeveral, place: placeOf(item.Locator), kind: item.Source,
 			unlisted: item.Algorithm == "" && item.Package == "" || item.Kind == engine.Named && !run.CountNames,
+			status:   item.Kind, rules: item.RuleSource, expiry: item.Expiry,
 		})
 		if tls(item.Algorithm) {
 			side.found[len(side.found)-1].Protocol = item.ProtocolVersion
@@ -179,7 +189,9 @@ func sideOf(run *engine.Run) *Side {
 	}
 	for i, entry := range run.TLS {
 		if entry.Fingerprint != "" {
-			side.found = append(side.found, certificateOf(i+1, entry.PublicKey, entry.PublicKeyBits, entry.NotAfter))
+			one := certificateOf(i+1, entry.PublicKey, entry.PublicKeyBits, entry.NotAfter)
+			one.expiry, one.poor = entry.Expiry, one.poor || strings.Contains(entry.Signature, "SHA1") || strings.Contains(entry.Signature, "MD5")
+			side.found = append(side.found, one)
 		}
 	}
 	return side
@@ -193,7 +205,8 @@ func tls(method string) bool { return method == "TLS" || method == "legacy TLS" 
 func certificateOf(connection int, key string, bits int, notAfter string) Finding {
 	where := fmt.Sprintf("certificate of connection %d", connection)
 	return Finding{Where: where, Method: key, Bits: bits, Purpose: "peer_authentication", Result: engine.Unknown,
-		NotAfter: notAfter, place: placeOf(where), kind: "tls_certificate"}
+		NotAfter: notAfter, place: placeOf(where), kind: "tls_certificate",
+		poor: engine.WeakKey(engine.Observation{Algorithm: key, Bits: bits, Result: engine.AtRisk})}
 }
 
 type document struct {
@@ -290,7 +303,7 @@ func readInventory(data []byte) (*Side, error) {
 		side.Format = "inventory"
 		side.Gaps, _ = strconv.Atoi(facts["coverageGaps"])
 		if scope, said := scopeOf(facts); said {
-			side.reads, side.silent, side.listed, side.left = scope.Covers(), false, scope.ListedOnly, scope.CallsLeft
+			side.scope, side.silent = scope, false
 		}
 	}
 	side.parts(doc.Components, ours)
@@ -310,10 +323,11 @@ func scopeOf(facts map[string]string) (scope engine.Scope, said bool) {
 	}
 	_, folders := facts["foldersNotRead"]
 	_, scope.ListedOnly = facts["onlyTheseFiles"]
-	if folders && !list("foldersNotRead", &scope.Folders) || scope.ListedOnly && !list("onlyTheseFiles", &scope.Listed) {
+	_, rules := facts["ruleFiles"]
+	if folders && !list("foldersNotRead", &scope.Folders) || scope.ListedOnly && !list("onlyTheseFiles", &scope.Listed) || rules && !list("ruleFiles", &scope.Rules) {
 		return scope, false
 	}
-	scope.Stopped, scope.CallsLeft = facts["stoppedEarly"] == "true", facts["callsLeftOut"] == "true"
+	scope.Stopped, scope.CallsLeft, scope.ListsLeft = facts["stoppedEarly"] == "true", facts["callsLeftOut"] == "true", facts["listsLeftOut"] == "true"
 	return scope, true
 }
 
@@ -364,6 +378,7 @@ func (s *Side) ownPart(item part) {
 	out := Finding{Where: facts["locator"], Line: line, Bits: bits, Purpose: facts["purpose"], Result: facts["result"],
 		NotAfter: facts["notAfter"], Counts: true, place: placeOf(facts["locator"]), kind: facts["source"]}
 	out.callers, out.several = callersOf(facts["callers"]), facts["oneOfSeveral"] == "true"
+	out.status, out.rules = facts["kind"], facts["ruleSource"]
 	out.more, _ = strconv.Atoi(facts["moreCallers"])
 	if facts["risks"] != "" {
 		out.Risks = strings.Split(facts["risks"], ",")

@@ -118,6 +118,8 @@ func TestUnreadPlaces(t *testing.T) {
 		{"src", "entry budget is too small to enumerate this directory deterministically", Locator("src/a.go", false), true},
 		{"src", folder, strings.Repeat("src/", 100) + "a.go", false},
 		{"src", folder, "/", false},
+		{"lib", "symbolic link skipped", "lib/a.py", true}, // It was a folder before.
+		{"lib", "symbolic link skipped", Locator("lib/a.py", false), true},
 	} {
 		coverage := Coverage{Skipped: []Skip{{tc.gap, tc.reason}}}
 		item := Observation{MatchKey: "a", Locator: tc.locator, Algorithm: "RSA", Result: AtRisk}

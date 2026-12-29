@@ -7,8 +7,8 @@ The [README](../README.md#read-your-report) shows a whole report and its four ma
 | Word | What it means | What to do |
 | --- | --- | --- |
 | 🟢 `ready` | A server used or offered a method made to resist quantum computers. Only checks of servers, connections and programs give this, so it is empty for code | Nothing today. Check again after changes |
-| 🟠 `weak today` | It can be broken without a quantum computer, such as TLS 1.1 or an RSA key below 2048 bits | Change it soon |
-| 🔴 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
+| 🔴 `weak today` | It can be broken without a quantum computer, such as TLS 1.1 or an RSA key below 2048 bits | Change it soon |
+| 🟠 `at risk from quantum` | A large quantum computer could break it, such as RSA or an elliptic curve | Put it on your list to change |
 | 🔵 `new_method` | Your code or settings name a post quantum method, such as ML-KEM, ML-DSA, SLH-DSA, LMS or XMSS | Check on the running system that it is really in use. For LMS and XMSS, also check that the program that signs never uses a part of its key twice |
 | ⚪ `unknown` | Something was found, but the tool cannot tell if it is a risk | Ask someone who knows that code |
 | `named, not seen in use` | A list, a setting or a comparison names a method, such as `ssh-rsa`. Nothing shows that it is used, so it does not count | Nothing, unless you know that it is used |
@@ -46,7 +46,7 @@ It is a starting point, not a decision. It comes from the NIST standards FIPS 20
 | `legacy TLS` in `nginx.conf` | The server may still accept TLS 1.1, an old way to connect | Remove it from the settings and test |
 | `RSA` in `login.js` | The login uses a classic key | Write down what the key protects and plan its change |
 | `RSA` in `receipts.py` | Python code makes an RSA key that signs receipts | Ask how long a receipt must stay valid, then plan its change |
-| `MD5` in `login.js` | An old method, but here it only names a picture | Make a note. It is not urgent |
+| `MD5` in `login.js` | An old method, but here it only names a picture | Write the reason in a comment beside it. Then the next check does not ask again |
 | `SHA-256` in `checksum.go` | A common method used to name backup files | Nothing. It is there so that the list is full |
 | `TLS` in `nginx.conf`, twice | The settings allow TLS 1.2 and TLS 1.3, which is good. Both are only there so that the list is full | Nothing. To see what the live site does, use `quantum-check web` |
 

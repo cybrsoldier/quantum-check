@@ -121,7 +121,7 @@ var (
 	elbAnnotations = wordSet("alb.ingress.kubernetes.io/ssl-policy service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy")
 	yamlMinimums   = wordSet("minProtocolVersion minTLSVersion tlsMinVersion minVersion")
 	yamlCiphers    = wordSet("cipherSuites tlsCipherSuites")
-	yamlOthers     = wordSet("keyType tls_minimum_protocol_version cipher_suites ecdh_curves tlsMinimumProtocolVersion ecdhCurves algorithm size curvePreferences args command " + certAlgorithm + " " + certSize)
+	yamlOthers     = wordSet("keyType maxProtocolVersion maxVersion tls_minimum_protocol_version tls_maximum_protocol_version cipher_suites ecdh_curves tlsMinimumProtocolVersion tlsMaximumProtocolVersion ecdhCurves algorithm size curvePreferences args command " + certAlgorithm + " " + certSize)
 )
 
 func yamlWanted(key string) bool {
@@ -235,6 +235,8 @@ func (o *yamlObject) judge(work *parseWork, helm, certificate bool, setting yaml
 			return nil
 		}
 		return minimumTLS(text)
+	case key == "maxProtocolVersion", key == "maxVersion" && strings.HasPrefix(text, "VersionTLS"):
+		return newestTLS(text)
 	case yamlMinimums[key]:
 		if setting.computed {
 			return unknownTLS(configuredElsewhere)

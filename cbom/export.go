@@ -445,6 +445,12 @@ func scopeOf(run *engine.Run) []property {
 	if scope.CallsLeft {
 		out = append(out, detail("callsLeftOut", "true"))
 	}
+	if scope.ListsLeft {
+		out = append(out, detail("listsLeftOut", "true"))
+	}
+	if len(scope.Rules) != 0 {
+		out = append(out, list("ruleFiles", scope.Rules))
+	}
 	return out
 }
 

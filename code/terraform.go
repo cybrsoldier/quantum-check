@@ -159,7 +159,11 @@ func classicPolicyRule(work *parseWork, resource *terraformResource, value terra
 	case setting.text() != "true":
 		return nil
 	case strings.HasPrefix(name, "Protocol-"):
-		return minimumTLS(name[len("Protocol-"):])
+		// This kind of load balancer has no TLS 1.3.
+		if version := name[len("Protocol-"):]; tlsVersion(version) != "" {
+			return newestTLS(version)
+		}
+		return unknownTLS(configuredNewName)
 	}
 	return fromDirective(work, "ssl_ciphers", name)
 }
@@ -179,7 +183,9 @@ var terraformRules = func() map[string]terraformRule {
 			if value.computed {
 				return unknownTLS(configuredElsewhere)
 			}
-			return allowedTLS(value.texts)
+			// The list has no name for TLS 1.3, which is always allowed there.
+			//	https://aws.amazon.com/about-aws/whats-new/2025/11/amazon-cloudfront-tls13-origin (30 December 2026)
+			return oldestTLS(value.texts)
 		},
 		"aws_api_gateway_domain_name:security_policy":                              policyRule("apigateway"),
 		"aws_apigatewayv2_domain_name:domain_name_configuration.security_policy":   policyRule("apigateway"),

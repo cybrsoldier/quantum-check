@@ -57,7 +57,7 @@ These belong to `quantum-check diff`:
 | --- | --- | --- |
 | `--format` | `text` | `json` prints the same result for a computer to read. |
 | `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
-| `--tasks` | Off | Also say what became of each task that `quantum-check plan` makes from the old report: `gone`, `no longer counted`, `still there`, `changed` or `could not recheck`. The old file has to be a JSON report. With `--format json` they are in `tasks`, each with a `result`: `done`, `partly_done`, `still_there`, `changed` or `could_not_recheck`. |
+| `--tasks` | Off | Also say what became of each task that `quantum-check plan` makes from the old report: `gone`, `repaired`, `no longer counted`, `still there`, `changed` or `could not recheck`. The old file has to be a JSON report. With `--format json` they are in `tasks`, each with a `result`: `done`, `partly_done`, `still_there`, `changed` or `could_not_recheck`. |
 
 These belong to `quantum-check plan`, which [turns a saved JSON report into tasks](using.md#turn-a-report-into-tasks):
 
@@ -267,13 +267,15 @@ The inventory also says what its check did not read, so that [a comparison](usin
 
 | Property | Meaning |
 | --- | --- |
-| `quantum-check:notRead` | The files that were not read, as a JSON list. It is always there, and an empty list means that nothing was left out |
-| `quantum-check:foldersNotRead` | The same for whole folders |
+| `quantum-check:notRead` | The files that were not read, as a JSON list. It is always there. Nothing was left out when it is empty and none of the lines below is there, apart from `ruleFiles` |
+| `quantum-check:foldersNotRead` | The same for whole folders, links, programs and packed files, which can hold more than one place |
 | `quantum-check:onlyTheseFiles` | The files of `--only-files` or `--files-as-arguments`. All others were not read |
-| `quantum-check:stoppedEarly` | `true` when the check ended before it saw every file |
+| `quantum-check:stoppedEarly` | `true` when the check ended before it saw every file, found no file to read, or cannot name what is missing |
 | `quantum-check:callsLeftOut` | `true` when some calls of your own functions were not followed |
+| `quantum-check:listsLeftOut` | `true` when methods that are only named or only for the inventory were left out, because of `--max-findings` |
+| `quantum-check:ruleFiles` | The names of the files of `--rules` that were used |
 
-Without `--show-paths` these lists have the same short codes as the rest of the inventory, and no names. The JSON report has the same in `coverage`, `listed_files_only` and `calls_left_out`.
+Without `--show-paths` these lists have the same short codes as the rest of the inventory, and no names. The JSON report has the same in `coverage`, `listed_files_only`, `calls_left_out`, `lists_left_out` and `rule_files`.
 
 In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.
 

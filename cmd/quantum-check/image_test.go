@@ -86,6 +86,9 @@ func TestImageAndRulesCommands(t *testing.T) {
 	if result.Mode != "image" || !slices.Equal(got, want) {
 		t.Errorf("mode %s, found %q, want %q", result.Mode, got, want)
 	}
+	if !slices.Equal(result.RuleFiles, []string{"acme-seal"}) {
+		t.Errorf("rule files %q", result.RuleFiles)
+	}
 	if notes := strings.Join(result.Limitations, "\n"); !strings.Contains(notes, "Rule file 1 of 2 was not used") || strings.Contains(notes, folder) {
 		t.Errorf("notes %s", notes)
 	}

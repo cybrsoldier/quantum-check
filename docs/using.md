@@ -157,11 +157,11 @@ It reads only the saved report, so it needs no internet and not even the project
 
 **What each task says**
 
-- Its priority. `now` is weak today, or a certificate that has expired or ends soon. `next` is a key exchange or encryption, because someone can copy that data today and open it later. `later` is the rest, such as signatures.
+- Its priority. `now` is weak today, or a certificate that has expired or ends soon. `next` is a key exchange or encryption, because someone can copy that data today and open it later. `later` is the rest: signatures, and keys where the check cannot see what they are for.
 - The reason, what to do now, and what to do later. For old TLS, now is to turn it off, and later is to let the post quantum key exchange in.
 - The suggested replacement and [the guide](#change-what-the-report-found), when there is one.
 - Each place, in the words that `quantum-check diff` uses. So you know what must be gone after the change.
-- A name such as `QC-d823da28`. The same report always gives the same plan, and a task keeps its name while places come and go.
+- A name such as `QC-d823da28`. The same report always gives the same plan, and a task keeps its name while places come and go. Another project can have a task with the same name.
 
 **Needs review.** Some findings only a person can judge, such as an MD5 that can name a picture or protect a password. They are questions, with what to do when the answer is yes and when it is no.
 
@@ -174,7 +174,7 @@ It reads only the saved report, so it needs no internet and not even the project
 | `--save plan.md` | Saves the plan as a new file. It never writes over an older one |
 
 - A plan shows the names of files only when the report does. Without `--show-paths` it has short codes such as `file-258ea1365593d3fd`, and the tasks have the same names in both.
-- It works for reports of code, images, programs, websites, SSH servers, mail servers, login systems and `quantum-check computer`. An inventory (CBOM) has not all that a plan needs.
+- It works for reports of code, images, programs, websites, SSH servers, mail servers, login systems and `quantum-check computer`. An inventory (CBOM) does not have all that a plan needs, so `plan` does not take one.
 - It says what to look at first in this project. It does not know your partners, your rules or how long your data must stay private, so change the order when you know better.
 
 ## See what changed between two checks
@@ -187,14 +187,14 @@ Give it two JSON reports, or two CycloneDX inventories. Each finding of the old 
 
 | List | What it means |
 | --- | --- |
-| `gone` | The new check read this place, and the finding is not there any more |
+| `gone` | The new check looked there again and does not find it. It read the file, or the file is not there any more |
 | `could not recheck` | The new check did not read this place, or the file does not say if it did. So nobody knows |
 | `changed` | It is still there, and something about it is different, such as the key size |
 | `the same` | Nothing changed. Only the number is shown |
 
-A finding goes to `could not recheck` when its file was too large or could not be read, when the new check got a list of files and this one was not in it, when the check stopped early, or when `--max-findings` cut the report short.
+A finding goes to `could not recheck` when its file was too large or could not be read, when the new check got a list of files and this one was not in it, when the check stopped early or found nothing to read, when `--max-findings` cut the report short, or when it came from a file of `--rules` that the new check did not get. Without `--show-paths` a report does not say in which folder a file is. So when the new check left out one more folder, link or program than the old one, everything that is missing goes there. With `--show-paths` the answer is more exact.
 
-**See what became of your tasks.** `quantum-check diff --tasks before.json after.json` also lists each task of [the plan](#turn-a-report-into-tasks) for the old report, with how many of its places are gone, still there or could not be rechecked. The old file has to be a JSON report for this.
+**See what became of your tasks.** `quantum-check diff --tasks before.json after.json` also lists each task of [the plan](#turn-a-report-into-tasks) for the old report, with how many of its places are gone, repaired, no longer counted, still there, changed or could not be rechecked. `repaired` means that it is still there, but what was wrong with it is not: a key that was too small, a certificate that ended, or a connection without the new key exchange. The old file has to be a JSON report for this.
 
 `--fail-on-new-risk` ends with exit code 1 when the new file has something at risk that the old one has not, and `--format json` gives the result to a script.
 
@@ -202,7 +202,8 @@ A finding goes to `could not recheck` when its file was too large or could not b
 - A newer version of Quantum Check finds more, so part of what is new can be old code. The result says when the versions differ.
 - An inventory says since version 0.20.0 what its check did not read. The inventories of older versions and of other tools do not say it. When the new file is one of those, what it does not have is under `could not recheck` and never under `gone`. Make it again with this version to know more.
 - Inventories of other tools are compared by place and method only. Two tools can name one method in two ways, and then it is listed as new, and the old name under `could not recheck`.
-- Moving a finding to another file gives one that is gone and one that is new.
+- Moving a finding to another file, or giving the file another name, gives one that is gone and one that is new.
+- Check the same folder both times. A check of only a part of the project does not know the other files, so all that was in them looks gone. When nothing at all matches, the result says so.
 - A finding that you marked as checked is under `changed`, as one that does not count any more.
 
 ## Check only some files, or before each commit
@@ -606,11 +607,11 @@ The tool reads the TLS versions, ciphers and key exchange groups that these prog
 | HAProxy | `haproxy.cfg` | The `ssl-default-bind-…` and `ssl-default-server-…` settings, and those on a `bind` or `server` line |
 | Caddy | `Caddyfile`, `Caddyfile.…` and `….caddyfile` | `protocols`, `ciphers`, `curves` and `key_type` in a `tls` block or in a snippet for one, `key_type` at the top, and `tls_curves` |
 | lighttpd | `lighttpd.conf` and other `.conf` files | `ssl.openssl.ssl-conf-cmd`, and the older settings such as `ssl.cipher-list` |
-| Traefik | YAML and TOML files with any name | `minVersion`, `cipherSuites` and `curvePreferences` in `tls.options` and `serversTransports`, and the `keyType` of new certificates |
-| Envoy | YAML files with any name | The oldest version, the ciphers and the curves in `tls_params` |
+| Traefik | YAML and TOML files with any name | `minVersion`, `maxVersion`, `cipherSuites` and `curvePreferences` in `tls.options` and `serversTransports`, and the `keyType` of new certificates |
+| Envoy | YAML files with any name | The oldest and the newest version, the ciphers and the curves in `tls_params` |
 | Postfix | `main.cf` and `master.cf` | The protocols, ciphers and curves of `smtpd`, `smtp`, `lmtp` and `tlsproxy` |
 | Dovecot | `dovecot.conf` and other `.conf` files | `ssl_min_protocol`. The ciphers and curves are not read yet |
-| PostgreSQL | `postgresql.conf` | `ssl_min_protocol_version`, and old ciphers in `ssl_ciphers`. The newest version and the groups are not read yet |
+| PostgreSQL | `postgresql.conf` | `ssl_min_protocol_version`, `ssl_max_protocol_version`, and old ciphers in `ssl_ciphers`. The groups are not read yet |
 | MySQL, MariaDB | `my.cnf` | `tls_version`. The ciphers are not read yet |
 | Redis | `redis.conf` and other `.conf` files | `tls-protocols`. The ciphers are not read yet |
 | OpenSSH | `sshd_config` of the server, `ssh_config` of the client, and the files in `sshd_config.d` and `ssh_config.d` | Key exchanges, host keys, ciphers and MACs |
@@ -624,7 +625,7 @@ What the report says about a version of TLS:
 | --- | --- |
 | TLS 1.0, TLS 1.1 or SSL | `legacy TLS`, weak today |
 | TLS 1.2 and TLS 1.3, or TLS 1.2 as the oldest version | `TLS`, only in the list for a full inventory. This is a good setting |
-| TLS 1.2 without TLS 1.3 | `TLS`, `unknown`. The post quantum key exchange needs TLS 1.3, so find out why it is not allowed |
+| TLS 1.2 without TLS 1.3, or TLS 1.2 as the newest version | `TLS`, `unknown`. The post quantum key exchange needs TLS 1.3, so find out why it is not allowed |
 
 Up to version 0.19.0, TLS 1.2 and TLS 1.3 were always `unknown` here, also in a good setting.
 

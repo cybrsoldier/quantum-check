@@ -38,7 +38,8 @@ type Result struct {
 // What became of a finding.
 const (
 	Gone          = "gone"
-	NoLongerCount = "no_longer_counts" // It has a mark now, or it is only for the inventory.
+	NoLongerCount = "no_longer_counted" // It has a mark now, or it is only for the inventory.
+	Repaired      = "repaired"          // It is still there, and what was weak about it is not.
 	StillThere    = "still_there"
 	Differs       = "changed"
 	NotRechecked  = "could_not_recheck"
@@ -56,6 +57,21 @@ func (r *Result) Became(at int) Outcome {
 		return Outcome{State: NotRechecked}
 	}
 	return r.became[at]
+}
+
+// weak says if a finding has to change now, because of its method or its last day.
+func (f Finding) weak() bool {
+	return slices.Contains(f.Risks, engine.WeakToday) || f.poor || f.expiry != ""
+}
+
+// repairedBy says if the same place is good now: a larger key, a renewed
+// certificate or a connection with a new method.
+func (f Finding) repairedBy(now Finding) bool {
+	switch {
+	case now.weak(), f.Bits != 0 && now.Bits == 0, f.expiry != "" && (now.NotAfter == "" || now.NotAfter == f.NotAfter):
+		return false
+	}
+	return f.weak() || f.Result == engine.AtRisk && now.Result == engine.Ready
 }
 
 func (f Finding) atRisk() bool { return f.Counts && f.Result == engine.AtRisk }
@@ -189,11 +205,12 @@ func Compare(old, fresh *Side) *Result {
 		})
 	}
 
+	readBefore, readNow := old.covers(fresh), fresh.covers(old)
 	sameRules := ours && old.Rules == fresh.Rules
 	described, unread := 0, 0
 	for i, item := range fresh.found {
 		if partner[i] == 0 {
-			if !old.silent && !old.covers(item) {
+			if !old.silent && !readBefore(item) {
 				unread++
 			}
 			if item.atRisk() {
@@ -217,15 +234,18 @@ func Compare(old, fresh *Side) *Result {
 		}
 		out.Changed = append(out.Changed, Change{before, item, what})
 		out.became[before.at] = Outcome{State: Differs, What: what}
-		if before.Counts && !item.Counts {
+		switch {
+		case before.Counts && !item.Counts:
 			out.became[before.at] = Outcome{State: NoLongerCount}
+		case before.repairedBy(item):
+			out.became[before.at] = Outcome{State: Repaired, What: what}
 		}
 	}
 	for i, item := range old.found {
 		if used[i] {
 			continue
 		}
-		if fresh.silent || !fresh.covers(item) {
+		if !readNow(item) {
 			out.NotRechecked = append(out.NotRechecked, item)
 			out.became[item.at] = Outcome{State: NotRechecked}
 			continue
@@ -254,7 +274,7 @@ func Compare(old, fresh *Side) *Result {
 	if old.Gaps != 0 || fresh.Gaps != 0 {
 		note("Parts that could not be checked: %d in the old file and %d in the new one.", old.Gaps, fresh.Gaps)
 	}
-	if old.listed || fresh.listed {
+	if old.scope.ListedOnly || fresh.scope.ListedOnly {
 		note("At least one check looked only at a list of files.")
 	}
 	if nameless != 0 {
@@ -266,7 +286,10 @@ func Compare(old, fresh *Side) *Result {
 	if missing := len(out.NotRechecked); missing != 0 && fresh.silent {
 		note("%d entries of the old file are not in the new one. They can be gone, but the new file does not say which places were read. Two JSON reports of Quantum Check do, and so does an inventory from version 0.20.0 on.", missing)
 	} else if missing != 0 {
-		note("%d findings of the old file are in places that the new check did not read. They are not listed as gone.", missing)
+		note("Findings of the old file that the new check did not look for again, or had no room for: %d. They are not listed as gone.", missing)
+	}
+	if fresh.empty && len(out.NotRechecked) != 0 {
+		note("The new check found no file that it can read. Look if it checked the right folder.")
 	}
 	if len(old.found) != 0 && len(fresh.found) != 0 && out.Same == 0 && len(out.Changed) == 0 {
 		note("Nothing matches. Check that both files are about the same project and the same folder.")

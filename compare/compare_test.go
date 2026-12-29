@@ -212,7 +212,7 @@ func TestReadOtherFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var text strings.Builder
-	_ = Compare(&Side{Format: "report", reads: func(string) bool { return true }}, side).Write(&text)
+	_ = Compare(&Side{Format: "report"}, side).Write(&text)
 	if strings.ContainsAny(text.String(), "\x1b") || strings.Contains(text.String(), "\nnew: 0") || len(text.String()) > 2000 {
 		t.Errorf("%q", text.String())
 	}
@@ -290,21 +290,29 @@ func TestCompareWhatWasNotRead(t *testing.T) {
 		change       func(*engine.Run)
 		gone, missed int
 	}{
-		"everything was read":        {func(*engine.Run) {}, 2, 0},
-		"a file":                     {func(run *engine.Run) { run.Skip("src/a.py", "file exceeds available byte budget") }, 1, 1},
-		"a file with a hidden name":  {func(run *engine.Run) { run.Skip(engine.Locator("src/a.py", false), "file could not be opened") }, 1, 1},
-		"a folder":                   {func(run *engine.Run) { run.Skip("src", "directory depth budget exceeded") }, 1, 1},
-		"a file with a call":         {func(run *engine.Run) { run.Skip("app/c.py", "file could not be opened") }, 1, 1},
-		"another file":               {func(run *engine.Run) { run.Skip("src/z.py", "file could not be opened") }, 2, 0},
-		"the check ended early":      {func(run *engine.Run) { run.Skip(engine.WholeTree, "observation budget reached") }, 0, 2},
-		"nothing is left to check":   {func(run *engine.Run) { run.Skip(engine.WholeTree, engine.NothingToCheck) }, 2, 0},
-		"only one file":              {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py"} }, 1, 1},
-		"a list without the call":    {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py", "lib/b.py"} }, 1, 1},
-		"a list with all of them":    {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py", "lib/b.py", "app/c.py"} }, 2, 0},
-		"an empty list":              {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{} }, 0, 2},
-		"calls were not followed":    {func(run *engine.Run) { run.CallsLeft = true }, 1, 1},
-		"a part of an image":         {func(run *engine.Run) { run.Mode = "image"; run.Skip("layer 2 of 3", "it cannot be read") }, 0, 2},
-		"a server that did not help": {func(run *engine.Run) { run.Mode = "web"; run.Skip("www.example.com", "no answer") }, 0, 2},
+		"everything was read":       {func(*engine.Run) {}, 2, 0},
+		"a file":                    {func(run *engine.Run) { run.Skip("src/a.py", "file exceeds available byte budget") }, 1, 1},
+		"a file with a hidden name": {func(run *engine.Run) { run.Skip(engine.Locator("src/a.py", false), "file could not be opened") }, 1, 1},
+		"a folder":                  {func(run *engine.Run) { run.Skip("src", "directory depth budget exceeded") }, 1, 1},
+		"a file with a call":        {func(run *engine.Run) { run.Skip("app/c.py", "file could not be opened") }, 1, 1},
+		"another file":              {func(run *engine.Run) { run.Skip("src/z.py", "file could not be opened") }, 2, 0},
+		"the check ended early":     {func(run *engine.Run) { run.Skip(engine.WholeTree, "observation budget reached") }, 0, 2},
+		"nothing to read":           {func(run *engine.Run) { run.Skip(engine.WholeTree, engine.NothingToCheck) }, 0, 2}, // It can be the wrong folder.
+		"the listed files are gone": {func(run *engine.Run) {
+			run.ListedOnly, run.Listed = true, []string{"src/a.py", "lib/b.py", "app/c.py"}
+			run.Skip(engine.WholeTree, engine.NothingToCheck)
+		}, 2, 0},
+		"a link in place of a folder": {func(run *engine.Run) { run.Skip("src", "symbolic link skipped") }, 1, 1},
+		"other images in the file":    {func(run *engine.Run) { run.Mode = "image"; run.Skip("other images in the file", "the first") }, 0, 2},
+		"a link without its file":     {func(run *engine.Run) { run.Mode = "image"; run.Skip("1 hard links in the layers", "not there") }, 0, 2},
+		"a long file of a site":       {func(run *engine.Run) { run.Coverage.PartOnly = []string{"src/a.py"} }, 1, 1},
+		"only one file":               {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py"} }, 1, 1},
+		"a list without the call":     {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py", "lib/b.py"} }, 1, 1},
+		"a list with all of them":     {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"src/a.py", "lib/b.py", "app/c.py"} }, 2, 0},
+		"an empty list":               {func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{} }, 0, 2},
+		"calls were not followed":     {func(run *engine.Run) { run.CallsLeft = true }, 1, 1},
+		"a part of an image":          {func(run *engine.Run) { run.Mode = "image"; run.Skip("layer 2 of 3", "it cannot be read") }, 0, 2},
+		"a server that did not help":  {func(run *engine.Run) { run.Mode = "web"; run.Skip("www.example.com", "no answer") }, 0, 2},
 	} {
 		for kind, read := range map[string]func(*testing.T, *engine.Run) *Side{"report": report, "inventory": inventory} {
 			t.Run(name+", "+kind, func(t *testing.T) {
@@ -321,6 +329,96 @@ func TestCompareWhatWasNotRead(t *testing.T) {
 					t.Error(text.String())
 				}
 			})
+		}
+	}
+}
+
+// A hidden name does not show its folder, so it can be in any that the new check
+// did not read. One that the old check did not read either cannot have it.
+func TestCompareHiddenNamesInFolders(t *testing.T) {
+	const link = "symbolic link skipped"
+	for _, one := range []struct {
+		name, mode     string
+		before, now    [][2]string
+		gone, unknowns int
+	}{
+		{"a link in place of a folder", "code", nil, [][2]string{{"lib", link}}, 0, 1},
+		{"the same link in both", "code", [][2]string{{"lib", link}}, [][2]string{{"lib", link}}, 1, 0},
+		{"the same link with a hidden name", "code", [][2]string{{"lib", link}}, [][2]string{{engine.Locator("lib", false), link}}, 1, 0},
+		{"one link more", "code", [][2]string{{"lib", link}}, [][2]string{{"lib", link}, {"src", link}}, 0, 1},
+		{"a program", "program", nil, [][2]string{{"app", "program is larger than --max-program-bytes"}}, 0, 1},
+		{"a file of the code", "code", nil, [][2]string{{"src/z.py", "file could not be opened"}}, 1, 0},
+	} {
+		for kind, read := range map[string]func(*testing.T, *engine.Run) *Side{"report": report, "inventory": inventory} {
+			t.Run(one.name+", "+kind, func(t *testing.T) {
+				old, fresh := runWith(rsa(engine.Locator("app/main.go", false), 3, 2048, "1")), runWith()
+				for run, gaps := range map[*engine.Run][][2]string{old: one.before, fresh: one.now} {
+					run.Mode = one.mode
+					for _, gap := range gaps {
+						run.Skip(gap[0], gap[1])
+					}
+				}
+				result := Compare(read(t, old), read(t, fresh))
+				if len(result.Gone) != one.gone || len(result.NotRechecked) != one.unknowns {
+					t.Errorf("gone %+v, not rechecked %+v", result.Gone, result.NotRechecked)
+				}
+			})
+		}
+	}
+}
+
+// Methods that a full report has no room for, and those that only a rule file
+// of the user finds, are not gone either.
+func TestCompareWhatNobodyLookedFor(t *testing.T) {
+	old := runWith(rsa("a.py", 1, 2048, "1"), rsa("b.py", 2, 2048, "2"), rsa("c.py", 3, 0, "3"))
+	old.Observations[1].RuleSource, old.Observations[2].Kind = "our own rules", engine.Inventory
+	for name, one := range map[string]struct {
+		change func(*engine.Run)
+		gone   int
+	}{
+		"without the rule file": {func(*engine.Run) {}, 2},
+		"with another one":      {func(run *engine.Run) { run.RuleFiles = []string{"others"} }, 2},
+		"with the rule file":    {func(run *engine.Run) { run.RuleFiles = []string{"our own rules"} }, 3},
+		"with a full report":    {func(run *engine.Run) { run.RuleFiles, run.ListsLeft = []string{"our own rules"}, true }, 2},
+	} {
+		for kind, read := range map[string]func(*testing.T, *engine.Run) *Side{"report": report, "inventory": inventory} {
+			fresh := runWith()
+			one.change(fresh)
+			if result := Compare(read(t, old), read(t, fresh)); len(result.Gone) != one.gone || len(result.NotRechecked) != 3-one.gone {
+				t.Errorf("%s, %s: gone %+v, not rechecked %+v", name, kind, result.Gone, result.NotRechecked)
+			}
+		}
+	}
+}
+
+// A larger key, a renewed certificate and a connection with the new method are
+// what a task asks for. Another change can be anything.
+func TestCompareWhatWasRepaired(t *testing.T) {
+	certificate := func(expiry, until string) engine.Observation {
+		return engine.Observation{Source: "pem_certificate", Algorithm: "RSA", Bits: 2048, Purpose: "key_material", Locator: "a.pem", Result: engine.Unknown, Expiry: expiry, NotAfter: until}
+	}
+	connection := func(group, result string) engine.Observation {
+		return engine.Observation{Source: "tls", Algorithm: group, Purpose: "key_establishment", Locator: "standard", Result: result}
+	}
+	for name, one := range map[string]struct {
+		before, now engine.Observation
+		want        string
+	}{
+		"a larger key":            {rsa("a.py", 1, 1024, "1"), rsa("a.py", 1, 3072, "1"), Repaired},
+		"still too small":         {rsa("a.py", 1, 1024, "1"), rsa("a.py", 1, 1536, "1"), Differs},
+		"a size nobody knows":     {rsa("a.py", 1, 1024, "1"), rsa("a.py", 1, 0, "1"), Differs},
+		"good before":             {rsa("a.py", 1, 2048, "1"), rsa("a.py", 1, 3072, "1"), Differs},
+		"a renewed certificate":   {certificate(engine.EndsSoon, "2027-01-02T00:00:00Z"), certificate("", "2027-12-02T00:00:00Z"), Repaired},
+		"renewed for a few days":  {certificate(engine.EndsSoon, "2027-01-02T00:00:00Z"), certificate(engine.EndsSoon, "2027-01-09T00:00:00Z"), Differs},
+		"the new key exchange":    {connection("X25519", engine.AtRisk), connection("X25519MLKEM768", engine.Ready), Repaired},
+		"another classical curve": {connection("X25519", engine.AtRisk), connection("CurveP256", engine.AtRisk), Differs},
+	} {
+		old, fresh := runWith(one.before), runWith(one.now)
+		if one.before.Source == "tls" {
+			old.Mode, fresh.Mode = "web", "web"
+		}
+		if got := Compare(report(t, old), report(t, fresh)).Became(0); got.State != one.want {
+			t.Errorf("%s: %+v, want %s", name, got, one.want)
 		}
 	}
 }

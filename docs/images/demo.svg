@@ -23,13 +23,14 @@
 <text x="28" y="400" font-size="17" font-weight="600" class="c">The file and the line of each place.</text></g>
 <g class="scene n2">
 <path d="M232 20h202v40h-202z" fill="#111823"/><circle cx="250" cy="38" r="13" fill="#36c6f4"/><text x="250" y="43.5" font-size="15" font-weight="800" text-anchor="middle" fill="#111823">2</text><text x="272" y="43.5" font-size="16" font-weight="700" class="t">Plan</text><path d="M234 74h198" stroke="#36c6f4" stroke-width="4"/>
-<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">quantum-check plan before.json</tspan></text>
-<text x="28" y="150" class="t">3 tasks and 1 question for a person</text>
-<text x="28" y="188"><tspan class="w">1. now    </tspan><tspan class="t">Turn off old TLS in server/nginx.conf</tspan></text>
-<text x="28" y="213"><tspan class="q">2. later  </tspan><tspan class="t">Find out what the RSA key is for in api/receipts.py</tspan></text>
-<text x="28" y="238"><tspan class="q">3. later  </tspan><tspan class="t">Find out what the RSA key is for in web/login.js</tspan></text>
-<text x="28" y="263"><tspan class="s">4. review </tspan><tspan class="t">What is MD5 for in web/login.js?</tspan></text>
-<text x="28" y="301" class="s">Guide for task 1: quantum-check fix nginx</text>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">quantum-check code --show-paths --format json . &gt; ../before.json</tspan></text>
+<text x="28" y="139"><tspan class="c">$ </tspan><tspan class="t">quantum-check plan ../before.json</tspan></text>
+<text x="28" y="175" class="t">3 tasks and 1 question for a person</text>
+<text x="28" y="213"><tspan class="w">1. now    </tspan><tspan class="t">Turn off old TLS in server/nginx.conf</tspan></text>
+<text x="28" y="238"><tspan class="q">2. later  </tspan><tspan class="t">Find out what the RSA key is for in api/receipts.py</tspan></text>
+<text x="28" y="263"><tspan class="q">3. later  </tspan><tspan class="t">Find out what the RSA key is for in web/login.js</tspan></text>
+<text x="28" y="288"><tspan class="s">4. review </tspan><tspan class="t">What is MD5 for in web/login.js?</tspan></text>
+<text x="28" y="326" class="s">Guide for task 1: quantum-check fix nginx</text>
 </g>
 <text x="28" y="400" font-size="17" font-weight="600" class="c">A short list of tasks. The most urgent one comes first.</text></g>
 <g class="scene n3">
@@ -45,14 +46,16 @@
 <text x="28" y="400" font-size="17" font-weight="600" class="c">The guide says how to change, test and undo it. You make the change.</text></g>
 <g class="scene n4">
 <path d="M652 20h202v40h-202z" fill="#111823"/><circle cx="670" cy="38" r="13" fill="#36c6f4"/><text x="670" y="43.5" font-size="15" font-weight="800" text-anchor="middle" fill="#111823">4</text><text x="692" y="43.5" font-size="16" font-weight="700" class="t">Check again</text><path d="M654 74h198" stroke="#36c6f4" stroke-width="4"/>
-<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">quantum-check diff --tasks before.json after.json</tspan></text>
-<text x="28" y="150" class="g">gone: 1</text>
-<text x="47.2" y="175" class="t">server/nginx.conf:4 · legacy TLS 1.1</text>
-<text x="28" y="213" class="s">could not recheck: 0</text>
-<text x="28" y="251" class="s">tasks of the old report: 4</text>
-<text x="47.2" y="276"><tspan class="t">Turn off old TLS in server/nginx.conf · </tspan><tspan class="g">1 gone</tspan></text>
-<text x="47.2" y="301" class="s">Find out what the RSA key is for in api/receipts.py · 1 still there</text>
-<text x="47.2" y="326" class="s">Find out what the RSA key is for in web/login.js · 1 still there</text>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace" font-size="16"><text x="28" y="114"><tspan class="c">$ </tspan><tspan class="t">quantum-check code --show-paths --format json . &gt; ../after.json</tspan></text>
+<text x="28" y="139"><tspan class="c">$ </tspan><tspan class="t">quantum-check diff --tasks ../before.json ../after.json</tspan></text>
+<text x="28" y="172" class="g">gone: 1</text>
+<text x="47.2" y="197" class="t">server/nginx.conf:4 · legacy TLS 1.1</text>
+<text x="28" y="230" class="s">could not recheck: 0</text>
+<text x="28" y="263" class="s">tasks of the old report: 4</text>
+<text x="47.2" y="288"><tspan class="t">Turn off old TLS in server/nginx.conf · </tspan><tspan class="g">1 gone</tspan></text>
+<text x="47.2" y="313" class="s">Find out what the RSA key is for in api/receipts.py · 1 still there</text>
+<text x="47.2" y="338" class="s">Find out what the RSA key is for in web/login.js · 1 still there</text>
+<text x="47.2" y="363" class="s">What is MD5 for in web/login.js? · 1 still there</text>
 </g>
 <text x="28" y="400" font-size="17" font-weight="600" class="c">Gone, because the file was read again. The next task can start.</text></g>
 </svg>
