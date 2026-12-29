@@ -467,10 +467,8 @@ func (s *scanner) directory(relative string, depth int) {
 		}
 		name := path.Join(relative, entry.Name())
 		switch {
-		case entry.Type()&fs.ModeSymlink != 0 && s.secret == "":
-			s.run.Skip(s.locator(name), "symbolic link skipped")
 		case entry.Type()&fs.ModeSymlink != 0:
-			s.secretLeft = true
+			s.run.Skip(engine.Locator(name, s.options.ShowPaths && s.secret == ""), "symbolic link skipped")
 		case entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "node_modules"):
 			s.run.Coverage.Excluded++
 		case s.sensitive(name, entry):

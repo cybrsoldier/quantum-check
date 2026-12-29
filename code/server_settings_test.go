@@ -321,6 +321,22 @@ func TestLongSettingsLineIsReadOnce(t *testing.T) {
 	}
 }
 
+// A list of NGINX can go over many lines. Joining them again for each line would
+// take gigabytes here.
+func TestLongListOverManyLinesIsReadOnce(t *testing.T) {
+	text := []byte("ssl_protocols TLSv1.1\n" + strings.Repeat("TLSv1.2\n", 20000) + ";\nssl_ciphers RC4-SHA;\n")
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	found, overflow, _ := scanServerSettings(text, 100000)
+	runtime.ReadMemStats(&after)
+	if overflow || len(found) == 0 || found[0].Line != 1 || found[len(found)-1].Line != 20003 {
+		t.Fatalf("%d findings, overflow %t", len(found), overflow)
+	}
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 100 {
+		t.Errorf("%d MB for a list of %d bytes", used, len(text))
+	}
+}
+
 func TestSettingsReaderKeepsOnlyUnprotectedPrefix(t *testing.T) {
 	const before = "ssl_protocols TLSv1.3;\r\n"
 	const payload = "SYNTHETIC-CANARY\r\nssl_protocols SSLv3;\r\n"
@@ -451,7 +467,10 @@ func TestSettingsForTLSThatAreGood(t *testing.T) {
 		{"HAProxy without TLS 1.3", "haproxy.cfg", "bind :443 ssl crt a.pem ssl-min-ver TLSv1.2 ssl-max-ver TLSv1.2", []string{"1.2 " + without}},
 		{"HAProxy with the newest version first", "haproxy.cfg", "bind :443 ssl ssl-max-ver TLSv1.2 ssl-min-ver TLSv1.1", []string{"1.1 " + without, "1.2 " + without}},
 		{"HAProxy up to TLS 1.3", "haproxy.cfg", "bind :443 ssl ssl-min-ver TLSv1.2 ssl-max-ver TLSv1.3", []string{"1.2 " + good}},
-		{"HAProxy turns it off", "haproxy.cfg", "ssl-default-bind-options ssl-min-ver TLSv1.2 no-tlsv13", []string{"1.2 " + without}},
+		{"HAProxy turns it off", "haproxy.cfg", "ssl-default-bind-options no-sslv3 no-tlsv13", []string{"1.2 " + without}},
+		{"HAProxy passes over a word", "haproxy.cfg", "ssl-default-bind-options ssl-min-ver TLSv1.2 no-tlsv13", []string{"1.2 " + good}},
+		{"HAProxy passes over it first, too", "haproxy.cfg", "ssl-default-bind-options no-tlsv13 ssl-max-ver TLSv1.3", nil},
+		{"HAProxy only one version", "haproxy.cfg", "bind :443 ssl force-tlsv12", []string{"1.2 " + without}},
 		{"HAProxy only TLS 1.1", "haproxy.cfg", "bind :443 ssl ssl-min-ver TLSv1.1 ssl-max-ver TLSv1.1", []string{"1.1 " + without}},
 		{"PostgreSQL", "postgresql.conf", "ssl_min_protocol_version = 'TLSv1.2'\nssl_max_protocol_version = ''", []string{"1.2 " + good}},
 		{"PostgreSQL without TLS 1.3", "postgresql.conf", "ssl_min_protocol_version = 'TLSv1.2'\nssl_max_protocol_version = 'TLSv1.2'", []string{"1.2 " + without, "1.2 " + good}},

@@ -109,10 +109,10 @@ func bothForms(lists ...[]string) map[string]bool {
 }
 
 // unread gives what this check did not read. A finding of the other check is in
-// no folder that the other one did not read either.
+// no folder that the other one did not open either.
 func (s Scope) unread(other Scope) unreadPlaces {
 	both := bothForms(other.Folders)
-	return unreadPlaces{names: bothForms(s.Files, s.Folders), folders: slices.ContainsFunc(s.Folders, func(name string) bool {
+	return unreadPlaces{names: bothForms(s.Files, s.Folders, s.Parts), folders: len(s.Parts) != 0 || slices.ContainsFunc(s.Folders, func(name string) bool {
 		return !both[name] && !both[Locator(name, false)]
 	})}
 }
@@ -140,7 +140,8 @@ func (u unreadPlaces) has(locator string) bool {
 // finding that is gone from one that nobody looked for.
 type Scope struct {
 	Files      []string // Not read.
-	Folders    []string // Not read, with everything in them. A program, a packed file and a link can hold places too.
+	Folders    []string // Not read, with everything in them. So are links.
+	Parts      []string // Read in part or not at all. A folder, a program or a packed file can hold many places.
 	Listed     []string // The only files that were looked at, when ListedOnly is true.
 	Rules      []string // The rule files of the user, which find more than the rules of Quantum Check.
 	ListedOnly bool
@@ -186,8 +187,10 @@ func scopeOf(mode string, coverage Coverage) Scope {
 			out.Stopped = true
 		case mode == "image" && partOfImage.MatchString(gap.Locator):
 			out.Stopped = true
-		case mode != "code", gap.Reason == linkSkipped, strings.HasPrefix(gap.Reason, "directory "), strings.HasPrefix(gap.Reason, "entry budget "):
+		case gap.Reason == linkSkipped, gap.Reason == "directory depth budget exceeded", strings.HasPrefix(gap.Reason, "entry budget "):
 			out.Folders = append(out.Folders, gap.Locator)
+		case mode != "code", strings.HasPrefix(gap.Reason, "directory "):
+			out.Parts = append(out.Parts, gap.Locator)
 		default:
 			out.Files = append(out.Files, gap.Locator)
 		}

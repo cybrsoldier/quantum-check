@@ -59,12 +59,13 @@ type Side struct {
 	Findings int       `json:"findings"`
 	Gaps     int       `json:"coverage_gaps"`
 
-	found   []Finding
-	scope   engine.Scope
-	silent  bool // It does not say which files it read.
-	empty   bool // It found no file to read.
-	called  bool // It says which calls of functions lead to a finding.
-	partial bool // An inventory of an older version, which only counts the calls without a method.
+	found       []Finding
+	scope       engine.Scope
+	silent      bool              // It does not say which files it read.
+	empty       bool              // It found no file to read.
+	called      bool              // It says which calls of functions lead to a finding.
+	connections map[string]string // The places of certificates in an inventory, by the number of the connection.
+	partial     bool              // An inventory of an older version, which only counts the calls without a method.
 }
 
 // covers gives a function that says if the check would have seen a finding of
@@ -190,6 +191,7 @@ func sideOf(run *engine.Run) *Side {
 	for i, entry := range run.TLS {
 		if entry.Fingerprint != "" {
 			one := certificateOf(i+1, entry.PublicKey, entry.PublicKeyBits, entry.NotAfter)
+			one.place = placeOfCertificate(entry.Server, entry.Profile)
 			one.expiry, one.poor = entry.Expiry, one.poor || strings.Contains(entry.Signature, "SHA1") || strings.Contains(entry.Signature, "MD5")
 			side.found = append(side.found, one)
 		}
@@ -200,13 +202,21 @@ func sideOf(run *engine.Run) *Side {
 // tls says if the version of a finding belongs to its name.
 func tls(method string) bool { return method == "TLS" || method == "legacy TLS" }
 
+const certificateWords = "certificate of connection "
+
 // certificateOf is the certificate that a server showed. It is no finding of
 // its own in the report, and so it never counts.
 func certificateOf(connection int, key string, bits int, notAfter string) Finding {
-	where := fmt.Sprintf("certificate of connection %d", connection)
+	where := certificateWords + strconv.Itoa(connection)
 	return Finding{Where: where, Method: key, Bits: bits, Purpose: "peer_authentication", Result: engine.Unknown,
 		NotAfter: notAfter, place: placeOf(where), kind: "tls_certificate",
 		poor: engine.WeakKey(engine.Observation{Algorithm: key, Bits: bits, Result: engine.AtRisk})}
+}
+
+// placeOfCertificate is where a connection got a certificate. Its number is no
+// place, because the servers of a mail address can come in any order.
+func placeOfCertificate(server, profile string) string {
+	return placeOf("certificate " + strings.TrimSpace(server+" "+profile))
 }
 
 type document struct {
@@ -307,6 +317,11 @@ func readInventory(data []byte) (*Side, error) {
 		}
 	}
 	side.parts(doc.Components, ours)
+	for i, item := range side.found {
+		if place := side.connections[strings.TrimPrefix(item.Where, certificateWords)]; item.kind == "tls_certificate" && place != "" {
+			side.found[i].place = place
+		}
+	}
 	side.partial = facts["methodNotInCode"] != "" && !slices.ContainsFunc(side.found, func(f Finding) bool { return f.unlisted })
 	return side, nil
 }
@@ -321,11 +336,11 @@ func scopeOf(facts map[string]string) (scope engine.Scope, said bool) {
 	if !list("notRead", &scope.Files) {
 		return scope, false
 	}
-	_, folders := facts["foldersNotRead"]
 	_, scope.ListedOnly = facts["onlyTheseFiles"]
-	_, rules := facts["ruleFiles"]
-	if folders && !list("foldersNotRead", &scope.Folders) || scope.ListedOnly && !list("onlyTheseFiles", &scope.Listed) || rules && !list("ruleFiles", &scope.Rules) {
-		return scope, false
+	for name, into := range map[string]*[]string{"foldersNotRead": &scope.Folders, "readInPart": &scope.Parts, "onlyTheseFiles": &scope.Listed, "ruleFiles": &scope.Rules} {
+		if _, there := facts[name]; there && !list(name, into) {
+			return scope, false
+		}
 	}
 	scope.Stopped, scope.CallsLeft, scope.ListsLeft = facts["stoppedEarly"] == "true", facts["callsLeftOut"] == "true", facts["listsLeftOut"] == "true"
 	return scope, true
@@ -371,8 +386,14 @@ func (s *Side) ownPart(item part) {
 		s.found = append(s.found, certificateOf(connection, facts["key"], bits, notAfter))
 		return
 	}
-	if facts["source"] == "" {
-		return // The connection itself.
+	if facts["source"] == "" { // The connection itself.
+		if number, err := strconv.Atoi(strings.TrimPrefix(item.Ref, "protocol-")); err == nil {
+			if s.connections == nil {
+				s.connections = map[string]string{}
+			}
+			s.connections[strconv.Itoa(number)] = placeOfCertificate(facts["server"], facts["profile"])
+		}
+		return
 	}
 	line, _ := strconv.Atoi(facts["line"])
 	out := Finding{Where: facts["locator"], Line: line, Bits: bits, Purpose: facts["purpose"], Result: facts["result"],

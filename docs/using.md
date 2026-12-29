@@ -201,6 +201,7 @@ A finding goes to `could not recheck` when its file was too large or could not b
 - Two JSON reports give the most exact result. An inventory does not say which findings count, so all of them do.
 - A newer version of Quantum Check finds more, so part of what is new can be old code. The result says when the versions differ.
 - An inventory says since version 0.20.0 what its check did not read. The inventories of older versions and of other tools do not say it. When the new file is one of those, what it does not have is under `could not recheck` and never under `gone`. Make it again with this version to know more.
+- An inventory does not say what is wrong with a certificate, such as an old signature. So a renewed certificate is `changed` there, and `repaired` only between two JSON reports.
 - Inventories of other tools are compared by place and method only. Two tools can name one method in two ways, and then it is listed as new, and the old name under `could not recheck`.
 - Moving a finding to another file, or giving the file another name, gives one that is gone and one that is new.
 - Check the same folder both times. A check of only a part of the project does not know the other files, so all that was in them looks gone. When nothing at all matches, the result says so.

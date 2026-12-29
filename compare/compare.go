@@ -74,6 +74,17 @@ func (f Finding) repairedBy(now Finding) bool {
 	return f.weak() || f.Result == engine.AtRisk && now.Result == engine.Ready
 }
 
+// canStillHave says if a finding without an old one can be this old one, in
+// another line: it is weak in the same place, or nobody knows its size.
+func (s *Side) canStillHave(before Finding, partner []int) bool {
+	for i, f := range s.found {
+		if partner[i] == 0 && f.place == before.place && f.Method == before.Method && f.kind == before.kind && (f.weak() || f.Bits == 0 && before.Bits != 0) {
+			return true
+		}
+	}
+	return false
+}
+
 func (f Finding) atRisk() bool { return f.Counts && f.Result == engine.AtRisk }
 
 // Words are the place and the name of a finding, as the comparison writes them.
@@ -206,6 +217,11 @@ func Compare(old, fresh *Side) *Result {
 	}
 
 	readBefore, readNow := old.covers(fresh), fresh.covers(old)
+	for i, item := range fresh.found { // A size can come from a call in a file that was not read now. Then these are two findings.
+		if at := partner[i] - 1; at >= 0 && len(old.found[at].callers) != 0 && old.found[at].repairedBy(item) && !readNow(old.found[at]) {
+			partner[i], used[at] = 0, false
+		}
+	}
 	sameRules := ours && old.Rules == fresh.Rules
 	described, unread := 0, 0
 	for i, item := range fresh.found {
@@ -237,7 +253,10 @@ func Compare(old, fresh *Side) *Result {
 		switch {
 		case before.Counts && !item.Counts:
 			out.became[before.at] = Outcome{State: NoLongerCount}
-		case before.repairedBy(item):
+		case !before.repairedBy(item):
+		case before.NotAfter != "" && (old.Format != "report" || fresh.Format != "report"): // An inventory does not say what is wrong with a certificate.
+		case fresh.canStillHave(before, partner):
+		default:
 			out.became[before.at] = Outcome{State: Repaired, What: what}
 		}
 	}

@@ -71,7 +71,8 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 		return false
 	}
 	lineNumber := 0
-	open, openLine := "", 0 // A list of versions for NGINX that can go on in the next line.
+	var open strings.Builder // A list of versions for NGINX that can go on in the next line.
+	openLine := 0
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		if ctx.Err() != nil {
 			break
@@ -82,22 +83,24 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 		}
 		for directive, ended := range settingsDirectives(&work, line) {
 			at := lineNumber
-			if open != "" {
+			if openLine != 0 {
 				first := wordAtStart(directive)
-				switch {
-				case first == "" && !ended:
-					continue // An empty line, or one with a comment.
-				case first == "" || protocolOption(strings.Trim(first, "\"'"), false) != 0:
-					directive, at = open+" "+directive, openLine
-				default:
-					if read(open, openLine) {
-						return items, true, recognized
+				if first == "" || protocolOption(strings.Trim(first, "\"'"), false) != 0 {
+					open.WriteByte(' ')
+					open.WriteString(directive)
+					if !ended {
+						continue
 					}
+					directive, at = open.String(), openLine
+				} else if read(open.String(), openLine) {
+					return items, true, recognized
 				}
-				open = ""
+				openLine = 0
 			}
-			if !ended && versionsForNGINX(directive) {
-				open, openLine = directive, at
+			if !ended && strings.EqualFold(wordAtStart(directive), "ssl_protocols") {
+				open.Reset() // NGINX ends it with a semicolon and not with the line.
+				open.WriteString(directive)
+				openLine = lineNumber
 				continue
 			}
 			if read(directive, at) {
@@ -105,16 +108,10 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 			}
 		}
 	}
-	if open != "" && read(open, openLine) {
+	if openLine != 0 && read(open.String(), openLine) {
 		return items, true, recognized
 	}
 	return items, false, recognized
-}
-
-// versionsForNGINX says if a directive is a list of versions of NGINX, which
-// ends with a semicolon and not with the line.
-func versionsForNGINX(directive string) bool {
-	return strings.EqualFold(wordAtStart(directive), "ssl_protocols")
 }
 
 func wordAtStart(text string) string {
@@ -263,12 +260,18 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 func haproxyFindings(work *parseWork, value string) []serverFinding {
 	var found, newest []serverFinding
 	setting := ""
+	var without, limits bool
 	for word := range strings.FieldsSeq(value) {
 		if !work.more() {
 			break
 		}
-		if word == "no-tlsv13" || word == "force-tlsv12" {
+		switch word {
+		case "no-tlsv13":
+			without = true
+		case "force-tlsv12":
 			newest = protocolFindings(work, "TLSv1.2", false, false)
+		case "ssl-min-ver", "ssl-max-ver":
+			limits = true
 		}
 		switch setting {
 		case "ssl-min-ver":
@@ -279,6 +282,9 @@ func haproxyFindings(work *parseWork, value string) []serverFinding {
 			found = append(found, cipherFindings(openSSLRisks(work, word))...)
 		}
 		setting = word
+	}
+	if without && !limits { // HAProxy passes over this word beside one of the two others.
+		newest = protocolFindings(work, "TLSv1.2", false, false)
 	}
 	if len(newest) == 0 || newest[0].version == "1.3" {
 		return found

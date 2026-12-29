@@ -436,6 +436,9 @@ func scopeOf(run *engine.Run) []property {
 	if len(scope.Folders) != 0 {
 		out = append(out, list("foldersNotRead", scope.Folders))
 	}
+	if len(scope.Parts) != 0 {
+		out = append(out, list("readInPart", scope.Parts))
+	}
 	if scope.ListedOnly {
 		out = append(out, list("onlyTheseFiles", scope.Listed))
 	}

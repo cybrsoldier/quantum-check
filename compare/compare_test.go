@@ -343,6 +343,7 @@ func TestCompareHiddenNamesInFolders(t *testing.T) {
 		gone, unknowns int
 	}{
 		{"a link in place of a folder", "code", nil, [][2]string{{"lib", link}}, 0, 1},
+		{"a program that was read in part before", "program", [][2]string{{"tool.zip", "a name twice"}}, [][2]string{{"tool.zip", "not a zip file"}}, 0, 1},
 		{"the same link in both", "code", [][2]string{{"lib", link}}, [][2]string{{"lib", link}}, 1, 0},
 		{"the same link with a hidden name", "code", [][2]string{{"lib", link}}, [][2]string{{engine.Locator("lib", false), link}}, 1, 0},
 		{"one link more", "code", [][2]string{{"lib", link}}, [][2]string{{"lib", link}, {"src", link}}, 0, 1},
@@ -425,6 +426,70 @@ func TestCompareWhatWasRepaired(t *testing.T) {
 
 // An inventory that does not say what was read, or says it in a way that makes
 // no sense, proves nothing.
+// "Repaired" needs a second look too: at the call that gave the size, and at
+// what else stands in the same place.
+func TestCompareWhatCanStillBeThere(t *testing.T) {
+	called := rsa("lib.py", 1, 1024, "1")
+	called.Callers = []engine.Caller{{Locator: "x.py", Line: 7}}
+	other := rsa("lib.py", 1, 3072, "2")
+	other.Callers = []engine.Caller{{Locator: "y.py", Line: 7}}
+	for name, one := range map[string]struct {
+		before engine.Observation
+		now    []engine.Observation
+		change func(*engine.Run)
+		want   string
+	}{
+		"the call was changed":       {called, []engine.Observation{other}, func(*engine.Run) {}, Repaired},
+		"the call was not read":      {called, []engine.Observation{other}, func(run *engine.Run) { run.Skip("x.py", "file could not be opened") }, NotRechecked},
+		"the call is not listed":     {called, []engine.Observation{other}, func(run *engine.Run) { run.ListedOnly, run.Listed = true, []string{"lib.py", "y.py"} }, NotRechecked},
+		"nobody knows another size":  {rsa("a.py", 1, 1024, "1"), []engine.Observation{rsa("a.py", 1, 3072, "2"), rsa("a.py", 5, 0, "3")}, func(*engine.Run) {}, Differs},
+		"another small key is there": {rsa("a.py", 1, 1024, "1"), []engine.Observation{rsa("a.py", 1, 3072, "2"), rsa("a.py", 5, 1536, "3")}, func(*engine.Run) {}, Differs},
+		"another good key is there":  {rsa("a.py", 1, 1024, "1"), []engine.Observation{rsa("a.py", 1, 3072, "2"), rsa("a.py", 5, 4096, "3")}, func(*engine.Run) {}, Repaired},
+	} {
+		fresh := runWith(one.now...)
+		one.change(fresh)
+		result := Compare(report(t, runWith(one.before)), report(t, fresh))
+		if got := result.Became(0); got.State != one.want || len(result.Gone) != 0 || (len(result.NotRechecked) != 0) != (one.want == NotRechecked) {
+			t.Errorf("%s: %+v, %+v, want %s", name, got, result, one.want)
+		}
+	}
+}
+
+// The servers of a mail address come in any order, and one of them may not
+// answer. An inventory does not say what is wrong with a certificate.
+func TestCompareCertificatesOfServers(t *testing.T) {
+	entry := func(server string, bits int) engine.TLSObservation {
+		return engine.TLSObservation{
+			Server: server, Profile: "mail", PeerStatus: "verified", Version: "TLS 1.3", Group: "X25519MLKEM768", Result: engine.Ready,
+			PublicKey: "RSA", PublicKeyBits: bits, Signature: "SHA256-RSA", Fingerprint: server, NotAfter: "2027-12-02T00:00:00Z",
+		}
+	}
+	mail := func(entries ...engine.TLSObservation) *engine.Run {
+		run := runWith()
+		run.Mode, run.TLS = "mail", entries
+		return run
+	}
+	small, good := entry("mx1.example", 1024), entry("mx2.example", 3072)
+	for kind, read := range map[string]func(*testing.T, *engine.Run) *Side{"report": report, "inventory": inventory} {
+		old := read(t, mail(small, good))
+		if result := Compare(old, read(t, mail(good, small))); len(result.Changed)+len(result.Gone)+len(result.Added) != 0 {
+			t.Errorf("%s, another order: %+v", kind, result)
+		}
+		result := Compare(old, read(t, mail(good)))
+		if len(result.Changed)+len(result.Added) != 0 {
+			t.Errorf("%s, without an answer: %+v", kind, result)
+		}
+		result = Compare(old, read(t, mail(entry("mx1.example", 3072), good)))
+		if len(result.Changed) != 1 || result.Changed[0].Old.Bits != 1024 {
+			t.Fatalf("%s, a new certificate: %+v", kind, result)
+		}
+		want := map[string]string{"report": Repaired, "inventory": Differs}[kind]
+		if got := result.Became(result.Changed[0].Old.at); got.State != want {
+			t.Errorf("%s, a new certificate: %+v", kind, got)
+		}
+	}
+}
+
 func TestCompareWithAnInventoryThatSaysTooLittle(t *testing.T) {
 	old, fresh := runWith(rsa("a.py", 1, 2048, "1")), runWith()
 	fresh.ListedOnly, fresh.Listed = true, []string{"a.py"}

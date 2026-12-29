@@ -91,6 +91,7 @@ func TestFoldersOfSecrets(t *testing.T) {
 	for _, name := range []string{".env", "app/credentials", "keys.pem", "private-keys", "secrets"} {
 		locators = append(locators, engine.Locator(name, true)+" sensitive input name excluded")
 	}
+	locators = append(locators, engine.Locator("secrets/link.py", false)+" symbolic link skipped")
 	for _, gap := range run.Coverage.Skipped {
 		gaps = append(gaps, gap.Locator+" "+gap.Reason)
 	}

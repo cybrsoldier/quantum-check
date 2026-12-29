@@ -268,7 +268,8 @@ The inventory also says what its check did not read, so that [a comparison](usin
 | Property | Meaning |
 | --- | --- |
 | `quantum-check:notRead` | The files that were not read, as a JSON list. It is always there. Nothing was left out when it is empty and none of the lines below is there, apart from `ruleFiles` |
-| `quantum-check:foldersNotRead` | The same for whole folders, links, programs and packed files, which can hold more than one place |
+| `quantum-check:foldersNotRead` | The same for whole folders and links, which can hold more than one place |
+| `quantum-check:readInPart` | The same for programs, packed files and folders that were read in part or not at all |
 | `quantum-check:onlyTheseFiles` | The files of `--only-files` or `--files-as-arguments`. All others were not read |
 | `quantum-check:stoppedEarly` | `true` when the check ended before it saw every file, found no file to read, or cannot name what is missing |
 | `quantum-check:callsLeftOut` | `true` when some calls of your own functions were not followed |
