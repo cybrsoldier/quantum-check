@@ -70,6 +70,9 @@ func TestServerSettingsDirectiveInterpretation(t *testing.T) {
 		{"PostgreSQL oldest version without an equals sign", "SSL_min_protocol_version 'tlsv1.1' # was 'TLSv1.2'", "legacy TLS", ""},
 		{"PostgreSQL newer version", "ssl_min_protocol_version = 'TLSv1.2'", "", "TLS"},
 		{"PostgreSQL default in a comment", "#ssl_min_protocol_version = 'TLSv1'", "", ""},
+		{"Redis legacy TLS", `tls-protocols "TLSv1 TLSv1.2"`, "legacy TLS", "TLS"},
+		{"Redis modern TLS", `tls-protocols "TLSv1.2 TLSv1.3"`, "", "TLS,TLS"},
+		{"Redis commented directive", `#tls-protocols "TLSv1 TLSv1.2"`, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			items, overflow, _ := scanServerSettings([]byte("# fixture\n"+tc.body+"\n"), 50)
@@ -196,6 +199,28 @@ func TestPostgreSQLSettingsOfAProject(t *testing.T) {
 		}
 	}
 	want := []string{`db/postgresql.conf:2002 RC4  guide=""`, `db/postgresql.conf:2003 legacy TLS 1.0 guide=""`}
+	if !reflect.DeepEqual(atRisk, want) {
+		t.Errorf("at risk: %q, want %q", atRisk, want)
+	}
+}
+
+func TestRedisSettingsOfAProject(t *testing.T) {
+	config := "tls-port 6379\ntls-protocols \"TLSv1 TLSv1.2\"\n"
+	safe := "tls-port 6379\ntls-protocols \"TLSv1.2 TLSv1.3\"\n"
+	options := Defaults()
+	options.ShowPaths = true
+	run := scanTree(t, map[string]string{
+		"cache/redis.conf": config,
+		"safe/redis.conf":  safe,
+		"other/redis.txt":  config,
+	}, options)
+	var atRisk []string
+	for _, item := range run.Observations {
+		if item.Result == engine.AtRisk {
+			atRisk = append(atRisk, fmt.Sprintf("%s:%d %s %s guide=%q", item.Locator, item.Line, item.Algorithm, item.ProtocolVersion, item.Fix))
+		}
+	}
+	want := []string{`cache/redis.conf:2 legacy TLS 1.0 guide=""`}
 	if !reflect.DeepEqual(atRisk, want) {
 		t.Errorf("at risk: %q, want %q", atRisk, want)
 	}

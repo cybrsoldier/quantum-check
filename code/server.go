@@ -13,7 +13,7 @@ import (
 
 func namedServerSettings(name string) bool {
 	switch strings.ToLower(path.Base(name)) {
-	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg", "lighttpd.conf", "main.cf", "master.cf", "postgresql.conf":
+	case "nginx.conf", "apache2.conf", "httpd.conf", "ssl.conf", "sshd_config", "openssl.cnf", "haproxy.cfg", "lighttpd.conf", "main.cf", "master.cf", "postgresql.conf", "redis.conf":
 		return true
 	}
 	if caddyFile(strings.ToLower(path.Base(name))) {
@@ -174,7 +174,7 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	switch key {
 	case "sslprotocol":
 		return protocolFindings(work, value, true), true
-	case "ssl_protocols", "minprotocol", "maxprotocol", "ssl_min_protocol_version":
+	case "ssl_protocols", "minprotocol", "maxprotocol", "ssl_min_protocol_version", "tls-protocols":
 		return protocolFindings(work, value, false), true
 	case "ssl_ciphers", "sslciphersuite", "cipherstring", "ciphersuites", "ssl-default-bind-ciphers", "ssl-default-server-ciphers":
 		return cipherFindings(openSSLRisks(work, value)), true
