@@ -313,7 +313,7 @@ type nearPlace struct {
 // shows without them.
 func (f *fileChoices) read(first []engine.Observation, constants bool, again func([]byte) []engine.Observation) (out chosenFindings) {
 	c := newComparison(first)
-	f.withoutIdle(c.asks)
+	f.withoutIdle(c.asks, len(first) != 0)
 	f.plan()
 	defer func() {
 		if slices.ContainsFunc(first, isOpen) { // Else no call needs a value.
@@ -321,6 +321,9 @@ func (f *fileChoices) read(first []engine.Observation, constants bool, again fun
 		}
 	}()
 	if len(f.tracks) == 0 && f.sure.turns == 0 {
+		return c.out
+	} else if f.late != nil && f.late() {
+		f.gap = choicesLate
 		return c.out
 	}
 	if constants { // Some methods count where the constant is, and not where it is used.

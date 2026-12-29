@@ -661,7 +661,7 @@ func (f *codeFlow) risk(state codeState, at int) {
 // block walks through a block, and gives what is there at its end.
 func (f *codeFlow) block(block int, state codeState) codeState {
 	r := f.r
-	if f.last = r.blocks[block].from; r.looks > r.bounds.steps || !r.work.more() {
+	if f.last = r.blocks[block].from; r.over() || !r.work.more() {
 		return state
 	}
 	for _, i := range f.gives[block] {
@@ -931,7 +931,7 @@ func (r *choiceReader) reach(name string, at int, variable bool) (found []codeGi
 }
 
 func (r *choiceReader) reachOf(one *codeName, at int) (found []codeGive, whole bool) {
-	if r.looks > r.bounds.steps {
+	if r.over() {
 		return nil, false
 	}
 	w := r.codeWays()

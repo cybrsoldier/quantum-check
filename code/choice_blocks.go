@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Code often picks a method from several, as in
@@ -139,6 +140,9 @@ type choiceReader struct {
 	ways      *codeWays
 	tracked   map[[2]string]*codeName
 	looks     int
+	asked     int                   // How often over was asked.
+	since     time.Time             // Up to then, the time of the search is counted.
+	late      bool                  // The choices had their part of the time.
 	members   map[int][]int         // The branches of a chain.
 	fields    map[string][][]string // What a class takes when it is made, with the names of its fields.
 	ownNames  []string              // The fields that a class gives a value, as .bits.

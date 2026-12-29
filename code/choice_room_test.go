@@ -96,6 +96,48 @@ func TestChoicesWithoutTime(t *testing.T) {
 	}
 }
 
+// The search for the values is a part of that time too. It ends on its own, also
+// in the middle of a file, and leaves the calls as they are without the values.
+func TestSearchForChoicesWithoutTime(t *testing.T) {
+	var text strings.Builder
+	text.WriteString("import hashlib\ndef first(old):\n    return hashlib.new('sha1' if old else 'sha256')\n")
+	for i := range 3000 {
+		fmt.Fprintf(&text, "def f%d(old):\n    size = %d\n    if old:\n        size = %d\n    my_key%d(size)\n", i, 1024+i, 4096+i, i)
+	}
+	source := []byte(text.String())
+	search := func(enough int) (choices *fileChoices, counted int) {
+		bounds := Defaults().choiceBounds()
+		bounds.late = func() bool { return counted >= enough }
+		bounds.took = func(time.Time) { counted++ }
+		return readChoices(t.Context(), source, "python", bounds), counted
+	}
+	all, needs := search(1 << 30)
+	if all == nil || all.gap != noGap || needs < 100 {
+		t.Fatalf("the search asked only %d times for the time", needs)
+	}
+	for _, enough := range []int{0, 1, 20} {
+		some, counted := search(enough)
+		if some == nil || some.gap != choicesLate || counted > enough+2 || len(some.sites) >= len(all.sites) {
+			t.Fatalf("%d: the search did not end when its time was over, it asked %d times", enough, counted)
+		}
+		first := []engine.Observation{{Line: 3, Result: engine.Unknown}}
+		out := some.read(first, true, func([]byte) []engine.Observation {
+			t.Errorf("%d: the file is read again", enough)
+			return nil
+		})
+		if out.gap != choicesLate || len(out.added) != 0 || len(out.removed) != 0 {
+			t.Errorf("%d: gap %d, %d added, %d removed", enough, out.gap, len(out.added), len(out.removed))
+		}
+	}
+
+	s := &scanner{options: Defaults(), choiceLimit: time.Hour}
+	start := time.Now()
+	readChoices(t.Context(), source, "python", s.choiceBounds())
+	if took := time.Since(start); s.choiceTime < took/2 || s.choiceTime > took {
+		t.Errorf("%s of %s are counted", s.choiceTime, took)
+	}
+}
+
 // A long line of entries, or thousands of statements in brackets, are read in one go.
 func TestLongLinesOfChoices(t *testing.T) {
 	const call = "\nconst crypto = require('crypto');\ncrypto.createHash(names[kind]);\n"

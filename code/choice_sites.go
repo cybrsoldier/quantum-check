@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // A choiceSite is a place in a call that can have several values.
@@ -20,7 +21,7 @@ type choiceSite struct {
 	labels     string // What has to be for each of the values. Places with the same get them together.
 	function   int
 	around     [2]int // In the text: the function that the place is in, or the whole file.
-	idle       bool   // It has nothing to do with a method, see choice_idle.go.
+	idle, weak bool   // It has nothing to do with a method, see choice_idle.go, or only when there is a method in the file.
 }
 
 // A siteValue is one of the values of a place. Without a text it is one that is
@@ -102,7 +103,7 @@ func (r *choiceReader) sites(most int) (sites []choiceSite) {
 	open := -1    // The bracket that is looked into.
 	made := false // What is called there has values too.
 	visit := func(from, to int, key string, callee bool) {
-		if from >= to || len(sites) >= most || !r.work.more() || r.looks > r.bounds.steps {
+		if from >= to || len(sites) >= most || !r.work.more() || r.over() {
 			return
 		}
 		if to-from == 1 && r.kind(from) != wordToken {
@@ -115,7 +116,9 @@ func (r *choiceReader) sites(most int) (sites []choiceSite) {
 		from, to = r.inner(from, to)
 		if site, wanted := r.site(from, to, found, callee); wanted && !site.fromBytes() {
 			site.key = key
-			site.idle = !callee && r.idle(open, site, made)
+			if !callee {
+				site.idle, site.weak = r.idle(open, site, made)
+			}
 			sites = append(sites, site)
 		}
 	}
@@ -328,13 +331,19 @@ func (r *choiceReader) valueText(one codePiece, callee bool) (text string, known
 
 // readChoices finds the choices of a file, or gives nil.
 func readChoices(ctx context.Context, content []byte, language string, bounds choiceBounds) *fileChoices {
+	start := time.Now()
 	r, gap := newChoices(ctx, content, language, bounds)
 	var sites []choiceSite
 	if r != nil {
-		if sites = r.sites(bounds.places); len(sites) >= bounds.places || r.looks > bounds.steps {
+		r.since = start
+		if sites = r.sites(bounds.places); r.late {
+			gap = choicesLate
+		} else if len(sites) >= bounds.places || r.looks > bounds.steps {
 			gap = choicesCut
 		}
+		start = r.since
 	}
+	bounds.took(start)
 	if len(sites) == 0 && gap == noGap || ctx.Err() != nil {
 		return nil
 	}

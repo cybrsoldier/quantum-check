@@ -67,7 +67,7 @@ func TestIdlePlaces(t *testing.T) {
 			}
 			continue
 		}
-		choices.withoutIdle(nil)
+		choices.withoutIdle(nil, true)
 		choices.plan()
 		got := choices.sure.turns
 		for _, track := range choices.tracks {
@@ -106,7 +106,7 @@ func TestIdlePlaceBesideAnOpenCall(t *testing.T) {
 	if choices == nil || len(choices.sites) != 1 {
 		t.Fatal("the place is not there")
 	}
-	if choices.withoutIdle(map[int]bool{3: true}); len(choices.sites) != 1 {
+	if choices.withoutIdle(map[int]bool{3: true}, true); len(choices.sites) != 1 {
 		t.Error("the place is left out")
 	}
 }
@@ -121,7 +121,7 @@ func TestIdlePlacesAndRulesOfAUser(t *testing.T) {
 		if choices == nil {
 			t.Fatal("no place is there")
 		}
-		if choices.withoutIdle(nil); len(choices.sites) != 2*want {
+		if choices.withoutIdle(nil, true); len(choices.sites) != 2*want {
 			t.Errorf("%d places are left, want %d", len(choices.sites), 2*want)
 		}
 	}
@@ -135,11 +135,36 @@ func TestManyIdlePlacesInOneFunction(t *testing.T) {
 	if choices == nil || len(choices.sites) == 0 {
 		t.Fatal("no place is there")
 	}
-	if choices.withoutIdle(nil); len(choices.sites) != 0 {
+	if choices.withoutIdle(nil, true); len(choices.sites) != 0 {
 		t.Errorf("%d places are left", len(choices.sites))
 	}
 	if time.Since(start) > timeFactor*20*time.Second {
 		t.Errorf("it took %s", time.Since(start))
+	}
+}
+
+// In a script that shows no method at all, plain numbers do not cost a reading.
+func TestNumbersWithoutAMethod(t *testing.T) {
+	const head = "const c = require('crypto');\n"
+	for title, one := range map[string]struct {
+		source       string
+		without, has int // The places that are left when the file shows no method, and when it does.
+	}{
+		"another name for a function": {head + "const lane = c.generateKeyPairSync;\nfunction f(on) {\n\tlane(on ? 1024 : 2048);\n}\n", 0, 1},
+		"for a size":                  {head + "function f(on) {\n\topen({modulusLength: on ? 1024 : 2048});\n}\n", 1, 1},
+		"in a call for a method":      {head + "const lane = c.generateKeyPairSync;\nfunction f(on) {\n\tc.createHash(lane(on ? 1024 : 2048));\n}\n", 1, 1},
+		"a call with the word key":    {head + "function f(on) {\n\topenKey(on ? 1024 : 2048);\n}\n", 1, 1},
+		"the name of a method":        {head + "const lane = c.createHash;\nfunction f(on) {\n\tlane(on ? 'md5' : 'sha256');\n}\n", 1, 1},
+	} {
+		for methods, want := range map[bool]int{false: one.without, true: one.has} {
+			choices := readChoices(t.Context(), []byte(one.source), "typescript", Defaults().choiceBounds())
+			if choices == nil {
+				t.Fatalf("%s: there is no place", title)
+			}
+			if choices.withoutIdle(nil, methods); len(choices.sites) != want {
+				t.Errorf("%s, %t: %d places are left, want %d", title, methods, len(choices.sites), want)
+			}
+		}
 	}
 }
 

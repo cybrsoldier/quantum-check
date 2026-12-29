@@ -107,10 +107,12 @@ var givesText = wordSet(`Sprintf Sprint Sprintln sprintf snprintf vsnprintf vspr
 // idle says if a place can show nothing about a method. open is where the
 // brackets around it start, or -1.
 // made says that what is called has values as well.
-func (r *choiceReader) idle(open int, site choiceSite, made bool) bool {
+// A weak one has only numbers, for a script that no method takes them from as far
+// as it is known. They can say the size of a method, but show no new one.
+func (r *choiceReader) idle(open int, site choiceSite, made bool) (idle, weak bool) {
 	own := rulesFor(r.work.ctx, r.language) // The rules that a user has added.
 	if name := r.word(open - 1); open >= 0 && r.kind(open) == '(' && showsText[name] && !own.wanted[name] {
-		return true // Also for the name of a method, as in log.Println(jose.RS256).
+		return true, false // Also for the name of a method, as in log.Println(jose.RS256).
 	}
 	nothing, named, plain := true, false, true // One of the values can be the name of a method, or none has a text.
 	for _, value := range site.values {
@@ -130,44 +132,50 @@ func (r *choiceReader) idle(open int, site choiceSite, made bool) bool {
 		case r.isPlain(text, value.at):
 			nothing = false
 		default:
-			return false
+			return false, false
 		}
 	}
 	if open < 0 { // The value of a setting.
 		if nothing || !plain {
-			return nothing
+			return nothing, false
 		}
 		key := r.settingAt(site.start)
-		return key != "" && !takesMethod.MatchString(key) && !takesSize.MatchString(key)
+		return key != "" && !takesMethod.MatchString(key) && !takesSize.MatchString(key), false
 	}
+	numbers := plain && !named && r.language == "typescript"
 	for i := open; i >= 0; i = r.bracketAround(i) {
 		name := r.word(i - 1)
 		switch {
 		case r.bodies[i]:
-			return true
+			return !weak, weak
 		case r.kind(i) == '[' && (name != "" && !usedAfter[name] || r.kind(i-1) == ')' || r.kind(i-1) == ']'):
 			continue // An index.
 		case r.kind(i) != '(':
-			return nothing // A list or an object can be a setting.
+			return nothing && !weak, weak || numbers // A list or an object can be a setting.
 		case name == "" && r.kind(i-1) != 0 && strings.IndexByte("(,=;{}&|?:+-*/%^~", r.kind(i-1)) < 0 && !(r.kind(i-1) == '>' && r.kind(i-2) == '='):
-			return false // make()(size) and make<Type>(size)
+			return false, false // make()(size) and make<Type>(size)
 		case name == "":
 			continue // Brackets of an expression.
 		case showsText[name] && !own.wanted[name]:
-			return true
+			return !weak, weak
 		case givesText[name] && !own.wanted[name]:
 			named = false
 			continue
 		}
 		alone := r.kind(i-2) != '.'
 		if methodCalls()[strings.ToLower(name)] || own.wanted[name] || alone && r.imported[name] || r.declares(i) {
-			return false
+			return false, false
 		}
-		if !nothing && (named || takesMethod.MatchString(name) || alone && len(r.gives[name]) != 0 && (made && i == open || r.standsForMethod(name, i-1))) {
-			return false
+		if !nothing && (named || takesMethod.MatchString(name)) {
+			return false, false
+		}
+		if !nothing && alone && len(r.gives[name]) != 0 && (made && i == open || r.standsForMethod(name, i-1)) {
+			if weak = numbers; !weak {
+				return false, false
+			}
 		}
 	}
-	return true
+	return !weak, weak
 }
 
 // standsForMethod says if the name of a call can be another one for a function
@@ -280,13 +288,14 @@ func (r *choiceReader) bracketAround(open int) int {
 }
 
 // withoutIdle leaves out the places that can show nothing. asks has the lines
-// with a call that does not say its method: there, a name can say it.
-func (f *fileChoices) withoutIdle(asks map[int]bool) {
+// with a call that does not say its method: there, a name can say it. methods
+// says if the file shows any without the values.
+func (f *fileChoices) withoutIdle(asks map[int]bool, methods bool) {
 	line, at := 1, 0
 	f.sites = slices.DeleteFunc(f.sites, func(site choiceSite) bool {
 		line += bytes.Count(f.content[at:site.start], []byte("\n"))
 		at = site.start
-		if !site.idle {
+		if !site.idle && (methods || !site.weak) {
 			return false
 		}
 		for one := line; one <= line+bytes.Count(f.content[site.start:site.end], []byte("\n")); one++ {

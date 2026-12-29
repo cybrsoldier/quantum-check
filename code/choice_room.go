@@ -34,6 +34,16 @@ func (s *scanner) choiceBounds() choiceBounds {
 	return bounds
 }
 
+// over says if the search for the values of a file has to end: it had all of its
+// steps, or the choices had their part of the time.
+func (r *choiceReader) over() bool {
+	if r.asked++; r.asked%64 == 0 && !r.late {
+		r.bounds.took(r.since)
+		r.since, r.late = time.Now(), r.bounds.late()
+	}
+	return r.late || r.looks > r.bounds.steps
+}
+
 // A choiceGap is why some of the choices of a file are not in the report.
 type choiceGap byte
 

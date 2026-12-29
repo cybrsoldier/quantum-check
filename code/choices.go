@@ -59,7 +59,7 @@ const (
 func (r *choiceReader) expand(from, to, depth int) pieces {
 	from, to = r.trim(from, to)
 	r.looks++
-	if from >= to || depth > deepestChoice || r.looks > r.bounds.steps || !r.work.more() {
+	if from >= to || depth > deepestChoice || r.over() || !r.work.more() {
 		return pieces{list: []codePiece{{from: from, to: to}}, whole: true}
 	}
 	place := [3]int{from, to, depth}
@@ -1931,6 +1931,8 @@ var oneWord = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 func newChoices(ctx context.Context, content []byte, language string, bounds choiceBounds) (r *choiceReader, gap choiceGap) {
 	if !hasValueHint(content, language) {
 		return nil, noGap
+	} else if bounds.late() {
+		return nil, choicesLate
 	}
 	masked, starts := sourceMask(ctx, content, language)
 	if ctx.Err() != nil || masked == nil {
