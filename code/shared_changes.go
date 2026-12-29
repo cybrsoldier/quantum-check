@@ -14,17 +14,98 @@ import (
 // another one can change it, a class that comes from another one can have its
 // own, and a file that is imported below it can bring one with the same name.
 
-// A laterStar is from local_settings import * below the constants of a file.
-type laterStar struct {
-	line   int
-	module string
-	sure   bool // It runs in any case.
-}
-
 // A nameChange is a line that gives something of its own file another value.
 type nameChange struct {
 	name, value string
 	line        int
+	class       string // Of self.bits = 1024, where a class has bits.
+}
+
+// anyName stands for all names of a table: CONFIG.update(others).
+const anyName = "*"
+
+var (
+	pythonBranch = regexp.MustCompile(`^(?:if|elif|else|try|except|finally|with|for|while)\b`)
+	tableUpdate  = regexp.MustCompile(`(?:^|[\s;{(])([A-Za-z_$][\w.$]*)\.(?:update|merge!|store|deep_merge!)\s*\(|\bObject\.assign\(\s*([A-Za-z_$][\w.$]*)\s*,`)
+	attributeSet = regexp.MustCompile(`\bsetattr\(\s*([A-Za-z_][\w.]*)\s*,\s*["'](\w+)["']\s*,\s*([^()]*)\)`)
+	quotedKey    = regexp.MustCompile(`\[\s*(?:"([A-Za-z_][\w]*)"|'([A-Za-z_][\w]*)'|:([A-Za-z_]\w*))\s*\]`)
+)
+
+// afterColon gives what stands after if OLD: on the same line.
+func afterColon(text []byte) (rest []byte, cut bool) {
+	if !pythonBranch.Match(text) {
+		return text, false
+	}
+	depth, quote := 0, byte(0)
+	for i, c := range text {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(' || c == '[' || c == '{':
+			depth++
+		case c == ')' || c == ']' || c == '}':
+			depth--
+		case c == '#':
+			return text, false
+		case c == ':' && depth == 0:
+			if rest = bytes.TrimSpace(text[i+1:]); len(rest) == 0 || rest[0] == '#' || rest[0] == '=' {
+				return text, false
+			}
+			return rest, true
+		}
+	}
+	return text, false
+}
+
+// loosens notes what changes the entries of a table or the names of a module in
+// a call: CONFIG.update(...), Object.assign(config, ...), setattr(sizes, "BITS", 1024).
+func (c *sharedConstants) loosens(name, family string, text []byte, line int, mark commentMark) {
+	add := func(owner, key, value string) {
+		first, _, _ := strings.Cut(owner, ".")
+		if _, last, _ := cutLast(owner); constantName(last) || configLike.MatchString(last) || key != anyName {
+			c.putting(family, key, outsideConstant{file: name, owner: last, root: first, value: value, line: line, mark: mark, put: true})
+		}
+	}
+	if match := tableUpdate.FindSubmatch(text); match != nil {
+		add(string(match[1])+string(match[2]), anyName, "")
+	}
+	if family == "python" {
+		if match := attributeSet.FindSubmatch(text); match != nil {
+			value, _ := sharedValue(string(match[3]), family)
+			add(string(match[1]), string(match[2]), value)
+		}
+	}
+}
+
+func (c *sharedConstants) putting(family, name string, one outsideConstant) {
+	if c.full(c.changed) {
+		return
+	}
+	if c.changed++; c.changing == nil {
+		c.changing = map[string][]outsideConstant{}
+	}
+	one.owner, one.root, one.value = strings.Clone(one.owner), strings.Clone(one.root), strings.Clone(one.value)
+	at := family + "\x00" + strings.Clone(name)
+	c.changing[at] = append(c.changing[at], one)
+}
+
+// isSettings says if a class comes from BaseSettings, also through others. The
+// settings of the machine can give all that it has another value.
+func (c *sharedConstants) isSettings(family, class string) bool {
+	if family != "python" || class == "" || len(c.heirs) == 0 {
+		return false
+	}
+	if c.settings == nil {
+		c.settings = map[string]bool{}
+		for _, heir := range c.heirsOf(family, "BaseSettings") {
+			c.settings[heir] = true
+		}
+	}
+	return c.settings[class]
 }
 
 // changesName reads what gives a name another value: KEY_SIZE = 4096, or
@@ -36,6 +117,9 @@ func changesName(text []byte) (name string, right []byte, adds, found bool) {
 		return "", nil, false, false
 	}
 	left := bytes.TrimRight(text[:equals], " \t")
+	if len(left) != 0 && left[len(left)-1] == ']' && len(left) <= 120 { // CONFIG["bits"] = 1024
+		left = quotedKey.ReplaceAll(left, []byte(".$1$2$3"))
+	}
 	if without := bytes.TrimRight(left, "+-*/%&|^?"); len(without) != len(left) {
 		left, adds = bytes.TrimRight(without, " \t"), true
 	}
@@ -47,7 +131,7 @@ func changesName(text []byte) (name string, right []byte, adds, found bool) {
 		name = strings.NewReplacer("::$", ".", "::", ".", "->", ".").Replace(name)
 	}
 	for part := range strings.SplitSeq(name, ".") {
-		if !canBeName([]byte(part)) {
+		if part != "self" && part != "this" && !canBeName([]byte(part)) {
 			return "", nil, false, false
 		}
 	}
@@ -59,8 +143,8 @@ func (c *sharedConstants) changesOwn(family, file string, change nameChange, mar
 	at := family + "\x00" + change.name
 	list := c.named[at]
 	for i := len(list) - 1; i >= 0 && list[i].file == file; i-- {
-		if one := list[i]; !one.fixed && (one.value != change.value || change.value == "") && !c.full(c.count) {
-			one.value, one.line, one.mark, one.open = change.value, change.line, mark, false
+		if one := list[i]; (!one.fixed || change.class != "") && (one.value != change.value || change.value == "") && (change.class == "" || change.class == one.owner) && !c.full(c.count) {
+			one.value, one.line, one.mark, one.open, one.sure = change.value, change.line, mark, false, false
 			c.count++
 			c.named[at] = append(list, one)
 			return
@@ -99,7 +183,10 @@ func (c *sharedConstants) changes(name, family, text string, line int, inside bo
 		parts = strings.FieldsFunc(text, func(c rune) bool { return c == '{' || c == '}' || c == ';' })
 	}
 	for i, part := range parts {
-		key, right, adds, found := changesName(afterIf(bytes.TrimSpace([]byte(part))))
+		part := bytes.TrimSpace([]byte(part))
+		after := afterIf(part)
+		perhaps := len(after) != len(part)
+		key, right, adds, found := changesName(after)
 		if !found {
 			continue
 		}
@@ -111,30 +198,27 @@ func (c *sharedConstants) changes(name, family, text string, line int, inside bo
 		first, _, _ := strings.Cut(owner, ".")
 		switch {
 		case !dotted:
-			if inside || adds || i > 0 {
-				own(nameChange{last, value, line}, adds)
+			if inside || adds || i > 0 || perhaps {
+				own(nameChange{name: last, value: value, line: line}, adds)
 				whole = true
 			}
+		case owner == "self" && family == "python":
+			own(nameChange{name: last, value: value, line: line, class: "self"}, adds)
+			whole = true
 		case first == "this" || first == "self" && family != "php" || first == "parent" || first == "super":
 			whole = true
 		case first == "cls" || first == "static" || first == "Self" || first == "self":
-			own(nameChange{last, value, line}, adds)
+			own(nameChange{name: last, value: value, line: line}, adds)
 			whole = true
 		case family == "script" && (owner == "exports" || owner == "module.exports" || owner == "global" || owner == "globalThis" || owner == "window"):
-			if inside || adds {
-				own(nameChange{last, value, line}, adds)
+			if inside || adds || perhaps {
+				own(nameChange{name: last, value: value, line: line}, adds)
 				whole = true
 			}
 		default:
 			_, class, _ := cutLast(owner)
 			whole = true
-			if at := family + "\x00" + last; !c.full(c.changed) {
-				c.changed++
-				if c.changing == nil {
-					c.changing = map[string][]outsideConstant{}
-				}
-				c.changing[strings.Clone(at)] = append(c.changing[at], outsideConstant{file: name, owner: strings.Clone(class), root: strings.Clone(first), value: strings.Clone(value), line: line, mark: mark, put: true})
-			}
+			c.putting(family, last, outsideConstant{file: name, owner: class, root: first, value: value, line: line, mark: mark, put: true})
 		}
 	}
 	return whole || inside
@@ -151,7 +235,7 @@ func staysFixed(text []byte, family string, in sharedBlock) bool {
 	switch {
 	case in.kind == 't' || family == "python":
 		return false
-	case in.kind == 'e' || family == "ruby" || family == "rust" || family == "go" || text[0] == '#':
+	case in.kind == 'e' && family != "swift" || family == "ruby" || family == "rust" || family == "go" || text[0] == '#':
 		return true
 	}
 	left, _, _ := bytes.Cut(text, []byte("="))
@@ -290,7 +374,7 @@ func (o *outsideNames) gives(one outsideConstant, file string, way []string) boo
 	if len(way) == 0 {
 		return other.module(one.root) == file
 	}
-	from, known := other.imports().names[one.root]
+	from, known := other.takes(one.root)
 	if !known || one.owner != way[len(way)-1] && one.owner != one.root {
 		return false
 	}
@@ -306,12 +390,17 @@ func (o *outsideNames) changedLater(found []outsideConstant, file string, way []
 	if len(found) == 0 || !slices.ContainsFunc(found, func(one outsideConstant) bool { return !one.fixed }) {
 		return found
 	}
-	for _, one := range o.shared.changing[o.family+"\x00"+name] {
-		if o.shared.looks++; o.shared.looks > o.shared.mostLooks() || len(found) > 2*mostOutside {
-			return found
+	for _, key := range []string{name, anyName} {
+		if key == anyName && len(way) == 0 {
+			break
 		}
-		if (o.test || !one.test) && !(o.shared.files[one.file].test && !o.test) && o.gives(one, file, way) {
-			found = append(found, one)
+		for _, one := range o.shared.changing[o.family+"\x00"+key] {
+			if o.shared.looks++; o.shared.looks > o.shared.mostLooks() || len(found) > 2*mostOutside {
+				return found
+			}
+			if (o.test || !one.test) && !(o.shared.files[one.file].test && !o.test) && o.gives(one, file, way) {
+				found = append(found, one)
+			}
 		}
 	}
 	return found
@@ -336,28 +425,38 @@ func (o *outsideNames) changedClass(found []outsideConstant, name string) []outs
 }
 
 // broughtLater is for from local_settings import * below a constant, which can
-// bring another value for it.
+// bring another value for it, and for an import of its name above one that does
+// not count in any case, as with except ImportError.
 func (o *outsideNames) broughtLater(found []outsideConstant, file, name string) []outsideConstant {
 	at := o.shared.files[file]
-	if at == nil || len(at.later) == 0 || len(found) == 0 {
+	if at == nil || !at.later || len(found) == 0 {
 		return found
 	}
 	other := o.of(file)
-	for _, star := range at.later {
-		if !slices.ContainsFunc(found, func(one outsideConstant) bool { return one.file == file && one.line < star.line }) {
+	for _, one := range other.imports().placed {
+		if one.local != "" && one.local != name || !slices.ContainsFunc(found, func(own outsideConstant) bool {
+			return own.file == file && (own.line < one.line || one.local != "" && !own.sure)
+		}) {
 			continue
 		}
-		from := other.pythonFile(star.module)
-		if from == "" {
-			if strings.HasPrefix(star.module, ".") || configLike.MatchString(star.module) || strings.Contains(star.module, "local") { // It is not in the folder.
+		wanted := name
+		if one.local != "" {
+			wanted = one.name
+		}
+		from := other.pythonFile(one.module)
+		more := []outsideConstant(nil)
+		if from != "" && from != file {
+			more = o.in(from, nil, wanted)
+		}
+		if len(more) == 0 { // It is not in the folder.
+			if one.local != "" || from == "" && (strings.HasPrefix(one.module, ".") || configLike.MatchString(one.module) || strings.Contains(one.module, "local")) {
 				for i := range found {
 					found[i].open = true
 				}
 			}
 			continue
 		}
-		more := o.in(from, nil, name)
-		if len(more) != 0 && star.sure {
+		if one.sure && !slices.ContainsFunc(found, func(own outsideConstant) bool { return own.file == file && own.line > one.line }) {
 			found = nil
 		}
 		found = append(found, more...)

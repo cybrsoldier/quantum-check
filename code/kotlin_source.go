@@ -1184,7 +1184,7 @@ func (k *kotlinReader) parameters(open int, sign string) {
 		}
 		if spare {
 			k.i++
-			if token := k.token(k.i); token.kind != 0 && (k.is(k.i+1, ",") || k.i+1 >= end) {
+			if token := k.token(k.i); fields && token.kind != 0 && (k.is(k.i+1, ",") || k.i+1 >= end) {
 				k.i++ // The caller can give another one, so it is no constant.
 			} else if fields {
 				from := k.out.Len()

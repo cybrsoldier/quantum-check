@@ -345,7 +345,8 @@ module.exports = {
   modulusLength: 1024,
 }
 if (process.env.STRONG) module.exports.modulusLength = 4096
--> keys.js:3 RSA 1024, at risk
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA 4096, at risk, one of several
 
 === js config object changed 2
 == keys.js
@@ -1161,6 +1162,7 @@ class A {
   private int Bits { get; set; } = 2048;
   RSA Make() { return RSA.Create(Bits); }
 }
+-> A.cs:4 RSA 2048, at risk, one of several
 -> A.cs:4 RSA, at risk
 
 === cs property default
@@ -1170,6 +1172,7 @@ class A {
   public int Bits { get; set; } = 2048;
   RSA Make() { return RSA.Create(Bits); }
 }
+-> A.cs:4 RSA 2048, at risk, one of several
 -> A.cs:4 RSA, at risk
 
 === cs property default ctor
@@ -1926,6 +1929,7 @@ fun make(k: String?, d: ByteArray): ByteArray? {
 import java.security.KeyPairGenerator
 fun make(days: Int, bits: Int = 2048) = KeyPairGenerator.getInstance("RSA").apply { initialize(bits) }
 fun one() = make(bits = 4096, days = 1024)
+-> A.kt:2 RSA 2048, at risk, one of several
 -> A.kt:2 RSA, at risk
 
 === kt run block
@@ -3684,6 +3688,7 @@ class Old : Base { protected override int Bits() { return 1024; } }
 using System.Security.Cryptography;
 class Base { protected virtual int Bits => 4096; public RSA M() { return RSA.Create(Bits); } }
 class Old : Base { protected override int Bits => 1024; }
+-> A.cs:2 RSA 4096, at risk, one of several
 -> A.cs:2 RSA, at risk
 
 === java pqc fallthrough

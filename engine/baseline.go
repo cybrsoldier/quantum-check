@@ -161,7 +161,22 @@ type givenLine struct {
 	places map[placeInFile]bool // In the baseline.
 	given  bool                 // A caller gives a value to one of them, or the code chooses it.
 	called bool                 // It is a caller.
+	sizes  map[givenSize]bool   // What it was, as another file or a table can give another one.
 	taken  map[placeInFile]bool // In this check.
+}
+
+type givenSize struct {
+	algorithm, parameter string
+	bits                 int
+}
+
+func sizeIn(item Observation) givenSize {
+	return givenSize{item.Algorithm, item.Parameter, item.Bits}
+}
+
+// had says if a line had this size, or if it is not known now.
+func (g *givenLine) had(item Observation) bool {
+	return g.called || item.Algorithm == "" || item.Bits == 0 && item.Parameter == "" || g.sizes[sizeIn(item)]
 }
 
 type placeInFile struct {
@@ -175,8 +190,9 @@ func (g givenLines) add(item Observation) {
 	}
 	key := cmp.Or(item.LineKey, item.MatchKey)
 	if g[key] == nil {
-		g[key] = &givenLine{places: map[placeInFile]bool{}, taken: map[placeInFile]bool{}}
+		g[key] = &givenLine{places: map[placeInFile]bool{}, taken: map[placeInFile]bool{}, sizes: map[givenSize]bool{}}
 	}
+	g[key].sizes[sizeIn(item)] = true
 	g[key].places[placeInFile{item.Locator, item.Line}] = true
 	g[key].given = g[key].given || item.LineKey != ""
 	g[key].called = g[key].called || item.LineKey != "" && len(item.Callers) != 0
@@ -329,10 +345,10 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 			known := calls[item.LineKey]
 			switch {
 			case line == nil:
-			case item.LineKey == "" && line.given:
+			case item.LineKey == "" && line.given && line.had(*item):
 				fresh[i], still[item.MatchKey] = false, item.Algorithm // The line is known, and what its callers gave is not there or not seen.
-			case item.LineKey != "" && line.called && len(item.Callers) == 0:
-				fresh[i] = false // So is what they chose from.
+			case item.LineKey != "" && line.called && len(item.Callers) == 0 && (r.ListedOnly || r.CallsLeft):
+				fresh[i] = false // So is what they chose from, when they can be there.
 			case item.LineKey != "" && methods[item.LineKey] == item.Algorithm && (baseline.older || known != nil && known.Have(item.Callers, item.OneOfSeveral)):
 				fresh[i] = false // That check did not see what the callers give, or what the code chooses from.
 				left.take(item.LineKey, aside(*item))

@@ -353,8 +353,7 @@ def make():
     else:
         size = 3072
     return rsa.generate_private_key(65537, size)
--> a.py:7 RSA 1024, at risk, one of several
--> a.py:7 RSA 3072, at risk, one of several
+-> a.py:7 RSA 3072, at risk
 
 === dead value overwritten
 == a.py
@@ -415,8 +414,7 @@ def make():
         if size < 2048:
             continue
         yield rsa.generate_private_key(65537, size)
--> a.py:6 RSA 1024, at risk, one of several
--> a.py:6 RSA 3072, at risk, one of several
+-> a.py:6 RSA 3072, at risk
 
 === method in other class but local
 == a.py
@@ -454,7 +452,6 @@ def f(size=1024):
     if size < 2048:
         size = 3072
     return rsa.generate_private_key(65537, size)
--> a.py:5 RSA 1024, at risk, one of several
 -> a.py:5 RSA 3072, at risk, one of several
 -> a.py:5 RSA, at risk
 
@@ -467,8 +464,7 @@ def f(kind):
     if size < 2048:
         raise ValueError("too small")
     return rsa.generate_private_key(65537, size)
--> a.py:7 RSA 1024, at risk, one of several
--> a.py:7 RSA 3072, at risk, one of several
+-> a.py:7 RSA 3072, at risk
 
 === nested function
 == a.py

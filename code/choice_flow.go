@@ -94,8 +94,9 @@ type codeWays struct {
 	ends   []bool        // The code does not get to the end of the block.
 	groups map[int][]int // The parts between #if and #endif in a block.
 	uses   map[string][]int
-	risky  []int32      // How many calls there are before each token.
-	made   map[int]bool // Where functions and names are made.
+	risky  []int32                  // How many calls there are before each token.
+	made   map[int]bool             // Where functions and names are made.
+	leads  map[string]map[int][]int // For the name of a function, the places in each other one that call it, also through others.
 	runs   map[[2]int]int
 }
 
@@ -187,7 +188,7 @@ func (r *choiceReader) codeWays() *codeWays {
 				stop(one.parent, one.to)
 			}
 		case one.kind == fileBlock && one.chain == 0:
-			if w.ends[i] {
+			if w.ends[i] && (one.label == "" || !left(i)) {
 				stop(one.parent, one.to)
 			}
 		case one.chain != 0 && r.chains[one.chain].sort == pickChain && r.chains[one.chain].whole:
@@ -291,7 +292,11 @@ func (r *choiceReader) codeName(name, key string) *codeName {
 		if len(r.branched) != 0 {
 			one.gives = slices.Clone(one.gives)
 			for i := range one.gives {
-				one.gives[i].guarded = slices.ContainsFunc(r.branched, func(part [2]int) bool { return one.gives[i].at >= part[0] && one.gives[i].at < part[1] })
+				give := &one.gives[i]
+				give.guarded = slices.ContainsFunc(r.branched, func(part [2]int) bool { return give.at >= part[0] && give.at < part[1] })
+				if r.language == "rust" && give.guarded && give.declares { // One of them has to be there.
+					give.guarded = slices.ContainsFunc(one.gives[:i], func(other codeGive) bool { return other.block == give.block })
+				}
 			}
 		}
 	}
@@ -763,6 +768,10 @@ func (f *codeFlow) unit(block int, items []flowItem, state codeState) codeState 
 			return end.or(f.breaks[block])
 		case one.kind == branchBlock:
 			return state.or(f.block(block, state))
+		case one.label != "":
+			f.breaks[block] = codeState{}
+			end := f.block(block, state)
+			return end.or(f.breaks[block])
 		}
 		return f.block(block, state)
 	}
@@ -794,6 +803,9 @@ func (f *codeFlow) unit(block int, items []flowItem, state codeState) codeState 
 			in := state.or(fall)
 			f.breaks[member] = codeState{}
 			end := f.member(member, in)
+			if r.blocks[member].never {
+				continue
+			}
 			out = out.or(f.breaks[member])
 			if !f.busy[member] && slices.ContainsFunc(f.w.to[member], func(i int) bool { return r.jumps[i].kind == breakJump }) {
 				out = out.or(in)
@@ -962,6 +974,14 @@ func (r *choiceReader) reachOf(one *codeName, at int) (found []codeGive, whole b
 		} else if len(list) == 0 {
 			return nil, false
 		}
+	} else if !local && state.live && len(state.gives) != 0 {
+		first := r.firstOf(one, state.gives)
+		list = append(list, r.fromCalls(one, around, home, first, at)...)
+		if one.name[0] != '.' && home != 0 && len(r.gives["."+one.name]) != 0 { // this.bits, for the same field
+			for _, i := range r.fromCalls(r.codeName("."+one.name, ""), around, 0, first, at) {
+				list = append(list, one.count()+i)
+			}
+		}
 	}
 	slices.Sort(list)
 	for _, i := range slices.Compact(list) {
@@ -972,6 +992,99 @@ func (r *choiceReader) reachOf(one *codeName, at int) (found []codeGive, whole b
 		}
 	}
 	return found, whole && len(found) != 0
+}
+
+// fromCalls finds the values that a name of the file or of an object gets from
+// the functions that are called after the function around a place gave it one:
+//
+//	self.bits = 3072
+//	self.adjust()
+//	return make(self.bits)
+func (r *choiceReader) fromCalls(one *codeName, around, home, first, at int) (list []int) {
+	field := one.name[0] == '.'
+	answers := map[int]bool{}
+	for _, i := range one.under(0) {
+		give := one.give(i)
+		function := r.functionOf(give.block)
+		if r.looks++; function < 0 || give.outer || give.how == givesParameter || give.how == givesNothing || one.home(i) != home || int(r.codeWays().around[give.block]) == around {
+			continue
+		}
+		answer, known := answers[function]
+		if !known {
+			answer = (!field || r.classOf(give.block) == r.classOf(around) && !r.isMaker(function)) && r.runsBetween(function, around, first, at, field)
+			answers[function] = answer
+		}
+		if answer {
+			list = append(list, i)
+		}
+	}
+	return list
+}
+
+// firstOf is the first token that sees one of these values.
+func (r *choiceReader) firstOf(one *codeName, given []int) int {
+	first := len(r.tokens)
+	for _, i := range given {
+		first = min(first, one.give(i).after())
+	}
+	return first
+}
+
+// runsBetween says if a function is called in another one between two places of
+// it, or in a loop around the second one.
+func (r *choiceReader) runsBetween(function, around, first, at int, field bool) bool {
+	for _, use := range r.leadsTo(function)[around] {
+		if r.looks++; field && r.kind(use-1) == '.' && !ownWords[strings.TrimPrefix(r.word(use-2), "$")] && r.kind(use-2) != '>' {
+			continue // It is the one of another object.
+		}
+		if use >= first && use < at {
+			return true
+		}
+		for block := int(r.in[at]); use > at && block > 0 && block != around; block = r.blocks[block].parent {
+			if one := r.blocks[block]; one.kind == loopBlock && use < one.to {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// leadsTo gives the places that call a function, by the function that they stand
+// in. A call of another function that calls this one counts too.
+func (r *choiceReader) leadsTo(function int) map[int][]int {
+	w, name, inClass := r.codeWays(), r.blocks[function].name, r.classOf(function) != 0
+	id := name
+	if inClass {
+		id = "." + name
+	}
+	if known := w.leads[id]; known != nil {
+		return known
+	}
+	out := map[int][]int{}
+	if w.leads == nil {
+		w.leads = map[string]map[int][]int{}
+	}
+	w.leads[id] = out
+	names := []string{name}
+	for n := 0; n < len(names) && n < mostLinks && names[n] != ""; n++ {
+		for _, use := range w.uses[names[n]] {
+			if r.looks++; w.made[use] || r.kind(use+1) != '(' || !inClass && r.kind(use-1) == '.' {
+				continue
+			}
+			for block := r.aroundToken(use); block > 0; block = int(w.around[r.blocks[block].parent]) {
+				out[block] = append(out[block], use)
+				if name := r.blocks[block].name; r.blocks[block].kind == classBlock {
+					break
+				} else if name != "" {
+					if !slices.Contains(names, name) {
+						names = append(names, name)
+					}
+					break
+				}
+			}
+		}
+	}
+	return out
 }
 
 // stays says if a name is made with static in a function.
@@ -1070,6 +1183,9 @@ func (r *choiceReader) anywhere(one *codeName, scope, home, at int) (list []int,
 		state = states.at[from]
 	}
 	starts := state.gives
+	if from >= 0 && !now { // It can also be called when all lines have run.
+		starts = append(slices.Clone(starts), states.end.gives...)
+	}
 	first := map[int]bool{}
 	for _, i := range one.under(scope) {
 		if function := int(r.codeWays().around[one.give(i).block]); !first[function] && r.runsFirst(function) {

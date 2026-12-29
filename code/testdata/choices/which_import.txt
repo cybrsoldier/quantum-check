@@ -1,0 +1,868 @@
+=== Rust: cfg use
+== Cargo.toml
+[package]
+name = "shop"
+== src/lib.rs
+mod old;
+mod now;
+mod keys;
+== src/old.rs
+pub const BITS: usize = 1024;
+== src/now.rs
+pub const BITS: usize = 4096;
+== src/keys.rs
+#[cfg(feature = "old")]
+use crate::old::BITS;
+#[cfg(not(feature = "old"))]
+use crate::now::BITS;
+use rsa::RsaPrivateKey;
+pub fn a(rng: &mut R) { RsaPrivateKey::new(rng, BITS); }
+-> src/keys.rs:6 RSA 1024, at risk, one of several
+-> src/keys.rs:6 RSA 4096, at risk, one of several
+
+=== C#: if using alias
+== A.cs
+namespace Shop.Old;
+public static class Sizes
+{
+    public const int Bits = 1024;
+}
+== C.cs
+namespace Shop.Now;
+public static class Sizes
+{
+    public const int Bits = 4096;
+}
+== B.cs
+using System.Security.Cryptography;
+#if OLD
+using S = Shop.Old.Sizes;
+#else
+using S = Shop.Now.Sizes;
+#endif
+namespace Bank;
+public class Keys
+{
+    RSA M() { return RSA.Create(S.Bits); }
+}
+-> B.cs:10 RSA 1024, at risk, one of several
+-> B.cs:10 RSA 4096, at risk, one of several
+
+=== TypeScript: export rename
+== sizes.ts
+const legacyBits = 1024;
+const BITS = 4096;
+export { legacyBits as BITS };
+export { BITS as MODERN_BITS };
+== keys.ts
+import { generateKeyPairSync } from 'crypto';
+import { BITS, MODERN_BITS } from './sizes';
+export const k = generateKeyPairSync('rsa', { modulusLength: BITS });
+export const j = generateKeyPairSync('rsa', { modulusLength: MODERN_BITS });
+-> keys.ts:3 RSA 1024, at risk
+-> keys.ts:4 RSA 4096, at risk
+
+=== JavaScript: not exported const same name
+== config.js
+const BITS = 4096;
+function make() { return BITS; }
+module.exports = { make, BITS: Number(process.env.BITS) };
+== keys.js
+const crypto = require('crypto');
+const config = require('./config');
+exports.a = () => crypto.generateKeyPairSync('rsa', { modulusLength: config.BITS });
+-> keys.js:3 RSA, at risk
+
+=== Python: md5 hidden by if else import
+== old.py
+ALGO = "md5"
+== new.py
+ALGO = "sha256"
+== use.py
+import hashlib, os
+if os.environ.get("LEGACY"):
+    from old import ALGO
+else:
+    from new import ALGO
+def f(x): return hashlib.new(ALGO, x)
+-> use.py:6 MD5, one of several
+-> use.py:6 SHA-256, one of several
+
+=== Python: django settings star
+== settings/__init__.py
+import os
+if os.environ.get("ENV") == "dev":
+    from .dev import *
+else:
+    from .prod import *
+== settings/dev.py
+BITS = 4096
+== settings/prod.py
+BITS = 1024
+== keys.py
+import settings
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, settings.BITS)
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA 4096, at risk, one of several
+
+=== Rust: explicit
+== Cargo.toml
+[package]
+name = "x"
+== src/lib.rs
+mod sizes;
+mod keys;
+== src/sizes.rs
+pub const BITS: usize = 4096;
+== src/keys.rs
+use crate::sizes::BITS;
+use rsa::RsaPrivateKey;
+pub fn legacy(rng: &mut R) {
+    const BITS: usize = 1024;
+    RsaPrivateKey::new(rng, BITS);
+}
+-> src/keys.rs:5 RSA 1024, at risk
+
+=== export list rename
+== sizes.ts
+const BITS = 1024;
+const LARGE = 4096;
+export { LARGE as BITS, BITS as SMALL };
+== keys.ts
+import { generateKeyPairSync } from 'crypto';
+import { BITS } from './sizes';
+export const k = generateKeyPairSync('rsa', { modulusLength: BITS });
+-> keys.ts:3 RSA 4096, at risk
+
+=== JavaScript: exports shorthand multi
+== sizes.js
+const BITS = 1024;
+const LARGE = 4096;
+module.exports = {
+  BITS: LARGE,
+  LARGE: BITS,
+};
+== keys.js
+const crypto = require('crypto');
+const { BITS } = require('./sizes');
+const sizes = require('./sizes');
+exports.k = crypto.generateKeyPairSync('rsa', { modulusLength: BITS });
+exports.j = crypto.generateKeyPairSync('rsa', { modulusLength: sizes.BITS });
+-> keys.js:4 RSA 4096, at risk
+-> keys.js:5 RSA 4096, at risk
+
+=== two consts per function require
+== a.js
+exports.BITS = 1024;
+== b.js
+exports.BITS = 4096;
+== keys.js
+const crypto = require('crypto');
+exports.one = () => { const { BITS } = require('./a'); return crypto.generateKeyPairSync('rsa', { modulusLength: BITS }); };
+exports.two = () => { const { BITS } = require('./b'); return crypto.generateKeyPairSync('rsa', { modulusLength: BITS }); };
+-> keys.js:2 RSA 1024, at risk
+-> keys.js:3 RSA 4096, at risk
+
+=== local param shadows import
+== sizes.ts
+export const BITS = 1024;
+== keys.ts
+import { generateKeyPairSync } from 'crypto';
+import { BITS } from './sizes';
+export function a(BITS: number) { return generateKeyPairSync('rsa', { modulusLength: BITS }); }
+export function b() { const BITS = 4096; return generateKeyPairSync('rsa', { modulusLength: BITS }); }
+export function c() { return generateKeyPairSync('rsa', { modulusLength: BITS }); }
+-> keys.ts:3 RSA, at risk
+-> keys.ts:4 RSA 4096, at risk
+-> keys.ts:5 RSA 1024, at risk
+
+=== Java: static star import and own inherited
+== a/A.java
+package a;
+public class A { public static final int BITS = 1024; }
+== c/Base.java
+package c;
+public class Base { protected static final int BITS = 4096; }
+== c/Keys.java
+package c;
+import static a.A.*;
+import java.security.*;
+public class Keys extends Base {
+  KeyPair m() throws Exception { KeyPairGenerator g = KeyPairGenerator.getInstance("RSA"); g.initialize(BITS); return g.generateKeyPair(); }
+}
+-> c/Keys.java:5 RSA 4096, at risk
+
+=== Java: two outer with same nested
+== a/Shop.java
+package a;
+public class Shop {
+  public static class Rsa { public static final int BITS = 1024; }
+}
+== a/Bank.java
+package a;
+public class Bank {
+  public static class Rsa { public static final int BITS = 4096; }
+}
+== a/Keys.java
+package a;
+import java.security.*;
+public class Keys {
+  KeyPair m() throws Exception { KeyPairGenerator g = KeyPairGenerator.getInstance("RSA"); g.initialize(Bank.Rsa.BITS); return g.generateKeyPair(); }
+}
+-> a/Keys.java:4 RSA 4096, at risk
+
+=== Kotlin: import alias
+== a/Conf.kt
+package a
+const val BITS = 1024
+== b/Conf.kt
+package b
+const val BITS = 4096
+== c/Keys.kt
+package c
+import a.BITS as OLD
+import b.BITS
+import java.security.KeyPairGenerator
+fun m() { val g = KeyPairGenerator.getInstance("RSA"); g.initialize(BITS); g.generateKeyPair() }
+fun n() { val g = KeyPairGenerator.getInstance("RSA"); g.initialize(OLD); g.generateKeyPair() }
+-> c/Keys.kt:5 RSA 4096, at risk
+-> c/Keys.kt:6 RSA, at risk
+
+=== Kotlin: import alias same first name
+== a/Conf.kt
+package a
+const val BITS = 1024
+== c/Conf.kt
+package c
+const val BITS = 4096
+== c/Keys.kt
+package c
+import a.BITS as OLD
+import java.security.KeyPairGenerator
+fun m() { val g = KeyPairGenerator.getInstance("RSA"); g.initialize(BITS); g.generateKeyPair() }
+-> c/Keys.kt:4 RSA 4096, at risk
+
+=== nested class same names
+== A.cs
+namespace Shop;
+public static class Old
+{
+    public static class Rsa { public const int Bits = 1024; }
+}
+public static class Now
+{
+    public static class Rsa { public const int Bits = 4096; }
+}
+== B.cs
+using System.Security.Cryptography;
+namespace Shop;
+public class Keys
+{
+    RSA M() { return RSA.Create(Now.Rsa.Bits); }
+    RSA N() { return RSA.Create(Old.Rsa.Bits); }
+}
+-> B.cs:5 RSA 4096, at risk
+-> B.cs:6 RSA 1024, at risk
+
+=== Java: local with param elsewhere
+== a/Sizes.java
+package a;
+public class Sizes { public static final int BITS = 4096; }
+== a/Keys.java
+package a;
+import static a.Sizes.BITS;
+import java.security.*;
+class Keys {
+  void legacy() throws Exception {
+    final int BITS = 1024;
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    g.initialize(BITS);
+  }
+  void any(int BITS) throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    g.initialize(BITS);
+  }
+}
+-> a/Keys.java:11 RSA, at risk
+-> a/Keys.java:7 RSA 1024, at risk
+
+=== JavaScript: function-scoped requires
+== old.js
+exports.BITS = 1024;
+== now.js
+exports.BITS = 4096;
+== keys.js
+const crypto = require('crypto');
+function legacy() {
+  const { BITS } = require('./old');
+  return crypto.generateKeyPairSync('rsa', { modulusLength: BITS });
+}
+function modern() {
+  const { BITS } = require('./now');
+  return crypto.generateKeyPairSync('rsa', { modulusLength: BITS });
+}
+-> keys.js:4 RSA 1024, at risk
+-> keys.js:8 RSA 4096, at risk
+
+=== Python: aliased same name config twice
+== old.py
+BITS = 1024
+== now.py
+BITS = 4096
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def legacy():
+    import old as conf
+    return rsa.generate_private_key(65537, conf.BITS)
+def modern():
+    import now as conf
+    return rsa.generate_private_key(65537, conf.BITS)
+-> keys.py:4 RSA 1024, at risk
+-> keys.py:7 RSA 4096, at risk
+
+=== Ruby: inherited in body with toplevel
+== base.rb
+class Base
+  BITS = 4096
+end
+== top.rb
+BITS = 1024
+== keys.rb
+require 'openssl'
+require_relative 'base'
+require_relative 'top'
+class Keys < Base
+  def m
+    OpenSSL::PKey::RSA.new(BITS)
+  end
+end
+-> keys.rb:6 RSA 4096, at risk
+
+=== Ruby: module body lexical toplevel
+== conf.rb
+module Shop
+  BITS = 4096
+end
+== top.rb
+BITS = 1024
+== keys.rb
+require 'openssl'
+require_relative 'conf'
+require_relative 'top'
+module Shop
+  class Keys
+    def m
+      OpenSSL::PKey::RSA.new(BITS)
+    end
+  end
+end
+-> keys.rb:7 RSA 4096, at risk
+
+=== Ruby: module compact style
+== conf.rb
+module Shop
+  BITS = 4096
+end
+== top.rb
+BITS = 1024
+== keys.rb
+require 'openssl'
+require_relative 'conf'
+require_relative 'top'
+class Shop::Keys
+  def m
+    OpenSSL::PKey::RSA.new(BITS)
+  end
+end
+-> keys.rb:6 RSA 1024, at risk
+
+=== Kotlin: package vs companion inherit
+== a/Base.kt
+package a
+open class Base {
+  companion object {
+    const val BITS = 4096
+  }
+}
+== a/Top.kt
+package a
+const val BITS = 1024
+== a/Keys.kt
+package a
+import java.security.KeyPairGenerator
+class Keys : Base() {
+  fun m() {
+    val g = KeyPairGenerator.getInstance("RSA")
+    g.initialize(BITS)
+  }
+}
+-> a/Keys.kt:5 RSA 4096, at risk
+
+=== C#: inherited const hides using static
+== Base.cs
+namespace Shop;
+public class Base
+{
+    protected const int Bits = 4096;
+}
+== Sizes.cs
+namespace Shop;
+public static class Sizes
+{
+    public const int Bits = 1024;
+}
+== B.cs
+using System.Security.Cryptography;
+using static Shop.Sizes;
+namespace Shop;
+public class Keys : Base
+{
+    RSA M() { return RSA.Create(Bits); }
+}
+-> B.cs:6 RSA 4096, at risk
+
+=== init own and reexport later
+== sizes/__init__.py
+BITS = 4096
+from .small import BITS
+== sizes/small.py
+BITS = 1024
+== keys.py
+from sizes import BITS
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, BITS)
+-> keys.py:3 RSA 1024, at risk
+
+=== config try import fallback
+== local.py
+BITS = 1024
+== config.py
+try:
+    from local import BITS
+except ImportError:
+    BITS = 4096
+== keys.py
+from config import BITS
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, BITS)
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA 4096, at risk, one of several
+
+=== local import in function
+== a.py
+BITS = 1024
+== b.py
+BITS = 4096
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def one():
+    from a import BITS
+    return rsa.generate_private_key(65537, BITS)
+def two():
+    from b import BITS
+    return rsa.generate_private_key(65537, BITS)
+-> keys.py:4 RSA 1024, at risk
+-> keys.py:7 RSA 4096, at risk
+
+=== two stars last wins
+== a.py
+BITS = 1024
+== b.py
+BITS = 4096
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from a import *
+from b import *
+k = rsa.generate_private_key(65537, BITS)
+-> keys.py:4 RSA 4096, at risk
+
+=== star name in all
+== a.py
+__all__ = ["OTHER"]
+BITS = 1024
+OTHER = 1
+== b.py
+BITS = 4096
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from b import *
+from a import *
+k = rsa.generate_private_key(65537, BITS)
+-> keys.py:4 RSA 4096, at risk
+
+=== underscore star
+== a.py
+_BITS = 1024
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from a import *
+k = rsa.generate_private_key(65537, _BITS)
+-> keys.py:3 RSA, at risk
+
+=== Python: config named import below no try
+== settings.py
+BITS = 4096
+from local_settings import BITS
+== local_settings.py
+BITS = 1024
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from settings import BITS
+k = rsa.generate_private_key(65537, BITS)
+-> keys.py:3 RSA 1024, at risk
+
+=== Python: config if else import
+== settings.py
+import os
+if os.environ.get("OLD"):
+    from old_settings import BITS
+else:
+    from new_settings import BITS
+== old_settings.py
+BITS = 1024
+== new_settings.py
+BITS = 4096
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from settings import BITS
+import settings
+k = rsa.generate_private_key(65537, BITS)
+j = rsa.generate_private_key(65537, settings.BITS)
+-> keys.py:4 RSA 1024, at risk, one of several
+-> keys.py:4 RSA 4096, at risk, one of several
+-> keys.py:5 RSA 1024, at risk, one of several
+-> keys.py:5 RSA 4096, at risk, one of several
+
+=== Python: if else import in call file
+== old_settings.py
+BITS = 1024
+== new_settings.py
+BITS = 4096
+== keys.py
+import os
+from cryptography.hazmat.primitives.asymmetric import rsa
+if os.environ.get("OLD"):
+    from old_settings import BITS
+else:
+    from new_settings import BITS
+k = rsa.generate_private_key(65537, BITS)
+-> keys.py:7 RSA 1024, at risk, one of several
+-> keys.py:7 RSA 4096, at risk, one of several
+
+=== Python: star if else
+== settings/__init__.py
+import os
+if os.environ.get("ENV") == "prod":
+    from .prod import *
+else:
+    from .dev import *
+== settings/prod.py
+BITS = 1024
+== settings/dev.py
+BITS = 4096
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import settings
+k = rsa.generate_private_key(65537, settings.BITS)
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA 4096, at risk, one of several
+
+=== JavaScript: ternary require
+== old.js
+exports.BITS = 1024;
+== now.js
+exports.BITS = 4096;
+== keys.js
+const crypto = require('crypto');
+const { BITS } = process.env.OLD ? require('./old') : require('./now');
+let sizes = require('./now');
+if (process.env.OLD) sizes = require('./old');
+exports.a = () => crypto.generateKeyPairSync('rsa', { modulusLength: BITS });
+exports.b = () => crypto.generateKeyPairSync('rsa', { modulusLength: sizes.BITS });
+-> keys.js:5 RSA, at risk
+-> keys.js:6 RSA 1024, at risk, one of several
+-> keys.js:6 RSA 4096, at risk, one of several
+
+=== local use in function
+== Cargo.toml
+[package]
+name = "shop"
+== src/main.rs
+mod old;
+mod now;
+mod keys;
+== src/old.rs
+pub const BITS: usize = 1024;
+== src/now.rs
+pub const BITS: usize = 4096;
+== src/keys.rs
+use rsa::RsaPrivateKey;
+pub fn a(rng: &mut R) {
+    use crate::old::BITS;
+    RsaPrivateKey::new(rng, BITS);
+}
+pub fn b(rng: &mut R) {
+    use crate::now::BITS;
+    RsaPrivateKey::new(rng, BITS);
+}
+-> src/keys.rs:4 RSA, at risk
+-> src/keys.rs:8 RSA, at risk
+
+=== path attribute
+== Cargo.toml
+[package]
+name = "shop"
+== src/lib.rs
+#[path = "real_config.rs"]
+mod config;
+mod keys;
+== src/config.rs
+pub const BITS: usize = 1024;
+== src/real_config.rs
+pub const BITS: usize = 4096;
+== src/keys.rs
+use crate::config::BITS;
+use rsa::RsaPrivateKey;
+pub fn a(rng: &mut R) { RsaPrivateKey::new(rng, BITS); }
+-> src/keys.rs:3 RSA 4096, at risk
+
+=== generic shadow local const
+== Cargo.toml
+[package]
+name = "shop"
+== src/lib.rs
+mod config;
+mod keys;
+== src/config.rs
+pub const BITS: usize = 1024;
+== src/keys.rs
+use crate::config::BITS;
+use rsa::RsaPrivateKey;
+pub fn a(rng: &mut R) {
+    const BITS: usize = 4096;
+    RsaPrivateKey::new(rng, BITS);
+}
+pub fn b<const BITS: usize>(rng: &mut R) {
+    RsaPrivateKey::new(rng, BITS);
+}
+-> src/keys.rs:5 RSA 4096, at risk
+-> src/keys.rs:8 RSA, at risk
+
+=== JavaScript: destructure default param shadows
+== sizes.ts
+export const bits = 1024;
+== keys.ts
+import { generateKeyPairSync } from 'crypto';
+import { bits } from './sizes';
+export function a() { return generateKeyPairSync('rsa', { modulusLength: bits }); }
+export function b({ bits }: { bits: number }) { return generateKeyPairSync('rsa', { modulusLength: bits }); }
+export const c = (bits: number) => generateKeyPairSync('rsa', { modulusLength: bits });
+export function d(o: any) { const { bits } = o; return generateKeyPairSync('rsa', { modulusLength: bits }); }
+export function e() { for (const bits of [2048, 4096]) { generateKeyPairSync('rsa', { modulusLength: bits }); } }
+-> keys.ts:3 RSA 1024, at risk
+-> keys.ts:4 RSA, at risk
+-> keys.ts:5 RSA, at risk
+-> keys.ts:6 RSA, at risk
+-> keys.ts:7 RSA 2048, at risk, one of several
+-> keys.ts:7 RSA 4096, at risk, one of several
+
+=== Python: local shadows
+== sizes.py
+BITS = 1024
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sizes import BITS
+def a():
+    return rsa.generate_private_key(65537, BITS)
+def b():
+    BITS = 4096
+    return rsa.generate_private_key(65537, BITS)
+def c(BITS):
+    return rsa.generate_private_key(65537, BITS)
+def d():
+    for BITS in (2048, 3072):
+        rsa.generate_private_key(65537, BITS)
+def e(row):
+    BITS, x = row
+    return rsa.generate_private_key(65537, BITS)
+def f(row):
+    with row as BITS:
+        return rsa.generate_private_key(65537, BITS)
+g = [rsa.generate_private_key(65537, BITS) for BITS in (2048, 3072)]
+h = lambda BITS: rsa.generate_private_key(65537, BITS)
+-> keys.py:12 RSA 2048, at risk, one of several
+-> keys.py:12 RSA 3072, at risk, one of several
+-> keys.py:15 RSA, at risk
+-> keys.py:18 RSA, at risk
+-> keys.py:19 RSA 2048, at risk, one of several
+-> keys.py:19 RSA 3072, at risk, one of several
+-> keys.py:20 RSA, at risk
+-> keys.py:4 RSA 1024, at risk
+-> keys.py:7 RSA 4096, at risk
+-> keys.py:9 RSA, at risk
+
+=== C#: field
+== A.cs
+namespace Shop;
+public static class Sizes
+{
+    public const int Bits = 1024;
+}
+== B.cs
+using System.Security.Cryptography;
+using static Shop.Sizes;
+namespace Shop;
+public class Keys
+{
+    int Bits { get; } = 4096;
+    RSA M() { return RSA.Create(Bits); }
+}
+public class Keys2
+{
+    RSA M(int Bits) { return RSA.Create(Bits); }
+}
+-> B.cs:11 RSA, at risk
+-> B.cs:7 RSA 4096, at risk, one of several
+-> B.cs:7 RSA, at risk
+
+=== Kotlin: local
+== a/Conf.kt
+package a
+const val BITS = 1024
+== a/Keys.kt
+package a
+import java.security.KeyPairGenerator
+fun m() {
+  val g = KeyPairGenerator.getInstance("RSA")
+  g.initialize(BITS)
+}
+fun n() {
+  val BITS = 4096
+  val g = KeyPairGenerator.getInstance("RSA")
+  g.initialize(BITS)
+}
+fun o(BITS: Int) {
+  val g = KeyPairGenerator.getInstance("RSA")
+  g.initialize(BITS)
+}
+class K { val BITS = 4096
+  fun p() {
+    val g = KeyPairGenerator.getInstance("RSA")
+    g.initialize(BITS)
+  }
+}
+-> a/Keys.kt:13 RSA, at risk
+-> a/Keys.kt:18 RSA 4096, at risk
+-> a/Keys.kt:4 RSA 1024, at risk
+-> a/Keys.kt:9 RSA 4096, at risk
+
+=== Go: two packages same name
+== go.mod
+module example.org/shop
+go 1.24
+== sizes-v1/a.go
+package sizes
+const Bits = 1024
+== sizes-v2/a.go
+package sizes
+const Bits = 4096
+== keys/keys.go
+package keys
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	old "example.org/shop/sizes-v1"
+	"example.org/shop/sizes-v2"
+)
+func Make() { rsa.GenerateKey(rand.Reader, sizes.Bits) }
+func Old() { rsa.GenerateKey(rand.Reader, old.Bits) }
+-> keys/keys.go:8 RSA 4096, at risk
+-> keys/keys.go:9 RSA 1024, at risk
+
+=== C#: property
+== A.cs
+namespace Shop;
+public static class Sizes
+{
+    public const int Bits = 1024;
+}
+== B.cs
+using System.Security.Cryptography;
+using static Shop.Sizes;
+namespace Shop;
+public class Keys
+{
+    int Bits { get; } = 4096;
+    RSA M() { return RSA.Create(Bits); }
+}
+-> B.cs:7 RSA 4096, at risk, one of several
+-> B.cs:7 RSA, at risk
+
+=== C#: property alone
+== B.cs
+using System.Security.Cryptography;
+namespace Shop;
+public class Keys
+{
+    int Bits { get; } = 4096;
+    public int More { get; set; } = 1024;
+    int Up => 3072;
+    int Down { get { return 1024; } }
+    RSA M() { return RSA.Create(Bits); }
+    RSA N() { return RSA.Create(More); }
+    RSA O() { return RSA.Create(Up); }
+    RSA P() { return RSA.Create(Down); }
+}
+-> B.cs:10 RSA 1024, at risk, one of several
+-> B.cs:10 RSA, at risk
+-> B.cs:11 RSA 3072, at risk, one of several
+-> B.cs:11 RSA, at risk
+-> B.cs:12 RSA, at risk
+-> B.cs:9 RSA 4096, at risk, one of several
+-> B.cs:9 RSA, at risk
+
+=== Python: list of keys alone
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+BITS = 1024
+a = [rsa.generate_private_key(65537, BITS) for BITS in (2048, 3072)]
+b = {BITS: rsa.generate_private_key(65537, BITS) for BITS in (2048, 3072)}
+c = [rsa.generate_private_key(65537, size) for size in (2048, 3072)]
+def f():
+    return [rsa.generate_private_key(65537, BITS) for BITS in (2048, 3072)]
+-> a.py:3 RSA 2048, at risk, one of several
+-> a.py:3 RSA 3072, at risk, one of several
+-> a.py:4 RSA 2048, at risk, one of several
+-> a.py:4 RSA 3072, at risk, one of several
+-> a.py:5 RSA 2048, at risk, one of several
+-> a.py:5 RSA 3072, at risk, one of several
+-> a.py:7 RSA 2048, at risk, one of several
+-> a.py:7 RSA 3072, at risk, one of several
+
+=== Python: list of keys and an import
+== sizes.py
+BITS = 1024
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sizes import BITS
+a = [rsa.generate_private_key(65537, BITS) for BITS in (2048, 3072)]
+def f():
+    return [rsa.generate_private_key(65537, BITS) for BITS in (2048, 3072)]
+-> a.py:3 RSA 2048, at risk, one of several
+-> a.py:3 RSA 3072, at risk, one of several
+-> a.py:5 RSA 2048, at risk, one of several
+-> a.py:5 RSA 3072, at risk, one of several
+
+=== Rust: constants for tests
+== Cargo.toml
+[package]
+name = "shop"
+== src/lib.rs
+use rsa::RsaPrivateKey;
+#[cfg(test)]
+const BITS: usize = 1024;
+#[cfg(not(test))]
+const BITS: usize = 4096;
+pub fn f(rng: &mut R) { RsaPrivateKey::new(rng, BITS); }
+-> src/lib.rs:6 RSA 4096, at risk

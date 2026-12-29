@@ -24,17 +24,50 @@ type sharedFile struct {
 	test    bool
 	read    bool // Its constants are there.
 	imports *fileImports
-	later   []laterStar
+	later   bool // In Python, an import stands below some of its constants.
 }
 
 // fileImports are the names that a file takes from others.
 type fileImports struct {
 	names   map[string]fileImport
-	whole   map[string]bool   // import a.b.c
-	stars   []string          // from sizes import *, export * from './sizes', import a.b.*, using A.B;
-	statics []string          // import static a.Names.*, using static A.Names;
-	objects map[string]string // settings = Settings()
-	given   string            // What a script hands on as a whole: module.exports = config
+	others  map[string][]fileImport // More of the same name, as in the branches of an if.
+	unclear map[string]bool         // Names that are not the same in all of the file.
+	placed  []placedImport          // In Python, all of them in their order.
+	whole   map[string]bool         // import a.b.c
+	stars   []string                // from sizes import *, export * from './sizes', import a.b.*, using A.B;
+	statics []string                // import static a.Names.*, using static A.Names;
+	objects map[string]string       // settings = Settings()
+	made    map[string]string       // Settings(key_size=1024) has "key_size=1024", and an object of one of two classes "?".
+	given   string                  // What a script hands on as a whole: module.exports = config
+	gives   map[string]string       // The names that a script hands on, and how they are called in it.
+	paths   map[string]string       // #[path = "other.rs"] mod sizes;
+}
+
+// A placedImport is one line of Python that takes a name, or all of them, from
+// another file.
+type placedImport struct {
+	fileImport
+	local string // Or "" for all of them.
+	line  int
+	sure  bool // It runs in any case.
+}
+
+// adds keeps an import of a name. With either, the ones before it can count too.
+func (f *fileImports) adds(local string, one fileImport, either bool) {
+	before, known := f.names[local]
+	if f.names[local] = one; !known || before == one {
+		return
+	}
+	if !either {
+		delete(f.others, local)
+		return
+	}
+	if f.others == nil {
+		f.others = map[string][]fileImport{}
+	}
+	if !slices.Contains(f.others[local], before) && len(f.others[local]) < 2*mostOutside {
+		f.others[local] = append(f.others[local], before)
+	}
 }
 
 // A fileImport is a module, or a name in it. A module of Rust has its parts
@@ -53,10 +86,16 @@ var (
 	phpPack       = regexp.MustCompile(`(?m)^[ \t]*(?:<\?php[ \t]+)?namespace[ \t]+([\w\\]+)`)
 	pythonFrom    = regexp.MustCompile(`(?m)^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n(]+)`)
 	pythonWhole   = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([\w., \t]+)`)
-	pythonObject  = regexp.MustCompile(`(?m)^(\w+)(?:[ \t]*:[ \t]*[\w.]+)?[ \t]*=[ \t]*([A-Z]\w*)\(`)
+	pythonObject  = regexp.MustCompile(`(?m)^[ \t]*(\w+)(?:[ \t]*:[ \t]*[\w.]+)?[ \t]*=[ \t]*([A-Z]\w*)(\()`)
 	scriptFrom    = regexp.MustCompile(`\b(import|export)\s+(?:type\s+)?([^;'"()=]+?)\s+from\s+['"]([^'"\n]{1,200})['"]`)
 	scriptRequire = regexp.MustCompile(`\b(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*(?:await\s+import|require)\(\s*['"]([^'"\n]{1,200})['"]\s*\)(\.\w+)?`)
-	scriptObject  = regexp.MustCompile(`\b(?:const|let|var)\s+(\w+)(?:\s*:\s*[\w.]+)?\s*=\s*new\s+(\w+)\s*\(`)
+	scriptObject  = regexp.MustCompile(`\b(?:const|let|var)\s+(\w+)(?:\s*:\s*[\w.]+)?\s*=\s*new\s+(\w+)\s*(\()`)
+	pythonAll     = regexp.MustCompile(`(?m)^__all__[ \t]*(\+?=[ \t]*[\[(][^\])]*[\])]|\+?=|\.)`)
+	quotedName    = regexp.MustCompile(`["'](\w+)["']`)
+	scriptGives   = regexp.MustCompile(`\bexport\s*\{([^{}]*)\}(\s*from\b)?`)
+	scriptShows   = regexp.MustCompile(`\bexport\s+(?:default\s+)?(?:declare\s+|abstract\s+|async\s+)*(?:const\s+enum|const|let|var|class|enum|function\s*\*?|namespace|interface|type)\s+([\w$]+)`)
+	scriptTable   = regexp.MustCompile(`\bmodule\.exports\s*=\s*\{([^{}]*)\}`)
+	rustPlaced    = regexp.MustCompile(`#\[path[ \t]*=[ \t]*"([^"\n]{1,200})"\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;`)
 	scriptGiven   = regexp.MustCompile(`(?m)^[ \t]*(?:(?:exports\s*=\s*)?module\.exports\s*=|export\s+default)\s*(?:Object\.freeze\(\s*)?(\w+)\s*\)?\s*;?[ \t\r]*$`)
 	rustUse       = regexp.MustCompile(`(?m)\buse[ \t]+([\w:][^;]{0,1000});`)
 	goImports     = regexp.MustCompile(`(?m)^[ \t]*import[ \t]*(\([^)]*\)|[^\n;]+)`)
@@ -257,6 +296,7 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 		return out
 	}
 	const most = 2000
+	place, first := 0, 0 // Where the match and its first word start.
 	each := func(pattern *regexp.Regexp, use func(part func(int) string)) {
 		for _, match := range pattern.FindAllSubmatchIndex(text, most) {
 			at := match[0]
@@ -266,6 +306,7 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 			if at < len(code) && !code[at] {
 				continue
 			}
+			place, first = match[0], at
 			use(func(group int) string {
 				if match[2*group] < 0 {
 					return ""
@@ -283,29 +324,82 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 			}
 		}
 	}
+	object := func(part func(int) string) {
+		name, class := part(1), part(2)
+		if before, known := out.objects[name]; known && before != class {
+			class = "?"
+		}
+		open := first + bytes.IndexByte(text[first:], '(')
+		end, sides := endOfCall(text, open)
+		if out.made == nil {
+			out.made = map[string]string{}
+		}
+		if out.objects[name] = class; sides || class == "?" { // Settings() if old else Others()
+			out.made[name] = "?"
+		} else if given := strings.TrimSpace(string(text[open+1 : end])); given != "" || out.made[name] != "" {
+			out.made[name] = strings.TrimSpace(out.made[name] + " " + given)
+		}
+	}
 	switch family {
 	case "python":
+		var hidden []bool // The lines in a function or a class.
+		line, counted := 1, 0
+		inside := func() bool {
+			if hidden == nil {
+				hidden = insideOthers(text)
+			}
+			if place < counted {
+				line, counted = 1, 0
+			}
+			line, counted = line+bytes.Count(text[counted:place], []byte("\n")), place
+			return first != place && line <= len(hidden) && hidden[line-1]
+		}
+		keep := func(local string, one fileImport) {
+			switch other := inside(); {
+			case !other:
+				out.adds(local, one, first != place)
+				out.placed = append(out.placed, placedImport{one, local, line, first == place})
+			case out.names[local] == fileImport{}:
+				out.names[local] = one
+			}
+		}
 		each(pythonFrom, func(part func(int) string) {
 			list, _, _ := strings.Cut(part(2), "#")
 			if strings.HasPrefix(part(2), "(") {
 				list = part(2)
 			}
 			if strings.TrimSpace(list) == "*" {
-				out.stars = append(out.stars, part(1))
+				inside()
+				out.placed = append(out.placed, placedImport{fileImport{module: part(1)}, "", line, first == place})
 				return
 			}
-			listed(list, func(name, local string) { out.names[local] = fileImport{part(1), name} })
+			listed(list, func(name, local string) { keep(local, fileImport{part(1), name}) })
 		})
 		each(pythonWhole, func(part func(int) string) {
 			for one := range strings.SplitSeq(part(1), ",") {
 				if words := strings.Fields(one); len(words) == 3 && words[1] == "as" {
-					out.names[words[2]] = fileImport{module: words[0]}
+					keep(words[2], fileImport{module: words[0]})
 				} else if len(words) == 1 {
 					out.whole[words[0]] = true
 				}
 			}
 		})
-		each(pythonObject, func(part func(int) string) { out.objects[part(1)] = part(2) })
+		each(pythonAll, func(part func(int) string) {
+			if out.gives == nil {
+				out.gives = map[string]string{}
+			}
+			for _, one := range quotedName.FindAllStringSubmatch(part(1), most) {
+				out.gives[one[1]] = one[1]
+			}
+			if rest := bytes.TrimLeft(text[first+len(pythonAll.Find(text[first:])):], " \t"); !strings.HasPrefix(part(1), "=") || part(1) == "=" || len(rest) != 0 && rest[0] == '+' { // There are more.
+				out.gives[anyName] = anyName
+			}
+		})
+		each(pythonObject, func(part func(int) string) {
+			if !inside() {
+				object(part)
+			}
+		})
 	case "script":
 		each(scriptFrom, func(part func(int) string) {
 			clause, module := part(2), part(3)
@@ -331,23 +425,65 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 				out.names[name] = fileImport{part(2), cmp.Or(strings.TrimPrefix(part(3), "."), givenByFile)}
 			}
 		})
-		each(scriptObject, func(part func(int) string) { out.objects[part(1)] = part(2) })
+		each(scriptObject, object)
+		hands := func(name, local string) {
+			if out.gives == nil {
+				out.gives = map[string]string{}
+			}
+			out.gives[name] = local
+		}
+		each(scriptGives, func(part func(int) string) {
+			if part(2) == "" {
+				listed(part(1), func(name, local string) { hands(local, name) })
+			}
+		})
+		each(scriptShows, func(part func(int) string) { hands(part(1), part(1)) })
+		each(scriptTable, func(part func(int) string) {
+			if strings.Contains(part(1), "...") {
+				return
+			}
+			for one := range strings.SplitSeq(part(1), ",") {
+				name, value, long := strings.Cut(one, ":")
+				if name = strings.Trim(name, " \t\r\n\"'"); !long {
+					value = name
+				}
+				if value = strings.TrimSpace(value); canBeName([]byte(name)) && !canBeName([]byte(value)) {
+					hands(name, "") // It stands there itself.
+				} else if canBeName([]byte(name)) {
+					hands(name, value)
+				}
+			}
+		})
 		each(scriptGiven, func(part func(int) string) { out.given = part(1) })
 	case "rust":
-		each(rustUse, func(part func(int) string) { out.rust("", part(1), 0) })
+		each(rustPlaced, func(part func(int) string) {
+			if out.paths == nil {
+				out.paths = map[string]string{}
+			}
+			out.paths[part(2)] = part(1)
+		})
+		each(rustUse, func(part func(int) string) {
+			start := bytes.LastIndexByte(text[:first], '\n') + 1
+			before := bytes.TrimSpace(text[bytes.LastIndexByte(text[:max(0, start-1)], '\n')+1 : start])
+			out.rust("", part(1), 0, bytes.HasPrefix(before, []byte("#[cfg")), text[start] == ' ' || text[start] == '\t')
+		})
 	case "ruby":
 		each(rubyRequire, func(part func(int) string) { out.stars = append(out.stars, part(1)) })
 	case "go":
 		each(goImports, func(part func(int) string) {
 			for _, one := range goImport.FindAllStringSubmatch(part(1), most) {
 				name := one[1]
-				if name == "" {
-					if name = path.Base(one[2]); versionFolder.MatchString(name) {
-						name = path.Base(path.Dir(one[2]))
-					}
-					name, _, _ = strings.Cut(name, ".")
+				if name != "" {
+					out.names[name] = fileImport{one[2], renamedPack}
+					continue
 				}
-				out.names[name] = fileImport{module: one[2]}
+				if name = path.Base(one[2]); versionFolder.MatchString(name) {
+					name = path.Base(path.Dir(one[2]))
+				}
+				name, _, _ = strings.Cut(name, ".")
+				if before, known := out.names[name]; !known || before.name != renamedPack {
+					out.names[name] = fileImport{module: one[2]}
+				}
 			}
 		})
 	case "java":
@@ -355,7 +491,12 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 			switch module, name := part(2), part(3); {
 			case name != "*":
 				one := fileImport{module, name}
-				out.names[name], out.names[cmp.Or(part(4), name)] = one, one // Kotlin is read with the first name.
+				if other := part(4); other != "" && other != name { // Kotlin is read with the first name.
+					if out.names[other] = one; wordCount(text, name) > 1 { // It stands for something else too, and this one is written as a.BITS.
+						return
+					}
+				}
+				out.names[name] = one
 			case part(1) != "":
 				out.statics = append(out.statics, module)
 			default:
@@ -368,7 +509,7 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 			case part(1) != "":
 				out.statics = append(out.statics, module)
 			case part(2) != "":
-				out.names[part(2)] = fileImport{module: module}
+				out.adds(part(2), fileImport{module: module}, true) // Two of them stand in an #if.
 			default:
 				out.stars = append(out.stars, module)
 			}
@@ -383,8 +524,59 @@ func importsIn(ctx context.Context, content []byte, family string) *fileImports 
 	return out
 }
 
-// rust adds use crate::{config::{BITS, self as conf}, sizes::*};
-func (f *fileImports) rust(before, list string, depth int) {
+// renamedPack is for a package of Go that gets its name in the import.
+const renamedPack = "="
+
+// wordCount says how often a name stands in a text, up to three.
+func wordCount(text []byte, name string) (count int) {
+	for at := 0; count < 3; {
+		next := bytes.Index(text[at:], []byte(name))
+		if next < 0 {
+			break
+		}
+		start, end := at+next, at+next+len(name)
+		if (start == 0 || !sourceWord(text[start-1])) && (end == len(text) || !sourceWord(text[end])) {
+			count++
+		}
+		at = end
+	}
+	return count
+}
+
+// insideOthers says for each line of Python if it is in a function or a class.
+func insideOthers(text []byte) (inside []bool) {
+	other := false
+	for line := range bytes.Lines(text) {
+		if first := line[0]; first != ' ' && first != '\t' && first != '\n' && first != '\r' && first != ')' && first != ']' && first != '}' && first != '#' {
+			other = first == '@' || bytes.HasPrefix(line, []byte("def ")) || bytes.HasPrefix(line, []byte("class ")) || bytes.HasPrefix(line, []byte("async def "))
+		}
+		inside = append(inside, other)
+	}
+	return inside
+}
+
+// endOfCall finds the ) of a call. sides says if an else follows on its line,
+// so that the call is one of two.
+func endOfCall(text []byte, open int) (end int, sides bool) {
+	const most = 4000
+	depth, last := 0, min(len(text), open+most)
+	for end = open; end < last; end++ {
+		switch text[end] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth--; depth == 0 {
+				rest, _, _ := bytes.Cut(text[end:min(len(text), end+400)], []byte("\n"))
+				return end, bytes.Contains(rest, []byte(" else "))
+			}
+		}
+	}
+	return max(open+1, min(end, len(text))), false
+}
+
+// rust adds use crate::{config::{BITS, self as conf}, sizes::*}; With either,
+// it is one of several for the same name, as with #[cfg(...)].
+func (f *fileImports) rust(before, list string, depth int, either, inside bool) {
 	list = strings.TrimSpace(list)
 	if open := strings.IndexByte(list, '{'); open >= 0 && strings.HasSuffix(list, "}") {
 		before += strings.ReplaceAll(list[:open], " ", "")
@@ -394,7 +586,7 @@ func (f *fileImports) rust(before, list string, depth int) {
 			case c == '{':
 				deep++
 			case c == ',' && deep == 0, i == len(list)-1:
-				f.rust(before, list[from:i], depth+1)
+				f.rust(before, list[from:i], depth+1, either, inside)
 				from = i + 1
 			case c == '}':
 				deep--
@@ -413,6 +605,12 @@ func (f *fileImports) rust(before, list string, depth int) {
 		local = way[strings.LastIndexByte(way, ':')+1:]
 	}
 	if local = strings.TrimSpace(local); oneWord.MatchString(local) {
-		f.names[local] = fileImport{module: way}
+		if other, known := f.names[local]; known && other.module != way && inside && !either { // In a function.
+			if f.unclear == nil {
+				f.unclear = map[string]bool{}
+			}
+			f.unclear[local] = true
+		}
+		f.adds(local, fileImport{module: way}, either)
 	}
 }

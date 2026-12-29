@@ -60,6 +60,12 @@ func TestMarksAtTheValues(t *testing.T) {
 			"a.py:8 RSA 1024, a.py:8 RSA 3072"},
 		"another file": {map[string]string{"a.py": rsa + "from sizes import OLD, NEW\ndef f(old):\n    return rsa.generate_private_key(65537, OLD if old else NEW)\n", "sizes.py": "OLD = 1024" + mark + ": till\nNEW = 3072\n"},
 			"a.py:4 RSA 1024 ignored: till, a.py:4 RSA 3072"},
+		"the entry with a value of another file": {map[string]string{"a.py": rsa + "import sizes\nSIZES = {\n    \"a\": sizes.OLD," + mark + ": till\n    \"b\": 3072,\n}\ndef f(kind):\n    return rsa.generate_private_key(65537, SIZES[kind])\n", "sizes.py": "OLD = 1024\n"},
+			"a.py:8 RSA 1024 ignored: till, a.py:8 RSA 3072"},
+		"the other file, and not the entry": {map[string]string{"a.py": rsa + "import sizes\nSIZES = {\n    \"a\": sizes.OLD,\n    \"b\": 3072,\n}\ndef f(kind):\n    return rsa.generate_private_key(65537, SIZES[kind])\n", "sizes.py": "OLD = 1024" + mark + ": till\n"},
+			"a.py:8 RSA 1024, a.py:8 RSA 3072"},
+		"the entry in JavaScript": {map[string]string{"a.js": "const crypto = require('crypto');\nconst sizes = require('./sizes');\nconst SIZES = {\n  a: sizes.OLD, // quantum-check: ignore: till\n  b: 3072,\n};\nexports.f = (kind) => crypto.generateKeyPairSync('rsa', { modulusLength: SIZES[kind] });\n", "sizes.js": "exports.OLD = 1024;\n"},
+			"a.js:7 RSA 1024 ignored: till, a.js:7 RSA 3072"},
 		"the mark at the call": {map[string]string{"a.py": rsa + "def f(old):\n    size = 1024 if old else 3072" + mark + ": till\n    return rsa.generate_private_key(65537, size)" + mark + ": shop\n"},
 			"a.py:4 RSA 1024 ignored: shop, a.py:4 RSA 3072 ignored: shop"},
 		"Ruby": {map[string]string{"a.rb": "require \"openssl\"\ndef f(old)\n  size = 3072" + mark + ": till\n  size = 1024 if old" + mark + ": till\n  OpenSSL::PKey::RSA.new(size)\nend\n"},
@@ -165,9 +171,10 @@ func TestChoicesWithABaseline(t *testing.T) {
 	}
 }
 
-// A line that did not change is not new when its callers go away, or when an
-// older version saw the calls and not what they give. One more line with the
-// same text is, and so is a call with another size.
+// A line that did not change is not new when an older version saw its calls and
+// not what they give. One more line with the same text is, and so is a call with
+// another size. When no caller says any more which entry of a table it takes,
+// the other ones are new.
 func TestCallsWithABaseline(t *testing.T) {
 	const rsa = "from cryptography.hazmat.primitives.asymmetric import rsa\n"
 	const table = rsa + "SIZES = {\"a\": 1024, \"b\": 3072}\ndef make(kind):\n    return rsa.generate_private_key(65537, SIZES[kind])\n"
@@ -228,12 +235,18 @@ func TestCallsWithABaseline(t *testing.T) {
 		same          string
 	}{
 		"nothing":             {map[string]string{"keys.py": branch, "shop.py": "from keys import make\nmake(3072)\n"}, nil, "", ""},
-		"the callers go away": {map[string]string{"keys.py": table, "shop.py": "from keys import make\nmake(\"b\")\n"}, map[string]string{"shop.py": "x = 1\n"}, "", ""},
+		"the callers go away": {map[string]string{"keys.py": table, "shop.py": "from keys import make\nmake(\"b\")\n"}, map[string]string{"shop.py": "x = 1\n"}, "", "keys.py:4 RSA 1024 new"},
 		"a new caller": {map[string]string{"keys.py": branch, "shop.py": "from keys import make\nmake(3072)\n"}, map[string]string{"bank.py": "from keys import make\nmake(2048)\n"},
 			"keys.py:6 RSA 2048 new", "keys.py:6 RSA 2048 new"},
 		"the callers move": {map[string]string{"keys.py": branch, "shop.py": "from keys import make\nmake(3072)\n"}, map[string]string{"shop.py": "from keys import make\n\n\nmake(3072)\n"}, "", ""},
 		"one more line": {map[string]string{"keys.py": twice}, map[string]string{"keys.py": twice + strings.Replace(strings.TrimPrefix(twice, rsa), "one", "two", 1)},
 			"keys.py:7 RSA 1024 new, keys.py:7 RSA 3072 new", "keys.py:7 RSA 1024 new, keys.py:7 RSA 3072 new"},
+		"the size moves into the file": {map[string]string{"keys.py": rsa + "from sizes import BITS\nrsa.generate_private_key(65537, BITS)\n", "sizes.py": "BITS = 4096\n"},
+			map[string]string{"keys.py": rsa + "BITS = 1024\nrsa.generate_private_key(65537, BITS)\n"}, "", "keys.py:3 RSA 1024 new"},
+		"the same size moves into the file": {map[string]string{"keys.py": rsa + "from sizes import BITS\nrsa.generate_private_key(65537, BITS)\n", "sizes.py": "BITS = 1024\n"},
+			map[string]string{"keys.py": rsa + "BITS = 1024\nrsa.generate_private_key(65537, BITS)\n"}, "", ""},
+		"a function that chooses now": {map[string]string{"keys.py": rsa + "def make(size):\n    return rsa.generate_private_key(65537, size)\n", "shop.py": "from keys import make\nmake(3072)\n"},
+			map[string]string{"keys.py": rsa + "SIZES = {\"a\": 1024, \"b\": 3072}\ndef make(kind):\n    size = SIZES[kind]\n    return rsa.generate_private_key(65537, size)\n", "shop.py": "x = 1\n"}, "", "keys.py:5 RSA 1024 new"},
 		"a function that is called now": {map[string]string{"keys.py": twice}, map[string]string{"shop.py": "from keys import one\none(True)\n"}, "", ""},
 	} {
 		files := maps.Clone(one.before)
@@ -246,6 +259,18 @@ func TestCallsWithABaseline(t *testing.T) {
 				t.Errorf("%s, %s: %q is new, want %q", title, []string{"older version", "same version"}[i], got, want)
 			}
 		}
+	}
+}
+
+// Two calls in one line are two findings, also when their size stands in
+// another file or in a table.
+func TestTwoCallsInOneLine(t *testing.T) {
+	shown := Defaults()
+	shown.ShowPaths = true
+	const call = "rsa.generate_private_key(65537, sizes.OLD)"
+	run := scanFiles(t, map[string]string{"a.py": "from cryptography.hazmat.primitives.asymmetric import rsa\nimport sizes\nkeys = [" + call + ", " + call + "]\n", "sizes.py": "OLD = 1024\n"}, shown)
+	if got, want := checkOf(run), "a.py:3 RSA 1024, a.py:3 RSA 1024"; got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }
 

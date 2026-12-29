@@ -1,0 +1,322 @@
+=== go: two values
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "errors")
+var sizes = map[string]int{"a": 1024, "b": 3072}
+func F(k string) {
+	bits, ok := sizes[k]
+	if !ok { return }
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func pick(old bool) (int, error) {
+	if old { return 1024, nil }
+	if x { return 0, errors.New("no") }
+	return 3072, nil
+}
+func G(old bool) {
+	bits, err := pick(old)
+	if err != nil { return }
+	rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:17 RSA 1024, at risk, one of several
+-> a.go:17 RSA 3072, at risk, one of several
+-> a.go:7 RSA 1024, at risk, one of several
+-> a.go:7 RSA 3072, at risk, one of several
+
+=== go: size check
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa"; "errors")
+var sizes = map[string]int{"a": 1024, "b": 3072}
+func F(k string) error {
+	bits := sizes[k]
+	if bits < 2048 { return errors.New("small") }
+	rsa.GenerateKey(rand.Reader, bits)
+	return nil
+}
+func G(k string) {
+	bits := sizes[k]
+	if bits < 2048 { bits = 2048 }
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func H(k string) {
+	bits := sizes[k]
+	if bits < 2048 { log.Println("small") }
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func I(k string) {
+	bits := sizes[k]
+	if bits < 2048 { return }
+	bits = sizes[k]
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func J(k string) {
+	bits := sizes[k]
+	if x { if bits < 2048 { return } }
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func K(k string) {
+	bits := sizes[k]
+	if bits < 2048 && !old { return }
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func L(k string) {
+	bits := sizes[k]
+	if bits <= 1024 || bits > 9000 { return }
+	rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:13 RSA 2048, at risk, one of several
+-> a.go:13 RSA 3072, at risk, one of several
+-> a.go:18 RSA 1024, at risk, one of several
+-> a.go:18 RSA 3072, at risk, one of several
+-> a.go:24 RSA 1024, at risk, one of several
+-> a.go:24 RSA 3072, at risk, one of several
+-> a.go:29 RSA 1024, at risk, one of several
+-> a.go:29 RSA 3072, at risk, one of several
+-> a.go:34 RSA 1024, at risk, one of several
+-> a.go:34 RSA 3072, at risk, one of several
+-> a.go:39 RSA 3072, at risk
+-> a.go:7 RSA 3072, at risk
+
+=== py: size check
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+SIZES = {"a": 1024, "b": 3072}
+MIN = 2048
+def f(k):
+    bits = SIZES[k]
+    if bits < MIN:
+        raise ValueError("small")
+    return rsa.generate_private_key(65537, bits)
+def g(k):
+    bits = SIZES[k]
+    if 2048 > bits: raise ValueError("small")
+    return rsa.generate_private_key(65537, bits)
+def h(k):
+    bits = SIZES[k]
+    if bits < 2048:
+        print("small")
+    return rsa.generate_private_key(65537, bits)
+def i(ks):
+    for k in ks:
+        bits = SIZES[k]
+        if bits < 2048:
+            continue
+        rsa.generate_private_key(65537, bits)
+-> a.py:12 RSA 3072, at risk
+-> a.py:17 RSA 1024, at risk, one of several
+-> a.py:17 RSA 3072, at risk, one of several
+-> a.py:23 RSA 3072, at risk
+-> a.py:8 RSA 3072, at risk
+
+=== js: size check
+== a.js
+const crypto = require('crypto');
+const SIZES = { a: 1024, b: 3072 };
+function f(k) {
+  const bits = SIZES[k];
+  if (bits < 2048) throw new Error('small');
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+function g(k) {
+  const bits = SIZES[k];
+  if (bits < 2048) { throw new Error('small'); }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+-> a.js:11 RSA 3072, at risk
+-> a.js:6 RSA 3072, at risk
+
+=== c: size check
+== a.c
+#include <openssl/rsa.h>
+int f(int k) {
+  int bits = k ? 1024 : 3072;
+  if (bits < 2048)
+    return 0;
+  return RSA_generate_key_ex(r, bits, e, NULL);
+}
+-> a.c:6 RSA 3072, at risk
+
+=== c: label in dead branch
+== a.c
+#include <openssl/rsa.h>
+int f(RSA *r, BIGNUM *e, int k) {
+  int bits = 3072;
+  if (k) goto old;
+  if (0) {
+old:
+    bits = 1024;
+  }
+  return RSA_generate_key_ex(r, bits, e, NULL);
+}
+-> a.c:9 RSA 1024, at risk, one of several
+-> a.c:9 RSA 3072, at risk, one of several
+
+=== py: main guard
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+bits = 3072
+def f():
+    return rsa.generate_private_key(65537, bits)
+if __name__ == "__main__":
+    bits = 1024
+    f()
+-> a.py:4 RSA 1024, at risk, one of several
+-> a.py:4 RSA 3072, at risk, one of several
+
+=== cs: this and bare
+== A.cs
+using System.Security.Cryptography;
+class A {
+  int bits;
+  void Weak() { bits = 1024; }
+  void Weak2() { this.bits = 1024; }
+  RSA Make2() {
+    this.bits = 4096;
+    this.Weak();
+    return RSA.Create(this.bits);
+  }
+  RSA Make3() {
+    bits = 4096;
+    Weak2();
+    return RSA.Create(bits);
+  }
+}
+-> A.cs:14 RSA 1024, at risk, one of several
+-> A.cs:14 RSA 4096, at risk, one of several
+-> A.cs:9 RSA 1024, at risk, one of several
+-> A.cs:9 RSA 4096, at risk, one of several
+
+=== rb: fetch block
+== a.rb
+require 'openssl'
+SIZES = { old: 3072, new: 4096 }
+def f(k)
+  OpenSSL::PKey::RSA.new(SIZES.fetch(k) { 1024 })
+end
+-> a.rb:4 RSA 3072, at risk, one of several
+-> a.rb:4 RSA 4096, at risk, one of several
+-> a.rb:4 RSA, at risk
+
+=== swift: labeled do
+== A.swift
+import Security
+func f(_ k: Int) { var bits = 1024
+  a: do { if k > 2 { break a }
+    bits = 3072 }
+  SecKeyCreateRandomKey([kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits] as CFDictionary, nil) }
+-> A.swift:5 RSA 1024, at risk, one of several
+-> A.swift:5 RSA 3072, at risk, one of several
+
+=== rb: loop do with retry in it
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  loop do
+    begin
+      x
+      bits = 2048
+      if k
+        break
+      end
+      bits = 3072
+      break if x
+    rescue IOError
+      bits = 4096
+      retry
+    end
+    bits = 8192
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:19 RSA 2048, at risk, one of several
+-> a.rb:19 RSA 3072, at risk, one of several
+
+=== rb: begin retry inside loop next
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    begin
+      bits = 2048
+      if k
+        next
+      end
+      bits = 3072
+    rescue IOError
+      retry
+    end
+  end while k
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:15 RSA 2048, at risk, one of several
+-> a.rb:15 RSA 3072, at risk, one of several
+
+=== rb: begin retry until
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    bits = 2048
+    x
+    bits = 3072
+  rescue IOError
+    retry
+  end until k
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:11 RSA 3072, at risk
+
+=== go: deleted entry
+== a.go
+package a
+
+import ("crypto/rsa"; "crypto/rand")
+
+func f() {
+	sizes := map[string]int{"a": 1024, "b": 3072}
+	delete(sizes, "a")
+	for _, bits := range sizes {
+		rsa.GenerateKey(rand.Reader, bits)
+	}
+	rsa.GenerateKey(rand.Reader, sizes["a"])
+	rsa.GenerateKey(rand.Reader, sizes["b"])
+}
+-> a.go:11 RSA, at risk
+-> a.go:12 RSA 3072, at risk
+-> a.go:9 RSA 3072, at risk, one of several
+-> a.go:9 RSA, at risk
+
+=== js: deleted entry
+== a.js
+const crypto = require('crypto');
+const T = { a: 1024, b: 3072 };
+delete T.a;
+export const f = (k) => crypto.generateKeyPairSync('rsa', { modulusLength: T[k] });
+export const g = () => crypto.generateKeyPairSync('rsa', { modulusLength: T.b });
+-> a.js:4 RSA 3072, at risk, one of several
+-> a.js:4 RSA, at risk
+-> a.js:5 RSA 3072, at risk
+
+=== js: deleted entry by key
+== a.js
+const crypto = require('crypto');
+const T = { a: 1024, b: 3072 };
+delete T['a'];
+export const f = (k) => crypto.generateKeyPairSync('rsa', { modulusLength: T[k] });
+-> a.js:4 RSA 3072, at risk, one of several
+-> a.js:4 RSA, at risk
+
+=== php: deleted entry
+== a.php
+<?php
+function f($k) {
+  $t = ['a' => 1024, 'b' => 3072];
+  unset($t['a']);
+  return openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => $t[$k]]);
+}
+-> a.php:5 RSA 3072, at risk, one of several
+-> a.php:5 RSA, at risk

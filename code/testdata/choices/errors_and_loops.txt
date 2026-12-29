@@ -1,0 +1,290 @@
+=== rb: rescue returns
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    bits = pick(k) ? 2048 : 3072
+  rescue ArgumentError
+    return nil
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:9 RSA 2048, at risk, one of several
+-> a.rb:9 RSA 3072, at risk, one of several
+
+=== rb: rescue sets
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 4096
+  begin
+    x
+    bits = 2048
+  rescue ArgumentError
+    bits = 1024
+  rescue IOError
+    y
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:12 RSA 1024, at risk, one of several
+-> a.rb:12 RSA 2048, at risk, one of several
+-> a.rb:12 RSA 4096, at risk, one of several
+
+=== rb: rescue uses the value
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    x
+    bits = 2048
+    y
+  rescue ArgumentError
+    OpenSSL::PKey::RSA.new(bits)
+  rescue IOError
+    OpenSSL::PKey::RSA.new(bits)
+  else
+    OpenSSL::PKey::RSA.new(bits)
+  ensure
+    OpenSSL::PKey::RSA.new(bits)
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:11 RSA 1024, at risk, one of several
+-> a.rb:11 RSA 2048, at risk, one of several
+-> a.rb:13 RSA 2048, at risk
+-> a.rb:15 RSA 1024, at risk, one of several
+-> a.rb:15 RSA 2048, at risk, one of several
+-> a.rb:17 RSA 1024, at risk, one of several
+-> a.rb:17 RSA 2048, at risk, one of several
+-> a.rb:9 RSA 1024, at risk, one of several
+-> a.rb:9 RSA 2048, at risk, one of several
+
+=== rb: else after rescue
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    x
+    bits = 2048
+  rescue ArgumentError
+    return
+  else
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:12 RSA 3072, at risk
+
+=== rb: ensure sets
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    bits = 2048
+  ensure
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:9 RSA 3072, at risk
+
+=== rb: ensure all gone
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  if k
+    begin
+      bits = 2048
+      return
+    rescue
+      raise
+    ensure
+      y
+    end
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:14 RSA 1024, at risk
+
+=== rb: def with rescue
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  x
+  bits = 2048
+  y
+rescue IOError
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:8 RSA 1024, at risk, one of several
+-> a.rb:8 RSA 2048, at risk, one of several
+
+=== rb: block with rescue
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  File.open(k) do |io|
+    bits = 2048
+    x
+  rescue IOError
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:10 RSA 1024, at risk, one of several
+-> a.rb:10 RSA 2048, at risk, one of several
+-> a.rb:10 RSA 3072, at risk, one of several
+
+=== rb: retry
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    OpenSSL::PKey::RSA.new(bits)
+  rescue IOError
+    bits = 2048
+    retry
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:10 RSA 1024, at risk, one of several
+-> a.rb:10 RSA 2048, at risk, one of several
+-> a.rb:5 RSA 1024, at risk, one of several
+-> a.rb:5 RSA 2048, at risk, one of several
+
+=== rb: while true
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  while true
+    bits = 2048
+    if k
+      bits = 4096
+      break
+    end
+    break if x
+    bits = 3072
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:13 RSA 2048, at risk, one of several
+-> a.rb:13 RSA 4096, at risk, one of several
+
+=== rb: loop do inner loop
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  loop do
+    k.each do |v|
+      bits = 3072
+      break if v
+    end
+    next if x
+    break
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:12 RSA 1024, at risk, one of several
+-> a.rb:12 RSA 3072, at risk, one of several
+
+=== rb: until postfix with next
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  begin
+    bits = 2048
+    next if k
+    bits = 3072
+  end until k
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:9 RSA 2048, at risk, one of several
+-> a.rb:9 RSA 3072, at risk, one of several
+
+=== rb: plain while
+== a.rb
+require 'openssl'
+def f(k)
+  bits = 1024
+  while k
+    bits = 2048
+  end
+  OpenSSL::PKey::RSA.new(bits)
+end
+-> a.rb:7 RSA 1024, at risk, one of several
+-> a.rb:7 RSA 2048, at risk, one of several
+
+=== swift: do catch return
+== A.swift
+import Security
+func f(_ k: Int) { var bits = 1024
+  do { try x(); bits = 3072 } catch { return }
+  SecKeyCreateRandomKey([kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits] as CFDictionary, nil) }
+-> A.swift:4 RSA 3072, at risk
+
+=== swift: do catches
+== A.swift
+import Security
+func f(_ k: Int) { var bits = 1024
+  do { try x(); bits = 3072 } catch E.a { bits = 2048 } catch { print(1) }
+  SecKeyCreateRandomKey([kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits] as CFDictionary, nil) }
+-> A.swift:4 RSA 1024, at risk, one of several
+-> A.swift:4 RSA 2048, at risk, one of several
+-> A.swift:4 RSA 3072, at risk, one of several
+
+=== swift: while true
+== A.swift
+import Security
+func f(_ k: Int) { var bits = 1024
+  while true { bits = 3072; if k > 2 { bits = 4096; break }
+    if k > 1 { break } 
+    bits = 2048 }
+  SecKeyCreateRandomKey([kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits] as CFDictionary, nil) }
+-> A.swift:6 RSA 3072, at risk, one of several
+-> A.swift:6 RSA 4096, at risk, one of several
+
+=== swift: while true switch
+== A.swift
+import Security
+func f(_ k: Int) { var bits = 1024
+  while true { switch k { case 1: bits = 3072; break
+    default: bits = 4096 }
+    if k > 1 { break } }
+  SecKeyCreateRandomKey([kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits] as CFDictionary, nil) }
+-> A.swift:6 RSA 3072, at risk, one of several
+-> A.swift:6 RSA 4096, at risk, one of several
+
+=== swift: repeat
+== A.swift
+import Security
+func f(_ k: Int) { var bits = 1024
+  repeat { bits = 3072; if k > 2 { break }
+    if k > 3 { bits = 4096; continue }
+    bits = 2048 } while k > 9
+  SecKeyCreateRandomKey([kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits] as CFDictionary, nil) }
+-> A.swift:6 RSA 2048, at risk, one of several
+-> A.swift:6 RSA 3072, at risk, one of several
+-> A.swift:6 RSA 4096, at risk, one of several
+
+=== swift: labeled while true
+== A.swift
+import Security
+func f(_ k: Int) { var bits = 1024
+  outer: while true { bits = 3072; for i in 0..<k { bits = 2048; if i > 3 { break outer } }
+    if k > 3 { break } }
+  SecKeyCreateRandomKey([kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: bits] as CFDictionary, nil) }
+-> A.swift:5 RSA 1024, at risk, one of several
+-> A.swift:5 RSA 2048, at risk, one of several
+-> A.swift:5 RSA 3072, at risk, one of several

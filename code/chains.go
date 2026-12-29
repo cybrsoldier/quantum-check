@@ -163,8 +163,30 @@ type chainMark struct {
 	sure     bool         // This part runs in any case, as with ensure.
 	gone     bool         // The end of this part is never there, as after return.
 	falls    bool         // The next part goes on with what this one has, as with fallthrough.
+	never    bool         // None of the parts before this one has an end.
 	left     map[int]bool // The parts without an end.
 	ends     map[*chainVariable][]chainEnd
+	broken   []chainSaved // What the names can have in a rescue.
+	after    []chainSaved // What they have after the last part, when that does not set them.
+	out      *chainOut    // The ways out of a loop that runs at least once.
+}
+
+// A chainSaved is a value for a variable.
+type chainSaved struct {
+	known *chainVariable
+	value chainValue
+}
+
+// A chainOut has what the names have at each place where a loop can end, for
+// one that runs at least once, such as while true.
+type chainOut struct {
+	loop, from int
+	turns      bool // It also ends after its last line and at a next.
+	count      int
+	cases      int // How many parts of a switch are around this place.
+	values     map[*chainVariable][]chainEnd
+	over       bool // Not all of them are known.
+	outer      *chainOut
 }
 
 // A chainEnd is a value that a variable has at the end of a part.
@@ -315,6 +337,7 @@ type chainReader struct {
 	since    int              // and where the innermost loop starts in them. Below zero is no loop.
 	setsOf   map[variableName][]chainSet
 	marks    []chainMark
+	out      *chainOut       // The loop around this place, when it runs at least once.
 	whole    bool            // Statements are read one after the other, and not inside of another one.
 	parts    int             // To number the parts, functions and loops.
 	turnOf   int             // Which of its values a name with several has. Zero is none of them.
@@ -636,10 +659,10 @@ func (r *chainReader) newFunction() chainPlace {
 
 // apart reads a part that can run at any time, such as a function.
 func (r *chainReader) apart(read func()) {
-	marks, whole, place, changed := r.marks, r.whole, r.chainPlace, len(r.changed)
-	r.marks, r.whole, r.chainPlace = nil, true, r.newFunction()
+	marks, whole, place, changed, out := r.marks, r.whole, r.chainPlace, len(r.changed), r.out
+	r.marks, r.whole, r.chainPlace, r.out = nil, true, r.newFunction(), nil
 	read()
-	r.marks, r.whole, r.chainPlace, r.changed = marks, whole, place, r.changed[:min(changed, len(r.changed))]
+	r.marks, r.whole, r.chainPlace, r.changed, r.out = marks, whole, place, r.changed[:min(changed, len(r.changed))], out
 }
 
 // afterwards is apart for a part that runs when all others are over, as with
@@ -816,8 +839,9 @@ func (r *chainReader) callsOwn() {
 // again reads a part that can run several times, up to the given place. What it
 // sets can be there when it starts.
 func (r *chainReader) again(to int, read func()) {
-	loop, since := r.loop, r.since
+	loop, since, out := r.loop, r.since, r.out
 	r.loop = r.number()
+	defer func() { r.out = out }()
 	if first, _ := slices.BinarySearch(r.calls, r.peek().start); first < len(r.calls) && r.calls[first] < to {
 		r.called++ // A method that it calls can have set a property the time before.
 	}
@@ -1088,7 +1112,7 @@ func (r *chainReader) maybe(read func()) {
 		last, r.marks = r.marks[depth], r.marks[:depth]
 	}
 	r.whole = whole
-	if r.endOf(last); last.covers && last.gone && !last.stops && len(last.left) == last.count {
+	if r.endOf(last); last.never || last.covers && last.gone && !last.stops && len(last.left) == last.count {
 		r.leaves() // None of the parts has an end.
 	}
 	if depth == 0 {
@@ -1115,15 +1139,176 @@ func (r *chainReader) leaves() {
 	}
 }
 
-// partly reads a part that can stop at any place in it, such as one with a
-// rescue. After it, each value that a name had in it can be there.
-func (r *chainReader) partly(read func()) {
+// surely says that one of the parts from here on runs in any case.
+func (r *chainReader) surely() {
+	if len(r.marks) != 0 {
+		r.marks[len(r.marks)-1].covers = true
+	}
+}
+
+// Of more parts with a rescue, or ways out of a loop, all values are joined.
+const (
+	mostRescues = 32
+	mostOuts    = 16
+	mostAtOut   = 256 // Names that change in such a loop.
+)
+
+// rescues is for a rescue: the part before it can have stopped at any place.
+func (r *chainReader) rescues() {
+	if len(r.marks) == 0 {
+		return
+	}
+	top := &r.marks[len(r.marks)-1]
+	if top.stops || top.count >= mostRescues {
+		r.stops(top.at)
+		return
+	}
+	first := top.count == 0
+	if first {
+		r.firstChanges(top.at, func(change chainChange) {
+			top.broken = append(top.broken, chainSaved{change.variable, change.variable.value})
+		})
+		r.stops(top.at)
+		for i := range top.broken {
+			one := &top.broken[i]
+			one.value, one.known.value = one.known.value, one.value
+		}
+	}
+	covers := top.covers || top.loop == r.loop
+	r.turn(partTurn)
+	top.covers = covers
+	for _, one := range top.broken {
+		r.note(one.known, one.value)
+	}
+}
+
+// rescuedElse is for the else after a rescue, which goes on after the first part.
+func (r *chainReader) rescuedElse() {
+	if len(r.marks) == 0 {
+		return
+	}
+	top := &r.marks[len(r.marks)-1]
+	if top.stops || top.left[0] {
+		return
+	}
+	covers := top.covers
+	r.turn(partTurn)
+	top.covers = covers
+	for _, one := range top.broken {
+		if ends := top.ends[one.known]; len(ends) != 0 && ends[0].part == 0 {
+			top.ends[one.known] = ends[1:]
+			r.note(one.known, ends[0].value)
+		}
+	}
+	if top.left == nil {
+		top.left = map[int]bool{}
+	}
+	top.left[0] = true
+}
+
+// ensures is for the last part, which runs in any case.
+func (r *chainReader) ensures() {
+	if len(r.marks) == 0 {
+		return
+	}
+	top := &r.marks[len(r.marks)-1]
+	if top.stops {
+		r.stops(top.at)
+		r.leave(top.at)
+	} else {
+		var broken []chainSaved
+		if top.count == 0 {
+			r.firstChanges(top.at, func(change chainChange) {
+				broken = append(broken, chainSaved{change.variable, change.variable.value})
+			})
+			r.stops(top.at)
+			for i := range broken {
+				one := &broken[i]
+				one.value, one.known.value = one.known.value, one.value
+			}
+		} else {
+			broken = top.broken
+		}
+		top.covers = top.covers || top.loop == r.loop
+		r.endOf(*top)
+		top.never = top.covers && top.gone && len(top.left) == top.count
+		top.after = make([]chainSaved, len(broken))
+		for i, one := range broken {
+			top.after[i] = chainSaved{one.known, one.known.value}
+		}
+		top.at = len(r.changed)
+		for _, one := range broken { // It also runs when an error comes.
+			r.note(one.known, r.joined(one.value, one.known.value))
+		}
+	}
+	top.sure, top.gone, top.count, top.ends, top.left, top.part = true, false, 0, nil, nil, r.number()
+	top.from = len(r.changed)
+}
+
+// once reads a loop that runs at least once. After it, only that is there which
+// a name has at one of the places where the loop ends.
+func (r *chainReader) once(to int, turns bool, read func()) {
 	r.maybe(func() {
-		mark := len(r.changed)
-		read()
-		r.stops(mark)
+		out := &chainOut{from: len(r.changed), turns: turns}
+		r.again(to, func() {
+			out.loop, out.outer = r.loop, r.out
+			r.out = out
+			if read(); turns {
+				r.out = out
+				r.leavesLoop(false)
+			}
+		})
 		if len(r.marks) != 0 {
-			r.marks[len(r.marks)-1].gone = false // The part after it can still get its values.
+			r.marks[len(r.marks)-1].out = out
+		}
+	})
+}
+
+// leavesLoop keeps what the names have where a loop ends, or where its next turn
+// can come.
+func (r *chainReader) leavesLoop(next bool) {
+	out := r.out
+	if out == nil || out.loop != r.loop || out.over || next && !out.turns {
+		return
+	}
+	if out.count == mostOuts {
+		out.over = true
+		return
+	}
+	names := 0
+	r.firstChanges(out.from, func(change chainChange) {
+		if names++; names > mostAtOut {
+			out.over = true
+			return
+		}
+		if out.values == nil {
+			out.values = map[*chainVariable][]chainEnd{}
+		}
+		out.values[change.variable] = append(out.values[change.variable], chainEnd{out.count, change.variable.value})
+	})
+	out.count++
+}
+
+// afterLoop gives each name what it has at the ends of the loop.
+func (r *chainReader) afterLoop(top chainMark) {
+	r.firstChanges(top.from, func(change chainChange) {
+		known, ends := change.variable, top.out.values[change.variable]
+		if known.value.sort == listValue || change.before.sort == listValue {
+			r.joinBefore(change)
+			return
+		}
+		var values []chainValue
+		if len(ends) < top.out.count && change.had {
+			values = append(values, change.before)
+		}
+		for _, end := range ends {
+			values = append(values, end.value)
+		}
+		if len(values) == 0 {
+			return
+		}
+		if known.value = r.parted(values...); known.value.sort == unknownValue && known.value.sides == nil {
+			known.value = known.kind
 		}
 	})
 }
@@ -1159,7 +1344,7 @@ const (
 	partTurn  chainTurn = iota // elsif, where it can be that none of them runs.
 	caseTurn                   // The same with when, where nothing stands before the first one.
 	elseTurn                   // One of the parts runs in any case.
-	stopsTurn                  // rescue, after a part that can have stopped at any place.
+	stopsTurn                  // An else that belongs to nothing: all values are joined.
 )
 
 // turn is for a word such as else, where another part starts in place of the one
@@ -1227,6 +1412,22 @@ func (r *chainReader) back(mark int) {
 // from before.
 func (r *chainReader) endOf(top chainMark) {
 	if top.sure {
+		number := r.number()
+		for _, change := range r.changed[min(top.from, len(r.changed)):] {
+			change.variable.seen = number
+		}
+		for _, one := range top.after {
+			if one.known.seen != number {
+				one.known.value = one.value
+			}
+		}
+		return
+	}
+	if top.out != nil && !top.out.over && top.out.count != 0 {
+		r.afterLoop(top)
+		return
+	}
+	if top.covers && top.count == 0 && !top.stops && !top.gone {
 		return
 	}
 	if top.stops || top.count == 0 {

@@ -151,8 +151,7 @@ int f26(RSA *a, BIGNUM *e) { return RSA_generate_key_ex(a, KSIZE(3), e, NULL); }
 -> a.c:104 RSA 1024, at risk, one of several
 -> a.c:104 RSA 2048, at risk, one of several
 -> a.c:104 RSA 3072, at risk, one of several
--> a.c:109 RSA 1024, at risk, one of several
--> a.c:109 RSA 2048, at risk, one of several
+-> a.c:109 RSA 2048, at risk
 -> a.c:113 RSA, at risk
 -> a.c:116 RSA 4096, at risk
 -> a.c:117 RSA, at risk
@@ -1674,8 +1673,10 @@ func p(list []int) {
 -> a.go:37 RSA 1024, at risk, one of several
 -> a.go:37 RSA 3072, at risk, one of several
 -> a.go:43 RSA 1024, at risk
+-> a.go:51 RSA 1024, at risk, one of several
+-> a.go:51 RSA 2048, at risk, one of several
 -> a.go:51 RSA 4096, at risk, one of several
--> a.go:51 RSA, at risk
+-> a.go:51 RSA 8192, at risk, one of several
 -> a.go:59 RSA 1024, at risk, one of several
 -> a.go:59 RSA 2048, at risk, one of several
 -> a.go:59 RSA 8192, at risk, one of several
@@ -2492,8 +2493,7 @@ end
 -> a.rb:74 RSA 3072, at risk, one of several
 -> a.rb:79 RSA 1024, at risk, one of several
 -> a.rb:79 RSA 2048, at risk, one of several
--> a.rb:8 RSA 1024, at risk, one of several
--> a.rb:8 RSA 3072, at risk, one of several
+-> a.rb:8 RSA 3072, at risk
 -> a.rb:84 RSA, at risk
 -> a.rb:89 RSA 3072, at risk, one of several
 -> a.rb:89 RSA, at risk

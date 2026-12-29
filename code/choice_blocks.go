@@ -4,6 +4,7 @@ package code
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 )
 
@@ -27,12 +28,13 @@ type codeBlock struct {
 	part     blockPart
 	head     int    // Where the part of a loop starts that runs in each round, with its condition.
 	step     [2]int // The last part of for (a; b; c).
-	label    string // The name of a loop, for break and continue.
+	label    string // The name before a statement, for break and continue.
 	one      bool   // A case of a switch, which break leaves.
 	falls    bool   // The code goes on from its end in the next case.
 	ever     bool   // Only break ends this loop.
 	always   bool   // It runs once or more, as with do.
 	once     bool   // It runs once, as with do { ... } while (0).
+	never    bool   // It never runs, as with if (0) { ... }.
 	params   [2]int // The bracket with the parameters of a function.
 	returns  [][2]int
 }
@@ -128,9 +130,10 @@ type choiceReader struct {
 	imported  map[string]bool
 	brings    []codeGive // The names that imports of Python give.
 	assigned  [][2]int   // Values that a part of an object gets: config.MinVersion = version.
-	branched  [][2]int   // Between #if and #endif, when that does not fit in the blocks.
+	branched  [][2]int   // Between #if and #endif, when that does not fit in the blocks, and what follows #[cfg(...)] in Rust.
 	groups    []codeGroup
 	jumps     []codeJump
+	checks    []codeCheck
 	loopLabel string       // The one before the statement that is read now.
 	atOnce    map[int]bool // Functions that a call such as map or forEach gets.
 	ways      *codeWays
@@ -210,6 +213,9 @@ func newChoiceReader(values *valueReader, language string, bounds choiceBounds) 
 
 // touches says if a name gets another value here without a = sign.
 func (r *choiceReader) touches(i int) bool {
+	if r.language == "c" && (r.word(i-2) == "swap" && r.kind(i-1) == '(' && r.kind(i+1) == ',' || r.word(i-4) == "swap" && r.kind(i-1) == ',' && r.kind(i-3) == '(') {
+		return true // std::swap(first, second)
+	}
 	sign := func(at int) bool { return at >= 0 && (r.joined(at, '+', '+') || r.joined(at, '-', '-')) }
 	if sign(i+1) || sign(i-2) {
 		return r.language != "python" && r.language != "rust"
@@ -475,12 +481,35 @@ func (r *choiceReader) statements(i, end, block, level int) {
 
 // statement reads one statement and gives where the next one starts.
 func (r *choiceReader) statement(i, end, block, level int) int {
+	if label := r.loopLabel; label != "" && !takesLabel[r.word(i)] {
+		if r.loopLabel = ""; r.language == "typescript" || r.language == "java" || r.language == "rust" { // break can leave any statement with a name.
+			made := r.newBlock(codeBlock{kind: fileBlock, parent: block, label: label, from: i, to: end})
+			next := i
+			if level < deepestBlock {
+				next = r.statement(i, end, made, level+1)
+			}
+			next = max(next, i+1)
+			r.blocks[made].to = next
+			r.fill(i, next, made)
+			return next
+		}
+	}
 	switch r.kind(i) {
 	case ';', ',', ')', ']', '}':
 		return i + 1
 	case '{': // A name can be a new one in it.
 		return r.body(i, end, codeBlock{kind: fileBlock, parent: block}, level)
 	case wordToken:
+	case '\'':
+		if r.language == "rust" && r.kind(i+1) == wordToken && r.kind(i+2) == ':' {
+			return r.labelled(i+1, block)
+		}
+		return r.plain(i, end, block, level)
+	case '#':
+		if next := r.attribute(i, end, block, level); next > i {
+			return next
+		}
+		return r.plain(i, end, block, level)
 	default:
 		return r.plain(i, end, block, level)
 	}
@@ -489,9 +518,6 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 	}
 	defer func(label string) { r.loopLabel = label }(r.loopLabel)
 	word := r.word(i)
-	if word != "for" && word != "foreach" && word != "while" && word != "loop" && word != "do" && word != "switch" && word != "select" {
-		r.loopLabel = ""
-	}
 	switch word {
 	case "if":
 		return r.branches(i, end, block, level)
@@ -518,7 +544,10 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 		if r.scoped(i, end, block, func(block int) int {
 			at := r.header(i+1, end, block, level)
 			if next = at; r.kind(at) == '{' {
-				next = r.cases(at, end, block, level)
+				next = r.cases(at, r.closing(at, end), block, level)
+				return next
+			} else if r.kind(at) == ':' && r.language == "php" { // switch (...): ... endswitch;
+				next = r.cases(at, r.endOf(at+1, end), block, level)
 				return next
 			}
 			next = 0
@@ -596,6 +625,40 @@ func (r *choiceReader) statement(i, end, block, level int) int {
 		r.jumps = append(r.jumps, codeJump{kind: stopJump, at: next, block: block})
 	}
 	return next
+}
+
+// takesLabel are the words of the statements that keep the name before them.
+var takesLabel = wordSet("for foreach while loop do switch select")
+
+// attribute goes past #[inline] in Rust and #[Pure] in PHP. What follows
+// #[cfg(...)] is only there in some of the builds.
+func (r *choiceReader) attribute(i, end, block, level int) int {
+	open := i + 1
+	if r.kind(open) == '!' {
+		open++
+	}
+	if r.kind(open) != '[' || r.language != "rust" && r.language != "php" {
+		return i
+	}
+	next := r.closing(open, end) + 1
+	if r.language != "rust" || r.word(open+1) != "cfg" || next >= end || level >= deepestBlock {
+		return next
+	}
+	if r.kind(next) == '{' {
+		return r.body(next, end, codeBlock{kind: branchBlock, parent: block}, level)
+	}
+	if closed := next - 1; closed == open+5 && r.kind(open+2) == '(' && r.word(open+3) == "test" { // #[cfg(test)]
+		made := r.newBlock(codeBlock{kind: classBlock, parent: block, from: next, to: end})
+		to := r.statement(next, end, made, level+1)
+		r.blocks[made].to = to
+		r.fill(next, to, made)
+		return to
+	} else if closed == open+8 && r.word(open+3) == "not" && r.word(open+5) == "test" { // #[cfg(not(test))]
+		return r.statement(next, end, block, level+1)
+	}
+	to := r.statement(next, end, block, level+1)
+	r.branched = append(r.branched, [2]int{next, to})
+	return to
 }
 
 // labelled reads the name before a statement: again: and 'outer: in Rust.
@@ -727,6 +790,9 @@ func (r *choiceReader) leavingAt(i int) bool {
 	if r.kind(i) != '(' {
 		return false
 	}
+	if r.language == "java" && (name == "error" || name == "TODO") || r.language == "rust" && name == "bail" || r.language == "c" && (name == "errx" || name == "verrx") {
+		return len(r.functions[name]) == 0
+	}
 	return leavingCall[name] || r.language == "go" && (strings.HasSuffix(name, ".Fatal") || strings.HasSuffix(name, ".Fatalf") || strings.HasSuffix(name, ".Fatalln"))
 }
 
@@ -762,7 +828,11 @@ func (r *choiceReader) skip(i, end, block int, again bool) int {
 			if one.label == label {
 				jump.target = at
 			}
-		case one.kind == loopBlock || one.one && (!again || r.language == "php"):
+		case one.kind != loopBlock && one.one && again && r.language == "php":
+			if levels--; levels == 0 { // There continue leaves a switch as break does.
+				jump.target, jump.kind = at, breakJump
+			}
+		case one.kind == loopBlock || one.one && !again:
 			if levels--; levels == 0 {
 				jump.target = at
 			}
@@ -856,16 +926,7 @@ func (r *choiceReader) body(i, end int, block codeBlock, level int) int {
 		return block.to + 1
 	}
 	if r.kind(i) == ':' && r.language == "php" { // if (...): ... endif;
-		stop, depth := i+1, 0
-		for ; stop < end; stop++ {
-			if word := r.word(stop); strings.HasPrefix(word, "end") && depth > 0 {
-				depth--
-			} else if strings.HasPrefix(word, "end") || depth == 0 && strings.HasPrefix(word, "else") {
-				break
-			} else if (word == "if" || strings.HasPrefix(word, "for") || word == "while" || word == "switch") && r.kind(stop+1) == '(' && r.kind(r.closing(stop+1, end)+1) == ':' {
-				depth++
-			}
-		}
+		stop := r.endOf(i+1, end)
 		block.from, block.to = i+1, stop
 		r.child(block, level)
 		return stop
@@ -880,15 +941,49 @@ func (r *choiceReader) body(i, end int, block codeBlock, level int) int {
 	return next
 }
 
+// endOf finds the endif, endswitch and so on of PHP, or the else before it.
+func (r *choiceReader) endOf(from, end int) int {
+	depth := 0
+	for ; from < end; from++ {
+		word := r.word(from)
+		switch {
+		case phpEnds[word] && depth > 0:
+			depth--
+		case phpEnds[word], depth == 0 && (word == "else" || word == "elseif"):
+			return from
+		case (word == "if" || word == "for" || word == "foreach" || word == "while" || word == "switch") && r.kind(from+1) == '(' && r.kind(r.closing(from+1, end)+1) == ':':
+			depth++
+		}
+	}
+	return from
+}
+
+var phpEnds = wordSet("endif endfor endforeach endwhile endswitch enddeclare")
+
 // branches reads if, else if and else.
 func (r *choiceReader) branches(i, end, block, level int) int {
 	return r.scoped(i, end, block, func(block int) int { return r.branchesIn(i, end, block, level) })
 }
 
 func (r *choiceReader) branchesIn(i, end, block, level int) int {
-	chain := r.newChain(pickChain)
+	chain, sure := r.newChain(pickChain), false
 	for {
-		at := r.body(r.header(i+1, end, block, level), end, codeBlock{kind: branchBlock, parent: block, chain: chain}, level)
+		head := r.header(i+1, end, block, level)
+		from, to := i+1, head
+		if r.kind(from) == '(' && r.closing(from, end) == to-1 {
+			from, to = from+1, to-1
+		}
+		made, jumps := len(r.blocks), len(r.jumps)
+		at := r.body(head, end, codeBlock{kind: branchBlock, parent: block, chain: chain, never: sure || r.isFalse(from, to)}, level)
+		if slices.ContainsFunc(r.jumps[jumps:], func(jump codeJump) bool { return jump.kind == labelPlace }) {
+			r.blocks[made].never = false // if (0) { failed: ... }
+		}
+		if name, least := r.leastIn(from, to); name >= 0 {
+			r.checks = append(r.checks, codeCheck{name, least, made, at})
+		}
+		if sure = sure || r.isTrue(from, to); sure {
+			r.chains[chain].whole = true
+		}
 		for r.kind(at) == ';' && r.word(at+1) == "else" {
 			at++
 		}
@@ -903,7 +998,7 @@ func (r *choiceReader) branchesIn(i, end, block, level int) int {
 			i = at + 1
 		default:
 			r.chains[chain].whole = true
-			return r.body(at+1, end, codeBlock{kind: branchBlock, parent: block, chain: chain}, level)
+			return r.body(at+1, end, codeBlock{kind: branchBlock, parent: block, chain: chain, never: sure}, level)
 		}
 	}
 }
@@ -979,6 +1074,11 @@ func (r *choiceReader) loopIn(i, end, block, level int) int {
 // isTrue says if a condition always holds.
 func (r *choiceReader) isTrue(from, to int) bool {
 	return to == from+1 && (r.word(from) == "true" || r.word(from) == "1" || r.word(from) == "True" || r.word(from) == "TRUE")
+}
+
+// isFalse says if a condition never holds.
+func (r *choiceReader) isFalse(from, to int) bool {
+	return to == from+1 && (r.word(from) == "false" || r.word(from) == "0" || r.word(from) == "False" || r.word(from) == "FALSE")
 }
 
 // holdsList says if the head of a loop has a list written in it, with something
@@ -1061,9 +1161,8 @@ func (r *choiceReader) eachIn(from, to, block int) (found bool) {
 }
 
 // cases reads the body of a switch.
-func (r *choiceReader) cases(at, end, block, level int) int {
-	r.bodies[at] = true
-	to := r.closing(at, end)
+func (r *choiceReader) cases(at, to, block, level int) int {
+	r.bodies[at] = r.kind(at) == '{'
 	chain := r.newChain(pickChain)
 	r.chains[chain].whole = r.language == "go" && r.word(at-1) == "select" // It waits for one of them.
 	if level >= deepestBlock {
@@ -1177,6 +1276,15 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 			}
 			i = r.closing(i, end)
 		case '=', '-':
+			if r.language == "csharp" && r.arrow(i) && r.blocks[block].kind == classBlock && i-1 > start && r.kind(i-1) == wordToken { // int Bits => 2048;
+				value := i + 2
+				if i = r.valueEnd(value, end); value < i {
+					r.inside(value, i, block, level+1)
+					r.give(r.word(value-3), codeGive{how: givesValue, at: value - 3, from: value, to: i, column: -1, block: block, declares: true})
+				}
+				i--
+				continue
+			}
 			if r.arrow(i) && r.kind(i+2) != '{' && r.arrowed(i+2) {
 				i = next(r.short(r.arrowParams(i), i, i+2, end, block, level, from))
 			}
@@ -1186,12 +1294,22 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 			}
 		case '{':
 			to := r.closing(i, end)
+			if r.runsInside(i) {
+				r.body(i, end, codeBlock{kind: branchBlock, parent: block}, level)
+				i = next(to)
+				continue
+			}
 			if r.language == "c" && (r.word(i-1) == "namespace" || r.kind(i-1) == stringToken && r.word(i-2) == "extern") {
 				r.bodies[i] = true
 				if level < deepestBlock { // What is in it stands in the file.
 					r.statements(i+1, to, block, level+1)
 				}
 				return to + 1
+			}
+			colon := r.firstValues(from, i)
+			if colon > 0 && r.kind(i-1) == wordToken && (r.kind(to+1) == ',' || r.kind(to+1) == '{') {
+				i = to // Key() : bits{3072} {}
+				continue
 			}
 			switch params, name, kind := r.opens(from, i); {
 			case kind == classBlock:
@@ -1201,7 +1319,15 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 					return to + 1
 				}
 			case kind == functionBlock:
+				made := len(r.blocks)
 				r.function(name, params, i, to, block, level)
+				if colon > 0 {
+					for _, part := range r.split(colon+1, i) {
+						if open := part[0] + 1; opensBracket(r.kind(open)) && r.closing(open, i) == part[1]-1 {
+							r.give(r.word(part[0]), codeGive{at: part[0], from: open + 1, to: part[1] - 1, column: -1, block: made})
+						}
+					}
+				}
 				if r.language != "typescript" && r.language != "go" && !r.arrowed(i) && r.kind(to+1) != ')' && r.kind(to+1) != ';' || r.kind(to+1) == wordToken {
 					r.finish(start, params[0], block)
 					return to + 1
@@ -1211,6 +1337,13 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 					r.bodies[i] = true
 					if level < deepestBlock {
 						r.statements(i+1, to, block, level+1)
+					}
+					if first := r.word(i + 1); r.language == "csharp" && r.blocks[block].kind == classBlock && i-1 > start && (accessors[first] || accessors[r.word(i+2)]) {
+						one := codeGive{how: givesUnknown, at: i - 1, column: -1, block: block, done: to + 1, declares: true}
+						if value := to + 2; r.assigns(to + 1) { // int Bits { get; } = 2048;
+							one.how, one.from, one.to = givesValue, value, r.valueEnd(value, end)
+						}
+						r.give(r.word(i-1), one)
 					}
 					return to + 1
 				}
@@ -1227,6 +1360,9 @@ func (r *choiceReader) plain(start, end, block, level int) int {
 	return end
 }
 
+// accessors start what a property of C# has in its brackets.
+var accessors = wordSet("get set init")
+
 func (r *choiceReader) holdsAssign(from, to int) bool {
 	for i := from; i < to; i++ {
 		if r.assigns(i) {
@@ -1234,6 +1370,34 @@ func (r *choiceReader) holdsAssign(from, to int) bool {
 		}
 	}
 	return false
+}
+
+// runsInside says if brackets of Rust have statements that run here or later:
+// async { ... }, select! { ... } and value => { ... } in it.
+func (r *choiceReader) runsInside(open int) bool {
+	if r.language != "rust" {
+		return false
+	}
+	before := r.word(open - 1)
+	return before == "async" || before == "move" && r.word(open-2) == "async" || r.kind(open-1) == '!' && r.kind(open-2) == wordToken || r.arrow(open-2)
+}
+
+// firstValues finds the colon before the values that the maker of a class in C++
+// gives its fields, as in Key() : bits(3072) { }.
+func (r *choiceReader) firstValues(start, open int) int {
+	if r.language != "c" {
+		return -1
+	}
+	for i := start; i < open; i++ {
+		if opensBracket(r.kind(i)) {
+			i = r.closing(i, open)
+		} else if r.kind(i) == ':' && i > start && (r.kind(i-1) == ')' || r.word(i-1) == "noexcept") && r.kind(i+1) == wordToken && opensBracket(r.kind(i+2)) {
+			if maker := r.other(i-1) - 1; r.kind(i-1) != ')' || r.kind(maker) == wordToken && maker >= start && r.word(maker-1) != "case" && r.kind(maker-1) != '?' {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // opens says what a { in a statement starts: a class, a function, or nothing
@@ -1244,6 +1408,9 @@ func (r *choiceReader) opens(start, at int) (params [2]int, name string, kind bl
 		return r.arrowParams(at - 2), r.givenName(start, at), functionBlock
 	}
 	bracket := -1
+	if colon := r.firstValues(start, at); colon > 0 {
+		at = colon
+	}
 	for i := start; i < at; i++ {
 		word := r.word(i)
 		if classLike[word] && !(word == "object" && r.language == "csharp") && r.kind(i-1) != '.' && strings.IndexByte("=(.:,", r.kind(i+1)) < 0 {
@@ -1458,6 +1625,11 @@ func (r *choiceReader) inside(i, end, block, level int) {
 			i = r.closing(i, end)
 		case '{':
 			to := r.closing(i, end)
+			if r.runsInside(i) {
+				r.body(i, end, codeBlock{kind: branchBlock, parent: block}, level)
+				i, from = to, to+1
+				continue
+			}
 			params, name, kind := r.opens(from, i)
 			if braces++; braces > 32 {
 				from = to + 1 // Many statements that are not known as such.
@@ -1549,11 +1721,17 @@ func (r *choiceReader) before(end int) int {
 				return i
 			}
 			i = r.other(i)
-			if kind := r.kind(i - 1); kind != wordToken && kind != ')' && kind != ']' || usedAfter[r.word(i-1)] && r.kind(i-2) != '.' || r.tokens[i-1].end != r.tokens[i].start {
+			if kind := r.kind(i - 1); kind != wordToken && kind != ')' && kind != ']' && (kind != '}' || r.kind(i) != '[') || usedAfter[r.word(i-1)] && r.kind(i-2) != '.' || r.tokens[i-1].end != r.tokens[i].start {
 				return i
 			}
 			i--
 		case wordToken:
+			if r.kind(i-1) == ']' && r.kind(i+1) == '{' && r.language == "go" && r.other(i-1) >= 0 { // map[string]int{ ... }
+				if i = r.other(i - 1); r.word(i-1) == "map" {
+					i--
+				}
+				return i
+			}
 			if r.kind(i-1) != '.' || r.kind(i-2) == '.' {
 				return i
 			}
@@ -1593,6 +1771,9 @@ func (r *choiceReader) parameters(params [2]int, block int) {
 		}
 		equals = min(equals, i)
 		one := codeGive{how: givesParameter, from: min(equals+1, i), to: i, column: column, block: block, declares: true}
+		if r.language == "java" && r.kind(from) == '@' && r.word(from+1) == kotlinSpare && r.kind(from+2) == '(' { // bits: Int = 2048 in Kotlin
+			one.from, one.to = from+3, r.closing(from+2, i)
+		}
 		if kind := r.kind(from); kind == '{' || kind == '[' { // ({ bits = 2048 }) => ...
 			r.taken(from, block)
 			continue
@@ -1791,8 +1972,43 @@ func (r *choiceReader) declare(from, to, block int, fixed bool) {
 
 var listChanges = wordSet("append extend insert update setdefault pop push unshift splice set put add Add remove Remove clear Clear putAll addAll insert_adjacent_html")
 
+// deletes reads delete sizes.old, delete(sizes, "old") and unset($sizes["old"]).
+// It is not known then what the table has for that key.
+func (r *choiceReader) deletes(from, to, block int) bool {
+	word, at := r.word(from), from+1
+	if (word != "delete" || r.language != "typescript" && r.language != "go") && (word != "unset" || r.language != "php") {
+		return false
+	}
+	if r.kind(at) == '(' {
+		at, to = at+1, r.closing(at, to)
+	}
+	name := strings.TrimPrefix(r.word(at), "$")
+	key, last := "", to-1
+	switch sign := r.kind(at + 1); {
+	case name == "" || last < at+2:
+		return true
+	case (sign == '.' || sign == ',') && last == at+2:
+		key = r.keyText(last, to)
+		if sign == '.' {
+			key = r.word(last)
+		}
+	case sign == '[' && r.other(at+1) == last:
+		key = r.keyText(at+2, last)
+	}
+	if key == "" {
+		r.changed[name] = true
+		return true
+	}
+	same := r.kind(last) == stringToken || r.kind(last-1) == stringToken || r.kind(at+1) == '.' || r.kind(last-1) == wordToken && r.word(last - 1)[0] <= '9'
+	r.later[name] = append(r.later[name], laterEntry{codeEntry: codeEntry{key: key}, how: givesUnknown, block: block, at: last, same: same})
+	return true
+}
+
 // withoutValue reads String name; and let name, and signs such as += and ++.
 func (r *choiceReader) withoutValue(from, to, block int) {
+	if r.deletes(from, to, block) {
+		return
+	}
 	for i := from; i < to; i++ {
 		if r.kind(i) == '=' && r.kind(i+1) != '=' && !r.arrow(i) && i > from && r.kind(i-1) != wordToken { // bits += 1024
 			back := i - 1
@@ -1916,6 +2132,8 @@ func (r *choiceReader) assign(first, from, equals, value, end, done, block int) 
 			one := codeGive{how: givesUnknown, block: block, declares: declares, done: done}
 			if len(values) == len(parts) {
 				one.how, one.from, one.to = givesValue, values[i][0], values[i][1]
+			} else if r.language == "go" && i == 0 && len(values) == 1 && len(parts) == 2 && (r.kind(values[0][1]-1) == ']' || r.kind(values[0][1]-1) == ')') && r.word(value) != "range" {
+				one.how, one.from, one.to = givesValue, values[0][0], values[0][1] // bits, ok := sizes[kind]
 			}
 			if name, at, plain := r.target(part[0], part[1]); plain {
 				one.at = at

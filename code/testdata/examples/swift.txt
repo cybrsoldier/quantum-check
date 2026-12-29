@@ -223,7 +223,7 @@ func go(_ d: Data) {
         try FileManager.default.removeItem(atPath: "/tmp/x")
         bits = 1024
     } catch { print(error) }
-    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 4096 key_generation!, RSA 1024 key_generation!
+    _ = SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil) #=> RSA 1024 key_generation!, RSA 4096 key_generation!
 }
 
 === defer

@@ -1,0 +1,449 @@
+=== C: undef guard
+== defaults.h
+#define BITS 4096
+== keys.c
+#include <openssl/rsa.h>
+#include "defaults.h"
+#ifdef LEGACY
+#undef BITS
+#define BITS 1024
+#endif
+void a(void) { RSA_generate_key_ex(r, BITS, e, 0); }
+-> keys.c:7 RSA 1024, at risk, one of several
+-> keys.c:7 RSA 4096, at risk, one of several
+
+=== undef redefine
+== a.h
+#define BITS 1024
+== keys.c
+#include <openssl/rsa.h>
+#include "a.h"
+#undef BITS
+#define BITS 4096
+void a(void) { RSA_generate_key_ex(r, BITS, e, 0); }
+-> keys.c:5 RSA 4096, at risk
+
+=== define before include with ifndef other name
+== a.h
+#ifndef BITS
+#define BITS 4096
+#endif
+#define KEY_BITS BITS
+== keys.c
+#include <openssl/rsa.h>
+#define BITS 1024
+#include "a.h"
+void a(void) { RSA_generate_key_ex(r, KEY_BITS, e, 0); }
+-> keys.c:4 RSA, at risk
+
+=== redefined in second header
+== a.h
+#define BITS 1024
+== b.h
+#undef BITS
+#define BITS 4096
+== keys.c
+#include <openssl/rsa.h>
+#include "a.h"
+#include "b.h"
+void a(void) { RSA_generate_key_ex(r, BITS, e, 0); }
+-> keys.c:4 RSA 1024, at risk, one of several
+-> keys.c:4 RSA 4096, at risk, one of several
+-> keys.c:4 RSA, at risk
+
+=== C: undef then define with uses between
+== a.h
+#define BITS 1024
+== keys.c
+#include <openssl/rsa.h>
+#include "a.h"
+void a(void) { RSA_generate_key_ex(r, BITS, e, 0); }
+#undef BITS
+#define BITS 4096
+void b(void) { RSA_generate_key_ex(r, BITS, e, 0); }
+-> keys.c:3 RSA 1024, at risk, one of several
+-> keys.c:3 RSA 4096, at risk, one of several
+-> keys.c:3 RSA, at risk
+-> keys.c:6 RSA 1024, at risk, one of several
+-> keys.c:6 RSA 4096, at risk, one of several
+-> keys.c:6 RSA, at risk
+
+=== JavaScript: changed by other file
+== config.js
+module.exports = {
+  bits: 4096,
+};
+== main.js
+const config = require('./config');
+config.bits = 1024;
+require('./keys');
+== keys.js
+const crypto = require('crypto');
+const config = require('./config');
+exports.a = () => crypto.generateKeyPairSync('rsa', { modulusLength: config.bits });
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA 4096, at risk, one of several
+
+=== JavaScript: changed itself later in own file
+== config.js
+module.exports = {
+  bits: 4096,
+};
+if (process.env.OLD) module.exports.bits = 1024;
+== keys.js
+const crypto = require('crypto');
+const config = require('./config');
+exports.a = () => crypto.generateKeyPairSync('rsa', { modulusLength: config.bits });
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA 4096, at risk, one of several
+
+=== TypeScript: const config changed itself env
+== config.ts
+export const config = {
+  bits: 4096,
+  alg: 'ES256',
+};
+config.bits = Number(process.env.BITS);
+== keys.ts
+import { generateKeyPairSync } from 'crypto';
+import { config } from './config';
+export const a = () => generateKeyPairSync('rsa', { modulusLength: config.bits });
+-> config.ts:3 ECC P-256, only named
+-> keys.ts:3 RSA 4096, at risk, one of several
+-> keys.ts:3 RSA, at risk
+
+=== Python: flask config update
+== config.py
+JWT_ALGORITHM = "ES256"
+== app.py
+import jwt
+app.config.from_object("config")
+app.config.update(JWT_ALGORITHM="RS256")
+def t(d):
+    return jwt.encode(d, k, algorithm=app.config["JWT_ALGORITHM"])
+-> app.py:3 RSA, at risk
+-> app.py:5 ?
+-> app.py:5 ECC P-256, at risk, one of several
+-> config.py:1 ECC P-256, only named
+
+=== Python: flask config set other file
+== config.py
+JWT_ALGORITHM = "ES256"
+== app.py
+app.config.from_object("config")
+app.config["JWT_ALGORITHM"] = "RS256"
+== t.py
+import jwt
+def t(d):
+    return jwt.encode(d, k, algorithm=current_app.config["JWT_ALGORITHM"])
+-> app.py:2 RSA, only named
+-> config.py:1 ECC P-256, only named
+-> t.py:3 ECC P-256, at risk, one of several
+-> t.py:3 RSA, at risk, one of several
+
+=== settings object with own value
+== config.py
+from dataclasses import dataclass
+@dataclass
+class Settings:
+    key_size: int = 4096
+settings = Settings(key_size=1024)
+== keys.py
+from config import settings
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, settings.key_size)
+-> keys.py:3 RSA 1024, at risk
+
+=== settings object env init
+== config.py
+import os
+class Settings:
+    key_size = 4096
+    def __init__(self):
+        if os.environ.get("KEY_SIZE"):
+            self.key_size = int(os.environ["KEY_SIZE"])
+settings = Settings()
+== keys.py
+from config import settings
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, settings.key_size)
+-> keys.py:3 RSA 4096, at risk, one of several
+-> keys.py:3 RSA, at risk
+
+=== base settings env
+== config.py
+from pydantic_settings import BaseSettings
+class Settings(BaseSettings):
+    bits: int = 1024
+class Live(Settings):
+    bits: int = 4096
+settings = Settings()
+live = Live()
+== keys.py
+from config import settings, live
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, settings.bits)
+j = rsa.generate_private_key(65537, live.bits)
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA, at risk
+-> keys.py:4 RSA 4096, at risk, one of several
+-> keys.py:4 RSA, at risk
+
+=== object assign
+== config.ts
+export const config = {
+  bits: 4096,
+};
+Object.assign(config, { bits: 1024 });
+== keys.ts
+import { generateKeyPairSync } from 'crypto';
+import { config } from './config';
+export const k = generateKeyPairSync('rsa', { modulusLength: config.bits });
+-> keys.ts:3 RSA 4096, at risk, one of several
+-> keys.ts:3 RSA, at risk
+
+=== Python: dict if
+== config.py
+import os
+CONF = {
+    "bits": 4096,
+}
+if os.environ.get("LEGACY"):
+    CONF["bits"] = 1024
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from config import CONF
+k = rsa.generate_private_key(65537, CONF["bits"])
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA 4096, at risk, one of several
+
+=== JavaScript: key form if
+== config.js
+const config = {
+  bits: 4096,
+};
+if (process.env.LEGACY) {
+  config['bits'] = 1024;
+}
+module.exports = config;
+== keys.js
+const crypto = require('crypto');
+const config = require('./config');
+exports.k = crypto.generateKeyPairSync('rsa', { modulusLength: config.bits });
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA 4096, at risk, one of several
+
+=== Swift: enum var
+== Conf.swift
+enum Conf {
+    static var bits = 4096
+}
+== Main.swift
+func setup() {
+    Conf.bits = 1024
+}
+== Keys.swift
+import Security
+import CryptoKit
+func make() -> SecKey? { return SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: Conf.bits] as CFDictionary, nil) }
+-> Keys.swift:3 RSA 1024, at risk, one of several
+-> Keys.swift:3 RSA 4096, at risk, one of several
+
+=== JavaScript: oneline if
+== config.js
+let BITS = 4096;
+if (process.env.LEGACY) BITS = 1024;
+exports.BITS = BITS;
+== keys.js
+const crypto = require('crypto');
+const { BITS } = require('./config');
+exports.k = crypto.generateKeyPairSync('rsa', { modulusLength: BITS });
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA 4096, at risk, one of several
+
+=== Python: oneline if
+== config.py
+import os
+BITS = 4096
+if os.environ.get("LEGACY"): BITS = 1024
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+from config import BITS
+k = rsa.generate_private_key(65537, BITS)
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA 4096, at risk, one of several
+
+=== TypeScript: parseInt
+== conf.ts
+export const RSA_BITS = parseInt(process.env.RSA_BITS || '4096', 10);
+== keys.ts
+import { generateKeyPairSync } from 'crypto';
+import { RSA_BITS } from './conf';
+export const k = generateKeyPairSync('rsa', { modulusLength: RSA_BITS });
+-> keys.ts:3 RSA 4096, at risk, one of several
+-> keys.ts:3 RSA, at risk
+
+=== java
+== a/Conf.java
+package a;
+public class Conf {
+  public static final int BITS = Integer.parseInt(System.getenv().getOrDefault("BITS", "4096"), 10);
+  public static final int BITS2 = Config.getInt("bits", 4096);
+}
+== a/Keys.java
+package a;
+import java.security.*;
+class Keys { void m() throws Exception { KeyPairGenerator g = KeyPairGenerator.getInstance("RSA"); g.initialize(Conf.BITS); }
+ void n() throws Exception { KeyPairGenerator g = KeyPairGenerator.getInstance("RSA"); g.initialize(Conf.BITS2); } }
+-> a/Keys.java:3 RSA 4096, at risk, one of several
+-> a/Keys.java:3 RSA, at risk
+-> a/Keys.java:4 RSA 4096, at risk, one of several
+-> a/Keys.java:4 RSA, at risk
+
+=== monkeypatch in test dir call
+== config.py
+BITS = 4096
+== tests/test_keys.py
+import config
+from cryptography.hazmat.primitives.asymmetric import rsa
+def test_a(monkeypatch):
+    monkeypatch.setattr(config, "BITS", 1024)
+    rsa.generate_private_key(65537, config.BITS)
+-> tests/test_keys.py:5 RSA 1024, at risk, one of several
+-> tests/test_keys.py:5 RSA 4096, at risk, one of several
+
+=== setattr product
+== config.py
+BITS = 4096
+== main.py
+import config
+setattr(config, "BITS", 1024)
+== keys.py
+import config
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, config.BITS)
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA 4096, at risk, one of several
+
+=== env default
+== config.py
+import os
+BITS = int(os.environ.get("BITS", "1024"))
+== keys.py
+import config
+from cryptography.hazmat.primitives.asymmetric import rsa
+k = rsa.generate_private_key(65537, config.BITS)
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA, at risk
+
+=== JavaScript: env other file
+== conf.js
+exports.SIZE_A = parseInt(process.env.BITS || '1024', 10);
+exports.SIZE_B = Number(process.env.BITS || '1024');
+exports.SIZE_C = parseInt(process.env.BITS, 10) || 1024;
+exports.SIZE_D = +(process.env.BITS || 1024);
+exports.SIZE_E = parseInt(process.env.BITS || 1024, 10);
+exports.SIZE_F = parseInt(process.env.BITS ?? '4096', 10);
+exports.SIZE_G = Math.max(parseInt(process.env.BITS || '4096', 10), 2048);
+exports.SIZE_H = Number(process.env.BITS || 4096) / 2;
+== keys.js
+const crypto = require('crypto');
+const conf = require('./conf');
+exports.a = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_A });
+exports.b = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_B });
+exports.c = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_C });
+exports.d = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_D });
+exports.e = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_E });
+exports.f = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_F });
+exports.g = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_G });
+exports.h = () => crypto.generateKeyPairSync('rsa', { modulusLength: conf.SIZE_H });
+-> keys.js:10 RSA, at risk
+-> keys.js:3 RSA 1024, at risk, one of several
+-> keys.js:3 RSA, at risk
+-> keys.js:4 RSA 1024, at risk, one of several
+-> keys.js:4 RSA, at risk
+-> keys.js:5 RSA 1024, at risk, one of several
+-> keys.js:5 RSA, at risk
+-> keys.js:6 RSA 1024, at risk, one of several
+-> keys.js:6 RSA, at risk
+-> keys.js:7 RSA 1024, at risk, one of several
+-> keys.js:7 RSA, at risk
+-> keys.js:8 RSA 4096, at risk, one of several
+-> keys.js:8 RSA, at risk
+-> keys.js:9 RSA, at risk
+
+=== Python: env other file
+== conf.py
+import os
+from decouple import config
+SIZE_A = int(os.environ.get("BITS", "1024"), 10)
+SIZE_B = config("BITS", default=1024, cast=int)
+SIZE_C = env.int("BITS", 1024)
+SIZE_D = env.int("BITS", default=1024)
+SIZE_E = int(os.environ.get("BITS") or "1024")
+SIZE_F = int(os.environ.get("BITS", "1024"))
+SIZE_G = get_param("size", 1024, 30)
+SIZE_H = int(os.environ.get("BITS", 1024))
+SIZE_I = int(os.environ.get("BITS", 1024) or 4096)
+SIZE_J = int(os.environ.get("BITS", 4096)) // 2
+SIZE_K = SIZE_H if env.OLD else 3072
+SIZE_L = max(2048, int(os.environ.get("BITS", 1024)))
+SIZE_M = {"old": 1024}.get(os.environ.get("MODE"), 4096)
+== keys.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import conf
+rsa.generate_private_key(65537, conf.SIZE_A)
+rsa.generate_private_key(65537, conf.SIZE_B)
+rsa.generate_private_key(65537, conf.SIZE_C)
+rsa.generate_private_key(65537, conf.SIZE_D)
+rsa.generate_private_key(65537, conf.SIZE_E)
+rsa.generate_private_key(65537, conf.SIZE_F)
+rsa.generate_private_key(65537, conf.SIZE_G)
+rsa.generate_private_key(65537, conf.SIZE_H)
+rsa.generate_private_key(65537, conf.SIZE_I)
+rsa.generate_private_key(65537, conf.SIZE_J)
+rsa.generate_private_key(65537, conf.SIZE_K)
+rsa.generate_private_key(65537, conf.SIZE_L)
+rsa.generate_private_key(65537, conf.SIZE_M)
+-> keys.py:10 RSA 1024, at risk, one of several
+-> keys.py:10 RSA, at risk
+-> keys.py:11 RSA 4096, at risk, one of several
+-> keys.py:11 RSA, at risk
+-> keys.py:12 RSA, at risk
+-> keys.py:13 RSA, at risk
+-> keys.py:14 RSA 1024, at risk, one of several
+-> keys.py:14 RSA, at risk
+-> keys.py:15 RSA 4096, at risk, one of several
+-> keys.py:15 RSA, at risk
+-> keys.py:3 RSA 1024, at risk, one of several
+-> keys.py:3 RSA, at risk
+-> keys.py:4 RSA, at risk
+-> keys.py:5 RSA 1024, at risk, one of several
+-> keys.py:5 RSA, at risk
+-> keys.py:6 RSA 1024, at risk, one of several
+-> keys.py:6 RSA, at risk
+-> keys.py:7 RSA 1024, at risk, one of several
+-> keys.py:7 RSA, at risk
+-> keys.py:8 RSA 1024, at risk, one of several
+-> keys.py:8 RSA, at risk
+-> keys.py:9 RSA, at risk
+
+=== two const calls one line
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import config
+x = [rsa.generate_private_key(65537, config.BITS), rsa.generate_private_key(65537, config.BITS)]
+== config.py
+BITS = 1024
+-> a.py:3 RSA 1024, at risk
+
+=== two different const calls one line
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+import config
+x = [rsa.generate_private_key(65537, config.BITS), rsa.generate_private_key(65537, config.LARGE)]
+== config.py
+BITS = 1024
+LARGE = 4096
+-> a.py:3 RSA 1024, at risk
+-> a.py:3 RSA 4096, at risk

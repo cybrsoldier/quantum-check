@@ -27,6 +27,7 @@ type codePiece struct {
 	text     string      // When it does not stand in the file like this.
 	mark     commentMark // Of its line, when that is in another file.
 	label    string      // What has to be so that the place has this value.
+	near     int         // One more than the place where this file takes it from another one.
 }
 
 // pieces are all the values that are known for a place.
@@ -75,7 +76,7 @@ func (r *choiceReader) expandOnce(from, to, depth int) pieces {
 	self := pieces{list: []codePiece{{from: from, to: to}}, whole: true}
 	if to-from == 1 {
 		if r.kind(from) == wordToken {
-			if r.brought(r.word(from)) { // const { SIZE } = require('./sizes')
+			if r.brought(strings.TrimPrefix(r.word(from), "$")) { // const { SIZE } = require('./sizes')
 				if found := r.elsewhere(from, to); found.moved {
 					return found
 				}
@@ -129,6 +130,14 @@ func (r *choiceReader) expandOnce(from, to, depth int) pieces {
 // elsewhere finds the constant of another file: KEY_SIZE, Names.SIZE,
 // settings.ALGORITHM, config["ALGORITHM"] and config('jwt.algo').
 func (r *choiceReader) elsewhere(from, to int) pieces {
+	found := r.elsewhereIn(from, to)
+	for i := range found.list {
+		found.list[i].near = from + 1
+	}
+	return found
+}
+
+func (r *choiceReader) elsewhereIn(from, to int) pieces {
 	if r.outside == nil || to-from > 24 {
 		return pieces{}
 	}
@@ -175,9 +184,20 @@ func (r *choiceReader) elsewhere(from, to int) pieces {
 		}
 		parts = append(parts, key)
 	}
-	gives, _ := r.reach(parts[0], from, strings.HasPrefix(r.word(from), "$"))
-	if len(gives) == 1 && (r.imported[parts[0]] || r.brought(parts[0])) && r.isImport(gives[0]) {
-		gives = nil // This is the import.
+	gives, whole := r.reach(parts[0], from, strings.HasPrefix(r.word(from), "$"))
+	if len(gives) != 0 && !slices.ContainsFunc(gives, func(one codeGive) bool { return !r.isImport(one) }) {
+		out := pieces{whole: whole || len(gives) == 1}
+		for i, one := range gives {
+			names := r.outside
+			if from, known := r.importOf(one); known {
+				names = names.with(parts[0], from)
+			}
+			found := r.sharedBy(names, parts, use)
+			if out.add(found, "import"+strconv.Itoa(i)+"\x00"); found.moved {
+				out.moved = true
+			}
+		}
+		return out
 	}
 	if len(gives) != 0 { // It is one of this file.
 		class := ""
@@ -189,6 +209,14 @@ func (r *choiceReader) elsewhere(from, to int) pieces {
 		}
 		parts[0] = class
 	}
+	if len(parts) == 1 && (r.language == "java" || r.language == "csharp") {
+		var around []string
+		for class := r.classOf(int(r.in[from])); class != 0; class = r.classOf(r.blocks[class].parent) {
+			around = append(around, r.blocks[class].name)
+		}
+		r.outside.around = around
+		defer func() { r.outside.around = nil }()
+	}
 	return r.shared(parts, use)
 }
 
@@ -197,15 +225,73 @@ func (r *choiceReader) elsewhere(from, to int) pieces {
 func (r *choiceReader) isImport(one codeGive) bool {
 	if one.how == givesImport {
 		return true
-	} else if one.how != givesParameter {
-		return one.how != givesEach && r.brings == nil
 	}
-	for i := one.at; i < len(r.tokens) && r.kind(i) != ')' && r.kind(i) != ';'; i++ {
-		if r.kind(i) == '}' {
-			return i+1 < len(r.tokens) && r.assigns(i+1)
+	_, known := r.importOf(one)
+	return known
+}
+
+// importOf reads the import that gives a name, as two functions of a file can
+// each have their own. Of import a.b, which gives a, it says nothing.
+func (r *choiceReader) importOf(one codeGive) (from fileImport, known bool) {
+	requires := func(at int) (module string, end int) {
+		if r.word(at) == "await" {
+			at++
 		}
+		if word := r.word(at); (word == "require" || word == "import") && r.kind(at+1) == '(' && r.kind(at+2) == stringToken && r.kind(at+3) == ')' {
+			return r.keyText(at+2, at+3), at + 4
+		}
+		return "", 0
 	}
-	return false
+	switch {
+	case r.language == "python" && one.how == givesImport:
+		at, named := one.at, one.at
+		if r.word(at-1) == "as" {
+			named = at - 2
+		}
+		for at--; at > 0 && r.word(at) != "import"; at-- {
+			if r.looks++; r.kind(at) != wordToken && r.kind(at) != ',' && r.kind(at) != '(' && r.kind(at) != '.' {
+				return from, false
+			}
+		}
+		first := at - 1
+		for first > 0 && r.word(first) != "from" && (r.kind(first) == wordToken || r.kind(first) == '.') {
+			first--
+		}
+		if first >= 0 && r.word(first) == "from" {
+			return fileImport{strings.ReplaceAll(r.written(first+1, at), " ", ""), r.word(named)}, true
+		} else if named == one.at {
+			return from, false
+		}
+		start := named
+		for start-2 > at && r.kind(start-1) == '.' {
+			start -= 2
+		}
+		return fileImport{module: strings.ReplaceAll(r.written(start, named+1), " ", "")}, true
+	case r.language == "typescript" && one.how == givesValue:
+		module, end := requires(one.from)
+		if module == "" {
+			return from, false
+		} else if one.to == end+2 && r.kind(end) == '.' {
+			return fileImport{module, r.word(end + 1)}, true
+		}
+		return fileImport{module, givenByFile}, one.to == end
+	case r.language == "typescript" && one.how == givesParameter:
+		at := one.at
+		for at < len(r.tokens) && (r.kind(at) == wordToken || r.kind(at) == ',' || r.kind(at) == ':') {
+			at++
+			r.looks++
+		}
+		if r.kind(at) != '}' || at+2 >= len(r.tokens) || !r.assigns(at+1) {
+			return from, false
+		}
+		module, _ := requires(at + 2)
+		name := r.word(one.at)
+		if r.kind(one.at-1) == ':' {
+			name = r.word(one.at - 2)
+		}
+		return fileImport{module, name}, module != ""
+	}
+	return from, false
 }
 
 // brought says if the file takes a name from another one.
@@ -221,7 +307,11 @@ func (r *choiceReader) brought(name string) bool {
 var configLike = regexp.MustCompile(`(?i)conf|setting|cfg|option`)
 
 func (r *choiceReader) shared(parts []string, use nameUse) pieces {
-	values, whole := r.outside.values(parts, use)
+	return r.sharedBy(r.outside, parts, use)
+}
+
+func (r *choiceReader) sharedBy(names *outsideNames, parts []string, use nameUse) pieces {
+	values, whole := names.values(parts, use)
 	if len(values) == 0 {
 		return pieces{}
 	}
@@ -495,7 +585,7 @@ func (r *choiceReader) named(at, depth int) pieces {
 		return pieces{}
 	}
 	gives, whole := r.reach(strings.TrimPrefix(name, "$"), at, strings.HasPrefix(name, "$"))
-	return r.given(gives, whole && !r.isTouched(strings.TrimPrefix(name, "$"), at), depth)
+	return r.checked(at, r.given(gives, whole && !r.isTouched(strings.TrimPrefix(name, "$"), at), depth), depth)
 }
 
 // given joins the values that a name gets at several places.
@@ -509,8 +599,13 @@ func (r *choiceReader) given(gives []codeGive, whole bool, depth int) pieces {
 			out.whole = false
 		case givesImport:
 			found := pieces{}
-			if r.outside != nil {
+			if from, known := r.importOf(one); r.outside != nil && known {
+				found = r.sharedBy(r.outside.with(r.word(one.at), from), []string{r.word(one.at)}, usedByName)
+			} else if r.outside != nil {
 				found = r.shared([]string{r.word(one.at)}, usedByName)
+			}
+			for i := range found.list {
+				found.list[i].near = one.at + 1
 			}
 			out.add(found, label) // Without a value it is not whole.
 		case givesParameter:
@@ -617,8 +712,15 @@ func (r *choiceReader) own(name string, class, at, depth int) pieces {
 		one := r.codeName("."+name, "")
 		if state := r.statesOf(one, r.aroundToken(at), 0, at).at[at]; state.live && !state.first && len(state.gives) != 0 {
 			var found []codeGive
-			for _, i := range state.gives {
+			around, first := r.aroundToken(at), r.firstOf(one, state.gives)
+			for _, i := range append(slices.Clone(state.gives), r.fromCalls(one, around, 0, first, at)...) {
 				found = append(found, *one.give(i))
+			}
+			if len(r.gives[name]) != 0 && (r.language == "java" || r.language == "csharp" || r.language == "c") { // bits = 1024, for the same field
+				plain := r.codeName(name, "")
+				for _, i := range r.fromCalls(plain, around, class, first, at) {
+					found = append(found, *plain.give(i))
+				}
 			}
 			return r.given(found, true, depth)
 		}
@@ -645,8 +747,51 @@ func (r *choiceReader) own(name string, class, at, depth int) pieces {
 			out.add(r.expand(later.from, later.to, depth+1), "later"+strconv.Itoa(later.at)+"\x00")
 		}
 	}
+	for _, set := range r.settersOf(name) { // keys.bits = 4096, for an object of the class.
+		if r.isObjectOf(set, class) {
+			out.moved = true
+			out.add(r.expand(set.from, set.to, depth+1), "later"+strconv.Itoa(set.at)+"\x00")
+		}
+	}
 	out.whole = out.whole && !r.changedBelow(class, name) && r.word(r.blocks[class].from-3) != "trait"
 	return out
+}
+
+// settersOf gives the places where a part of an object gets a value, by the name
+// of the part.
+func (r *choiceReader) settersOf(key string) []laterOwner {
+	if r.setters == nil {
+		r.setters = map[string][]laterOwner{}
+		for owner, entries := range r.later {
+			for _, later := range entries {
+				r.setters[later.key] = append(r.setters[later.key], laterOwner{owner, later.at, later.from, later.to})
+			}
+		}
+		for _, list := range r.setters {
+			slices.SortFunc(list, func(a, b laterOwner) int { return a.at - b.at })
+		}
+	}
+	return r.setters[key]
+}
+
+// isObjectOf says if the name that a value is set on holds an object of a class.
+func (r *choiceReader) isObjectOf(set laterOwner, class int) bool {
+	name := r.blocks[class].name
+	if name == "" || set.name == name || ownWords[set.name] {
+		return false
+	}
+	gives, _ := r.reachOf(r.codeName(set.name, ""), set.at)
+	return slices.ContainsFunc(gives, func(give codeGive) bool {
+		r.looks++
+		if give.typed > 0 && r.word(give.typed) == name {
+			return true
+		}
+		from := give.from
+		if r.word(from) == "new" {
+			from++
+		}
+		return give.how == givesValue && r.word(from) == name && r.kind(from+1) == '(' && r.closing(from+1, len(r.tokens)) == give.to-1
+	})
 }
 
 // setByMakers says if each way to make an object of a class gives a field another
@@ -1138,15 +1283,7 @@ func (r *choiceReader) changedElsewhere(name, key string, at int) bool {
 			}
 		}
 	}
-	if r.setters == nil {
-		r.setters = map[string][]laterOwner{}
-		for owner, entries := range r.later {
-			for _, later := range entries {
-				r.setters[later.key] = append(r.setters[later.key], laterOwner{owner, later.at})
-			}
-		}
-	}
-	for _, set := range r.setters[key] {
+	for _, set := range r.settersOf(key) {
 		owner := r.codeName(set.name, "")
 		if r.looks++; set.name == name && r.homeOf(owner, int(r.in[set.at]), set.at) == home {
 			continue
@@ -1166,8 +1303,9 @@ func (r *choiceReader) changedElsewhere(name, key string, at int) bool {
 
 // A laterOwner is the name before a dot that gets a value, as options.bits = 1.
 type laterOwner struct {
-	name string
-	at   int
+	name     string
+	at       int
+	from, to int
 }
 
 // fillsFirst are calls that change the first thing they get.
@@ -1773,9 +1911,10 @@ func (r *choiceReader) called(from, open, last, depth int) pieces {
 			if r.language != "go" {
 				return pieces{}
 			}
+			last := parts[len(parts)-1]
 			value = parts[0] // return elliptic.P256(), nil
-			if noValueName[r.word(value[0])] {
-				continue
+			if noValueName[r.word(value[0])] || value[1] == value[0]+1 && r.word(value[0]) == "0" && !(last[1] == last[0]+1 && r.word(last[0]) == "nil") {
+				continue // return 0, err
 			}
 		}
 		out.add(r.expand(value[0], value[1], depth+1), "from"+strconv.Itoa(own[0])+"\x00"+strconv.Itoa(i)+"\x00")

@@ -369,7 +369,11 @@ func (r *rubyReader) listCall(on chainValue, name string, list []chainArgument, 
 			return made, true
 		}
 		key := list[0].value
-		if made = r.valueAt(on, key); len(list) > 1 && !hasPair(on, key.last()) {
+		made = r.valueAt(on, key)
+		if next := r.peek(); len(list) == 1 && name == "fetch" && !hasPair(on, key.last()) && !next.breaks && next.pair != 0 && (next.sign("{") || next.text == "do") {
+			made = r.either(made, chainValue{}) // fetch(kind) { 1024 }
+		}
+		if len(list) > 1 && !hasPair(on, key.last()) {
 			switch {
 			case reaches(on, key):
 			case key.last() == "" || key.sort == unknownValue: // It can be there or not.

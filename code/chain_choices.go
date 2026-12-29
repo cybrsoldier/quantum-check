@@ -326,10 +326,30 @@ func (r *chainReader) getsPassed(known *chainVariable, function string, place in
 	}
 }
 
+// classesAround gives the classes and modules that a place stands in. In
+// class Shop::Keys, names of Shop do not count.
+func (r *chainReader) classesAround() (around []string) {
+	names := strings.Split(r.class, ".")
+	for i := len(names) - 1; i >= 0 && names[i] != ""; i-- {
+		around = append(around, names[i])
+		for from := range i {
+			if way := strings.Join(names[from:i+1], "::"); strings.Contains(r.source, "class "+way) || strings.Contains(r.source, "module "+way) {
+				i = from
+				break
+			}
+		}
+	}
+	return around
+}
+
 // elsewhere finds the constant of another file: Names::SIZE.
 func (r *chainReader) elsewhere(path string, start int) (value chainValue, found bool) {
 	if r.outside == nil || r.outside.inFile(path) {
 		return value, false
+	}
+	if r.language == "ruby" && !strings.Contains(path, ".") {
+		r.outside.around = r.classesAround()
+		defer func() { r.outside.around = nil }()
 	}
 	texts, whole := r.outside.values(strings.Split(path, "."), usedByName)
 	if r.turnOf == 0 && len(texts) != 0 { // The first reading knows this file only.

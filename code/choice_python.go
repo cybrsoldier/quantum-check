@@ -52,13 +52,16 @@ func (r *choiceReader) pythonLines() {
 		case "if":
 			if made.chain = r.newChain(pickChain); colon > 0 {
 				last[block] = made.chain
+				made.never = r.isFalse(first+1, colon)
+				r.chains[made.chain].whole = r.isTrue(first+1, colon)
 			}
 		case "elif", "else":
 			if made.chain = last[block]; made.chain == 0 {
 				break
 			}
-			if made.part = elsePart; word == "else" && r.chains[made.chain].sort == pickChain {
-				r.chains[made.chain].whole = true
+			if made.part = elsePart; r.chains[made.chain].sort == pickChain {
+				made.never = r.chains[made.chain].whole || word == "elif" && r.isFalse(first+1, colon)
+				r.chains[made.chain].whole = r.chains[made.chain].whole || word == "else" || r.isTrue(first+1, colon)
 			}
 		case "match":
 			if colon != to-1 {
@@ -103,6 +106,11 @@ func (r *choiceReader) pythonLines() {
 			continue
 		}
 		number := r.newBlock(made)
+		if word == "if" || word == "elif" {
+			if name, least := r.leastIn(first+1, colon); name >= 0 {
+				r.checks = append(r.checks, codeCheck{name, least, number, 0})
+			}
+		}
 		r.lambdas(first, colon, block)
 		switch made.kind {
 		case functionBlock:
@@ -321,9 +329,9 @@ func (r *choiceReader) lambdas(from, to, block int) {
 				before[r.word(at)] = len(r.gives[r.word(at)])
 			}
 			r.eachIn(i+1, min(stop, end), made)
-			for name, first := range before { // These names are only there in the list.
+			for name, first := range before { // These names are only there in the list, and what stands before for uses them.
 				for at := first; at < len(r.gives[name]); at++ {
-					r.gives[name][at].declares = true
+					r.gives[name][at].declares, r.gives[name][at].at = true, open
 				}
 			}
 		}

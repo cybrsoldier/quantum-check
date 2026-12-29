@@ -21,16 +21,19 @@ import (
 
 // An outsideConstant is a name with a value that other files can use.
 type outsideConstant struct {
-	file  string // Its name in the folder.
-	owner string // The class, enum or table it stands in, or "".
-	root  string // The outermost one of those.
-	value string // As it is written there, or "" when that says nothing.
-	open  bool   // It can also have another value, as in getenv("ALG", "RS256").
-	put   bool   // Another line gives it this value: sizes.LARGE = 1024.
-	fixed bool   // Nothing can give it another one.
-	test  bool
-	line  int
-	mark  commentMark // Of that line.
+	file   string // Its name in the folder.
+	owner  string // The class, enum or table it stands in, or "".
+	root   string // The outermost one of those.
+	value  string // As it is written there, or "" when that says nothing.
+	open   bool   // It can also have another value, as in getenv("ALG", "RS256").
+	put    bool   // Another line gives it this value: sizes.LARGE = 1024.
+	fixed  bool   // Nothing can give it another one.
+	sure   bool   // It counts in any case, and not in one branch only.
+	gone   bool   // #undef BITS
+	handed bool   // It stands in what a script hands on: exports.BITS = 1024.
+	test   bool
+	line   int
+	mark   commentMark // Of that line.
 }
 
 type sharedConstants struct {
@@ -41,6 +44,7 @@ type sharedConstants struct {
 	changing map[string][]outsideConstant // What gives a constant another value, by the same.
 	changed  int
 	heirs    map[string][]string // The classes that come from one, by the language and its name.
+	settings map[string]bool     // Those that come from BaseSettings.
 	owned    map[string]bool     // What these have: the language, the class and the name.
 	classes  int
 
@@ -192,6 +196,9 @@ var (
 	sharedNumber  = regexp.MustCompile(`^[0-9][0-9_]{1,8}(?:[uUlL]{1,3}|[ui](?:8|16|32|64|size))?$`)
 	sharedText    = regexp.MustCompile(`^(?:"[\w\-+./:@ ]{1,60}"|'[\w\-+./:@ ]{1,60}')$`)
 	sharedPath    = regexp.MustCompile(`^[A-Za-z_]\w*(?:(?:\.|::)[A-Za-z_]\w*){0,5}(?:\(\))?$`)
+	sharedBase    = regexp.MustCompile(`^(?:Number\.)?(?:parseInt|int|Integer\.(?:parseInt|valueOf|decode))\((.*),\s*(?:base\s*=\s*)?(?:2|8|10|16)\s*\)$`)
+	sharedCount   = regexp.MustCompile(`^(?:(?:Number\.)?parseInt|Number|int|Int|Integer|Integer\.(?:parseInt|valueOf|decode)|int\.Parse|Convert\.ToInt32|intval)\s*\(`)
+	sharedNamed   = regexp.MustCompile(`(?:\bdefault\w*\s*[=:]\s*|\|\||\?\?|\bor\s)\s*["'\w\-+./:]+\s*\)*$`)
 	sharedDefault = regexp.MustCompile(`(?:[(,:=]|\|\||\?\?|\bor)\s*("[\w\-+./:]{1,60}"|'[\w\-+./:]{1,60}'|[0-9][0-9_]{1,8})\s*\)*$`)
 )
 
@@ -222,19 +229,20 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 	var changes []nameChange     // In this file.
 	globals := map[string]bool{} // In Python, the names of the module that a function sets.
 	var keys []nameChange        // The constants that it has.
+	branches := 0                // #if, in C
 	testNext := false            // The next line is for tests only.
 	keep := func(key, value string, open, fixed, sure bool) {
 		if !isCode() {
 			return
 		}
-		one := outsideConstant{file: name, open: open, test: where != "" || testNext, value: value, line: lines, mark: marks[lines], fixed: fixed}
+		one := outsideConstant{file: name, open: open, test: where != "" || testNext, value: value, line: lines, mark: marks[lines], fixed: fixed, sure: sure}
 		owner, last, dotted := cutLast(key)
 		for _, block := range blocks {
 			if block.kind == 'f' && !dotted {
 				return
 			}
 			one.test, one.open = one.test || block.test, one.open || block.open
-			if block.name != "" {
+			if one.handed = one.handed || block.kind == 't' && block.name == ""; block.name != "" {
 				if one.root == "" {
 					one.root = block.name
 				}
@@ -243,7 +251,7 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 		}
 		if dotted { // keys.BITS = 1024, from any place
 			if family == "script" && (owner == "exports" || owner == "module.exports" || owner == "global" || owner == "globalThis" || owner == "window") {
-				owner = ""
+				owner, one.handed = "", true
 			}
 			one.owner, one.root, key = owner, owner, last
 		}
@@ -254,12 +262,15 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 		for i := len(list) - 1; i >= max(0, len(list)-2*mostOutside) && list[i].file == name; i-- {
 			switch other := &list[i]; {
 			case other.owner != one.owner || other.root != one.root:
-			case sure: // The value before it is gone.
+			case sure && family != "c": // The value before it is gone.
 				list = slices.Delete(list, i, i+1)
 			case other.value == one.value && other.open == one.open && other.test == one.test:
 				other.mark = bothMarks(other.mark, one.mark)
 				return
 			}
+		}
+		if one.gone = family == "c" && value == "" && !open; one.handed && value == key && family == "script" { // exports.BITS = BITS
+			return
 		}
 		if !c.full(c.count) {
 			c.count++
@@ -288,12 +299,26 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 		if len(text) > 400 {
 			continue
 		}
+		perhaps := false
+		if family == "python" {
+			text, perhaps = afterColon(text)
+		}
 		if text[0] == '#' && family == "c" {
-			if rest, found := bytes.CutPrefix(bytes.TrimLeft(text[1:], " \t"), []byte("define ")); found {
-				rest = bytes.TrimSpace(rest)
+			rest := bytes.TrimLeft(text[1:], " \t")
+			word := rest[:len(rest)-len(bytes.TrimLeft(rest, "abcdefghijklmnopqrstuvwxyz"))]
+			switch rest = bytes.TrimSpace(rest[len(word):]); string(word) {
+			case "if", "ifdef", "ifndef":
+				branches++
+			case "endif":
+				branches--
+			case "define":
 				if end := bytes.IndexAny(rest, " \t"); end > 0 && canBeName(rest[:end]) {
 					value, open := sharedValue(string(rest[end:]), family)
-					keep(string(rest[:end]), value, open, true, false)
+					keep(string(rest[:end]), value, open, true, branches == 0)
+				}
+			case "undef":
+				if canBeName(rest) {
+					keep(string(rest), "", false, true, branches == 0)
 				}
 			}
 			continue
@@ -321,10 +346,8 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 				}
 				continue
 			}
-			if rest, found := bytes.CutPrefix(text, []byte("from ")); found && len(keys) != 0 && bytes.HasSuffix(rest, []byte("*")) {
-				if words := strings.Fields(string(rest)); len(words) == 3 && isCode() {
-					file.later = append(file.later, laterStar{lines, words[0], indent == 0})
-				}
+			if bytes.HasPrefix(text, []byte("from ")) || bytes.HasPrefix(text, []byte("import ")) {
+				file.later = true
 				continue
 			}
 			if bytes.HasPrefix(text, []byte("if __name__")) { // Only when the file is the program.
@@ -376,9 +399,22 @@ func (c *sharedConstants) read(ctx context.Context, name, language, where string
 			}
 			continue
 		}
-		direct := indent == 0 || around.kind == 'c' && indent == around.body
+		if (family == "python" || family == "script" || family == "ruby") && bytes.IndexByte(text, '(') > 0 && isCode() {
+			c.loosens(name, family, text, lines, marks[lines])
+		}
+		direct := !perhaps && (indent == 0 || around.kind == 'c' && indent == around.body)
 		if around.kind != 't' && bytes.IndexByte(text, '=') >= 0 && isCode() && c.changes(name, family, string(text), lines, around.kind == 'f', marks[lines], func(change nameChange, adds bool) {
-			if family != "python" || globals[change.name] || adds && around.kind != 'f' {
+			if change.class != "" { // self.bits = 1024
+				change.class = ""
+				for _, block := range blocks {
+					if block.kind == 'c' {
+						change.class = block.name
+					}
+				}
+				if change.class != "" {
+					changes = append(changes, change)
+				}
+			} else if family != "python" || globals[change.name] || adds && around.kind != 'f' {
 				changes = append(changes, change)
 			}
 		}) || around.kind == 'f' {
@@ -606,7 +642,16 @@ func sharedValue(text, family string) (value string, open bool) {
 	case sharedPath.MatchString(text) && text != "nil" && text != "null" && text != "None" && text != "true" && text != "false" && text != "True" && text != "False":
 		return text, false
 	case sharedOpens.MatchString(text):
+		number := sharedCount.MatchString(text)
+		if match := sharedBase.FindStringSubmatch(text); match != nil {
+			text = strings.TrimSpace(match[1]) // The 10 of parseInt(value, 10) is no size.
+		}
 		if match := sharedDefault.FindStringSubmatch(text); match != nil {
+			if inside := strings.Trim(match[1], `"'`); strings.Count(text[strings.LastIndexByte(text, '(')+1:], ",") > 1 && !sharedNamed.MatchString(text) { // get_param("size", 1024, 30)
+				return "", true
+			} else if number && sharedNumber.MatchString(inside) {
+				return inside, true
+			}
 			return match[1], true
 		}
 	}

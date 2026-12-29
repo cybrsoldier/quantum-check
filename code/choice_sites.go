@@ -185,6 +185,9 @@ func (r *choiceReader) site(from, to int, found pieces, callee bool) (choiceSite
 	var labels strings.Builder
 	for _, one := range found.list {
 		value := siteValue{at: -1, mark: one.mark}
+		if near := one.near - 1; near >= 0 && (near < from || near >= to) { // The line of this file that takes it.
+			value.at = r.tokens[near].start
+		}
 		if one.from > from || one.to < to || one.text != "" {
 			text, known, of := r.valueText(one, callee)
 			if known {

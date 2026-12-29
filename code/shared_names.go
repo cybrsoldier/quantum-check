@@ -3,6 +3,9 @@
 package code
 
 import (
+	"bytes"
+	"cmp"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -20,6 +23,54 @@ type outsideNames struct {
 	found   map[string]outsideFound // What was looked for already.
 	headers map[string]bool         // The headers that a file of C includes, also through others.
 	seen    map[string]bool         // What was looked into for the name that is looked for now.
+	only    map[string]fileImport   // An import that counts at the place that is looked at.
+	by      map[string]*outsideNames
+	around  []string // The classes and modules around that place, for a name that can be one of theirs.
+}
+
+// with gives the same names, where one of them has this import.
+func (o *outsideNames) with(local string, one fileImport) *outsideNames {
+	at := local + "\x00" + one.module + "\x00" + one.name
+	made := o.by[at]
+	if made == nil {
+		if o.by == nil {
+			o.by = map[string]*outsideNames{}
+		}
+		made = &outsideNames{shared: o.shared, family: o.family, file: o.file, test: o.test, text: o.text, own: o.imports(), only: map[string]fileImport{local: one}}
+		o.by[at] = made
+	}
+	made.headers, made.seen = o.headers, o.seen
+	return made
+}
+
+// takes gives the import that a name comes from.
+func (o *outsideNames) takes(local string) (fileImport, bool) {
+	if one, known := o.only[local]; known {
+		return one, true
+	}
+	imports := o.imports()
+	one, known := imports.names[local]
+	return one, known && !imports.unclear[local]
+}
+
+// eachOf finds a name for each of the imports that it can come from. It is nil
+// when there is only one.
+func (o *outsideNames) eachOf(local string, find func(o *outsideNames) []outsideConstant) (found []outsideConstant, several bool) {
+	imports := o.imports()
+	others := imports.others[local]
+	if _, known := o.only[local]; known || len(others) == 0 {
+		return nil, false
+	}
+	open := false
+	for _, one := range slices.Concat(others, []fileImport{imports.names[local]}) {
+		more := find(o.with(local, one))
+		open = open || len(more) == 0
+		found = append(found, more...)
+	}
+	for i := range found {
+		found[i].open = found[i].open || open
+	}
+	return found, true
 }
 
 type outsideFound struct {
@@ -84,7 +135,7 @@ func (o *outsideNames) values(parts []string, use nameUse) (values []outsideValu
 	if len(parts) == 0 || len(parts) > 8 {
 		return nil, false
 	}
-	name := strings.Join(parts, ".") + string(rune('0'+use))
+	name := strings.Join(parts, ".") + string(rune('0'+use)) + strings.Join(o.around, ".")
 	known, before := o.found[name]
 	if !before {
 		if o.found == nil {
@@ -125,7 +176,7 @@ func (o *outsideNames) look(parts []string, use nameUse, depth int) (values []ou
 	}
 	whole = true
 	for _, one := range found {
-		text, open := one.value, one.open
+		text, open := one.value, one.open || o.shared.isSettings(o.family, one.owner)
 		if text != "" && sharedPath.MatchString(text) && !strings.HasSuffix(text, ")") && !(text[0] >= '0' && text[0] <= '9') {
 			text, open = o.beside(one, depth)
 		}
@@ -148,6 +199,9 @@ func (o *outsideNames) look(parts []string, use nameUse, depth int) (values []ou
 func (o *outsideNames) beside(one outsideConstant, depth int) (value string, open bool) {
 	parts := strings.FieldsFunc(one.value, func(c rune) bool { return c == '.' || c == ':' })
 	name, way := parts[len(parts)-1], parts[:len(parts)-1]
+	if o.family == "c" && o.inFile(name) { // #define KEY_BITS BITS, where this file has its own BITS.
+		return "", true
+	}
 	if depth < deepestNames {
 		var texts []string
 		open, whole := one.open, true
@@ -238,7 +292,7 @@ func (one outsideConstant) stands(way []string) bool {
 
 // module gives the file that a name of this file stands for as a whole.
 func (o *outsideNames) module(name string) string {
-	from, known := o.imports().names[name]
+	from, known := o.takes(name)
 	switch o.family {
 	case "python":
 		if !known && o.imports().whole[name] {
@@ -294,7 +348,7 @@ func (o *outsideNames) python(way []string, name string, use nameUse) []outsideC
 		return found
 	}
 	if len(way) != 0 {
-		if from, known := o.imports().names[way[0]]; known && strings.HasPrefix(from.module, "django.conf") {
+		if from, known := o.takes(way[0]); known && strings.HasPrefix(from.module, "django.conf") {
 			return o.loose([]string{"settings"}, name)
 		} else if use == usedAsKey && !known {
 			return o.loose(way, name)
@@ -312,7 +366,10 @@ func (o *outsideNames) pythonNames(way []string, name string, depth int) []outsi
 		first = way[0]
 	}
 	imports := o.imports()
-	if from, known := imports.names[first]; known {
+	if found, several := o.eachOf(first, func(o *outsideNames) []outsideConstant { return o.pythonNames(way, name, depth) }); several {
+		return found
+	}
+	if from, known := o.takes(first); known {
 		if len(way) == 0 {
 			return o.member(o.pythonFile(from.module), nil, from.name, depth)
 		}
@@ -329,12 +386,60 @@ func (o *outsideNames) pythonNames(way []string, name string, depth int) []outsi
 			return o.member(o.pythonFile(module), way[size:], name, depth)
 		}
 	}
-	for _, module := range imports.stars {
-		if found := o.member(o.pythonFile(module), way, name, depth); len(found) != 0 {
-			return found
+	var found []outsideConstant
+	for _, one := range slices.Backward(imports.placed) { // The last one counts.
+		if one.local != "" || !o.givesAll(one.module, cmp.Or(strings.Join(way[:min(1, len(way))], ""), name)) {
+			continue
+		}
+		if more := o.member(o.pythonFile(one.module), way, name, depth); len(more) != 0 {
+			if found = append(found, more...); one.sure {
+				break
+			}
 		}
 	}
-	return nil
+	return found
+}
+
+// givesAll says if from module import * brings a name.
+func (o *outsideNames) givesAll(module, name string) bool {
+	gives := o.shared.importsOf(o.pythonFile(module)).gives
+	if len(gives) == 0 || gives[anyName] != "" {
+		return !strings.HasPrefix(name, "_")
+	}
+	return gives[name] != ""
+}
+
+// madeWith gives what an object gets when it is made: Settings(key_size=1024).
+// open says that it is not clear what it has.
+func (o *outsideNames) madeWith(file string, way []string, name string) (found []outsideConstant, open bool) {
+	given := o.shared.importsOf(file).made[way[0]]
+	if given == "" || len(way) != 1 {
+		return nil, given != ""
+	} else if given == "?" {
+		return nil, true
+	}
+	for part := range strings.SplitSeq(given, ",") {
+		key, value, named := strings.Cut(strings.Trim(part, " \t\r\n{}"), "=")
+		if o.family == "script" {
+			key, value, named = strings.Cut(strings.Trim(part, " \t\r\n{}"), ":")
+		}
+		if open = open || !named || strings.Contains(key, "*"); strings.TrimSpace(key) == name {
+			text, more := sharedValue(value, o.family)
+			return []outsideConstant{{file: file, owner: way[0], root: way[0], value: text, open: more || text == "", test: o.shared.files[file].test}}, false
+		}
+	}
+	return nil, open
+}
+
+// handsOn gives the name that a constant has in a script that hands it on under
+// this one: export { legacy as BITS }. Without a name, it is not handed on, or
+// has its value where it is handed on.
+func (o *outsideNames) handsOn(file, name string) (local string, listed bool) {
+	gives := o.shared.importsOf(file).gives
+	if o.family != "script" || gives == nil {
+		return name, false
+	}
+	return gives[name], true
 }
 
 // member looks into a file, and then where that file has the name from.
@@ -342,7 +447,25 @@ func (o *outsideNames) member(file string, way []string, name string, depth int)
 	if file == "" || file == o.file || o.again(file, way, name) {
 		return nil
 	}
-	if found := o.in(file, way, name); len(found) != 0 {
+	if len(way) != 0 && (o.family == "python" || o.family == "script") {
+		if local, listed := o.handsOn(file, way[0]); listed && local != "" {
+			way = slices.Concat([]string{local}, way[1:])
+		}
+		if made, open := o.madeWith(file, way, name); len(made) != 0 || open {
+			return made
+		}
+	}
+	found := []outsideConstant(nil)
+	if local, listed := o.handsOn(file, name); listed && len(way) == 0 {
+		if local != "" && local != name {
+			found = slices.DeleteFunc(o.in(file, way, local), func(one outsideConstant) bool { return one.handed && !one.put })
+		} else {
+			found = slices.DeleteFunc(o.in(file, way, name), func(one outsideConstant) bool { return !one.handed && !one.put && local == "" })
+		}
+	} else {
+		found = o.in(file, way, name)
+	}
+	if len(found) != 0 {
 		if o.family == "python" && len(way) == 0 {
 			return o.broughtLater(found, file, name)
 		}
@@ -352,7 +475,7 @@ func (o *outsideNames) member(file string, way []string, name string, depth int)
 	if len(way) != 0 { // settings = Settings()
 		if class := other.own.objects[way[0]]; class != "" {
 			if found := o.in(file, slices.Concat([]string{class}, way[1:]), name); len(found) != 0 {
-				return found
+				return o.changedLater(found, file, way, name)
 			}
 			way = slices.Concat([]string{class}, way[1:])
 		} else if class, made := strings.CutPrefix(way[0], "get_"); made { // get_settings()
@@ -374,7 +497,7 @@ func (o *outsideNames) script(way []string, name string, use nameUse) []outsideC
 	} else if found := o.put(way, name); len(found) != 0 || use != usedAsKey {
 		return found
 	}
-	if _, known := o.imports().names[way[0]]; known {
+	if _, known := o.takes(way[0]); known {
 		return nil
 	}
 	return o.loose(way, name)
@@ -389,7 +512,7 @@ func (o *outsideNames) scriptNames(way []string, name string, depth int) []outsi
 		first = way[0]
 	}
 	imports := o.imports()
-	from, known := imports.names[first]
+	from, known := o.takes(first)
 	if !known {
 		for _, module := range imports.stars {
 			if found := o.member(o.scriptFile(module), way, name, depth); len(found) != 0 {
@@ -424,10 +547,13 @@ func (o *outsideNames) golang(way []string, name string) (found []outsideConstan
 	folder := path.Dir(o.file)
 	pack := ""
 	if len(way) != 0 {
-		from, known := o.imports().names[way[0]]
+		from, known := o.takes(way[0])
 		if !known {
 			for _, other := range o.imports().names { // The name of a package can be another one than that of its folder.
-				if at := o.goFolder(other.module); at != "" && o.packIn(at) == way[0] {
+				if at := o.goFolder(other.module); other.name != renamedPack && at != "" && o.packIn(at) == way[0] {
+					if known {
+						return nil // It can be two of them.
+					}
 					from, known = other, true
 				}
 			}
@@ -499,7 +625,7 @@ func (o *outsideNames) header(way []string, name string) (found []outsideConstan
 		return nil
 	}
 	if o.shared.listed || len(list) == 0 {
-		for file := range o.headers {
+		for _, file := range slices.Sorted(maps.Keys(o.headers)) {
 			o.shared.open(file)
 		}
 		list = o.shared.named[o.family+"\x00"+name]
@@ -512,7 +638,37 @@ func (o *outsideNames) header(way []string, name string) (found []outsideConstan
 			found = append(found, one)
 		}
 	}
+	if len(found) == 0 {
+		return nil
+	}
+	for _, one := range list { // #define BITS 4096, after #undef BITS or in a branch.
+		if one.file == o.file && one.stands(way) {
+			if one.sure && slices.ContainsFunc(list, func(other outsideConstant) bool {
+				return other.file == o.file && other.gone && other.sure && other.line < one.line
+			}) && !o.usedBefore(name, one.line) {
+				found = nil
+			}
+			if one.gone {
+				one.open = true
+			}
+			found = append(found, one)
+		}
+	}
 	return found
+}
+
+// usedBefore says if a name stands in the lines above one of this file, apart
+// from those of the preprocessor.
+func (o *outsideNames) usedBefore(name string, line int) bool {
+	for text := range bytes.Lines(o.text) {
+		if line--; line <= 0 {
+			break
+		}
+		if first := bytes.TrimLeft(text, " \t"); len(first) != 0 && first[0] != '#' && wordCount(text, name) != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // reached gives the headers of the project that a file includes, also through
@@ -547,7 +703,13 @@ func (o *outsideNames) rustNames(parts []string, depth int) []outsideConstant {
 		return nil
 	}
 	imports := o.imports()
-	if from, known := imports.names[parts[0]]; known && !(len(parts) == 1 && from.module == parts[0]) {
+	if imports.unclear[parts[0]] {
+		return nil
+	}
+	if found, several := o.eachOf(parts[0], func(o *outsideNames) []outsideConstant { return o.rustNames(parts, depth) }); several {
+		return found
+	}
+	if from, known := o.takes(parts[0]); known && !(len(parts) == 1 && from.module == parts[0]) {
 		parts = slices.Concat(strings.Split(from.module, "::"), parts[1:])
 		if len(parts) == 1 {
 			return nil
@@ -660,6 +822,15 @@ func (o *outsideNames) rustFile(root string, modules []string) (file string, res
 	}
 	for size := 1; size <= len(modules); size++ {
 		place := path.Join(root, path.Join(modules[:size]...))
+		if file != "" {
+			if other := o.shared.importsOf(file).paths[modules[size-1]]; other != "" {
+				if other = path.Join(path.Dir(file), other); o.shared.files[other] == nil {
+					return "", nil
+				}
+				file = other
+				continue
+			}
+		}
 		switch {
 		case o.shared.files[place+".rs"] != nil:
 			file = place + ".rs"
@@ -693,12 +864,32 @@ func (o *outsideNames) class(way []string, name string) []outsideConstant {
 		}
 	}
 	packs := o.family == "java" || o.family == "csharp" || o.family == "php"
+	if len(way) == 0 && len(o.around) != 0 { // One of the class around the place, or of one that it comes from.
+		found := o.nearest(name, func(one outsideConstant) bool {
+			if one.owner == "" {
+				return false
+			}
+			if lexical := o.family == "ruby" || o.family == "csharp" && o.shared.files[one.file].pack == own; lexical && slices.Contains(o.around, one.owner) {
+				return true
+			}
+			return slices.ContainsFunc(o.shared.heirsOf(o.family, one.owner), func(heir string) bool { return slices.Contains(o.around, heir) })
+		}, false)
+		if len(found) != 0 {
+			return o.changedClass(found, name)
+		}
+	}
 	if packs {
 		first := name
 		if len(way) != 0 {
 			first = way[0]
 		}
-		if from, known := imports.names[first]; known {
+		if found, several := o.eachOf(first, func(o *outsideNames) []outsideConstant { return o.class(way, name) }); several {
+			return found
+		}
+		if imports.unclear[first] {
+			return nil
+		}
+		if from, known := o.takes(first); known {
 			full := from.module
 			if from.name != "" {
 				full = strings.TrimPrefix(full+"."+from.name, ".")
@@ -746,7 +937,7 @@ func (o *outsideNames) class(way []string, name string) []outsideConstant {
 			case len(at.way) == 1:
 				return one.owner == at.way[0]
 			}
-			return one.owner == at.way[len(at.way)-1]
+			return one.owner == at.way[len(at.way)-1] && one.root == at.way[0]
 		})
 	}, false), name)
 }
@@ -798,6 +989,16 @@ func (o *outsideNames) loose(way []string, name string) []outsideConstant {
 		}
 		return sameOwner(last, one.owner) || one.owner == "" && (sameOwner(last, stemOf(one.file)) || sameOwner(last, path.Base(path.Dir(one.file))))
 	}, true), name)
+	for _, key := range []string{name, anyName} { // app.config["ALGORITHM"] = "RS256"
+		for _, one := range o.shared.changing[o.family+"\x00"+key] {
+			if o.shared.looks++; o.shared.looks > o.shared.mostLooks() || len(found) == 0 || len(found) > 2*mostOutside {
+				break
+			}
+			if sameOwner(last, one.owner) && (o.test || !o.shared.files[one.file].test) && o.sameProgram(one.file) {
+				found = append(found, one)
+			}
+		}
+	}
 	if o.family == "python" {
 		for _, one := range slices.Clone(found) {
 			if one.owner == "" {

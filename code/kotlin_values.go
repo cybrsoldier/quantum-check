@@ -125,8 +125,17 @@ func (k *kotlinReader) text(part kotlinPart) string { return k.token(part.at).te
 // action reads a loop, an assignment or an expression.
 func (k *kotlinReader) action(end int) (value kotlinValue) {
 	start := k.out.Len()
+	if token := k.token(k.i); token.label != "" && (token.text == "for" || token.text == "while" || token.text == "do") && !k.stopsAt(k.i+1) { // outer@ for (...)
+		k.at(k.i)
+		k.put(token.label + ":")
+	}
 	switch token := k.token(k.i); {
 	case token.kind != wordToken:
+	case (token.text == "break" || token.text == "continue") && token.label != "": // break@outer
+		k.write(token.text)
+		k.put(token.label)
+		k.closed()
+		return
 	case token.text == "for" && k.is(k.i+1, "("):
 		to := k.pair(k.i + 1)
 		defer k.back(len(k.before))

@@ -69,6 +69,7 @@ func timesOf(items []engine.Observation) map[calledKey]int {
 // it that are not known, and others that some of them are no method.
 func (c *comparison) compare(readings [][]engine.Observation, from func(turn, line int) []standing, open func(line int) (open, others bool)) {
 	times := map[calledKey]int{}
+	calls := map[calledKey]int{}            // How many calls of a line show the same in each reading.
 	left := map[calledKey]int{}             // How many calls without a method have one in each reading.
 	absent := map[calledKey]int{}           // How many of a finding are in none of the readings.
 	lines := map[int][]engine.Observation{} // What a line shows in one of the readings only.
@@ -107,9 +108,9 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 			}
 			mark := markOf(stand)
 			if times[key]++; times[key] == 1 {
-				fresh, marks[key] = append(fresh, item), mark
+				fresh, marks[key], calls[key] = append(fresh, item), mark, here[key]
 			} else {
-				marks[key] = bothMarks(marks[key], mark)
+				marks[key], calls[key] = bothMarks(marks[key], mark), min(calls[key], here[key])
 			}
 		}
 		for line, items := range more {
@@ -153,6 +154,13 @@ func (c *comparison) compare(readings [][]engine.Observation, from func(turn, li
 		item.Choice = &engine.Choice{Plain: c.plain(item), Reason: marks[key].reason, Until: marks[key].until}
 		c.seen[key] = len(c.out.added)
 		c.out.added = append(c.out.added, item)
+		if !item.OneOfSeveral && item.Kind != engine.Named && item.Kind != engine.Inventory { // Two calls in one line have the same size.
+			for range min(calls[key], len(c.lines[item.Line])) - 1 {
+				choice := *item.Choice
+				item.Choice = &choice
+				c.out.added = append(c.out.added, item)
+			}
+		}
 	}
 	for _, item := range c.first {
 		key := keyOf(item)

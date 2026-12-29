@@ -1,0 +1,652 @@
+=== rs: label
+== a.rs
+use rsa::RsaPrivateKey;
+fn a(rows: Vec<Vec<u8>>) {
+    let mut bits = 3072;
+    'rows: for row in rows {
+        if row.len() == 0 { bits = 1024; break 'rows; }
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:7 RSA 1024, at risk, one of several
+-> a.rs:7 RSA 3072, at risk, one of several
+
+=== rs: attribute
+== a.rs
+use rsa::RsaPrivateKey;
+fn a(old: bool) {
+    let mut bits = 3072;
+    #[allow(unused)]
+    if old { bits = 1024; }
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:6 RSA 1024, at risk, one of several
+-> a.rs:6 RSA 3072, at risk, one of several
+
+=== rs: cfg const
+== a.rs
+use rsa::RsaPrivateKey;
+#[cfg(feature = "old")]
+const BITS: usize = 1024;
+#[cfg(not(feature = "old"))]
+const BITS: usize = 3072;
+fn a() {
+    RsaPrivateKey::new(rng, BITS);
+}
+-> a.rs:7 RSA 1024, at risk, one of several
+-> a.rs:7 RSA 3072, at risk, one of several
+
+=== rs: cfg let
+== a.rs
+use rsa::RsaPrivateKey;
+fn a() {
+    #[cfg(feature = "old")]
+    let bits = 1024;
+    #[cfg(not(feature = "old"))]
+    let bits = 3072;
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:7 RSA 1024, at risk, one of several
+-> a.rs:7 RSA 3072, at risk, one of several
+
+=== rs: cfg block
+== a.rs
+use rsa::RsaPrivateKey;
+fn a() {
+    let mut bits = 3072;
+    #[cfg(feature = "old")]
+    { bits = 1024; }
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:6 RSA 1024, at risk, one of several
+-> a.rs:6 RSA 3072, at risk, one of several
+
+=== rs: select
+== a.rs
+use rsa::RsaPrivateKey;
+async fn a() {
+    let mut bits = 3072;
+    tokio::select! {
+        _ = first() => { bits = 1024; }
+        _ = second() => {}
+    }
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:8 RSA 1024, at risk, one of several
+-> a.rs:8 RSA 3072, at risk, one of several
+
+=== rs: async
+== a.rs
+use rsa::RsaPrivateKey;
+fn a() {
+    tokio::spawn(async move {
+        let bits = 1024;
+        RsaPrivateKey::new(rng, bits);
+    });
+}
+-> a.rs:5 RSA 1024, at risk
+
+=== rs: async await
+== a.rs
+use rsa::RsaPrivateKey;
+async fn a() {
+    let mut bits = 3072;
+    async { bits = 1024; }.await;
+    RsaPrivateKey::new(rng, bits);
+}
+-> a.rs:5 RSA 1024, at risk, one of several
+-> a.rs:5 RSA 3072, at risk, one of several
+
+=== js: label block
+== a.js
+const crypto = require('crypto');
+function a(x) {
+  let bits = 1024;
+  check: { if (x) break check; bits = 3072; }
+  crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+-> a.js:5 RSA 1024, at risk, one of several
+-> a.js:5 RSA 3072, at risk, one of several
+
+=== js: label if
+== a.js
+const crypto = require('crypto');
+function a(x, y) {
+  let bits = 1024;
+  check: if (y) { if (x) break check; bits = 3072; } else { bits = 2048; }
+  crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+-> a.js:5 RSA 1024, at risk, one of several
+-> a.js:5 RSA 2048, at risk, one of several
+-> a.js:5 RSA 3072, at risk, one of several
+
+=== js: label try
+== a.js
+const crypto = require('crypto');
+function a(x, y) {
+  let bits = 1024;
+  out: try { if (x) break out; bits = 3072; } catch (e) { return; }
+  crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+-> a.js:5 RSA 1024, at risk, one of several
+-> a.js:5 RSA 3072, at risk, one of several
+
+=== java: label block
+== A.java
+import java.security.*;
+class A { void a(boolean x) throws Exception {
+  int bits = 1024;
+  check: { if (x) break check; bits = 3072; }
+  KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+  g.initialize(bits);
+} }
+-> A.java:5 RSA 1024, at risk, one of several
+-> A.java:5 RSA 3072, at risk, one of several
+
+=== kt: outer
+== A.kt
+import java.security.MessageDigest
+fun e(rows: List<List<Int>>) {
+    var n = "SHA-256"
+    outer@ for (r in rows) { for (x in r) { if (x == 1) { n = "SHA-1"; break@outer } }; n = "MD2" }
+    MessageDigest.getInstance(n)
+}
+-> A.kt:5 MD2, one of several
+-> A.kt:5 SHA-1, one of several
+-> A.kt:5 SHA-256, one of several
+
+=== kt: continue outer
+== A.kt
+import java.security.MessageDigest
+fun e(rows: List<List<Int>>) {
+    var n = "SHA-256"
+    outer@ for (r in rows) {
+        for (x in r) { if (x == 1) { n = "SHA-1"; continue@outer } }
+        n = "MD2"
+    }
+    MessageDigest.getInstance(n)
+}
+-> A.kt:8 MD2, one of several
+-> A.kt:8 SHA-1, one of several
+-> A.kt:8 SHA-256, one of several
+
+=== kt: error
+== A.kt
+import java.security.MessageDigest
+fun e(k: String) {
+    var n = "MD5"
+    when (k) { "a" -> n = "SHA-256"; else -> error("x") }
+    MessageDigest.getInstance(n)
+}
+-> A.kt:5 SHA-256
+
+=== kt: spare
+== A.kt
+import java.security.MessageDigest
+fun d(n: String = "MD5"): ByteArray {
+    return MessageDigest.getInstance(n).digest()
+}
+fun e() { d() }
+-> A.kt:3 ?
+-> A.kt:3 MD5, one of several
+
+=== kt: spare two
+== A.kt
+import java.security.MessageDigest
+fun d(n: String = "MD5"): ByteArray {
+    return MessageDigest.getInstance(n).digest()
+}
+fun e() { d(); d("SHA-1") }
+-> A.kt:3 ?
+-> A.kt:3 MD5, one of several
+-> A.kt:5 SHA-1
+
+=== php: switch colon
+== a.php
+<?php
+function a($k) {
+  $n = 'md4';
+  switch ($k): case 1: $n = 'md5'; break; default: $n = 'sha1'; endswitch;
+  return hash($n, $d);
+}
+-> a.php:5 MD5, one of several
+-> a.php:5 SHA-1, one of several
+
+=== php: switch continue
+== a.php
+<?php
+function a($k) {
+  $n = 'sha256';
+  switch ($k) { case 1: $n = 'md5'; continue; case 2: $n = 'sha1'; break; }
+  return hash($n, $d);
+}
+-> a.php:5 MD5, one of several
+-> a.php:5 SHA-1, one of several
+-> a.php:5 SHA-256, one of several
+
+=== php: attribute
+== a.php
+<?php
+function a($k) {
+  $n = 'sha256';
+  #[X] if ($k) { $n = 'md5'; }
+  return hash($n, $d);
+}
+-> a.php:5 MD5, one of several
+-> a.php:5 SHA-256, one of several
+
+=== py: dead
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def a():
+    bits = 3072
+    if False:
+        bits = 1024
+    return rsa.generate_private_key(65537, bits)
+-> a.py:6 RSA 3072, at risk
+
+=== py: true
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def a():
+    bits = 1024
+    if True:
+        bits = 3072
+    else:
+        bits = 512
+    return rsa.generate_private_key(65537, bits)
+-> a.py:8 RSA 3072, at risk
+
+=== c: dead
+== a.c
+#include <openssl/rsa.h>
+void a(void) {
+  int bits = 3072;
+  if (0) { bits = 1024; }
+  RSA_generate_key_ex(r, bits, e, NULL);
+}
+-> a.c:5 RSA 3072, at risk
+
+=== c: dead call
+== a.c
+#include <openssl/rsa.h>
+void a(void) {
+  int bits = 3072;
+  if (0) {
+    RSA_generate_key_ex(r, bits, e, NULL);
+  }
+}
+-> a.c:5 RSA 3072, at risk
+
+=== py: index literal
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def a(kind):
+    BITS = {"a": 1024, "b": 2048}[kind]
+    return rsa.generate_private_key(65537, BITS)
+-> a.py:4 RSA 1024, at risk, one of several
+-> a.py:4 RSA 2048, at risk, one of several
+
+=== py: index literal direct
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+def a(kind):
+    return rsa.generate_private_key(65537, {"a": 1024, "b": 2048}[kind])
+-> a.py:3 RSA 1024, at risk, one of several
+-> a.py:3 RSA 2048, at risk, one of several
+
+=== js: index literal
+== a.js
+const crypto = require('crypto');
+function a(k) {
+  const bits = { a: 1024, b: 2048 }[k];
+  crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+-> a.js:4 RSA 1024, at risk, one of several
+-> a.js:4 RSA 2048, at risk, one of several
+
+=== go: index literal
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+func a(k string) {
+	bits := map[string]int{"a": 1024, "b": 3072}[k]
+	rsa.GenerateKey(rand.Reader, bits)
+}
+-> a.go:5 RSA 1024, at risk, one of several
+-> a.go:5 RSA 3072, at risk, one of several
+
+=== py: adjust field
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def make(self, legacy):
+        self.bits = 3072
+        self.adjust(legacy)
+        return rsa.generate_private_key(65537, self.bits)
+    def adjust(self, legacy):
+        if legacy: self.bits = 1024
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 3072, at risk, one of several
+
+=== py: adjust before
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def make(self, legacy):
+        self.adjust(legacy)
+        self.bits = 3072
+        return rsa.generate_private_key(65537, self.bits)
+    def adjust(self, legacy):
+        if legacy: self.bits = 1024
+-> a.py:6 RSA 3072, at risk
+
+=== py: adjust through another
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def make(self, legacy):
+        self.bits = 3072
+        self.prepare(legacy)
+        return rsa.generate_private_key(65537, self.bits)
+    def prepare(self, legacy): self.adjust(legacy)
+    def adjust(self, legacy):
+        if legacy: self.bits = 1024
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 3072, at risk, one of several
+
+=== py: adjust of another object
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def make(self, other):
+        self.bits = 3072
+        other.adjust(True)
+        return rsa.generate_private_key(65537, self.bits)
+    def adjust(self, legacy):
+        if legacy: self.bits = 1024
+-> a.py:6 RSA 3072, at risk
+
+=== py: global
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+bits = 2048
+def make(legacy):
+    global bits
+    bits = 3072
+    adjust(legacy)
+    return rsa.generate_private_key(65537, bits)
+def adjust(legacy):
+    global bits
+    if legacy: bits = 1024
+-> a.py:7 RSA 1024, at risk, one of several
+-> a.py:7 RSA 3072, at risk, one of several
+
+=== py: outside set
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def __init__(self): self.bits = 3072
+    def mk(self): return rsa.generate_private_key(65537, self.bits)
+k = K(); k.bits = 1024; k.mk()
+-> a.py:4 RSA 1024, at risk, one of several
+-> a.py:4 RSA 3072, at risk, one of several
+
+=== py: outside set of another class
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def __init__(self): self.bits = 3072
+    def mk(self): return rsa.generate_private_key(65537, self.bits)
+class L:
+    pass
+k = L(); k.bits = 1024; K().mk()
+-> a.py:4 RSA 3072, at risk
+
+=== js: adjust
+== a.js
+const crypto = require('crypto');
+class K {
+  make(legacy) {
+    this.bits = 3072;
+    this.adjust(legacy);
+    return crypto.generateKeyPairSync('rsa', { modulusLength: this.bits });
+  }
+  adjust(legacy) { if (legacy) this.bits = 1024; }
+}
+-> a.js:6 RSA 1024, at risk, one of several
+-> a.js:6 RSA 3072, at risk, one of several
+
+=== js: outside
+== a.js
+const crypto = require('crypto');
+class K {
+  constructor() { this.bits = 3072; }
+  mk() { return crypto.generateKeyPairSync('rsa', { modulusLength: this.bits }); }
+}
+const k = new K(); k.bits = 1024; k.mk();
+-> a.js:4 RSA 1024, at risk, one of several
+-> a.js:4 RSA 3072, at risk, one of several
+
+=== js: global
+== a.js
+const crypto = require('crypto');
+let bits = 2048;
+function make(legacy) {
+  bits = 3072;
+  adjust(legacy);
+  return crypto.generateKeyPairSync('rsa', { modulusLength: bits });
+}
+function adjust(legacy) { if (legacy) bits = 1024; }
+-> a.js:6 RSA 1024, at risk, one of several
+-> a.js:6 RSA 3072, at risk, one of several
+
+=== java: adjust
+== A.java
+import java.security.*;
+class K {
+  private int bits = 2048;
+  KeyPair make(boolean legacy) throws Exception {
+    bits = 3072;
+    adjust(legacy);
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    g.initialize(bits);
+    return g.generateKeyPair();
+  }
+  private void adjust(boolean legacy) { if (legacy) bits = 1024; }
+}
+-> A.java:7 RSA 1024, at risk, one of several
+-> A.java:7 RSA 3072, at risk, one of several
+-> A.java:9 RSA 1024, at risk, one of several
+-> A.java:9 RSA 3072, at risk, one of several
+
+=== java: adjust this
+== A.java
+import java.security.*;
+class K {
+  private int bits = 2048;
+  KeyPair make(boolean legacy) throws Exception {
+    this.bits = 3072;
+    this.adjust(legacy);
+    KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+    g.initialize(this.bits);
+    return g.generateKeyPair();
+  }
+  private void adjust(boolean legacy) { if (legacy) this.bits = 1024; }
+}
+-> A.java:7 RSA 1024, at risk, one of several
+-> A.java:7 RSA 3072, at risk, one of several
+-> A.java:9 RSA 1024, at risk, one of several
+-> A.java:9 RSA 3072, at risk, one of several
+
+=== kt: adjust
+== A.kt
+import java.security.*
+class K {
+  private var bits = 2048
+  fun make(legacy: Boolean): KeyPair {
+    bits = 3072
+    adjust(legacy)
+    val g = KeyPairGenerator.getInstance("RSA")
+    g.initialize(bits)
+    return g.generateKeyPair()
+  }
+  private fun adjust(legacy: Boolean) { if (legacy) bits = 1024 }
+}
+-> A.kt:7 RSA 1024, at risk, one of several
+-> A.kt:7 RSA 3072, at risk, one of several
+-> A.kt:9 RSA 1024, at risk, one of several
+-> A.kt:9 RSA 3072, at risk, one of several
+
+=== cs: adjust
+== A.cs
+using System.Security.Cryptography;
+class K {
+  private int bits = 2048;
+  RSA Make(bool legacy) {
+    bits = 3072;
+    Adjust(legacy);
+    return RSA.Create(bits);
+  }
+  private void Adjust(bool legacy) { if (legacy) bits = 1024; }
+}
+-> A.cs:7 RSA 1024, at risk, one of several
+-> A.cs:7 RSA 3072, at risk, one of several
+
+=== php: adjust
+== a.php
+<?php
+class K {
+  private $bits = 2048;
+  function make($legacy) {
+    $this->bits = 3072;
+    $this->adjust($legacy);
+    return openssl_pkey_new(['private_key_bits' => $this->bits, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+  }
+  private function adjust($legacy) { if ($legacy) $this->bits = 1024; }
+}
+-> a.php:7 RSA 1024, at risk, one of several
+-> a.php:7 RSA 3072, at risk, one of several
+
+=== c: parse
+== a.c
+#include <openssl/rsa.h>
+static int bits = 2048;
+static void parse(int argc, char **argv) { if (argc > 1) bits = atoi(argv[1]); }
+int main(int argc, char **argv) {
+  bits = 3072;
+  parse(argc, argv);
+  RSA_generate_key_ex(r, bits, e, NULL);
+}
+-> a.c:7 RSA 3072, at risk, one of several
+-> a.c:7 RSA, at risk
+
+=== go: global
+== a.go
+package a
+import ("crypto/rand"; "crypto/rsa")
+var bits = 2048
+func F(old bool) {
+	bits = 3072
+	adjust(old)
+	rsa.GenerateKey(rand.Reader, bits)
+}
+func adjust(old bool) { if old { bits = 1024 } }
+-> a.go:7 RSA 1024, at risk, one of several
+-> a.go:7 RSA 3072, at risk, one of several
+
+=== rs: static mut
+== a.rs
+use rsa::RsaPrivateKey;
+static mut BITS: usize = 2048;
+fn adjust(old: bool) { unsafe { if old { BITS = 1024; } } }
+fn f(old: bool) {
+    unsafe { BITS = 3072; }
+    adjust(old);
+    RsaPrivateKey::new(rng, unsafe { BITS });
+}
+-> a.rs:7 RSA, at risk
+
+=== cpp: adjust
+== a.cpp
+#include <openssl/rsa.h>
+class K {
+  int bits = 2048;
+  void make(bool legacy) {
+    bits = 3072;
+    adjust(legacy);
+    RSA_generate_key_ex(r, bits, e, NULL);
+  }
+  void adjust(bool legacy) { if (legacy) bits = 1024; }
+};
+-> a.cpp:7 RSA 1024, at risk, one of several
+-> a.cpp:7 RSA 3072, at risk, one of several
+
+=== cpp: init list
+== a.cpp
+#include <openssl/rsa.h>
+class K {
+  int bits = 1024;
+  K() : bits(3072) {}
+  void make() { RSA_generate_key_ex(r, bits, e, NULL); }
+};
+-> a.cpp:5 RSA 3072, at risk
+
+=== cpp: swap
+== a.cpp
+#include <openssl/rsa.h>
+void f() {
+  int a = 3072, b = 1024;
+  std::swap(a, b);
+  RSA_generate_key_ex(r, a, e, NULL);
+}
+-> a.cpp:5 RSA 3072, at risk, one of several
+-> a.cpp:5 RSA, at risk
+
+=== py: loop call after
+== a.py
+from cryptography.hazmat.primitives.asymmetric import rsa
+class K:
+    def make(self, rows):
+        self.bits = 3072
+        for row in rows:
+            rsa.generate_private_key(65537, self.bits)
+            self.adjust(row)
+    def adjust(self, legacy):
+        if legacy: self.bits = 1024
+-> a.py:6 RSA 1024, at risk, one of several
+-> a.py:6 RSA 3072, at risk, one of several
+
+=== cpp: init list braces
+== a.cpp
+#include <openssl/rsa.h>
+class K {
+  int other = 1;
+  int bits = 1024;
+  K() : other{2}, bits{3072} { other = 3; }
+  void make() { RSA_generate_key_ex(r, bits, e, NULL); }
+};
+-> a.cpp:6 RSA 3072, at risk
+
+=== cpp: init list from parameter
+== a.cpp
+#include <openssl/rsa.h>
+class K {
+  int bits = 1024;
+  explicit K(int b) noexcept : bits(b) {}
+  void make() { RSA_generate_key_ex(r, bits, e, NULL); }
+};
+-> a.cpp:5 RSA, at risk
+
+=== cpp: two makers
+== a.cpp
+#include <openssl/rsa.h>
+class K {
+  int bits = 1024;
+  K() {}
+  K(int x) : bits(3072) {}
+  void make() { RSA_generate_key_ex(r, bits, e, NULL); }
+};
+-> a.cpp:6 RSA 1024, at risk, one of several
+-> a.cpp:6 RSA 3072, at risk, one of several
+-> a.cpp:6 RSA, at risk

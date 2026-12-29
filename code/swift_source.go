@@ -393,30 +393,31 @@ func (r *swiftReader) part(token chainToken) chainValue {
 			}
 		}
 		read := func() { r.statements() }
-		if pair := r.peek().pair; token.text == "defer" { // It runs at the end of the part around it.
+		if label := r.at - 3; token.text == "do" && label >= 0 && r.tokens[label+1].sign(":") && r.tokens[label].kind == wordChain && r.tokens[label].breaks && r.tokens[label].text != "default" {
+			read = func() { r.maybe(func() { r.statements() }) } // break can leave it.
+		} else if pair := r.peek().pair; token.text == "defer" { // It runs at the end of the part around it.
 			read = func() { r.afterwards(func() { r.statements() }) }
 		} else if pair > 0 && pair+1 < r.end && r.tokens[pair+1].kind == wordChain && r.tokens[pair+1].text == "catch" {
-			read = func() { r.partly(func() { r.statements() }) } // It can stop at any place.
+			r.maybe(func() {
+				r.surely()
+				r.open(false)
+				r.body(read)
+				for r.close(); r.peek().kind == wordChain && r.peek().text == "catch" && r.work.more(); {
+					r.rescues()
+					r.catch(read)
+				}
+			})
+			break
 		}
 		r.open(false)
 		if token.text == "repeat" {
-			r.again(r.bodyEnd(), func() { r.body(read) })
+			r.once(r.bodyEnd(), true, func() { r.body(read) })
 		} else {
 			r.body(read)
 		}
 		r.close()
 	case "catch":
-		r.at++
-		r.open(false)
-		r.declare("error", chainValue{})
-		if !r.peek().sign("{") {
-			header := r.header
-			r.header = true
-			r.patterns()
-			r.header = header
-		}
-		r.body(func() { r.maybe(func() { r.statements() }) })
-		r.close()
+		r.catch(func() { r.maybe(func() { r.statements() }) })
 	case "else":
 		r.at++
 		r.turn(stopsTurn)
@@ -436,7 +437,17 @@ func (r *swiftReader) part(token chainToken) chainValue {
 			r.at++
 		}
 	case "break", "continue", "fallthrough", "in":
-		if r.at++; token.text == "continue" {
+		r.at++
+		if labeled := next.kind == wordChain && !next.breaks && next.pair == 0; labeled && token.text != "fallthrough" && token.text != "in" {
+			for out := r.out; out != nil; out = out.outer {
+				out.over = true
+			}
+		} else if r.out != nil && (token.text == "continue" || token.text == "break" && r.out.cases == 0) {
+			if r.leavesLoop(token.text == "continue"); token.text == "break" && r.out.loop == r.loop {
+				r.leaves()
+			}
+		}
+		if token.text == "continue" {
 			r.leaves()
 		} else if token.text == "fallthrough" && len(r.marks) != 0 {
 			top := &r.marks[len(r.marks)-1]
@@ -452,6 +463,21 @@ func (r *swiftReader) part(token chainToken) chainValue {
 		return r.expression()
 	}
 	return nothing
+}
+
+// catch reads one with the part after it.
+func (r *swiftReader) catch(read func()) {
+	r.at++
+	r.open(false)
+	r.declare("error", chainValue{})
+	if !r.peek().sign("{") {
+		header := r.header
+		r.header = true
+		r.patterns()
+		r.header = header
+	}
+	r.body(read)
+	r.close()
 }
 
 // A bodyPlace is where the next { is, for every place from one to it.
@@ -558,6 +584,12 @@ func (r *swiftReader) condition() chainValue {
 	if r.peek().text == "while" {
 		r.at++
 		r.open(false)
+		if r.peek().text == "true" && r.after(1).sign("{") {
+			r.at++
+			r.once(r.bodyEnd(), false, func() { r.body(func() { r.statements() }) })
+			r.close()
+			return value
+		}
 		r.again(r.bodyEnd(), func() {
 			r.conditions()
 			r.body(func() { r.maybeAgain(func() { r.statements() }) })
@@ -572,7 +604,13 @@ func (r *swiftReader) condition() chainValue {
 			if r.conditions(); first {
 				r.always()
 			}
+			if word.text == "switch" && r.out != nil {
+				r.out.cases++
+			}
 			found := r.body(func() { value = r.parted(value, r.statements()) })
+			if word.text == "switch" && r.out != nil {
+				r.out.cases--
+			}
 			r.close()
 			if other := r.peek(); word.text != "if" || !found || other.kind != wordChain || other.text != "else" {
 				return
