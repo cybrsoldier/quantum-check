@@ -602,7 +602,7 @@ quantum-check code --cbom inventory.cdx.json ./my-project
 
 This makes a CBOM, which is short for cryptography bill of materials. It is a list of the cryptography that was found, in the open CycloneDX 1.7 format, so other tools can read it. Use a new file name each time. The tool never writes over an older file.
 
-Each entry has what the file shows: the kind of method, its mode and padding, its security level, its identifier (OID), the dates of a certificate and the place in your code. A field that the code does not show stays empty, because a guess in an inventory is worse than a gap. The report ends with a line that counts how many of the fields that India's CERT-In lists for such an inventory are filled.
+Each entry has what the file shows: the kind of method, its mode and padding, its security level, its identifier (OID), the dates of a certificate and the place in your code. A field that the code does not show stays empty, because a guess in an inventory is worse than a gap. When the code does not say which method a call uses, the entry says that too, so that somebody can look there. The report ends with a line that counts how many of the fields that India's CERT-In lists for such an inventory are filled.
 
 The names in certificates can show people and internal servers, so they are left out. `--certificate-names` adds them.
 

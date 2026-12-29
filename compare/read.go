@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,7 +40,7 @@ type Finding struct {
 	callers          []engine.Caller
 	more             int  // Of the callers, not listed.
 	several          bool // The code chooses it.
-	unlisted         bool // An inventory of the same check has no entry for it.
+	unlisted         bool // An inventory of the same check can have no entry for it.
 }
 
 // A Side is one of the two files.
@@ -53,11 +54,12 @@ type Side struct {
 	Findings int       `json:"findings"`
 	Gaps     int       `json:"coverage_gaps"`
 
-	found  []Finding
-	unread func(string) bool
-	looks  func(string) bool
-	listed bool
-	called bool // It says which calls of functions lead to a finding.
+	found   []Finding
+	unread  func(string) bool
+	looks   func(string) bool
+	listed  bool
+	called  bool // It says which calls of functions lead to a finding.
+	partial bool // An inventory of an older version, which only counts the calls without a method.
 }
 
 // plain keeps text from a file to characters that cannot change how a report
@@ -129,7 +131,7 @@ func readReport(data []byte) (*Side, error) {
 	for _, item := range run.Observations {
 		side.called = side.called || len(item.Callers) != 0
 		side.found = append(side.found, Finding{
-			Where: item.Locator, Line: item.Line, Method: item.Algorithm, Parameter: item.Parameter, Bits: item.Bits,
+			Where: item.Locator, Line: item.Line, Method: engine.HMACName(item.Algorithm, item.Purpose), Parameter: item.Parameter, Bits: item.Bits,
 			Package: item.Package, Version: item.Version, Purpose: item.Purpose, Result: item.Result, Risks: item.Risks,
 			NotAfter: item.NotAfter, Counts: run.Counts(item),
 			key: item.MatchKey, line: item.LineKey, callers: item.Callers, more: item.MoreCallers, several: item.OneOfSeveral, place: placeOf(item.Locator), kind: item.Source,
@@ -248,6 +250,7 @@ func readInventory(data []byte) (*Side, error) {
 		side.Gaps, _ = strconv.Atoi(facts["coverageGaps"])
 	}
 	side.parts(doc.Components, ours)
+	side.partial = facts["methodNotInCode"] != "" && !slices.ContainsFunc(side.found, func(f Finding) bool { return f.unlisted })
 	return side, nil
 }
 
@@ -294,7 +297,10 @@ func (s *Side) ownPart(item part) {
 			out.Version = facts["declaredVersion"]
 		}
 	} else {
-		out.Method = item.Name
+		out.Method = engine.HMACName(item.Name, out.Purpose) // Older versions name only the hash.
+		if out.unlisted = facts["methodInCode"] == "false"; out.unlisted {
+			out.Method = ""
+		}
 		if item.Crypto != nil && item.Crypto.Algorithm.Parameter != strconv.Itoa(bits) {
 			out.Parameter = item.Crypto.Algorithm.Parameter
 		}

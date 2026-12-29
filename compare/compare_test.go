@@ -239,9 +239,41 @@ func TestCompareWithoutAMethod(t *testing.T) {
 	for _, sides := range [][2]*Side{{report(t, run), inventory(t, run)}, {inventory(t, run), report(t, run)}} {
 		result := Compare(sides[0], sides[1])
 		expect(t, result, 0, 0, 0, 1, 0)
-		if !strings.Contains(strings.Join(result.Notes, " "), "2 findings of the report have no method") {
+		if !strings.Contains(strings.Join(result.Notes, " "), "2 findings have no method") {
 			t.Errorf("notes are %q", result.Notes)
 		}
 	}
 	expect(t, Compare(report(t, run), report(t, run)), 0, 0, 0, 3, 0)
+}
+
+// Older inventories only count the calls without a method, and they name only
+// the hash of an HMAC. Neither is a change of the code.
+func TestCompareWithAnOlderInventory(t *testing.T) {
+	run := runWith(rsa("a.py", 3, 2048, "k1"),
+		engine.Observation{Source: "python_source", Kind: "INFERRED", Algorithm: "SHA-1", Purpose: "mac", Locator: "a.py", Line: 5, Result: engine.AtRisk, Reason: "x", MatchKey: "k2"},
+		engine.Observation{Source: "python_source", Kind: engine.Inventory, Purpose: engine.KeyLoading, Locator: "a.py", Line: 9, Result: engine.Unknown, Reason: engine.KeyReason, MatchKey: "k3"})
+	data, err := cbom.Build(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["components"] = doc["components"].([]any)[:2]
+	data, err = json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older, err := Read([]byte(strings.Replace(string(data), "HMAC-SHA-1", "SHA-1", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, Compare(older, inventory(t, run)), 0, 0, 0, 2, 0)
+	expect(t, Compare(inventory(t, run), older), 0, 0, 0, 2, 0)
+	expect(t, Compare(older, report(t, run)), 0, 0, 0, 2, 0)
+	expect(t, Compare(inventory(t, run), report(t, run)), 0, 0, 0, 2, 0)
+	expect(t, Compare(inventory(t, run), inventory(t, run)), 0, 0, 0, 3, 0)
+	more := runWith(append(run.Observations, engine.Observation{Source: "python_source", Kind: engine.Inventory, Purpose: engine.KeyLoading, Locator: "b.py", Line: 9, Result: engine.Unknown, Reason: engine.KeyReason})...)
+	expect(t, Compare(inventory(t, run), inventory(t, more)), 1, 0, 0, 3, 0)
 }

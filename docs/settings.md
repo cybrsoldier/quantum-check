@@ -252,7 +252,7 @@ The JSON report of a code or image check ends with `totals`, and the text report
 | `method_not_in_code` | Calls where the method is not clear from the code. They do not count |
 | `not_counted` | Findings in tests, examples and copied libraries, and those that are marked as checked |
 
-The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it. It also leaves out calls that do not say which method they use, because an entry needs a method, and gives their number as `quantum-check:methodNotInCode`.
+The inventory leaves out methods that are only named, and gives their number as `quantum-check:namedOnly`. With `--count-names` they are in it. A call that does not say which method it uses, such as one that loads a key from a file, is an entry with its place and a name that says so. It has the property `quantum-check:methodInCode` with the value `false`, and a `quantum-check:reason`. Their number is in `quantum-check:methodNotInCode`. An HMAC has its full name in the inventory, such as `HMAC-SHA-1`, where the report names the hash and the purpose `mac`.
 
 In the inventory, `classicalSecurityLevel` and `nistQuantumSecurityLevel` come from NIST IR 8547 and SP 800-57 Part 1, and identifiers (OIDs) from the RFC or the register that names them. The sources are beside each value in [`cbom/methods.go`](../cbom/methods.go). A value is left out when the code does not show the size, or when more than one identifier fits. Entries with the property `quantum-check:partOf` are the signature method and the public key of a certificate, and not findings of their own.
 

@@ -250,6 +250,9 @@ func componentFor(observation engine.Observation) (component, bool) {
 		}
 		return part, true
 	}
+	if engine.MethodNotNamed(observation) {
+		return withoutMethod(observation, common, place), true
+	}
 	if observation.Algorithm == "" {
 		return component{}, false
 	}
@@ -266,7 +269,7 @@ func componentFor(observation engine.Observation) (component, bool) {
 	if observation.Variant != "" {
 		common = append(common, detail("variant", observation.Variant))
 	}
-	part := component{Type: "cryptographic-asset", Ref: observation.ID, Name: observation.Algorithm, Properties: common, Evidence: place}
+	part := component{Type: "cryptographic-asset", Ref: observation.ID, Name: engine.HMACName(observation.Algorithm, observation.Purpose), Properties: common, Evidence: place}
 	switch {
 	case observation.Source == "pem_certificate", observation.Source == "der_certificate":
 		part.Crypto = &cryptoProperties{AssetType: "certificate", Certificate: &certificateProperties{
@@ -292,6 +295,27 @@ func componentFor(observation engine.Observation) (component, bool) {
 		}}
 	}
 	return part, true
+}
+
+// The names of entries whose method the code does not say.
+const (
+	unknownKey    = "key or certificate, method not in the code"
+	unknownMethod = "method not in the code"
+)
+
+// withoutMethod is the entry of a call that does not say which method it
+// uses. A person has to look there, so the list says where it is and why.
+func withoutMethod(item engine.Observation, common []property, place *evidence) component {
+	part := component{Type: "cryptographic-asset", Ref: item.ID, Name: unknownMethod, Evidence: place,
+		Properties: append(common, detail("methodInCode", "false"), detail("reason", item.Reason))}
+	if item.Purpose == engine.KeyLoading {
+		part.Name = unknownKey
+		part.Crypto = &cryptoProperties{AssetType: "related-crypto-material", Material: &materialProperties{Type: "unknown"}}
+		return part
+	}
+	primitive := primitiveOf(item)
+	part.Crypto = &cryptoProperties{AssetType: "algorithm", Algorithm: &algorithmProperties{Primitive: primitive, Functions: functionsOf(item, primitive)}}
+	return part
 }
 
 // modeName is a mode as CycloneDX has it. One that is not in its list, such as
@@ -428,8 +452,7 @@ func Build(run *engine.Run) ([]byte, error) {
 			continue
 		}
 		if engine.MethodNotNamed(entry) {
-			open++ // An entry needs a method.
-			continue
+			open++
 		}
 		if item, ok := componentFor(entry); ok {
 			if item.Crypto != nil && item.Crypto.Certificate != nil {

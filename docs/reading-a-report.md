@@ -52,4 +52,4 @@ It is a starting point, not a decision. It comes from the NIST standards FIPS 20
 
 ## Names in a report
 
-File names are hidden unless you add `--show-paths`. The `match_key` of a finding is a hash, so it does not show the file name or the line either. Someone who could guess a whole line could test the guess against it, which is one more reason to keep reports private.
+File names are hidden unless you add `--show-paths`. Then a report still has a short code, such as `file-258ea1365593d3fd`, for a name that suggests a secret, such as `server.key`, and for a path with characters that have a meaning in a web page or a table, such as `<`, `|` or a comma. Spaces, brackets and letters of every language are shown. The `match_key` of a finding is a hash, so it does not show the file name or the line either. Someone who could guess a whole line could test the guess against it, which is one more reason to keep reports private.

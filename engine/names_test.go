@@ -68,13 +68,28 @@ func TestMatchKeyAfterBetterNames(t *testing.T) {
 func TestNamesThatAreShown(t *testing.T) {
 	for name, shown := range map[string]bool{
 		"src/a.go": true, "Sources/Data+Hash.swift": true, "src/routes/+page.svelte": true, "include/c++/a.hpp": true, "@scope/a-b_c.js": true,
-		"Data+Secret.json": false, "a b.go": false, "a%2Bb.go": false, "app/[id]/a.ts": false, "a`b.go": false, "a\nb.go": false, "a=b.go": false, strings.Repeat("a", 241): false,
+		"My App/a b.swift": true, "app/(shop)/[id]/a.ts": true, "app/api/auth/[...nextauth]/route.ts": true, "routes/$user.tsx": true, "Téléchargements/clé.py": true, "使用说明/a.py": true,
+		"My App/Data+Secret.json": false, "a\u202eb.go": false, "a\u00a0b.go": false, "a\u200bb.go": false, "a\tb.go": false, "a\xffb.go": false, "a:b.go": false, "a,b.go": false,
+		"a|b.go": false, "a<b>.go": false, "a\"b.go": false, "a'b.go": false, "a&b.go": false, `a\b.go`: false,
+		"Data+Secret.json": false, "a%2Bb.go": false, "a`b.go": false, "a\nb.go": false, "a=b.go": false, strings.Repeat("a", 241): false,
 	} {
 		if got := Locator(name, true); got == name != shown {
 			t.Errorf("%q is written as %q", name, got)
 		}
 		if got := Locator(name, false); !HiddenLocator(got) {
 			t.Errorf("%q is shown although nobody asked", name)
+		}
+	}
+}
+
+func TestNamesOfHMAC(t *testing.T) {
+	for _, one := range [][3]string{
+		{"SHA-1", "mac", "HMAC-SHA-1"}, {"MD5", "mac", "HMAC-MD5"}, {"SHA-512/256", "mac", "HMAC-SHA-512/256"}, {"SHA3-256", "mac", "HMAC-SHA3-256"},
+		{"HMAC-SHA-256", "mac", "HMAC-SHA-256"}, {"HMAC", "mac", "HMAC"}, {"CMAC", "mac", "CMAC"}, {"BLAKE2b", "mac", "BLAKE2b"}, {"", "mac", ""},
+		{"SHA-1", "signature", "SHA-1"}, {"MD5", "", "MD5"},
+	} {
+		if got := HMACName(one[0], one[1]); got != one[2] {
+			t.Errorf("%s for %s is %q, want %q", one[0], one[1], got, one[2])
 		}
 	}
 }

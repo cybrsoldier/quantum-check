@@ -314,6 +314,9 @@ func (s *Source) asset(item component, index seen) {
 	if crypto.Kind == "protocol" {
 		text = strings.TrimSpace(item.Name + " " + crypto.Protocol.Type)
 	}
+	if valueOf(item.Properties, "quantum-check:methodInCode") == "false" {
+		return // A place where a person has to look, and no method.
+	}
 	name := methods.Of(text)
 	if name == "" {
 		if crypto.Kind == "related-crypto-material" {
@@ -331,6 +334,9 @@ func (s *Source) asset(item component, index seen) {
 			if size = methods.Size(name, from); size != "" {
 				break
 			}
+		}
+		if name == "HMAC" && size == "" {
+			size = oldHashIn(item.Name)
 		}
 	}
 	key := name + "\x00" + size
@@ -354,6 +360,19 @@ func (s *Source) asset(item component, index seen) {
 			one.Places = append(one.Places, where)
 		}
 	}
+}
+
+// oldHashIn gives the old hash that an HMAC is made with. The other hashes are
+// known by their size.
+func oldHashIn(name string) string {
+	name = strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(name))
+	switch {
+	case strings.Contains(name, "sha1"):
+		return "SHA-1"
+	case strings.Contains(name, "md5"):
+		return "MD5"
+	}
+	return ""
 }
 
 func sizeText(size int) string {
@@ -409,6 +428,10 @@ func riskOf(name, size string) string {
 	switch name {
 	case "MD2", "MD4", "MD5", "SHA-1", "DES", "3DES", "RC4", "RC2", "Blowfish", engine.SecretShown:
 		return Weak
+	case "HMAC":
+		if size == "SHA-1" || size == "MD5" {
+			return Weak // As a check of the code has it.
+		}
 	case "RSA", "DSA", "DH", "ElGamal":
 		if size == "512" || size == "768" || size == "1024" || size == "1536" {
 			return Weak

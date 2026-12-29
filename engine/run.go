@@ -79,6 +79,23 @@ const (
 	OtherNameReason = "the code gives a name that this version does not know; look up which method it is"
 )
 
+// HMACName is the full name of a method that is used in an HMAC, where a
+// finding can name only the hash. Other methods, such as BLAKE2b with a key,
+// are no HMAC and keep their name.
+func HMACName(algorithm, purpose string) string {
+	if purpose != "mac" {
+		return algorithm
+	}
+	switch algorithm {
+	case "MD2", "MD4", "MD5", "RIPEMD-160", "SM3", "Whirlpool":
+		return "HMAC-" + algorithm
+	}
+	if strings.HasPrefix(algorithm, "SHA-") || strings.HasPrefix(algorithm, "SHA3-") {
+		return "HMAC-" + algorithm
+	}
+	return algorithm
+}
+
 // MethodNotNamed says if a finding is such a call.
 func MethodNotNamed(item Observation) bool { return item.Kind == Inventory && item.Algorithm == "" }
 
@@ -680,7 +697,10 @@ func GivenBy(item Observation) string {
 	return hex.EncodeToString(digest[:])
 }
 
-var safePath = regexp.MustCompile(`^[A-Za-z0-9_./@+-]+$`)
+// Letters of every language, and what real folders have, such as My App,
+// app/(shop)/[id] and routes/$user. Not here is what has a meaning in a web
+// page, a table or a command of GitHub, or cannot be seen.
+var safePath = regexp.MustCompile(`^[\p{L}\p{M}\p{N}_./@+()\[\]$ -]+$`)
 
 // PlainPath says if a path has only characters that are safe in every report.
 func PlainPath(path string) bool { return len(path) <= 240 && safePath.MatchString(path) }

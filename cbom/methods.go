@@ -257,6 +257,10 @@ func primitiveOf(item engine.Observation) string {
 		return "combiner" // As CycloneDX has it in its own example of a hybrid group.
 	}
 	switch {
+	case item.Algorithm == "" && item.Purpose == "hash":
+		return "hash"
+	case item.Algorithm == "" && item.Purpose == "key_derivation":
+		return "kdf"
 	case engine.Signs(item):
 		return "signature"
 	case item.Purpose == "key_establishment", item.Parameter == "x25519", item.Parameter == "x448":

@@ -45,13 +45,13 @@ This is what the inventory of Quantum Check has (`--cbom`). Compare other tools 
 
 | Kind | Places | Right | Place only | Missed | Size right |
 | --- | --- | --- | --- | --- | --- |
-| Calls of a library | 359 | 284 (79%) | 2 | 73 | 68 of 103 |
-| Later steps with an object | 181 | 81 (45%) | 4 | 96 | 27 of 49 |
+| Calls of a library | 359 | 309 (86%) | 23 | 27 | 68 of 103 |
+| Later steps with an object | 181 | 82 (45%) | 9 | 90 | 27 of 49 |
 | Settings | 178 | 91 (51%) | 0 | 87 | 68 of 71 |
 | Methods that are only named | 31 | 1 (3%) | 0 | 30 | none |
 | Libraries in dependency files | 61 | 48 (79%) | 0 | 13 | none |
 | Certificates and public keys | 23 | 6 (26%) | 0 | 17 | 0 of 4 |
-| All | 833 | 511 (61%) | 6 | 316 | 163 of 227 |
+| All | 833 | 537 (64%) | 32 | 264 | 163 of 227 |
 
 Wrong names: 5. False alarms: 0.
 

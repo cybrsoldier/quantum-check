@@ -291,6 +291,7 @@ func TestTheGroupDependsOnTheMethodOnly(t *testing.T) {
 		"DHKEM(X25519, HKDF-SHA256)": "X25519 quantum", "X25519": "X25519 quantum", "X25519MLKEM768": "ML-KEM 768 new", "sntrup761x25519-sha512": "NTRU Prime new",
 		"RS512": "RSA quantum", "RSA-1024": "RSA 1024 weak_today", "SM2": "SM2 quantum", "MD4": "MD4 weak_today", "secp160r1": "ECC secp160r1 weak_today", "P-192": "ECC P-192 weak_today", "P-256": "ECC P-256 quantum",
 		"TLSv1.0|": "TLS 1.0 weak_today", "TLS|1.1": "TLS 1.1 weak_today", "TLS|TLSv1.2": "TLS 1.2 ", "TLS 1.3|": "TLS 1.3 ", "SSLv3|3.0": "SSL 3.0 weak_today", "TLS|": "TLS ",
+		"HMAC-SHA-1": "HMAC SHA-1 weak_today", "HMAC-MD5": "HMAC MD5 weak_today", "HmacSHA1": "HMAC SHA-1 weak_today", "HMAC-SHA-256": "HMAC 256 ", "HMAC": "HMAC ",
 	} {
 		list, err := Read("x", assets(name))
 		if err != nil || len(list.Methods) != 1 {
