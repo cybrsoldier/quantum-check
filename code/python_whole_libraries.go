@@ -102,8 +102,7 @@ func addPythonWhole(add func(module, names string, rule sourceRule)) {
 	add("ed25519.", "create_keypair", cEdKey)
 	add("ed25519.", "SigningKey VerifyingKey", cEdSigns.loading())
 	add("tinyec.ec.", "make_keypair", cCurveKey)
-	for _, module := range []string{"ellipticcurve.", "ellipticcurve.privateKey."} { // starkbank-ecdsa
-		add(module, "PrivateKey", cCurveKey)
+	for _, module := range []string{"ellipticcurve.", "ellipticcurve.privateKey."} { // starkbank-ecdsa. See wallets.go for a new key.
 		add(module, "PrivateKey.fromPem PrivateKey.fromDer PrivateKey.fromString", cCurveSigns.loaded())
 	}
 	add("", "ellipticcurve.PublicKey.fromPem ellipticcurve.PublicKey.fromDer ellipticcurve.PublicKey.fromString "+

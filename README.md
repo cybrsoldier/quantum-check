@@ -500,7 +500,7 @@ These people made Quantum Check better for everyone:
 
 | Who | What they added |
 | --- | --- |
-| [@omerdeb](https://github.com/omerdeb) | Support for keys made with fastecdsa in Python ([#69](https://github.com/cybrsoldier/quantum-check/pull/69)), and for MD5 made with blueimp-md5 in JavaScript ([#70](https://github.com/cybrsoldier/quantum-check/pull/70)). No more false alarms for a class of your own named `SSLContext` in Java and Kotlin ([#77](https://github.com/cybrsoldier/quantum-check/pull/77)) |
+| [@omerdeb](https://github.com/omerdeb) | Support for keys made with fastecdsa in Python ([#69](https://github.com/cybrsoldier/quantum-check/pull/69)), and for MD5 made with blueimp-md5 in JavaScript ([#70](https://github.com/cybrsoldier/quantum-check/pull/70)). No more false alarms for a class of your own named `SSLContext` in Java and Kotlin ([#77](https://github.com/cybrsoldier/quantum-check/pull/77)). MD5 made with ts-md5 in TypeScript ([#90](https://github.com/cybrsoldier/quantum-check/pull/90)), keys made with starkbank-ecdsa in Python ([#91](https://github.com/cybrsoldier/quantum-check/pull/91)), and the TLS versions of Dovecot ([#92](https://github.com/cybrsoldier/quantum-check/pull/92)) and Redis ([#93](https://github.com/cybrsoldier/quantum-check/pull/93)) |
 | [@Nitjsefnie](https://github.com/Nitjsefnie) | The TLS settings of HAProxy in `haproxy.cfg` ([#82](https://github.com/cybrsoldier/quantum-check/pull/82)), and of PostgreSQL in `postgresql.conf` ([#84](https://github.com/cybrsoldier/quantum-check/pull/84)) |
 
 Would you like to be here too? [Pick a first task](https://github.com/cybrsoldier/quantum-check/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Reports, samples and guides count as much as code.

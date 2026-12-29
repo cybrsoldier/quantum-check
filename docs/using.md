@@ -559,7 +559,9 @@ The tool reads the TLS versions, ciphers and key exchange groups that these prog
 | Traefik | YAML and TOML files with any name | `minVersion`, `cipherSuites` and `curvePreferences` in `tls.options` and `serversTransports`, and the `keyType` of new certificates |
 | Envoy | YAML files with any name | The oldest version, the ciphers and the curves in `tls_params` |
 | Postfix | `main.cf` and `master.cf` | The protocols, ciphers and curves of `smtpd`, `smtp`, `lmtp` and `tlsproxy` |
+| Dovecot | `dovecot.conf` and other `.conf` files | `ssl_min_protocol`. The ciphers and curves are not read yet |
 | PostgreSQL | `postgresql.conf` | `ssl_min_protocol_version`, and old ciphers in `ssl_ciphers`. The newest version and the groups are not read yet |
+| Redis | `redis.conf` and other `.conf` files | `tls-protocols`. The ciphers are not read yet |
 | OpenSSH, OpenSSL | `sshd_config`, `openssl.cnf` | Key exchanges, host keys, ciphers and versions |
 
 Some programs let you name only the versions to leave out. `smtpd_tls_protocols = !SSLv2, !SSLv3` in Postfix leaves TLS 1.0 and 1.1 in, so the report has `legacy TLS` for them. The settings allow these versions. The TLS library on the server can still refuse them.
