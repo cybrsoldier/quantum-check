@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -2515,7 +2516,7 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 	for _, one := range file.functions {
 		byPlace[one.from] = one
 	}
-	var before map[calledKey]bool
+	plain := f.asItIs(file)
 	for _, helper := range helpers {
 		function := byPlace[helper.place.from]
 		if function == nil {
@@ -2568,6 +2569,7 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 				own = append(own, line)
 			}
 		}
+		var before map[calledKey]bool
 		var groups []*callerGroup
 		byValues, byUses := map[string]*callerGroup{}, map[string]*callerGroup{}
 		sets := f.given(helper, 0)
@@ -2621,12 +2623,9 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 				if len(uses) != 0 {
 					text := withUses(file.text, uses)
 					if before == nil {
-						before = map[calledKey]bool{}
-						for _, item := range f.again(file, file.text) {
-							before[keyOf(item)] = true
-						}
+						before = plain().shows(inside)
 					}
-					after, later := map[calledKey]bool{}, f.again(file, text)
+					after, later := map[calledKey]bool{}, f.again(file, text).read(inside)
 					for _, item := range later {
 						after[keyOf(item)] = true
 					}
@@ -2753,27 +2752,81 @@ func plainValue(text string) bool {
 	return text == "" || isLeftOut(text) || text[0] >= '0' && text[0] <= '9' || (text[0] == '"' || text[0] == '\'' || text[0] == '`') && strings.IndexByte(text[1:], text[0]) == len(text)-2
 }
 
-// again reads a file of the project with other values in it.
-func (f *callFollower) again(file *projectFile, text []byte) []engine.Observation {
+// A readAgain is a file of the project with other values in it, and what it
+// shows before its own choices are looked at.
+type readAgain struct {
+	f       *callFollower
+	file    *projectFile
+	found   []engine.Observation
+	cloud   map[calledKey]bool
+	changed bool                          // There are values of names in it.
+	choices *fileChoices                  // Of the whole file.
+	by      map[string]map[calledKey]bool // What it shows, by the choices that were read.
+}
+
+func (f *callFollower) again(file *projectFile, text []byte) *readAgain {
 	return f.readAs(file, text, valuesIn(f.s.ctx, text, sourceLanguage(file.name)))
 }
 
 // readAs does it with these values in the text.
-func (f *callFollower) readAs(file *projectFile, text, values []byte) []engine.Observation {
+func (f *callFollower) readAs(file *projectFile, text, values []byte) *readAgain {
 	f.s.cloud = nil
-	found := f.readOnce(file, text, values)
-	if !f.s.project.files[file.at].chooses {
-		return found
+	a := &readAgain{f: f, file: file, found: f.readOnce(file, text, values), changed: !sameText(text, values)}
+	a.cloud = f.s.cloud
+	if info := &f.s.project.files[file.at]; info.chooses {
+		language := sourceLanguage(file.name)
+		outside := &outsideNames{shared: &f.s.shared, family: sharedFamily(language), file: file.name, test: info.context != "", text: text}
+		a.choices = readChoices(withOutside(f.s.ctx, outside), values, language, choiceRoom)
 	}
-	cloud, language := f.s.cloud, sourceLanguage(file.name)
-	outside := &outsideNames{shared: &f.s.shared, family: sharedFamily(language), file: file.name, test: f.s.project.files[file.at].context != "", text: text}
-	choices := readChoices(withOutside(f.s.ctx, outside), values, language, choiceRoom)
-	if choices == nil {
-		return found
+	return a
+}
+
+// asItIs gives the file without other values, once for all of its functions.
+func (f *callFollower) asItIs(file *projectFile) func() *readAgain {
+	return sync.OnceValue(func() *readAgain { return f.again(file, file.text) })
+}
+
+// read also reads the choices, or only those that are near. What the others
+// show does not change with a value for one function.
+func (a *readAgain) read(near func(line int) bool) []engine.Observation {
+	if a.choices == nil {
+		return a.found
 	}
-	chosen := f.s.chosenBy(choices, found, cloud, !sameText(text, values), func(content []byte) []engine.Observation { return f.readOnce(file, content, content) })
-	counted, listed, named, _ := chosen.apply(splitInventory(found))
+	return a.with(a.choices.only(near))
+}
+
+func (a *readAgain) with(choices *fileChoices) []engine.Observation {
+	chosen := a.f.s.chosenBy(choices, a.found, a.cloud, a.changed, func(content []byte) []engine.Observation { return a.f.readOnce(a.file, content, content) })
+	counted, listed, named, _ := chosen.apply(splitInventory(a.found))
 	return slices.Concat(counted, listed, named)
+}
+
+// shows gives the same as a set. Functions with the same choices share it.
+func (a *readAgain) shows(near func(line int) bool) map[calledKey]bool {
+	var choices *fileChoices
+	var name strings.Builder
+	if a.choices != nil {
+		choices = a.choices.only(near)
+		for _, site := range choices.sites {
+			fmt.Fprintf(&name, "%d ", site.start)
+		}
+	}
+	if set := a.by[name.String()]; set != nil {
+		return set
+	}
+	items := a.found
+	if choices != nil {
+		items = a.with(choices)
+	}
+	set := make(map[calledKey]bool, len(items))
+	for _, item := range items {
+		set[keyOf(item)] = true
+	}
+	if a.by == nil {
+		a.by = map[string]map[calledKey]bool{}
+	}
+	a.by[name.String()] = set
+	return set
 }
 
 func (f *callFollower) readOnce(file *projectFile, text, values []byte) []engine.Observation {

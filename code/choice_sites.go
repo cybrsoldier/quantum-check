@@ -286,6 +286,21 @@ func readChoices(ctx context.Context, content []byte, language string, room int)
 	return &fileChoices{content: content, sites: kept, room: room}
 }
 
+// only gives the choices in the lines that are near, and those outside of every
+// function, which can be used anywhere. Without near, it gives all.
+func (f *fileChoices) only(near func(line int) bool) *fileChoices {
+	kept := &fileChoices{content: f.content, room: f.room}
+	line, at := 1, 0
+	for _, site := range f.sites {
+		line += bytes.Count(f.content[at:site.start], []byte("\n"))
+		at = site.start
+		if near == nil || site.function == 0 || near(line) {
+			kept.sites = append(kept.sites, site)
+		}
+	}
+	return kept
+}
+
 // plan says how often the file has to be read for its choices.
 func (f *fileChoices) plan() {
 	seen := map[int][]string{} // The choices of each function so far.
