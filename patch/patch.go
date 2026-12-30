@@ -5,7 +5,7 @@
 // file itself.
 //
 // It keeps to changes with one clear answer. It takes SSL 2.0, SSL 3.0, TLS 1.0
-// and TLS 1.1 out of a list that has a newer version too, and it raises the
+// and TLS 1.1 out of a list that has TLS 1.2 too, and it raises the
 // lowest version to TLS 1.2. Keys, signatures and ciphers are never changed,
 // because the other side must change with them.
 //
@@ -66,6 +66,7 @@ const (
 	newestIsOld    = "the newest version that is allowed in this file is old too, so both must change together"
 	betweenServers = "it is for mail between servers, and a server that knows only old versions would then send without any encryption; decide this by hand"
 	notRead        = "the file could not be read again"
+	notWhole       = "the file can be read only in part, so a change could not be checked"
 	ownAddresses   = "CloudFront with addresses of its own (ssl_support_method = vip) knows only some of the names; look at its documentation"
 	oddSigns       = "the file has control signs, which a patch would send to your screen"
 	oddName        = "the name of the file has signs that a patch cannot hold"
@@ -209,7 +210,9 @@ func (f *file) change(ctx context.Context) {
 	for _, line := range f.at {
 		text, raises, found := newer(f.lines[line-1], f.newerToo(line))
 		switch {
-		case !found || !readable, !raises && taken(f.lines[line-1], f.lines):
+		case !readable:
+			f.left[line] = notWhole
+		case !found, !raises && taken(f.lines[line-1], f.lines):
 			f.left[line] = noSimpleChange
 		case strings.Contains(text, cloudFrontName) && slices.ContainsFunc(f.lines, vipOnly.MatchString):
 			f.left[line] = ownAddresses

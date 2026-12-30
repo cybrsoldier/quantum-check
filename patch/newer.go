@@ -131,6 +131,7 @@ var bareNumber = regexp.MustCompile(`(?i)^\s*["']?[a-z_.-]*tls[a-z_.-]*["']?\s*[
 type versionWord struct {
 	start, end int
 	old        bool
+	twelve     bool // TLS 1.2.
 }
 
 var (
@@ -147,7 +148,7 @@ func versionWords(part string) []versionWord {
 			continue // A ban, a part of a longer name, or a variable.
 		}
 		if dotNetFirst.MatchString(text) {
-			words = append(words, versionWord{at[0], at[1], true}) // SslProtocols.Tls is TLS 1.0.
+			words = append(words, versionWord{at[0], at[1], true, false}) // SslProtocols.Tls is TLS 1.0.
 			continue
 		}
 		found := versionName.FindStringSubmatch(text)
@@ -155,7 +156,7 @@ func versionWords(part string) []versionWord {
 			continue
 		}
 		version := strings.NewReplacer("_", "", ".", "", "v", "", "V", "").Replace(found[2])
-		words = append(words, versionWord{at[0], at[1], !strings.HasSuffix(version, "12") && !strings.HasSuffix(version, "13")})
+		words = append(words, versionWord{at[0], at[1], !strings.HasSuffix(version, "12") && !strings.HasSuffix(version, "13"), strings.HasSuffix(version, "12")})
 	}
 	return words
 }
@@ -182,6 +183,7 @@ var (
 	anyNumber = regexp.MustCompile(`(?i)(?:^|\W)(?:of|as_?list|list_?of|set_?of|array_?of|array|tls_?versions|protocols)\s*$`)
 	// A list that has to keep its length, or of which one is taken.
 	countsThem = regexp.MustCompile(`\d\s*\]`)
+	splitUp    = regexp.MustCompile(`(?i)^.*split\w*\s*\([^)]*\)\s*(?:\[|\.\s*(?:get|at|first|last|pop|shift|nth|element)\w*\b)`)
 	takesOne   = regexp.MustCompile(`^\s*[\])}]+\s*(?:\[|,\s*\d|\.\s*(?:get|at|first|last|pop|shift|nth|element)\w*\b)`)
 )
 
@@ -194,7 +196,7 @@ func canShrink(part string, words []versionWord, start, end int) bool {
 		commas = commas || strings.Contains(part[words[i-1].end:words[i].start], ",")
 	}
 	ahead := strings.TrimRight(part[:start], " \t")
-	if countsThem.MatchString(ahead) || takesOne.MatchString(part[end:]) || strings.Contains(part, "~") {
+	if countsThem.MatchString(ahead) || takesOne.MatchString(part[end:]) || splitUp.MatchString(part[end:]) || strings.Contains(part, "~") {
 		return false
 	}
 	if !commas {
@@ -255,11 +257,12 @@ func asks(part string) bool {
 	return false
 }
 
-// withoutOld takes the old versions out of a list. A newer one must stay.
+// withoutOld takes the old versions out of a list. TLS 1.2 must stay. In a list
+// with only TLS 1.1 and TLS 1.3, those who know TLS 1.2 come in with TLS 1.1.
 func withoutOld(part string, words []versionWord) (string, bool) {
 	kept := 0
 	for _, word := range words {
-		if !word.old {
+		if word.twelve {
 			kept++
 		}
 	}

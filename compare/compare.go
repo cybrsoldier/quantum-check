@@ -330,15 +330,16 @@ func Compare(old, fresh *Side) *Result {
 }
 
 // follow looks where findings went that are not in their place any more. A
-// folder with a new name does not repair anything. When nothing is in its place
-// and the files are others too, the new check read another folder, and so nobody
-// has looked at the old places again.
+// folder with a new name repairs nothing, and neither does code that is in
+// another file now. When the new check read only a folder of the old one, or
+// another project, nobody has looked at all of the old places again.
 func (r *Result) follow(old, fresh *Side) {
-	taken, moved := make([]bool, len(r.Added)), 0
+	taken, moved, went := make([]bool, len(r.Added)), 0, map[int]string{}
 	for _, where := range []func(f Finding) string{
 		func(f Finding) string { return path.Base(f.Where) + ":" + strconv.Itoa(f.Line) },
 		func(f Finding) string { return path.Base(f.Where) },
 		func(f Finding) string { return strconv.Itoa(f.Line) },
+		func(Finding) string { return "" },
 	} {
 		// What names the same thing, in a file or a line with the same name.
 		alike := func(f Finding) string {
@@ -362,15 +363,28 @@ func (r *Result) follow(old, fresh *Side) {
 			if now := r.Added[i]; now.place != item.place && (now.Counts || !item.Counts) {
 				taken[i], added[name] = true, added[name][1:]
 				moved++
+				went[item.at] = now.Where
 				r.became[item.at] = Outcome{State: Moved, What: []string{"now in " + now.Where + ":" + strconv.Itoa(now.Line)}}
 			}
 		}
 	}
-	if r.Same != 0 || len(r.Changed) != 0 || moved == 0 && (len(r.Gone) == 0 || old.checked < fresh.checked+manyFiles || old.checked < 2*fresh.checked) {
+	if r.Same != 0 || len(r.Changed) != 0 {
 		return
 	}
+	// src/a.py is now a.py: the new check read only the folder src.
+	inside, other := "", moved == 0 && old.checked >= fresh.checked+manyFiles && old.checked >= 2*fresh.checked
 	for _, item := range r.Gone {
-		r.became[item.at] = Outcome{State: NotRechecked}
+		if to, here := went[item.at]; here {
+			if folder, cut := strings.CutSuffix(item.Where, "/"+to); cut {
+				inside = folder + "/"
+			}
+			other = other || engine.HiddenLocator(item.Where) || engine.HiddenLocator(to)
+		}
+	}
+	for _, item := range r.Gone {
+		if r.became[item.at].State == Gone && (other || inside != "" && !strings.HasPrefix(item.Where, inside)) {
+			r.became[item.at] = Outcome{State: NotRechecked}
+		}
 	}
 }
 

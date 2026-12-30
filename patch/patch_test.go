@@ -121,6 +121,7 @@ func applied(t *testing.T, name, folder, file string, patch []byte, want string)
 func TestLeftToAPerson(t *testing.T) {
 	for _, tc := range []struct{ name, file, source, reason string }{
 		{"only old versions", "nginx.conf", "http {\n  ssl_protocols SSLv3 TLSv1;\n}\n", noSimpleChange},
+		{"no TLS 1.2 in the list", "nginx.conf", "http {\n  ssl_protocols TLSv1.1 TLSv1.3;\n}\n", noSimpleChange},
 		{"mail between servers", "main.cf", "smtpd_tls_protocols = !SSLv2, !SSLv3\n", betweenServers},
 		{"the only version", "a.py", "import ssl\nc = ssl.SSLContext(ssl.PROTOCOL_TLSv1)\n", noSimpleChange},
 		{"a method of its own", "a.js", "require('tls').connect({ secureProtocol: 'TLSv1_method' });\n", noSimpleChange},
@@ -188,12 +189,12 @@ func TestNothingElseChanges(t *testing.T) {
 
 func TestPatchOfSeveralPlaces(t *testing.T) {
 	far := strings.Repeat("# a line\n", 20)
-	result, folder := make1(t, map[string]string{"my conf/nginx.conf": "ssl_protocols TLSv1 TLSv1.2;\nssl_protocols TLSv1.1 TLSv1.2;\n# 1\n# 2\n# 3\n# 4\nssl_protocols SSLv3 TLSv1.2;\n" + far + "ssl_protocols TLSv1 TLSv1.3;"})
+	result, folder := make1(t, map[string]string{"my conf/nginx.conf": "ssl_protocols TLSv1 TLSv1.2;\nssl_protocols TLSv1.1 TLSv1.2;\n# 1\n# 2\n# 3\n# 4\nssl_protocols SSLv3 TLSv1.2;\n" + far + "ssl_protocols TLSv1 TLSv1.2 TLSv1.3;"})
 	text := string(result.Unified())
 	if len(result.Changes) != 4 || strings.Count(text, "@@ -") != 2 || !strings.HasPrefix(text, "--- a/my conf/nginx.conf\t\n+++ b/my conf/nginx.conf\t\n@@ -1,10 +1,10 @@\n") {
 		t.Errorf("%+v\n%s", result.Changes, text)
 	}
-	applied(t, "several places", folder, "my conf/nginx.conf", result.Unified(), "ssl_protocols TLSv1.2;\nssl_protocols TLSv1.2;\n# 1\n# 2\n# 3\n# 4\nssl_protocols TLSv1.2;\n"+far+"ssl_protocols TLSv1.3;")
+	applied(t, "several places", folder, "my conf/nginx.conf", result.Unified(), "ssl_protocols TLSv1.2;\nssl_protocols TLSv1.2;\n# 1\n# 2\n# 3\n# 4\nssl_protocols TLSv1.2;\n"+far+"ssl_protocols TLSv1.2 TLSv1.3;")
 }
 
 // Two arguments of a function are no list, and neither is a list with a fixed
@@ -208,6 +209,7 @@ func TestListsThatStayAsTheyAre(t *testing.T) {
 		`set(new[] {"TLSv1", "TLSv1.2"}, 2);`,
 		`v = ["TLSv1", "TLSv1.2"][0]`,
 		`v = List.of("TLSv1", "TLSv1.2").get(0);`,
+		`v = "TLSv1,TLSv1.2".split(",")[1];`,
 		`p &= ~(SslProtocols.Tls | SslProtocols.Tls12);`,
 		`versions = {"TLSv1": "TLSv1.2"}`,
 		`v = strict ? "TLSv1.2" : "TLSv1";`,

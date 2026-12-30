@@ -208,7 +208,7 @@ A list at the end says what became of each task of the first report.
 - The questions for a person are not among the tasks. They are counted as settled when the finding is gone or marked as checked.
 - A task that was not in the first report is in the plan, but not in this count. So look at both: 7 of 7 done does not mean that nothing is left.
 - It counts your own list. It is no grade, and it does not say that a project is safe.
-- Moving does not finish a task. When the same finding is new in another file, the task says `moved`, and it is still open.
+- Moving does not finish a task. When the same finding is new in another file, the task says `moved`, names the new place, and is still open.
 - Check the same folder both times. When nothing is where it was, and the files look like those of another folder, the tasks count as not checked again. For a small project the tool cannot always see that, so read the note at the end of the list.
 - Checking with other options does not finish a task. When the first check counted the tests and the new one does not, what is still in the tests is still open.
 
@@ -759,13 +759,13 @@ git apply ../old-tls.patch
 
 | It does | It does not |
 | --- | --- |
-| Take old versions out of a list that has a newer one too | Change keys, signatures, ciphers or the key exchange. The other side must change with them, so [the guides](#change-what-the-report-found) are for that |
+| Take old versions out of a list that has TLS 1.2 too | Change keys, signatures, ciphers or the key exchange. The other side must change with them, so [the guides](#change-what-the-report-found) are for that |
 | Raise the lowest version to TLS 1.2 | Raise a newest version, or choose a new policy of a cloud service |
 | Read each file again with the change in it, before it shows the change. The old version must be gone, and nothing else may be different | Test your program or your server. Do that before you use the change |
 
 It knows the settings that a check finds: servers such as nginx, Apache, HAProxy, Dovecot, PostgreSQL and MySQL, Terraform and other files for the cloud, and code in the languages that the check reads. For CloudFront, which has names of its own, the new value is `TLSv1.2_2021`. A distribution with addresses of its own (`vip`) is left to you, because it knows only some of the names.
 
-What has no clear answer is listed below the patch, with the reason. That is so for a list with only old versions, for a program that asks for one old version or chooses between two, for a version name that the tool does not know well, and when two settings must change together. It is also so for Postfix: a mail server that knows only old versions would then send without any encryption, so that is for you to decide.
+What has no clear answer is listed below the patch, with the reason. That is so for a list without TLS 1.2, for a program that asks for one old version or chooses between two, for a version name that the tool does not know well, and when two settings must change together. It is also so for Postfix: a mail server that knows only old versions would then send without any encryption, so that is for you to decide.
 
 **Programs, phones and visitors that know only TLS 1.1 or older can no longer connect afterwards.** Look into your logs before, if you may still have some.
 
