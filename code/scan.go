@@ -76,10 +76,9 @@ type Options struct {
 
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 
-	// MoreJavaScriptParsers gives another parser, for a file that is read at
-	// the same time as others. Without it, JavaScript is read one file after
-	// another when there is a JavaScriptParser.
-	MoreJavaScriptParsers func() func(context.Context, []byte, int) ([]engine.Observation, bool, string)
+	// JavaScriptAtOnce says that JavaScriptParser can read several files at the
+	// same time. Without it, a check with such a parser reads one after another.
+	JavaScriptAtOnce bool
 
 	// Jobs is how many files are read at the same time. Zero takes as many as
 	// the computer has processors for, and 1 reads one after another. The report
@@ -109,7 +108,8 @@ type scanner struct {
 	work      *sourceScanWork
 	readBytes int64
 	entries   int // Of all folders that were opened. Some of them can still wait for their turn.
-	ahead     *aheadFiles
+	crew      *crew
+	ahead     aheadFiles
 	siteRoot  bool
 	stopped   bool
 	chooses   bool                 // A call of the file that is read now gets one of several methods.
@@ -295,7 +295,8 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	if s.only != "" {
 		s.onlyFile()
 	} else {
-		defer s.startAhead()()
+		s.crew = s.newCrew()
+		defer func() { s.crew.end() }()
 		s.directory(".", 0)
 	}
 	s.everyTurn()
@@ -783,7 +784,7 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 	reason := ""
 	if ahead != nil {
 		content = ahead.content
-		s.readBytes += ahead.bytes
+		s.readBytes += ahead.job.bytes
 	} else {
 		content, reason = s.readFile(name, limit, settings, siteDirectory)
 	}
@@ -837,7 +838,7 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 	} else {
 		if ahead != nil {
 			first = ahead.first
-			s.counts(ahead.modules)
+			s.adds(ahead.job)
 		} else {
 			first = s.readCode(name, language, content, text, scan, findingsLeft)
 		}
@@ -852,36 +853,39 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		s.comes(locator)
 	}
 	file := readFile{locator, language, content, text, values, settings, false, where}
+	var second *secondReading
+	if ahead != nil {
+		second = ahead.second
+	}
 	finish := func() {
 		if file.waited {
 			s.waitingFound -= len(observations)
 		}
 		findingsLeft := s.room()
-		s.chooses, s.moved = false, nil
-		if ahead != nil && ahead.chose && len(ahead.chosen.observations) <= findingsLeft {
-			chosen := ahead.chosen
-			observations, inventory, named, overflow = chosen.observations, chosen.inventory, chosen.named, chosen.overflow
-			s.chooses, s.moved = ahead.chooses, ahead.moved
-			s.choiceTime += ahead.took
-			for _, gap := range ahead.left {
-				s.shared.leaves(name, gap)
-			}
-		} else if first.follows {
-			observations, inventory, named, overflow = s.withChoices(name, text, values, language, outside, first.cloud, scan, observations, inventory, named, findingsLeft)
-		} else if chainLanguage(language) && s.shared.ready && reason == "" && !overflow && s.ctx.Err() == nil {
-			if found, full, gap := scan(text, findingsLeft); !full && gap == "" {
-				observations, inventory, named = splitInventory(found)
-			}
+		if second == nil || len(second.observations) >= findingsLeft {
+			second = s.readSecond(name, text, language, outside, first, scan, findingsLeft)
 		}
+		s.chooses, s.moved = second.chooses, second.moved
+		observations, inventory, named, overflow := second.observations, second.inventory, second.named, second.overflow
 		if overflow = overflow || len(observations) > findingsLeft; len(observations) > findingsLeft {
 			observations = observations[:max(0, findingsLeft)]
 		}
 		s.finish(name, file, ahead, reason, overflow, observations, inventory, named)
 	}
-	if reason == "" && !overflow && s.ctx.Err() == nil && slices.ContainsFunc(slices.Concat(observations, inventory), isOpen) && s.waits(name, language, content, text, values) {
+	if reason == "" && !overflow && s.ctx.Err() == nil && first.open() && s.waits(name, language, content, text, values) {
 		file.waited = true
 		s.waitingFound += len(observations)
-		s.waiting = append(s.waiting, waitingFile{name, finish})
+		waiting := waitingFile{name: name, finish: finish}
+		if language == "csharp" {
+			waiting.usings = usingsForAll(content)
+		}
+		if isCode {
+			waiting.look = func(s *scanner) {
+				outside := &outsideNames{shared: &s.shared, family: outside.family, file: name, test: outside.test, text: outside.text}
+				second = s.readSecond(name, text, language, outside, first, s.codeReader(name, outside), s.options.MaxFindings)
+			}
+		}
+		s.waiting = append(s.waiting, waiting)
 		return
 	}
 	finish()

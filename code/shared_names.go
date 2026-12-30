@@ -944,10 +944,10 @@ func (o *outsideNames) class(way []string, name string) []outsideConstant {
 
 // usings gives the namespaces that all files of C# see.
 func (o *outsideNames) usings() []string {
-	if o.family != "csharp" || o.shared.scan == nil {
+	if o.family != "csharp" {
 		return nil
 	}
-	return o.shared.scan.project.usings
+	return o.shared.usings
 }
 
 // nearest gives the constants that fit and share the most folders with the file.

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // The name of a constant says little: many files of a project can have a
@@ -23,7 +24,7 @@ type sharedFile struct {
 	pack    string // The package or the namespace that it says.
 	test    bool
 	read    bool // Its constants are there.
-	imports *fileImports
+	imports atomic.Pointer[fileImports]
 	later   bool // In Python, an import stands below some of its constants.
 }
 
@@ -278,15 +279,17 @@ func (c *sharedConstants) importsOf(name string) *fileImports {
 	if file == nil {
 		return &fileImports{}
 	}
-	if file.imports == nil {
-		file.imports = &fileImports{}
+	imports := file.imports.Load()
+	if imports == nil {
+		imports = &fileImports{}
 		if c.scan != nil {
 			if content, ok := c.scan.sharedText(name); ok {
-				file.imports = importsIn(c.scan.ctx, content, file.family)
+				imports = importsIn(c.scan.ctx, content, file.family)
 			}
 		}
+		file.imports.Store(imports) // Two helpers can do this at the same time, and find the same.
 	}
-	return file.imports
+	return imports
 }
 
 func importsIn(ctx context.Context, content []byte, family string) *fileImports {

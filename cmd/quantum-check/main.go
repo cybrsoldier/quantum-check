@@ -60,7 +60,7 @@ type outputConfig struct {
 }
 
 type activeRun struct {
-	worker         atomic.Pointer[code.JavaScriptWorker]
+	workers        atomic.Pointer[[]*code.JavaScriptWorker]
 	cleanupTimeout atomic.Int64
 	publisher      cbom.Publisher
 	watched        atomic.Pointer[func()] // Ends the programs that quantum-check watch or computer has started.
@@ -99,8 +99,10 @@ func interruptContext(active *activeRun) (context.Context, func()) {
 		}
 		select {
 		case <-interrupts:
-			if worker := active.worker.Load(); worker != nil {
-				worker.KillActiveProcess()
+			if workers := active.workers.Load(); workers != nil {
+				for _, worker := range *workers {
+					worker.KillActiveProcess()
+				}
 			}
 			if kill := active.watched.Load(); kill != nil {
 				(*kill)()
@@ -563,11 +565,25 @@ func (active *activeRun) scanImage(ctx context.Context, executable, place, choic
 	return container.Scan(ctx, place, choice, limits, options, run)
 }
 
-// superviseJavaScript lets another process read JavaScript, and gives what ends it.
+// mostJavaScriptWorkers is how many processes read JavaScript. The rest of the
+// work on such a file takes longer, so more of them would mostly take memory.
+const mostJavaScriptWorkers = 4
+
+// superviseJavaScript lets other processes read JavaScript, and gives what ends
+// them. Each one starts when it is needed.
 func (active *activeRun) superviseJavaScript(ctx context.Context, executable string, options *code.Options, jsTimeout time.Duration) func() {
-	worker := code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings)
-	active.worker.Store(worker)
+	var workers []*code.JavaScriptWorker
+	free := make(chan *code.JavaScriptWorker, mostJavaScriptWorkers)
+	for range min(mostJavaScriptWorkers, runtime.GOMAXPROCS(0)) {
+		worker := code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings)
+		workers = append(workers, worker)
+		free <- worker
+	}
+	active.workers.Store(&workers)
+	options.JavaScriptAtOnce = true
 	options.JavaScriptParser = func(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
+		worker := <-free
+		defer func() { free <- worker }()
 		fileCtx, cancelFile := context.WithTimeout(ctx, jsTimeout)
 		defer cancelFile()
 		items, overflow, reason := worker.Parse(fileCtx, content, limit)
@@ -577,8 +593,10 @@ func (active *activeRun) superviseJavaScript(ctx context.Context, executable str
 		return items, overflow, reason
 	}
 	return func() {
-		worker.Close()
-		active.worker.Store(nil)
+		for _, worker := range workers {
+			worker.Close()
+		}
+		active.workers.Store(nil)
 	}
 }
 

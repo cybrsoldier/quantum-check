@@ -175,12 +175,11 @@ func (p *projectIndex) add(ctx context.Context, name, language, context string, 
 			}
 		}
 		if bytes.Contains(content, []byte("global using ")) {
+			p.usings = append(p.usings, usingsForAll(content)...)
 			for _, match := range globalUsings.FindAllSubmatch(content, -1) {
 				if len(match[1]) != 0 {
 					p.statics = append(p.statics, usedName{path.Dir(name), string(match[2])})
-					continue
 				}
-				p.usings = append(p.usings, string(match[2]))
 			}
 			for _, match := range usingNames.FindAllSubmatch(content, -1) {
 				if bytes.HasPrefix(bytes.TrimSpace(match[0]), []byte("global")) {

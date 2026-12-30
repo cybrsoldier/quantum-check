@@ -3,6 +3,7 @@
 package code
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 )
@@ -494,4 +495,17 @@ func (r *projectReader) csharpBases(class *projectClass) (bases []string) {
 			}
 		}
 	}
+}
+
+// usingsForAll gives the namespaces that a file lets all others see:
+// global using Acme.Keys;
+func usingsForAll(content []byte) (list []string) {
+	if bytes.Contains(content, []byte("global using ")) {
+		for _, match := range globalUsings.FindAllSubmatch(content, -1) {
+			if len(match[1]) == 0 {
+				list = append(list, string(match[2]))
+			}
+		}
+	}
+	return list
 }

@@ -4,58 +4,37 @@ package code
 
 import (
 	"context"
-	"maps"
 	"os"
 	"path"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
 
 // Most of the work of a check is to read each file by itself. Helpers do that
 // ahead, many files at the same time. The scanner still takes the files one
-// after another, in their order, and puts what the helpers found into the
-// report. So the report is the same as from a check without helpers.
+// after another, in their order.
 //
 // A helper gives nothing for a file that it could not read in the usual way,
 // or that is near a limit of the check. The scanner then reads that file itself.
 
-// An aheadFile is a file that a helper reads before its turn.
+// An aheadFile is a file that waits for its turn.
 type aheadFile struct {
-	name   string
-	size   int64
-	helped bool          // A helper has it. All below is there when done is closed.
-	done   chan struct{} // Nil for a file that waits only for its turn.
-	good   bool
+	name  string
+	entry os.DirEntry
+	do    func()   // What to do in place of reading a file.
+	job   *sideJob // Nil when no helper reads it.
+	size  int64
+	good  bool
 
 	content, text []byte
 	language      string
-	bytes         int64 // How many were read.
 	first         firstReading
 	constants     *sharedConstants // Those of this file.
 	index         *projectIndex    // With this file.
 	brings        *rustBrings
-	modules       []moduleRead // The other files that were read for it.
-
-	chose   bool // The calls that get one of several methods were looked at.
-	chosen  firstReading
-	chooses bool
-	moved   []engine.Observation
-	left    []choiceGap
-	took    time.Duration
-	entry   os.DirEntry
-	do      func() // What to do in place of reading a file.
-}
-
-// A moduleRead is a file that was read for another one.
-type moduleRead struct {
-	name  string
-	bytes int64
+	second        *secondReading // Nil when it can wait for other files.
 }
 
 // A firstReading is what a file shows by itself.
@@ -69,78 +48,28 @@ type firstReading struct {
 	most                           int // The most findings that there were at one time.
 }
 
-// aheadFiles are the files that wait for their turn, and those who help.
+// A secondReading is what a file shows with the methods that its calls choose
+// from.
+type secondReading struct {
+	observations, inventory, named []engine.Observation
+	overflow, chooses              bool
+	moved                          []engine.Observation
+}
+
+// aheadFiles are the files that wait for their turn.
 type aheadFiles struct {
 	turns []*aheadFile
-	held  int64 // Bytes of the files that helpers have.
-	work  chan *aheadFile
-	quit  atomic.Bool
-	mine  *aheadFile   // The one whose turn it is.
-	took  atomic.Int64 // How much later the choices let the check end, see choiceShare.
+	held  int64      // Bytes of the files that helpers have.
+	mine  *aheadFile // The one whose turn it is.
 }
 
-const (
-	// aheadTurns is how many files can wait for their turn, for each helper.
-	aheadTurns = 16
-	// aheadBytes is how much source code the helpers can have in memory. A
-	// larger file is read when it is its turn.
-	aheadBytes = 64 << 20
-)
-
-// startAhead starts the helpers. The function that it gives ends them.
-func (s *scanner) startAhead() func() {
-	jobs := s.options.Jobs
-	if jobs <= 0 {
-		jobs = runtime.GOMAXPROCS(0)
-	}
-	if jobs == 1 || s.work != nil || s.root == nil || s.options.Programs || s.only != "" {
-		return func() {}
-	}
-	ahead := &aheadFiles{work: make(chan *aheadFile, jobs*aheadTurns)}
-	s.ahead = ahead
-	headers, rubies := sync.OnceValue(s.helper(nil, nil).headerPlaces), sync.OnceValue(s.helper(nil, nil).rubyPlaces)
-	var all sync.WaitGroup
-	for range jobs {
-		all.Go(func() {
-			helper := s.helper(headers, rubies)
-			defer helper.folders.close()
-			for file := range ahead.work {
-				if !ahead.quit.Load() {
-					helper.choiceTime = time.Duration(ahead.took.Load())
-					helper.help(file, jobs)
-					ahead.took.Add(int64(file.took))
-				}
-				close(file.done)
-			}
-		})
-	}
-	return func() {
-		ahead.quit.Store(true)
-		close(ahead.work)
-		all.Wait()
-		s.ahead = nil
-	}
-}
-
-// helper is a scanner of its own for the same folder. Nothing that it does
-// changes the first one.
-func (s *scanner) helper(headers, rubies func() map[string][]string) *scanner {
-	h := &scanner{root: s.root, folder: s.folder, options: s.options, ignore: s.ignore, listed: s.listed, today: s.today, siteRoot: s.siteRoot, choiceLimit: s.choiceLimit, run: &engine.Run{}, counted: map[string]int64{}}
-	h.ctx = context.WithValue(s.ctx, lastMaskKey{}, &lastMask{})
-	h.shared.scan = h
-	h.crates = newCrateModules(h.ctx, h.moduleFile, h.rustOwner, h.rustNames)
-	h.includes = newCIncludes(h.ctx, h.moduleFile, h.headerNames, headers)
-	h.python = newPythonFiles(h.moduleFile, h.pythonNames)
-	h.ruby = newRubyFiles(h.moduleFile, rubies)
-	if s.options.JavaScriptParser != nil && s.options.MoreJavaScriptParsers != nil {
-		h.options.JavaScriptParser = s.options.MoreJavaScriptParsers()
-	}
-	return h
-}
+// aheadBytes is how much source code the helpers can have in memory. A larger
+// file is read when it is its turn.
+const aheadBytes = 64 << 20
 
 // next lets a file have its turn, after those that came before it.
 func (s *scanner) next(name string, entry os.DirEntry) {
-	if s.ahead == nil {
+	if s.crew == nil {
 		s.file(name, entry)
 		return
 	}
@@ -152,19 +81,19 @@ func (s *scanner) next(name string, entry os.DirEntry) {
 		if s.stopped {
 			return
 		}
-		file.size, file.helped, file.done = size, true, make(chan struct{})
+		file.size = size
 		s.ahead.held += size
-		s.ahead.work <- file
+		file.job = s.aside(func(s *scanner) { file.read(s) })
 	}
 	s.ahead.turns = append(s.ahead.turns, file)
-	for len(s.ahead.turns) >= cap(s.ahead.work) {
+	for len(s.ahead.turns) >= s.crew.ahead() {
 		s.oneTurn()
 	}
 }
 
 // inTurn does something else after the files that came before it.
 func (s *scanner) inTurn(do func()) {
-	if s.ahead == nil || len(s.ahead.turns) == 0 {
+	if len(s.ahead.turns) == 0 {
 		do()
 		return
 	}
@@ -189,7 +118,7 @@ func (s *scanner) oneTurn() {
 }
 
 func (s *scanner) everyTurn() {
-	for s.ahead != nil && len(s.ahead.turns) != 0 {
+	for len(s.ahead.turns) != 0 {
 		s.oneTurn()
 	}
 }
@@ -198,12 +127,6 @@ func (s *scanner) everyTurn() {
 func (s *scanner) canHelp(name string, entry os.DirEntry) (size int64, can bool) {
 	if !entry.Type().IsRegular() || !s.last && readLast(name) || sourceLanguage(name) == "" || s.codeReader(name, nil) == nil {
 		return 0, false
-	}
-	switch strings.ToLower(path.Ext(name)) {
-	case ".js", ".mjs", ".cjs":
-		if s.options.JavaScriptParser != nil && s.options.MoreJavaScriptParsers == nil {
-			return 0, false
-		}
 	}
 	info, err := entry.Info()
 	if err != nil || info.Size() > min(s.options.MaxFileBytes, aheadBytes) {
@@ -215,52 +138,25 @@ func (s *scanner) canHelp(name string, entry os.DirEntry) (size int64, can bool)
 // takeAhead gives what a helper found in the file whose turn it is, or nil when
 // the scanner has to read it itself.
 func (s *scanner) takeAhead(name string, isCode bool, limit int64) *aheadFile {
-	if s.ahead == nil || s.ahead.mine == nil || s.ahead.mine.name != name || !s.ahead.mine.helped {
-		return nil
-	}
 	file := s.ahead.mine
-	<-file.done
-	if !file.good || !isCode || s.ctx.Err() != nil || limit < s.options.MaxFileBytes || file.first.most >= s.room() {
+	if file == nil || file.name != name || file.job == nil {
 		return nil
 	}
-	left := s.options.MaxTotalBytes - s.readBytes - file.bytes
-	for _, module := range file.modules {
-		left -= module.bytes
-	}
-	if left < max(s.options.MaxFileBytes, moduleFileBytes) {
-		return nil // Near the limit it matters what was read first.
+	if !s.done(file.job) || !file.good || !isCode || limit < s.options.MaxFileBytes || file.first.most >= s.room() {
+		return nil
 	}
 	return file
 }
 
-// counts adds the bytes of other files that a helper read. Each file counts once.
-func (s *scanner) counts(modules []moduleRead) {
-	for _, module := range modules {
-		if _, read := s.counted[module.name]; !read {
-			s.counted[module.name] = module.bytes
-			s.readBytes += module.bytes
-		}
-	}
-}
-
-// help reads one file. A mistake in a reader leaves the file to the scanner,
-// which has the same one and says so in the report.
-func (s *scanner) help(file *aheadFile, jobs int) {
-	defer func() {
-		if recover() != nil {
-			file.good = false
-		}
-	}()
-	s.readBytes, s.modules, s.shared.left = 0, nil, nil
-	before := s.choiceTime
-	s.chooses, s.moved, s.cloud = false, nil, nil
+// read does what oneFile does with a file, as far as it needs no other one.
+func (file *aheadFile) read(s *scanner) {
 	name := file.name
 	content, reason := s.readFile(name, s.options.MaxFileBytes, false, false)
 	if reason != "" || s.ctx.Err() != nil {
 		return
 	}
-	file.content, file.bytes = content, s.readBytes
-	s.readBytes = 0
+	file.content = content
+	s.shared = sharedConstants{scan: s}
 	where, language := s.facts(name), sourceLanguage(name)
 	outside := &outsideNames{shared: &s.shared, family: sharedFamily(language), file: name, test: where.context != "", text: content}
 	scan := s.codeReader(name, outside)
@@ -275,14 +171,8 @@ func (s *scanner) help(file *aheadFile, jobs int) {
 	if first.overflow || first.reason != "" && first.reason != jsEncodingGap && !strings.HasSuffix(first.reason, noSyntax) {
 		return // It can also be for lack of time.
 	}
-	if first.follows && !slices.ContainsFunc(slices.Concat(first.observations, first.inventory), isOpen) { // Else it may wait for other files.
-		chosen := &file.chosen
-		chosen.observations, chosen.inventory, chosen.named, chosen.overflow = s.withChoices(name, file.text, first.values, file.language, outside, first.cloud, scan, slices.Clone(first.observations), slices.Clone(first.inventory), slices.Clone(first.named), most)
-		file.chose, file.chooses, file.moved = true, s.chooses, s.moved
-		file.took = (s.choiceTime - before) / time.Duration(jobs) // The others work at the same time.
-		for _, gap := range slices.Sorted(maps.Keys(s.shared.left)) {
-			file.left = append(file.left, gap)
-		}
+	if first.follows && !first.open() { // Else it may wait for other files.
+		file.second = s.readSecond(name, file.text, file.language, outside, *first, scan, most)
 	}
 	if language == "rust" && where.context != "test" && where.context != "example" {
 		file.brings = rustModulesIn(s.ctx, content)
@@ -291,8 +181,7 @@ func (s *scanner) help(file *aheadFile, jobs int) {
 		file.index = newProjectIndex()
 		file.index.add(s.ctx, name, language, where.context, content)
 	}
-	file.modules = s.modules
-	file.good = s.ctx.Err() == nil
+	file.good = true
 }
 
 // join adds the constants of one file, as read would. It says no when there is
@@ -370,6 +259,26 @@ func (p *projectIndex) join(one *projectIndex) {
 			p.renamed[name] = append(p.renamed[name], givenName{other.name, int32(at)})
 		}
 	}
+}
+
+// open says if a value of the file can stand in another one.
+func (r *firstReading) open() bool {
+	return slices.ContainsFunc(r.observations, isOpen) || slices.ContainsFunc(r.inventory, isOpen)
+}
+
+// readSecond reads a file again, for what its calls choose from.
+func (s *scanner) readSecond(name string, text []byte, language string, outside *outsideNames, first firstReading, scan textReader, findingsLeft int) *secondReading {
+	s.chooses, s.moved = false, nil
+	out := &secondReading{observations: first.observations, inventory: first.inventory, named: first.named, overflow: first.overflow}
+	if first.follows {
+		out.observations, out.inventory, out.named, out.overflow = s.withChoices(name, text, first.values, language, outside, first.cloud, scan, slices.Clone(first.observations), slices.Clone(first.inventory), slices.Clone(first.named), findingsLeft)
+	} else if chainLanguage(language) && s.shared.ready && first.reason == "" && !first.overflow && s.ctx.Err() == nil {
+		if found, full, gap := scan(text, findingsLeft); !full && gap == "" {
+			out.observations, out.inventory, out.named = splitInventory(found)
+		}
+	}
+	out.chooses, out.moved = s.chooses, s.moved
+	return out
 }
 
 // asRead gives the text and the language that the reader of a file takes.

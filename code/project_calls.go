@@ -11,7 +11,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -2488,13 +2487,26 @@ func (f *callFollower) read() {
 	}
 	slices.Sort(files)
 	shown := map[int]*calledFile{}
-	for _, at := range files {
-		if file := f.load(at); file != nil {
-			shown[at] = f.readFile(file, byFile[at])
+	for len(files) != 0 && !(f.left && f.s.ctx.Err() != nil) {
+		// Some files are taken together, so that their readings can be done at the
+		// same time. How many does not depend on the computer.
+		var results []func()
+		held := 0
+		for len(files) != 0 && len(results) < mostAhead && held <= f.memory/aheadPart {
+			at := files[0]
+			files = files[1:]
+			if file := f.load(at); file != nil {
+				held += f.s.project.files[at].weight()
+				result := f.readFile(file, byFile[at])
+				results = append(results, func() { shown[at] = result() })
+			}
+			if f.s.ctx.Err() != nil {
+				f.left = true
+				break
+			}
 		}
-		if f.s.ctx.Err() != nil {
-			f.left = true
-			break
+		for _, result := range results {
+			result()
 		}
 	}
 	for at := range f.unsure {
@@ -2506,8 +2518,12 @@ func (f *callFollower) read() {
 	f.report(shown)
 }
 
-func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *calledFile {
+// readFile finds out which readings of a file are needed, and begins with them.
+// The function that it gives waits for them, and says what they show.
+func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) func() *calledFile {
 	out := newCalledFile()
+	var steps []func() bool // What is done with the readings. No says that the time is over.
+	ended := false          // Not all of the functions were looked at.
 	info := &f.s.project.files[file.at]
 	known := map[calledKey]bool{}            // What was found in the file.
 	several := map[calledKey]bool{}          // The part of it that is one of several, which each caller can settle.
@@ -2539,15 +2555,34 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 	for _, one := range file.functions {
 		byPlace[one.from] = one
 	}
-	plain := f.asItIs(file)
+	asItIs := &plainReadings{}
+	defer func() { asItIs.start(f, file) }()
+	result := func() *calledFile {
+		for _, step := range steps {
+			if !step() {
+				return out
+			}
+		}
+		if ended {
+			return out
+		}
+		for key := range several {
+			if one := out.fresh[key]; one != nil { // It is there with the calls that lead to it.
+				one.others = others[key]
+				delete(out.direct, key)
+				out.gone[key] = true
+			}
+		}
+		return out
+	}
 	for _, helper := range helpers {
 		function := byPlace[helper.place.from]
 		if function == nil {
 			continue
 		}
 		if f.s.ctx.Err() != nil {
-			f.left = true
-			return out
+			f.left, ended = true, true
+			return result
 		}
 		spans := file.spans(function)
 		start, end := spans[0][0], spans[0][1]
@@ -2592,7 +2627,7 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 				own = append(own, line)
 			}
 		}
-		var asItIs shownSet
+		asked := -1 // Which one of the plain readings is for this function.
 		var near nearFunction
 		var groups []*callerGroup
 		byValues, byUses := map[string]*callerGroup{}, map[string]*callerGroup{}
@@ -2619,8 +2654,8 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 			slices.SortStableFunc(set.values, func(a, b givenValue) int { return cmp.Compare(a.name, b.name) })
 			values := file.givenTexts(function, set.values)
 			if f.tried += 1 + len(values); f.tried > f.most || f.s.ctx.Err() != nil {
-				f.left = true
-				return out
+				f.left, ended = true, true
+				return result
 			}
 			var name strings.Builder
 			for _, value := range set.values {
@@ -2645,47 +2680,54 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 					uses = nil // They were looked at.
 				}
 				if len(uses) != 0 {
-					text := withUses(file.text, uses)
-					if asItIs.keys == nil {
+					if asked < 0 {
 						near = file.near(function, inside)
-						asItIs = plain().shows(near)
+						asked = asItIs.ask(near)
 					}
-					before, after := asItIs.keys, map[calledKey]bool{}
-					later, part := f.again(file, text).read(near)
-					for _, item := range later {
-						after[keyOf(item)] = true
-					}
-					if !part && !asItIs.part { // Else what is not there can be what was not looked at.
-						group.settles = map[int]bool{}
-						for key := range before {
-							group.settles[key.line] = group.settles[key.line] || !after[key]
+					var later []engine.Observation
+					part := false
+					job := f.s.aside(func(s *scanner) {
+						later, part = (&callFollower{s: s}).again(file, withUses(file.text, uses)).read(near)
+					})
+					steps = append(steps, func() bool {
+						f.s.finishJob(job)
+						before, after := asItIs.get(f, asked), map[calledKey]bool{}
+						for _, item := range later {
+							after[keyOf(item)] = true
 						}
-						for key := range after {
-							group.settles[key.line] = group.settles[key.line] || !before[key]
-						}
-						for _, item := range later { // A call that leaves the value out has the default.
-							group.settles[item.Line] = group.settles[item.Line] || several[keyOf(item)] && !item.OneOfSeveral
-						}
-						for _, line := range ownLines {
-							for _, key := range byLine[line] {
-								if before[key] && !after[key] {
-									group.removed[key], group.changed[line] = true, true
+						if !part && !before.part { // Else what is not there can be what was not looked at.
+							group.settles = map[int]bool{}
+							for key := range before.keys {
+								group.settles[key.line] = group.settles[key.line] || !after[key]
+							}
+							for key := range after {
+								group.settles[key.line] = group.settles[key.line] || !before.keys[key]
+							}
+							for _, item := range later { // A call that leaves the value out has the default.
+								group.settles[item.Line] = group.settles[item.Line] || several[keyOf(item)] && !item.OneOfSeveral
+							}
+							for _, line := range ownLines {
+								for _, key := range byLine[line] {
+									if before.keys[key] && !after[key] {
+										group.removed[key], group.changed[line] = true, true
+									}
 								}
 							}
 						}
-					}
-					for _, item := range later {
-						// What is only named counts when it says which method an open call uses.
-						if key := keyOf(item); (several[key] && group.settles[item.Line] || !before[key] && !known[key]) && inside(item.Line) && (item.Kind != engine.Named || group.changed[item.Line] || item.Line == head+1 && !function.builds && len(byLine[item.Line]) != 0) {
-							group.added = append(group.added, item)
+						for _, item := range later {
+							// What is only named counts when it says which method an open call uses.
+							if key := keyOf(item); (several[key] && group.settles[item.Line] || !before.keys[key] && !known[key]) && inside(item.Line) && (item.Kind != engine.Named || group.changed[item.Line] || item.Line == head+1 && !function.builds && len(byLine[item.Line]) != 0) {
+								group.added = append(group.added, item)
+							}
 						}
-					}
-					group.added = slices.DeleteFunc(group.added, func(item engine.Observation) bool {
-						return item.Kind != engine.Named && len(byLine[item.Line]) == 0 && f.foundBefore(values, item) && f.callsOwn(file, item.Line)
+						group.added = slices.DeleteFunc(group.added, func(item engine.Observation) bool {
+							return item.Kind != engine.Named && len(byLine[item.Line]) == 0 && f.foundBefore(values, item) && f.callsOwn(file, item.Line)
+						})
+						for _, item := range group.added {
+							group.changed[item.Line] = true
+						}
+						return true
 					})
-					for _, item := range group.added {
-						group.changed[item.Line] = true
-					}
 				}
 				byValues[name.String()] = group
 			}
@@ -2698,82 +2740,116 @@ func (f *callFollower) readFile(file *projectFile, helpers []*projectHelper) *ca
 			} else {
 				group.at, group.calls = append(group.at, set.at), append(group.calls, set.call.at)
 			}
-			if len(group.added) != 0 {
-				for _, value := range values {
-					if !isLeftOut(value.text) {
-						place := callerPlace{value.from, value.line}
-						if list := f.writtenAt[place]; !slices.Contains(list, group) {
-							f.writtenAt[place] = append(list, group)
+			steps = append(steps, func() bool {
+				if len(group.added) != 0 {
+					for _, value := range values {
+						if !isLeftOut(value.text) {
+							place := callerPlace{value.from, value.line}
+							if list := f.writtenAt[place]; !slices.Contains(list, group) {
+								f.writtenAt[place] = append(list, group)
+							}
+						}
+					}
+				}
+				return true
+			})
+		}
+		steps = append(steps, func() bool {
+			if f.s.ctx.Err() != nil { // The last one may not be read to its end.
+				f.left = true
+				return false
+			}
+			settled := map[calledKey]bool{}
+			for _, group := range groups {
+				for _, item := range group.added {
+					if key := keyOf(item); several[key] {
+						settled[key] = true
+					}
+				}
+			}
+			for key := range settled {
+				// A finding without a method or a size beside it has these calls already.
+				if slices.ContainsFunc(byLine[key.line], func(other calledKey) bool {
+					return other.algorithm == "" || other.algorithm == key.algorithm && other.parameter == "" && other.bits == 0 && (key.parameter != "" || key.bits != 0)
+				}) {
+					continue
+				}
+				for _, group := range groups {
+					if !group.settles[key.line] {
+						others[key] = append(others[key], group)
+					}
+				}
+			}
+			removed, counts := map[calledKey]int{}, map[calledKey]bool{}
+			for _, group := range groups {
+				for _, item := range group.added {
+					if known, found := byDefault(item); found {
+						out.callers[known] = append(out.callers[known], group)
+						continue
+					}
+					key := keyOf(item)
+					if out.fresh[key] == nil {
+						out.fresh[key], out.order = &calledFinding{item: item}, append(out.order, key)
+					}
+					out.fresh[key].groups = append(out.fresh[key].groups, group)
+				}
+				for key := range group.removed {
+					removed[key] += len(group.at) + len(group.ignored) + len(group.open)
+					counts[key] = counts[key] || len(group.at) != 0
+				}
+				for _, line := range own {
+					for _, key := range byLine[line] {
+						if !group.changed[line] || !group.removed[key] && !slices.ContainsFunc(group.added, func(item engine.Observation) bool { return item.Line == line }) {
+							out.direct[key] = append(out.direct[key], group)
 						}
 					}
 				}
 			}
-		}
-		if f.s.ctx.Err() != nil { // The last one may not be read to its end.
-			f.left = true
-			return out
-		}
-		settled := map[calledKey]bool{}
-		for _, group := range groups {
-			for _, item := range group.added {
-				if key := keyOf(item); several[key] {
-					settled[key] = true
+			for key, times := range removed {
+				// What only ignored calls explain stays, and so does what other calls can use.
+				if times == len(sets) && counts[key] && !helper.loose {
+					out.gone[key] = true
 				}
 			}
-		}
-		for key := range settled {
-			// A finding without a method or a size beside it has these calls already.
-			if slices.ContainsFunc(byLine[key.line], func(other calledKey) bool {
-				return other.algorithm == "" || other.algorithm == key.algorithm && other.parameter == "" && other.bits == 0 && (key.parameter != "" || key.bits != 0)
-			}) {
-				continue
-			}
-			for _, group := range groups {
-				if !group.settles[key.line] {
-					others[key] = append(others[key], group)
-				}
-			}
-		}
-		removed, counts := map[calledKey]int{}, map[calledKey]bool{}
-		for _, group := range groups {
-			for _, item := range group.added {
-				if known, found := byDefault(item); found {
-					out.callers[known] = append(out.callers[known], group)
-					continue
-				}
-				key := keyOf(item)
-				if out.fresh[key] == nil {
-					out.fresh[key], out.order = &calledFinding{item: item}, append(out.order, key)
-				}
-				out.fresh[key].groups = append(out.fresh[key].groups, group)
-			}
-			for key := range group.removed {
-				removed[key] += len(group.at) + len(group.ignored) + len(group.open)
-				counts[key] = counts[key] || len(group.at) != 0
-			}
-			for _, line := range own {
-				for _, key := range byLine[line] {
-					if !group.changed[line] || !group.removed[key] && !slices.ContainsFunc(group.added, func(item engine.Observation) bool { return item.Line == line }) {
-						out.direct[key] = append(out.direct[key], group)
-					}
-				}
-			}
-		}
-		for key, times := range removed {
-			// What only ignored calls explain stays, and so does what other calls can use.
-			if times == len(sets) && counts[key] && !helper.loose {
-				out.gone[key] = true
-			}
-		}
+			return true
+		})
 	}
-	for key := range several {
-		if one := out.fresh[key]; one != nil { // It is there with the calls that lead to it.
-			one.others = others[key]
-			delete(out.direct, key)
-			out.gone[key] = true
-		}
+	return result
+}
+
+// plainReadings are what a file shows without other values, near each of the
+// functions that were asked for. It is read once for all of them.
+type plainReadings struct {
+	near []nearFunction
+	sets []shownSet
+	job  *sideJob
+	done bool
+}
+
+func (p *plainReadings) ask(near nearFunction) int {
+	p.near = append(p.near, near)
+	return len(p.near) - 1
+}
+
+func (p *plainReadings) start(f *callFollower, file *projectFile) {
+	if len(p.near) == 0 {
+		return
 	}
-	return out
+	p.job = f.s.aside(func(s *scanner) {
+		plain := (&callFollower{s: s}).again(file, file.text)
+		p.sets = nil
+		for _, near := range p.near {
+			p.sets = append(p.sets, plain.shows(near))
+		}
+	})
+}
+
+func (p *plainReadings) get(f *callFollower, asked int) shownSet {
+	if !p.done {
+		p.done = true
+		f.s.finishJob(p.job)
+	}
+	return p.sets[asked]
 }
 
 // foundBefore says if the file that gives a value has the same finding: the one
@@ -2848,11 +2924,6 @@ func (f *callFollower) readAs(file *projectFile, text, values []byte) *readAgain
 		}
 	}
 	return a
-}
-
-// asItIs gives the file without other values, once for all of its functions.
-func (f *callFollower) asItIs(file *projectFile) func() *readAgain {
-	return sync.OnceValue(func() *readAgain { return f.again(file, file.text) })
 }
 
 // read also reads the choices, or only those that are near. What the others

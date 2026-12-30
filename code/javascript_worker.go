@@ -43,7 +43,7 @@ type jsWorkerFinding struct {
 	Line      int    `json:"line"`
 }
 
-// JavaScriptWorker is a supervised parser for one sequential scan. Parse uses
+// JavaScriptWorker is a supervised parser for one file at a time. Parse uses
 // the scan context, and Close ends the session and reaps the process.
 type JavaScriptWorker struct {
 	ctx            context.Context

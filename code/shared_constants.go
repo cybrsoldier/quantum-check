@@ -48,6 +48,8 @@ type sharedConstants struct {
 	owned    map[string]bool     // What these have: the language, the class and the name.
 	classes  int
 
+	usings []string // The namespaces that all files of C# see, once all are read.
+
 	ready bool // All files are read.
 	looks int
 	left  map[choiceGap]map[string]bool // Files with values that are not in the report.
@@ -85,7 +87,10 @@ func (c *sharedConstants) waitingRoom() int64 { return int64(c.total() / 8) }
 // A waitingFile has a call whose value can stand in a file that is not read yet.
 type waitingFile struct {
 	name   string
+	look   func(s *scanner) // Reads it again. A helper can do that, too. It is nil for a file that only this scanner can read.
 	finish func()
+	job    *sideJob
+	usings []string // In C#: global using Acme.Keys;
 }
 
 // waits says if the file is worth another look when all files are read.
@@ -111,8 +116,25 @@ func (s *scanner) waits(name, language string, content, text, values []byte) boo
 // finishWaiting goes on with the files that have waited.
 func (s *scanner) finishWaiting() {
 	s.shared.ready, s.waited = true, len(s.waiting) != 0
+	s.shared.isSettings("python", "BaseSettings") // It is found out once.
+	s.shared.usings = slices.Clone(s.project.usings)
 	for _, one := range s.waiting {
-		s.finishOne(one)
+		s.shared.usings = append(s.shared.usings, one.usings...)
+	}
+	if s.listed != nil { // Then more files are read when one needs them.
+		s.crew.end()
+		s.crew = nil
+	}
+	s.crew.allRead(s)
+	started := 0
+	for i := range s.waiting {
+		for ; s.crew != nil && started < min(i+s.crew.ahead(), len(s.waiting)); started++ {
+			if look := s.waiting[started].look; look != nil {
+				s.waiting[started].job = s.aside(look)
+			}
+		}
+		s.finishOne(s.waiting[i])
+		s.waiting[i] = waitingFile{} // It can go from memory.
 	}
 	s.waiting = nil
 }
@@ -160,6 +182,9 @@ func (s *scanner) finishOne(one waitingFile) {
 				s.run.Skip(s.locator(one.name), readerFailed)
 			}
 		}()
+	}
+	if one.job != nil {
+		s.finishJob(one.job)
 	}
 	one.finish()
 }
