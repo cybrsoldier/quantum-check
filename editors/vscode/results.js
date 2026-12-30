@@ -19,7 +19,7 @@ function argumentsFor(folder, extra, onlyListed) {
 function outcome(error, stdout, stderr) {
   const code = error ? error.code : 0;
   if (code === 'ENOENT' || code === 'EACCES') {
-    return { problem: 'The quantum-check program was not found. Install it, or set its full path in the setting quantumCheck.program.' };
+    return { missing: true, problem: 'The quantum-check program was not found. Install it, or set its full path in the setting quantumCheck.program.' };
   }
   if (code !== 0 && code !== 1 && code !== 2) {
     const said = plain(stderr).slice(0, 500);
@@ -56,7 +56,8 @@ function fileOf(folder, locator, paths = path) {
 }
 
 function messageOf(item) {
-  const name = [item.algorithm, item.package, item.package_version, item.parameter].map(plain).filter(Boolean).join(' ') || 'Method not named';
+  const version = /TLS$/.test(item.algorithm) ? item.protocol_version : '';
+  const name = [item.algorithm, version, item.package, item.package_version, item.parameter].map(plain).filter(Boolean).join(' ') || 'Method not named';
   const size = Number.isInteger(item.key_bits) && item.key_bits > 0 ? `, ${item.key_bits} bits` : '';
   const risks = Array.isArray(item.risks) ? item.risks : [];
   const why = [];
@@ -65,8 +66,8 @@ function messageOf(item) {
   if (item.result !== 'at_risk') why.push('needs a person to judge');
   let text = name + size + (why.length ? ': ' + why.join(', and ') : '') + '.';
   if (item.one_of_several === true) text += ' One of several that the code can choose.';
-  if (plain(item.reason)) text += ' ' + plain(item.reason) + '.';
   if (plain(item.replace_with)) text += ' Suggested replacement: ' + plain(item.replace_with) + '.';
+  if (plain(item.reason)) text += ' What the check saw: ' + plain(item.reason) + '.';
   return text;
 }
 

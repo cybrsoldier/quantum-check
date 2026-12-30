@@ -264,7 +264,14 @@ A commit then stops when one of its files has a finding at risk that counts. Tha
 
 ## See findings in your editor
 
-The folder [editors/vscode](../editors/vscode) has an extension for Visual Studio Code. It shows the findings at risk next to the line, with the program you installed. It is not in the marketplace yet.
+The folder [editors/vscode](../editors/vscode) has an extension for Visual Studio Code. It shows the findings at risk next to the line, each with a suggested replacement, with the program you installed. It is not in the marketplace yet. Until then, make its file with Node.js and install that:
+
+```sh
+node editors/vscode/pack.js quantum-check.vsix
+code --install-extension quantum-check.vsix
+```
+
+![Three findings in the bookshop of the examples, next to the line and in the Problems panel of Visual Studio Code](images/vscode.png)
 
 ## Check C, C++ and PHP code
 

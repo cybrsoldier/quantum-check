@@ -62,7 +62,13 @@ test('places stay inside the folder', () => {
 test('text from a report stays plain text', () => {
   const item = risk({ algorithm: 'RSA\n\u001b[31m\u202e', reason: '[x](command:evil)', line: -4, fix: '../evil', key_bits: 2048 });
   const [one] = findings({ observations: [item] }, '/w', false, path.posix).files.get('/w/a.py');
-  assert.equal(one.message, 'RSA [31m, 2048 bits: at risk from quantum computers. [x](command:evil).');
+  assert.equal(one.message, 'RSA [31m, 2048 bits: at risk from quantum computers. What the check saw: [x](command:evil).');
   assert.equal(one.line, 0);
   assert.equal(one.guide, undefined);
+});
+
+test('the advice comes before what the check saw', () => {
+  const item = { locator: 'nginx.conf', line: 4, algorithm: 'legacy TLS', protocol_version: '1.1', result: 'at_risk', risks: ['weak_today'], reason: 'a line in a setting', replace_with: 'TLS 1.3' };
+  const [one] = findings({ observations: [item] }, '/w', false, path.posix).files.get('/w/nginx.conf');
+  assert.equal(one.message, 'legacy TLS 1.1: weak already today. Suggested replacement: TLS 1.3. What the check saw: a line in a setting.');
 });
