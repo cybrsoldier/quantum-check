@@ -158,7 +158,7 @@ Pebble Books is a small online bookshop. Nora buys books for many schools and wa
 The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself. This is what it says. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.20.0 · code
+Quantum Check 0.21.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 Found: 3 used in code · 1 in files and settings · 3 for the inventory
 
@@ -258,7 +258,7 @@ There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.20.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.21.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -397,7 +397,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.20.0
+      - uses: cybrsoldier/quantum-check@v0.21.0
 ```
 
 The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that.
@@ -405,7 +405,7 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 **Stop only on what a pull request adds.** Old findings then do not stop anyone, so you can start today and repair them one by one. Write `on: pull_request` for this, because a push has no earlier version to compare with, and there every finding counts:
 
 ```yaml
-      - uses: cybrsoldier/quantum-check@v0.20.0
+      - uses: cybrsoldier/quantum-check@v0.21.0
         with:
           compare-with-base: true
           fail-on-risk: true

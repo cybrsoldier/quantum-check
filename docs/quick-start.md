@@ -35,7 +35,7 @@ Copy-Item -Recurse "$(scoop prefix quantum-check)\examples\pebble-books" .
 cd pebble-books
 ```
 
-With a download, copy the folder `examples/pebble-books` out of it into a new folder, and go into the copy. In the commands below, write the place of the program instead of `quantum-check`, such as `/Users/me/Downloads/quantum-check_0.20.0_darwin_arm64/quantum-check`. A Mac or Windows can warn you the first time, because the files are not signed with Apple or Microsoft yet. You can [check that a download is really ours](using.md#check-that-your-download-is-really-ours).
+With a download, copy the folder `examples/pebble-books` out of it into a new folder, and go into the copy. In the commands below, write the place of the program instead of `quantum-check`, such as `/Users/me/Downloads/quantum-check_0.21.0_darwin_arm64/quantum-check`. A Mac or Windows can warn you the first time, because the files are not signed with Apple or Microsoft yet. You can [check that a download is really ours](using.md#check-that-your-download-is-really-ours).
 
 ## 3. Check it
 
