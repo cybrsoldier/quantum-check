@@ -46,6 +46,13 @@ func Write(w io.Writer, run *engine.Run, format string) error {
 			fmt.Fprintf(&output, "Not read: %s. This version does not read source code of this kind, so this report says nothing about it.\n", words)
 		}
 	}
+	if run.Progress != nil {
+		count, rest := progressSince(run.Progress)
+		if rest != "" {
+			rest = " · " + rest
+		}
+		fmt.Fprintf(&output, "Progress: %s%s\n", count, rest)
+	}
 
 	writeSSH(&output, run)
 	writeLogin(&output, run)

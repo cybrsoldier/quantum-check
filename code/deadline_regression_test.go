@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -14,10 +15,13 @@ import (
 
 type lexerPollContext struct {
 	context.Context
+	lock      sync.Mutex // Several helpers can ask at the same time.
 	remaining int
 }
 
 func (c *lexerPollContext) Err() error {
+	c.lock.Lock()
+	defer c.lock.Unlock()
 	if c.remaining == 0 {
 		return context.Canceled
 	}

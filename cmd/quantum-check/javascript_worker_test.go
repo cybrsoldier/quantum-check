@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -110,7 +111,7 @@ func recordTestWorkerStart() error {
 	return errors.Join(writeErr, file.Close())
 }
 
-func TestCLIReusesOneJavaScriptWorker(t *testing.T) {
+func TestCLIReusesJavaScriptWorkers(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +131,11 @@ func TestCLIReusesOneJavaScriptWorker(t *testing.T) {
 	}
 	source := t.TempDir()
 	const statement = "import { generateKeyPairSync } from 'node:crypto';\n"
-	for _, name := range []string{"first.js", "second.mjs", "third.cjs", "fourth.js"} {
+	names := []string{"first.js", "second.mjs", "third.cjs", "fourth.js"}
+	for i := range 20 {
+		names = append(names, fmt.Sprintf("more%d.js", i))
+	}
+	for _, name := range names {
 		body := statement + "generateKeyPairSync('rsa', {modulusLength: 3072});\n"
 		if name == "first.js" {
 			body = statement + "generateKeyPairSync('ec', {namedCurve: 'prime256v1'});\n"
@@ -144,7 +149,7 @@ func TestCLIReusesOneJavaScriptWorker(t *testing.T) {
 	command := exec.CommandContext(ctx, fixtureCLI, testCLIMarker, "code", "--format", "json", source)
 	output, err := command.Output()
 	var report engine.Run
-	if err != nil || json.Unmarshal(output, &report) != nil || report.Coverage.Checked != 4 || len(report.Observations) != 4 {
+	if err != nil || json.Unmarshal(output, &report) != nil || report.Coverage.Checked != len(names) || len(report.Observations) != len(names) {
 		t.Fatalf("fixture scan did not retain the expected evidence: %v %+v", err, report.Coverage)
 	}
 	counts := map[string]int{}
@@ -155,12 +160,12 @@ func TestCLIReusesOneJavaScriptWorker(t *testing.T) {
 			t.Fatalf("worker reuse changed static evidence: %+v", observation)
 		}
 	}
-	if counts["RSA"] != 3 || counts["ECC"] != 1 {
+	if counts["RSA"] != len(names)-1 || counts["ECC"] != 1 {
 		t.Fatalf("worker reuse lost key evidence: %+v", counts)
 	}
 	starts, err := os.ReadFile(marker)
-	if err != nil || len(starts) != 1 {
-		t.Fatalf("worker process starts = %d, want 1: %v", len(starts), err)
+	if err != nil || len(starts) == 0 || len(starts) > mostJavaScriptWorkers {
+		t.Fatalf("worker process starts = %d, want at most %d: %v", len(starts), mostJavaScriptWorkers, err)
 	}
 }
 

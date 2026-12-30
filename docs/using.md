@@ -141,6 +141,14 @@ quantum-check code --badge quantum-check.svg ./my-project
 
 This saves a small picture with the counts and the day, such as "0 weak today · 2 at risk · 23 Dec 2026". When something could not be judged or read, the badge says so too.
 
+From version 0.21.0 on it can also say how far you are, such as "4 of 7 tasks done · 0 weak today · 2 at risk · 23 Dec 2026". Give it the report that you started with:
+
+```sh
+quantum-check code --since before.json --badge quantum-check.svg ./my-project
+```
+
+[What counts as done](#see-how-much-is-done)
+
 It has no grade, and its color is always the same. A low count can also mean that something was missed, so please do not read it as "safe".
 
 The [GitHub Action](github-action.md#a-badge-that-stays-up-to-date) can keep the badge up to date.
@@ -175,10 +183,34 @@ It reads only the saved report, so it needs no internet and not even the project
 | `--format json` | The same plan for a script or your own task tool, with every place |
 | `--max-places 0` | Shows every place in the text. Without it, each task shows 10 and says how many more there are |
 | `--save plan.md` | Saves the plan as a new file. It never writes over an older one |
+| `--since before.json` | Says how many tasks of an earlier report are done. See [how much is done](#see-how-much-is-done) |
 
 - A plan shows the names of files only when the report does. Without `--show-paths` it has short codes such as `file-258ea1365593d3fd`, and the tasks have the same names in both.
 - It works for reports of code, images, programs, websites, SSH servers, mail servers, login systems and `quantum-check computer`. An inventory (CBOM) does not have all that a plan needs, so `plan` does not take one.
 - It says what to look at first in this project. It does not know your partners, your rules or how long your data must stay private, so change the order when you know better.
+
+### See how much is done
+
+Keep the report that you started with. After some changes, make a new one of the same folder and give both to `plan`. This comes with version 0.21.0:
+
+```sh
+quantum-check code --show-paths --format json ./my-project > now.json
+quantum-check plan --since before.json now.json
+```
+
+The plan has what is left to do, and its beginning says how far you are:
+
+> **Progress: 1 of 3 tasks done since 1 December 2026.** 2 still open · 0 of 1 question settled.
+
+A list at the end says what became of each task of the first report.
+
+- A task is done when the new check looked at each of its places again, and each one is gone, repaired or no longer counted. When a place was not read again, the task is not done, and the plan says so.
+- The questions for a person are not among the tasks. They are counted as settled when the finding is gone or marked as checked.
+- A task that was not in the first report is in the plan, but not in this count. So look at both: 7 of 7 done does not mean that nothing is left.
+- It counts your own list. It is no grade, and it does not say that a project is safe.
+- Checking with other options does not finish a task. When the first check counted the tests and the new one does not, what is still in the tests is still open.
+
+`--since` also works with a check itself. Then the text report, the web page of `--html`, the [badge](#show-a-badge-in-your-readme) and the JSON report, under `progress`, have the same count. When the first report cannot be read, the check says so and goes on without it.
 
 ## See what changed between two checks
 

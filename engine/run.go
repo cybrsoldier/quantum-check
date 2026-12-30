@@ -541,6 +541,9 @@ type Run struct {
 	// OfficialDates is there only when it was asked for, from --dates.
 	OfficialDates *OfficialDates `json:"official_dates,omitempty"`
 
+	// Progress is there only when it was asked for, from --since.
+	Progress *Progress `json:"progress,omitempty"`
+
 	// Counted holds the contexts that count as ordinary code, from
 	// --include-tests and --include-vendored.
 	Counted []string `json:"counted_contexts,omitempty"`
@@ -572,6 +575,20 @@ type Run struct {
 	// TryNewer asks a check of a website to try the first message of newer
 	// browsers too, which needs more connections.
 	TryNewer bool `json:"-"`
+}
+
+// Progress says how many tasks of an earlier report are done now. A task is
+// done when each of its places was looked at again, and is gone, repaired or
+// no longer counted. A question is one that only a person can answer.
+type Progress struct {
+	Since        time.Time `json:"since"` // When the earlier check was made.
+	Tasks        int       `json:"tasks"`
+	Done         int       `json:"done"`
+	PartlyDone   int       `json:"partly_done"`
+	Open         int       `json:"still_open"`
+	NotRechecked int       `json:"could_not_recheck"`
+	Questions    int       `json:"questions"`
+	Settled      int       `json:"questions_settled"`
 }
 
 // OfficialDates compares the findings with the dates of official rules, as they

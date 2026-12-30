@@ -34,6 +34,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--html` | Off | Save a report to share as one new HTML file. | All checks |
 | `--picture` | Off | Save a small summary with counts as a new SVG file. | All checks |
 | `--audit-pack` | Off | Save an audit report with its evidence in this folder: `report.html`, `findings.csv`, `result.json`, `inventory.cdx.json` and `checksums.txt`. Turns on `--show-paths`, because a finding without its place is no evidence. When one of these files is there already, the check does not start, so an earlier pack stays as it is. | All checks |
+| `--since` | Off | An earlier JSON report of the same kind of check. The report, the web page and the badge then say how many of the tasks that `quantum-check plan` makes from it are done, and the JSON report has it under `progress`. It does not change what counts, or the exit code. When the file cannot be read, the check gives a warning and goes on. See [how much is done](using.md#see-how-much-is-done). | All checks, and the GitHub Action |
 | `--badge` | Off | Save the counts at risk and the day as a new SVG file, for a README. See [Show a badge](using.md#show-a-badge-in-your-readme). | Code, image and program checks, and the GitHub Action |
 | `--dates` | Off | Compare the findings with the dates in official rules: `nist`, `us`, `ietf`, `eu`, `uk` or `all`, with a comma between them. See [official dates](using.md#compare-with-official-dates). | All checks |
 | `--dates-on` | Today, in UTC | The day for `--dates`, as in `2031-01-01`. Without `--dates` it means every list. | Users of `--dates` |
@@ -66,6 +67,7 @@ These belong to `quantum-check plan`, which [turns a saved JSON report into task
 | `--format` | `markdown` | `json` prints the same plan for a computer to read, with every place. |
 | `--max-places` | 10 | Places that the Markdown form shows for one task. It says how many more there are. 0 shows all. |
 | `--save` | Off | Save the plan as a new file, and print nothing. |
+| `--since` | Off | An earlier JSON report of the same place. The plan then begins with how many of its tasks are done, and ends with what became of each one. With `--format json` they are in `progress`. See [how much is done](using.md#see-how-much-is-done). |
 
 These belong to `quantum-check merge`:
 

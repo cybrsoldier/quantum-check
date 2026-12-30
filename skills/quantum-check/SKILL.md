@@ -109,6 +109,7 @@ A finding that is gone shows that the old name is gone from the code. It does no
 Write a short summary for the person, in the chat, or in a file if they ask for one:
 
 - what changed, with file and line, and which test showed that it works
+- how much of the plan is done, when there is more than one task: `quantum-check plan --since REPORTS/before.json REPORTS/after.json` says it at the top. A version before 0.21.0 does not know `--since`
 - what is left, and why: waiting for a library, a partner, an answer or a decision
 - what the person has to do: deploy, restart, renew a certificate, tell partners
 - what the check could not see

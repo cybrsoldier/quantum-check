@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -496,6 +498,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	}
 	snapshot.MarkExpiry(expiryDays)
 	output.compareDates(snapshot)
+	output.compareTasks(snapshot, stderr)
 	snapshot.EndedAt = time.Now().UTC()
 	if status == 0 && output.cbomPath != "" {
 		data, err := cbom.Build(snapshot)
@@ -573,17 +576,31 @@ const mostJavaScriptWorkers = 4
 // them. Each one starts when it is needed.
 func (active *activeRun) superviseJavaScript(ctx context.Context, executable string, options *code.Options, jsTimeout time.Duration) func() {
 	var workers []*code.JavaScriptWorker
-	free := make(chan *code.JavaScriptWorker, mostJavaScriptWorkers)
 	for range min(mostJavaScriptWorkers, runtime.GOMAXPROCS(0)) {
-		worker := code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings)
-		workers = append(workers, worker)
-		free <- worker
+		workers = append(workers, code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings))
 	}
 	active.workers.Store(&workers)
+	// The one that was used last comes first, so that a few files start one process.
+	var lock sync.Mutex
+	free, room := slices.Clone(workers), make(chan struct{}, len(workers))
+	take := func() *code.JavaScriptWorker {
+		room <- struct{}{}
+		lock.Lock()
+		defer lock.Unlock()
+		worker := free[len(free)-1]
+		free = free[:len(free)-1]
+		return worker
+	}
+	giveBack := func(worker *code.JavaScriptWorker) {
+		lock.Lock()
+		free = append(free, worker)
+		lock.Unlock()
+		<-room
+	}
 	options.JavaScriptAtOnce = true
 	options.JavaScriptParser = func(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
-		worker := <-free
-		defer func() { free <- worker }()
+		worker := take()
+		defer giveBack(worker)
 		fileCtx, cancelFile := context.WithTimeout(ctx, jsTimeout)
 		defer cancelFile()
 		items, overflow, reason := worker.Parse(fileCtx, content, limit)

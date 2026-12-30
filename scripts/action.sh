@@ -186,6 +186,7 @@ if [ -n "${CHECK_DATES:-}${CHECK_DATES_ON:-}" ] || [ "${CHECK_FAIL_ON_DATES:-fal
   if supported dates; then options+=(--dates "${CHECK_DATES:-all}" --dates-on "${CHECK_DATES_ON:-}"); fi
 fi
 if [ "${CHECK_BADGE:-false}" = true ] && supported badge; then options+=(--badge "$work/quantum-check.svg"); fi
+if [ -n "${CHECK_SINCE:-}" ] && supported since; then options+=(--since "$CHECK_SINCE"); fi
 "$work/$name/$program" code --sarif "$work/quantum-check.sarif" ${options[@]+"${options[@]}"} -- "$CHECK_PATH" > "$work/report.txt"
 status=$?
 show "$(cat "$work/report.txt")"

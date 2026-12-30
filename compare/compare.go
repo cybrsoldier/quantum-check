@@ -251,6 +251,10 @@ func Compare(old, fresh *Side) *Result {
 		out.Changed = append(out.Changed, Change{before, item, what})
 		out.became[before.at] = Outcome{State: Differs, What: what}
 		switch {
+		case before.Counts && !item.Counts && ours && old.counts(item): // Only the options of the two checks differ.
+			if len(what) == 1 {
+				out.became[before.at] = Outcome{State: StillThere}
+			}
 		case before.Counts && !item.Counts:
 			out.became[before.at] = Outcome{State: NoLongerCount}
 		case !before.repairedBy(item):

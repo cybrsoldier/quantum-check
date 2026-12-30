@@ -17,6 +17,7 @@
 {{if .Figures}}<ul class="figures">{{range .Figures}}
 <li class="{{.Kind}}"><span>{{.Name}}</span><b>{{.Count}}</b><div class="bar" style="width:{{.Width}}%"></div></li>{{end}}
 </ul>{{end}}{{if .Computer}}{{template "programs" .}}{{end}}
+{{with .Progress}}<p class="facts"><b>{{.Count}}</b>{{if .Rest}} · {{.Rest}}{{end}}</p>{{end}}
 </div></header>
 <main>
 {{if .Connections}}<h2>{{if .Watched}}The connections{{else}}What {{if .Mail}}the servers{{else}}the server{{end}} did{{end}}</h2>

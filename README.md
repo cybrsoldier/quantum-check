@@ -246,6 +246,8 @@ quantum-check diff --tasks before.json after.json
 | `no longer counted` | You marked it as checked, or the setting around it is good now |
 | `changed` | It is still there, and something else about it is different |
 
+**And see how far you are.** `quantum-check plan --since before.json after.json` makes a new plan with what is left, and begins with words such as "1 of 3 tasks done". This comes with version 0.21.0. [What counts as done](docs/using.md#see-how-much-is-done)
+
 Check the same folder both times, or everything looks gone. The [quick start](docs/quick-start.md) shows the first three answers with the bookshop.
 
 There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, C and C++, C#, Rust, PHP, Ruby, Swift, old ciphers, old hashes, small keys, signatures and P-256. Quantum Check never changes your files. You do, or your AI coding tool does after you say yes.
@@ -334,6 +336,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | Check every pull request | [Use the GitHub Action](#check-every-pull-request), or [a template for GitLab or Azure](docs/other-pipelines.md) |
 | Stop only on new problems | [Give an earlier report as a baseline](docs/using.md#stop-only-on-new-problems-baseline) |
 | Turn a report into a short list of tasks | `quantum-check plan report.json` [More](docs/using.md#turn-a-report-into-tasks) |
+| Show how much of that list is done | `quantum-check plan --since old.json new.json` [More](docs/using.md#see-how-much-is-done) |
 | See what changed since last month | `quantum-check diff old.json new.json` [More](docs/using.md#see-what-changed-between-two-checks) |
 | Check a container image | [Save it with `docker save` and check the file](docs/using.md#check-a-container-image) |
 | Use the result in a script | [JSON](docs/using.md#use-the-result-in-your-own-scripts-json), [SARIF](docs/using.md#save-a-sarif-file-for-other-tools) and [exit codes](docs/using.md#exit-codes-for-scripts) |
@@ -406,7 +409,7 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 
 It can also write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)
 
-**A badge for your README.** The Action can also draw a small picture with the counts and the day, and keep it up to date. It shows counts and no grade, because no scan can say that a project is safe. [How to add it](docs/github-action.md#a-badge-that-stays-up-to-date)
+**A badge for your README.** The Action can also draw a small picture with the counts and the day, and keep it up to date. It can also say how much of your list is done, such as "4 of 7 tasks done". It shows counts and no grade, because no scan can say that a project is safe. [How to add it](docs/github-action.md#a-badge-that-stays-up-to-date)
 
 ## How accurate is it?
 

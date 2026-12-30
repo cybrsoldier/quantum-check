@@ -32,6 +32,7 @@ The report is on the page of the run. In a pull request, up to 10 findings are a
 | `dates-on` | today | From version 0.13.0 on. The day for these dates, such as `2031-01-01` |
 | `fail-on-dates` | `false` | From version 0.13.0 on. `true` stops a change when a finding that counts has an official date that has passed on that day, or when the check could not run |
 | `badge` | `false` | From version 0.13.0 on. `true` makes a [badge](#a-badge-that-stays-up-to-date). The output `badge` is the place of the picture |
+| `since` | | From version 0.21.0 on. An earlier JSON report in the repository, such as `quantum-check-start.json`. The report and the badge then say [how many of its tasks are done](using.md#see-how-much-is-done) |
 | `options` | `--timeout 5m` | More [settings](settings.md) for the check |
 
 This warns only about what each pull request adds, and stops it when that is something at risk:
@@ -85,6 +86,20 @@ Then show it in your `README.md`. The path works as it is, also in a private rep
 ```markdown
 ![Quantum Check](../../raw/quantum-check-badge/quantum-check.svg)
 ```
+
+**Show how far you are.** With the report that you started with, the badge begins with words such as "4 of 7 tasks done". Make that report once, from the folder that the Action checks, and add it to your repository:
+
+```sh
+quantum-check code --format json . > quantum-check-start.json
+```
+
+Then add one line below `badge: true`. It needs version 0.21.0 or newer:
+
+```yaml
+          since: quantum-check-start.json
+```
+
+A report says which old methods your project uses. In a public repository everybody can read it. Without `--show-paths` it has short codes in place of the file names.
 
 The workflow may write to your repository, so keep it apart from the one for pull requests, and let it run only for your own branch as above. The last command replaces the branch `quantum-check-badge` each time and touches no other branch.
 

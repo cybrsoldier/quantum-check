@@ -74,6 +74,7 @@ func checkComputer(ctx context.Context, args []string, stdout, stderr io.Writer,
 	active.watched.Store(nil)
 	stop()
 	output.compareDates(snapshot)
+	output.compareTasks(snapshot, stderr)
 	snapshot.EndedAt = time.Now().UTC()
 	return finishSeen(snapshot, &output, stdout, stderr, active)
 }

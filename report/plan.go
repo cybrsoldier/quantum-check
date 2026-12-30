@@ -29,6 +29,9 @@ type Plan struct {
 	Review        []*Task     `json:"needs_review"`
 	NotChecked    []PlanGap   `json:"not_checked"`
 	LeftOut       []PlanCount `json:"left_out"`
+
+	// Progress is there when an earlier report was given, too.
+	Progress *PlanProgress `json:"progress,omitempty"`
 }
 
 // A PlanSource is the report that a plan comes from.
@@ -672,6 +675,17 @@ func (p *Plan) Markdown(most int) []byte {
 		say("**%s and %s.** One task is one kind of change, with every place that needs it. Start at the top.\n",
 			many(len(p.Tasks), "task", "tasks"), many(len(p.Review), "question for a person", "questions for a person"))
 	}
+	if p.Progress != nil {
+		count, rest := progressSince(&p.Progress.Progress)
+		text := "**Progress: " + count + ".**"
+		if rest != "" {
+			text += " " + strings.ToUpper(rest[:1]) + rest[1:] + "."
+		}
+		if len(p.Progress.Outcomes) != 0 {
+			text += " [What became of each task](#progress)"
+		}
+		say("%s\n", text)
+	}
 	switch hidden, shown := p.names(); {
 	case hidden && shown:
 		say("A name such as `file-258ea1365593d3fd` stands for a file whose name suggests a secret, and every report hides it.\n")
@@ -712,6 +726,9 @@ func (p *Plan) Markdown(most int) []byte {
 		say("- **If no:** %s", task.IfNo)
 		say("- **Places:**")
 		places(task)
+	}
+	if p.Progress != nil && len(p.Progress.Outcomes) != 0 {
+		p.Progress.markdown(say, most)
 	}
 	if len(p.Tasks)+len(p.Review) != 0 {
 		say("\n## Check a change\n\nMake one change, and run the test in its guide. Then check the same place again, with the same options as the first time, and compare.%s\n", map[bool]string{true: " The words in capital letters stand for what you checked."}[strings.Contains(p.again(), " SAME-")])
@@ -867,16 +884,7 @@ func WriteOutcomes(list []TaskOutcome) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "\ntasks of the old report: %d\n", len(list))
 	for _, one := range list {
-		var words []string
-		for _, part := range []struct {
-			name  string
-			items []string
-		}{{"gone", one.Gone}, {"repaired", one.Repaired}, {"no longer counted", one.NoLonger}, {"still there", one.StillThere}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
-			if len(part.items) != 0 {
-				words = append(words, fmt.Sprintf("%d %s", len(part.items), part.name))
-			}
-		}
-		fmt.Fprintf(&out, "  %s · %s · %s\n", one.Ref, one.Title, strings.Join(words, ", "))
+		fmt.Fprintf(&out, "  %s · %s · %s\n", one.Ref, one.Title, one.outcomeCounts())
 		if one.Result == taskDone || one.Result == compare.StillThere || one.Result == compare.NotRechecked {
 			continue // Every place of the task has the same result.
 		}

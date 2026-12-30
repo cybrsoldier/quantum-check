@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -333,6 +335,27 @@ exec "`+realGit+`" "$@"
 		expect(t, got, 5)
 		if !strings.Contains(got.values, "\npassed-dates=0\n") {
 			t.Error(got.values)
+		}
+	})
+	t.Run("progress since an earlier report", func(t *testing.T) {
+		t.Parallel()
+		got := check(t, merge, "CHECK_ANNOTATIONS=false", "CHECK_BADGE=true", "CHECK_SINCE=../start.json")
+		expect(t, got, 5)
+		if !strings.Contains(got.output, "The report for --since could not be read") {
+			t.Error(got.output)
+		}
+		start := filepath.Join(t.TempDir(), "start.json")
+		var report, diagnostics bytes.Buffer
+		folder := t.TempDir()
+		write(filepath.Join(folder, "old.py"), "import hashlib\nfrom cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 2048)\n", 0o600)
+		if code := run(context.Background(), []string{"code", "--format", "json", folder}, &report, &diagnostics, "", nil); code != 0 {
+			t.Fatal(code, diagnostics.String())
+		}
+		write(start, report.String(), 0o600)
+		got = check(t, merge, "CHECK_ANNOTATIONS=false", "CHECK_BADGE=true", "CHECK_SINCE="+start)
+		expect(t, got, 5)
+		if !strings.Contains(got.summary, "Progress: ") || !strings.Contains(got.summary, " of 1 task done since ") {
+			t.Error(got.summary)
 		}
 	})
 	t.Run("no pull request", func(t *testing.T) {

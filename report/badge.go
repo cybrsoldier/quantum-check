@@ -19,14 +19,19 @@ var badgeTemplate = template.Must(template.New("badge").Parse(badgeText))
 
 const badgeName = "quantum check"
 
-// badgeWords says what counts, what was not checked and the day. It has no
-// grade and no word such as safe, because a check of files cannot know that.
+// badgeWords says how many tasks are done when that was asked for, what counts,
+// what was not checked and the day. It has no grade and no word such as safe,
+// because a check of files cannot know that.
 func badgeWords(run *engine.Run) string {
 	counts := map[string]int{}
 	for _, item := range run.Observations {
 		counts[partFor(run, item)]++
 	}
-	words := []string{fmt.Sprintf("%d weak today", counts["weak"]), fmt.Sprintf("%d at risk", counts["quantum"])}
+	var words []string
+	if done := progressCount(run.Progress); done != "" {
+		words = append(words, done)
+	}
+	words = append(words, fmt.Sprintf("%d weak today", counts["weak"]), fmt.Sprintf("%d at risk", counts["quantum"]))
 	if counts["unknown"] != 0 {
 		words = append(words, fmt.Sprintf("%d unknown", counts["unknown"]))
 	}

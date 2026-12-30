@@ -38,6 +38,9 @@ inputs:
   badge:
     description: Set to true to make a badge with the counts and the day. The output badge says where the picture is
     default: "false"
+  since:
+    description: An earlier JSON report of Quantum Check, seen from the root of the repository. The report and the badge then say how many of its tasks are done
+    default: ""
   options:
     description: More options for quantum-check code, separated by spaces
     default: "--timeout 5m"
@@ -76,6 +79,7 @@ runs:
         CHECK_DATES_ON: ${{ inputs.dates-on }}
         CHECK_FAIL_ON_DATES: ${{ inputs.fail-on-dates }}
         CHECK_BADGE: ${{ inputs.badge }}
+        CHECK_SINCE: ${{ inputs.since }}
         CHECK_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         CHECK_PULL_REQUEST: ${{ github.event.pull_request.number }}
     - if: inputs.code-scanning == 'true' && steps.check.outputs.sarif != ''
