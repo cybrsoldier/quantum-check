@@ -27,7 +27,7 @@ inputs:
     description: An earlier JSON report of Quantum Check, seen from the root of the repository. Only findings that are not in it stop the job
     default: ""
   dates:
-    description: Compare the findings with the dates in official rules. Give nist, ietf, eu, uk or all, with a comma between them
+    description: Compare the findings with the dates in official rules. Give nist, us, ietf, eu, uk or all, with a comma between them
     default: ""
   dates-on:
     description: The day for these dates, as in 2031-01-01. The default is today

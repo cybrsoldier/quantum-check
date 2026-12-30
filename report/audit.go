@@ -96,7 +96,7 @@ var whenWords = map[string]string{
 // Audit gives the audit report as one page. The fields line is about the
 // inventory file of the pack.
 func Audit(run *engine.Run, credit bool, fields string, files []PackFile) ([]byte, error) {
-	page := auditPage{shared: shareOf(run, credit), RulesRead: officialRead, Fields: fields, Files: files, ReadsFiles: readsFiles(run.Mode)}
+	page := auditPage{shared: shareOf(run, credit), RulesRead: readOn(officialRules), Fields: fields, Files: files, ReadsFiles: readsFiles(run.Mode)}
 	page.Title = strings.Replace(page.Title, "Cryptography", "Audit pack: cryptography", 1)
 	refs := groupRefs(&page.shared)
 	for i := range page.Sections {

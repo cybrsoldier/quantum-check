@@ -259,7 +259,7 @@ func TestFindingsTable(t *testing.T) {
 	if column(last, "place") != "'=HYPERLINK(\"x\"),a.go" || column(last, "reason") != "'+1" {
 		t.Errorf("a cell can be read as a formula: %q", last)
 	}
-	if got := column(rows[1], "official_rules"); got != "small-keys quantum-eu quantum-uk" {
+	if got := column(rows[1], "official_rules"); got != "small-keys us-keys us-signatures quantum-eu quantum-uk" {
 		t.Errorf("rules of a small key: %q", got)
 	}
 }
@@ -267,16 +267,17 @@ func TestFindingsTable(t *testing.T) {
 func TestOfficialRules(t *testing.T) {
 	run := engine.NewRun("code", "x", "test")
 	for want, item := range map[string]engine.Observation{
-		"triple-des":                         {Algorithm: "3DES"},
-		"des":                                {Algorithm: "DES"},
-		"rc4":                                {Algorithm: "RC4", Source: "server_settings"},
-		"md5":                                {Algorithm: "MD5"},
-		"old-tls":                            {Algorithm: "legacy TLS", ProtocolVersion: "TLS 1.1"},
-		"sha1":                               {Algorithm: "HMAC-SHA-1", Purpose: "mac"},
-		"sha1-signatures sha1":               {Algorithm: "SHA-1", Purpose: "signature"},
-		"small-keys quantum-eu quantum-uk":   {Algorithm: "ECC", Bits: 192},
-		"quantum-nist quantum-eu quantum-uk": {Algorithm: "Ed25519"},
-		"quantum-eu quantum-uk":              {Algorithm: "DSA", Bits: 2048},
+		"triple-des":           {Algorithm: "3DES"},
+		"des":                  {Algorithm: "DES"},
+		"rc4":                  {Algorithm: "RC4", Source: "server_settings"},
+		"md5":                  {Algorithm: "MD5"},
+		"old-tls":              {Algorithm: "legacy TLS", ProtocolVersion: "TLS 1.1"},
+		"sha1":                 {Algorithm: "HMAC-SHA-1", Purpose: "mac"},
+		"sha1-signatures sha1": {Algorithm: "SHA-1", Purpose: "signature"},
+		"small-keys us-keys us-signatures quantum-eu quantum-uk": {Algorithm: "ECC", Bits: 192},
+		"quantum-nist us-signatures quantum-eu quantum-uk":       {Algorithm: "Ed25519"},
+		"us-signatures quantum-eu quantum-uk":                    {Algorithm: "DSA", Bits: 2048},
+		"quantum-nist us-keys quantum-eu quantum-uk":             {Algorithm: "RSA", Bits: 2048, Purpose: "encryption"},
 	} {
 		item.Result = engine.AtRisk
 		item.Risks = engine.Risks(item)
@@ -294,7 +295,7 @@ func TestOfficialRules(t *testing.T) {
 		}
 	}
 	// Nobody knows yet what these are for. AES and new methods are not about a rule.
-	for name, want := range map[string]int{"SHA-1": 2, "RSA": 3, "AES": 0, "ML-KEM": 0} {
+	for name, want := range map[string]int{"SHA-1": 2, "RSA": 4, "AES": 0, "ML-KEM": 0} {
 		open := 0
 		for _, rule := range officialRules {
 			if openFor(run, rule, engine.Observation{Algorithm: name, Purpose: "signature", Result: engine.Unknown}) {

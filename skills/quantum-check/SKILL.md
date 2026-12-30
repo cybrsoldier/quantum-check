@@ -69,7 +69,7 @@ The plan follows about the order below. It cannot know what an MD5 or a SHA-1 pr
 
 If an answer is missing for one of them, such as who still uses an old password hash, ask, and go on with the next.
 
-With version 0.13.0 or later, `--dates nist` shows until when official rules let old methods stay. `--dates` also knows `ietf`, `eu`, `uk` and `all`.
+With version 0.13.0 or later, `--dates nist` shows until when official rules let old methods stay. `--dates` also knows `ietf`, `eu`, `uk` and `all`, and `us` from version 0.21.0 on.
 
 ## 5. Change one thing
 

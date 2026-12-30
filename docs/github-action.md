@@ -28,7 +28,7 @@ The report is on the page of the run. In a pull request, up to 10 findings are a
 | `comment` | `false` | `true` writes what a pull request adds and removes in one comment, which later runs update. Add `pull-requests: write` to the permissions. A pull request from a fork never has that right, so there you find the report on the page of the run |
 | `fail-on-risk` | `false` | `true` stops a change when something that counts is `at_risk`, or when the check could not run |
 | `baseline` | | An earlier JSON report in the repository, such as `quantum-check-baseline.json`. Then only new findings stop a change |
-| `dates` | | From version 0.13.0 on. `nist`, `ietf`, `eu`, `uk` or `all` compares the findings with [official dates](using.md#compare-with-official-dates) |
+| `dates` | | From version 0.13.0 on. `nist`, `ietf`, `eu`, `uk` or `all` compares the findings with [official dates](using.md#compare-with-official-dates). `us` too, from version 0.21.0 on |
 | `dates-on` | today | From version 0.13.0 on. The day for these dates, such as `2031-01-01` |
 | `fail-on-dates` | `false` | From version 0.13.0 on. `true` stops a change when a finding that counts has an official date that has passed on that day, or when the check could not run |
 | `badge` | `false` | From version 0.13.0 on. `true` makes a [badge](#a-badge-that-stays-up-to-date). The output `badge` is the place of the picture |

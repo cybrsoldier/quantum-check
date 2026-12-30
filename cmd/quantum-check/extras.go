@@ -39,7 +39,7 @@ func (o *summaryOutput) register(flags *flag.FlagSet) {
 	flags.StringVar(&o.auditFolder, "audit-pack", "", "save an audit report with its evidence in this new folder; turns on --show-paths")
 	flags.BoolVar(&o.noCredit, "no-credit", false, "leave out the line about Quantum Check at the end of the HTML reports and the picture")
 	flags.BoolVar(&o.allowUnknown, "allow-unknown", false, "end with code 0 and not 2 when something is unknown or could not be checked; the report still says so")
-	flags.StringVar(&o.dates, "dates", "", "compare the findings with the dates in official rules: nist, ietf, eu, uk or all, with a comma between them")
+	flags.StringVar(&o.dates, "dates", "", "compare the findings with the dates in official rules: nist, us, ietf, eu, uk or all, with a comma between them")
 	flags.StringVar(&o.datesOn, "dates-on", "", "the day for --dates, as in 2031-01-01, to see what a later day brings; the default is today")
 	flags.BoolVar(&o.failOnDates, "fail-on-dates", false, "exit 1 when a finding that counts has an official date that has passed on the day of --dates")
 }

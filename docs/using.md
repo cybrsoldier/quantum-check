@@ -77,7 +77,7 @@ This saves one folder for the person who has to show what was checked. It works 
 The report says:
 
 - **What to change, in order**, with a date for each kind of work.
-- **Official rules.** What NIST, the IETF, the European Union, the NCSC in the United Kingdom and PCI say about the methods in your code, with the date, a link and the findings that belong to it.
+- **Official rules.** What NIST, the White House, the IETF, the European Union, the NCSC in the United Kingdom and PCI say about the methods in your code, with the date, a link and the findings that belong to it.
 - **Official questions.** The ASD and AUSCERT lists that buyers send to their suppliers. Where this check has evidence, there is a draft answer and a note on what you have to add. The other questions are listed as yours.
 - **Findings and everything that was seen**, also the methods that are fine to keep, and the places where a person has to look.
 - **What was not checked**: files that could not be read, findings that your team accepted, with their reasons, and what this kind of check can never see.
@@ -104,6 +104,7 @@ official dates, as they are on 23 December 2026
 | List | Whose dates |
 | --- | --- |
 | `nist` | NIST in the United States: SP 800-131A, FIPS 46-3 and IR 8547 |
+| `us` | Executive Order 14412 of June 2026, and the memorandum M-26-15 that goes with it. From version 0.21.0 on |
 | `ietf` | The internet standards that end MD5 in signatures, RC4 in TLS, and TLS 1.0 and 1.1 |
 | `eu` | The roadmap of the European Union, which is a recommendation |
 | `uk` | The timeline of the NCSC in the United Kingdom |
@@ -122,6 +123,8 @@ Good to know:
 - It compares dates and nothing more. It never says that you meet a rule, and it does not know if a rule is about your organization.
 - "Deprecated" is not the same as "not allowed". It means that the owner of the data has to decide if the risk is acceptable.
 - The dates of the European Union are for uses with a high or a medium risk. The check cannot know the risk of a use, so it shows all of them.
+- The dates of `us` are for federal agencies of the United States, and first for their most important systems. The order also asks for a rule for companies that sell to them, and `us` does not have that rule. Systems for national security have rules of their own, named CNSA 2.0, which are not in this list.
+- A key can be for signatures or for agreeing on another key, and the order has a date for each. When the code does not say which one it is, the finding is under both dates.
 - When a text names only a year, the date counts as passed when that year is over.
 - An unknown finding is shown as an open question. It has no date until somebody finds out what it is for.
 - Today is the day in UTC, so near midnight it can be another day than on your clock. `--dates-on` sets the day.

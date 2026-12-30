@@ -35,7 +35,7 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--picture` | Off | Save a small summary with counts as a new SVG file. | All checks |
 | `--audit-pack` | Off | Save an audit report with its evidence in this folder: `report.html`, `findings.csv`, `result.json`, `inventory.cdx.json` and `checksums.txt`. Turns on `--show-paths`, because a finding without its place is no evidence. When one of these files is there already, the check does not start, so an earlier pack stays as it is. | All checks |
 | `--badge` | Off | Save the counts at risk and the day as a new SVG file, for a README. See [Show a badge](using.md#show-a-badge-in-your-readme). | Code, image and program checks, and the GitHub Action |
-| `--dates` | Off | Compare the findings with the dates in official rules: `nist`, `ietf`, `eu`, `uk` or `all`, with a comma between them. See [official dates](using.md#compare-with-official-dates). | All checks |
+| `--dates` | Off | Compare the findings with the dates in official rules: `nist`, `us`, `ietf`, `eu`, `uk` or `all`, with a comma between them. See [official dates](using.md#compare-with-official-dates). | All checks |
 | `--dates-on` | Today, in UTC | The day for `--dates`, as in `2031-01-01`. Without `--dates` it means every list. | Users of `--dates` |
 | `--fail-on-dates` | Off | End with exit code 1 when a finding that counts has an official date that has passed on that day. Something unknown still gives 2, unless you add `--allow-unknown`. Without `--dates` it means every list. | Users of `--dates` |
 | `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML reports and in the picture. | Users of `--html`, `--audit-pack` and `--picture` |
