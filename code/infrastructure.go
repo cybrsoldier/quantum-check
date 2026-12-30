@@ -163,7 +163,7 @@ func googleKey(name string) []configuredFinding {
 	case "EC_SIGN_ED25519":
 		return configuredClassical("Ed25519", "", 0, "signature")
 	case "KEM_XWING": // ML-KEM-768 together with X25519.
-		return configuredNewMethod("ML-KEM-768")
+		return []configuredFinding{{sourceRule: newMethod("ML-KEM", "768", "key_establishment").together()}}
 	case "ML_KEM_768", "ML_KEM_1024":
 		return configuredNewMethod(name)
 	case "HMAC_SHA1":

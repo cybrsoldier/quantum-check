@@ -579,7 +579,7 @@ func (r *jsRules) inspect(call *js.CallExpr) {
 			site = name.Data
 		}
 		if owner != namespace {
-			if rule, known := postQuantumMethod(owner[len(nobleName):]); known && nobleCalls[method] {
+			if rule, known := nobleRule(owner[len(nobleName):]); known && nobleCalls[method] {
 				if method == "keygen" {
 					rule = rule.making()
 				}

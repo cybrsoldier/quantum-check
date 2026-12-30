@@ -502,7 +502,7 @@ func (s *boundSource) scriptRules(path string, call sourceCall, arguments []sour
 	}
 	if noble, found := strings.CutPrefix(path, nobleName); found {
 		name, method, _ := strings.Cut(noble, ".")
-		rule, known := postQuantumMethod(name)
+		rule, known := nobleRule(name)
 		if !known || !nobleCalls[method] {
 			return nil
 		}

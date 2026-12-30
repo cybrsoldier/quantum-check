@@ -390,8 +390,8 @@ var sodiumCalls = func() map[string]sourceRule {
 			"box_curve25519xchacha20poly1305_easy box_curve25519xchacha20poly1305_open_easy " +
 			"box_curve25519xchacha20poly1305_seal box_curve25519xchacha20poly1305_seal_open " +
 			"kx_client_session_keys kx_server_session_keys scalarmult scalarmult_base scalarmult_curve25519 scalarmult_curve25519_base", cX25519Agrees},
-		{"kem_keypair kem_seed_keypair kem_enc kem_dec kem_xwing_keypair kem_xwing_seed_keypair kem_xwing_enc kem_xwing_dec " +
-			"kem_mlkem768_keypair kem_mlkem768_seed_keypair kem_mlkem768_enc kem_mlkem768_dec", newMethod("ML-KEM", "768", "key_establishment")},
+		{"kem_keypair kem_seed_keypair kem_enc kem_dec kem_xwing_keypair kem_xwing_seed_keypair kem_xwing_enc kem_xwing_dec", newMethod("ML-KEM", "768", "key_establishment").together()},
+		{"kem_mlkem768_keypair kem_mlkem768_seed_keypair kem_mlkem768_enc kem_mlkem768_dec", newMethod("ML-KEM", "768", "key_establishment")},
 	} {
 		for _, name := range strings.Fields(part.names) {
 			calls[name] = part.rule
@@ -444,9 +444,9 @@ func cKey(name, purpose string) []sourceRule {
 	case "ED448", "EDDSA-ED448":
 		rule = cEd448Signs
 	case "X25519MLKEM768", "SECP256R1MLKEM768":
-		return []sourceRule{newMethod("ML-KEM", "768", "key_establishment")}
+		return []sourceRule{newMethod("ML-KEM", "768", "key_establishment").together()}
 	case "SECP384R1MLKEM1024":
-		return []sourceRule{newMethod("ML-KEM", "1024", "key_establishment")}
+		return []sourceRule{newMethod("ML-KEM", "1024", "key_establishment").together()}
 	default:
 		if method, known := postQuantumMethod(name); known {
 			return []sourceRule{method}

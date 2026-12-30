@@ -81,7 +81,7 @@ func tinkRule(name string) (sourceRule, bool) {
 	}
 	switch {
 	case strings.HasPrefix(name, "HPKEXWING"), strings.HasPrefix(name, "DHKEMXWING"): // ML-KEM and X25519 together.
-		return newMethod("ML-KEM", "768", "key_establishment").making(), true
+		return newMethod("ML-KEM", "768", "key_establishment").making().together(), true
 	case strings.HasPrefix(name, "HPKEX25519"), strings.HasPrefix(name, "DHKEMX25519"):
 		return atRisk("X25519", "", "key_generation", classicalAgreement), true
 	case strings.HasPrefix(name, "HKDFSHA"):

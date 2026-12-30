@@ -112,7 +112,7 @@ var modpGroups = map[string]int{"modp1": 768, "modp2": 1024, "modp5": 1536, "mod
 // usesNewAgreement says if the file surely uses ML-KEM or its draft.
 func usesNewAgreement(items []engine.Observation) bool {
 	for _, item := range items {
-		if (item.Algorithm == "ML-KEM" || item.Algorithm == "Kyber") && (item.Reason == newMethodNamed || item.Reason == draftNamed) {
+		if (item.Algorithm == "ML-KEM" || item.Algorithm == "Kyber") && (namesNew(item.Reason) || item.Reason == draftNamed) {
 			return true
 		}
 	}
@@ -129,6 +129,21 @@ func besideNewMethod(items []engine.Observation) {
 			item.Algorithm == "ECC" && item.Purpose == "key_establishment" && item.Parameter != "secp256k1"
 		if item.Result == engine.AtRisk && partner {
 			items[i].Result, items[i].Reason = engine.Unknown, classicalWithNew
+		}
+	}
+}
+
+// besideInScript does the same for the calls of a script when all findings of the
+// file are known. The name of ML-KEM can be in the settings of a call, as in
+// encapsulateBits({ name: 'ML-KEM-768' }, key), which another reader finds. A
+// setting for TLS that has only older methods stays a risk.
+func besideInScript(items []engine.Observation) {
+	if !usesNewAgreement(items) {
+		return
+	}
+	for i, item := range items {
+		if item.Reason == classicalAgreement || item.Reason == jsKeyGeneration || item.Reason == jsECDH {
+			besideNewMethod(items[i : i+1])
 		}
 	}
 }
@@ -164,6 +179,9 @@ func nobleMethod(module, name string) (sourceRule, bool) {
 		return sourceRule{}, false
 	}
 	rule, known := postQuantumMethod(name)
+	if strings.TrimSuffix(part, ".js") == "hybrid" {
+		rule = rule.together()
+	}
 	return rule, found && known
 }
 
@@ -184,7 +202,24 @@ func nobleBinding(module, name string) string {
 	if !known {
 		return ""
 	}
-	return strings.TrimSuffix(nobleName+rule.algorithm+"-"+rule.parameter, "-")
+	start := nobleName
+	if rule.reason == hybridNamed {
+		start += nobleHybrid
+	}
+	return strings.TrimSuffix(start+rule.algorithm+"-"+rule.parameter, "-")
+}
+
+// nobleHybrid stands before the name when an older method is in it, too.
+const nobleHybrid = "hybrid:"
+
+// nobleRule reads what nobleBinding keeps, without nobleName.
+func nobleRule(kept string) (sourceRule, bool) {
+	name, hybrid := strings.CutPrefix(kept, nobleHybrid)
+	rule, known := postQuantumMethod(name)
+	if hybrid {
+		rule = rule.together()
+	}
+	return rule, known
 }
 
 var nobleCalls = wordSet("keygen encapsulate decapsulate sign verify")

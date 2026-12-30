@@ -330,7 +330,7 @@ func (f jsWorkerFinding) observation(lexical bool, sourceBytes int) (engine.Obse
 	}
 	switch f.Reason {
 	case jsArgumentMissing, jsArgumentComputed, jsKeyGeneration, jsECDH, jsRSASignature, jsHashUncertain, jsLegacyHash,
-		classicalAgreement, classicalWithNew, newMethodNamed, statefulNamed, draftNamed, furtherCall:
+		classicalAgreement, classicalWithNew, newMethodNamed, hybridNamed, statefulNamed, draftNamed, furtherCall:
 	default:
 		return zero, false
 	}
