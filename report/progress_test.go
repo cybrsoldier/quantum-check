@@ -97,6 +97,31 @@ func TestProgressIsNotMadeByOptions(t *testing.T) {
 	}
 }
 
+// A finding that moved is still to do, and the plan names its new place.
+func TestProgressOfWhatWasMoved(t *testing.T) {
+	old := engine.Observation{Source: "server_settings", Kind: "CONFIGURED", Purpose: "protocol_configuration", Algorithm: "legacy TLS", ProtocolVersion: "1.1", Locator: "server/nginx.conf", Line: 4, Result: engine.AtRisk, Fix: "nginx", MatchKey: "a"}
+	other := engine.Observation{Source: "go_source", Kind: "INFERRED", Purpose: "signature", Algorithm: "RSA", Locator: "a.go", Line: 1, Result: engine.AtRisk, MatchKey: "c"}
+	now := old
+	now.Locator, now.MatchKey = "conf/nginx.conf", "b"
+	run := progressRun(30, nil, now, other)
+	plan := MakePlan(run, "")
+	plan.Progress = ProgressSince(progressRun(1, nil, old, other), run, "")
+	if text := string(plan.Markdown(0)); plan.Progress.Done != 0 || plan.Progress.Open != 2 || !strings.Contains(text, " · 1 moved\n  - left: `server/nginx.conf:4 · legacy TLS 1.1 · now in conf/nginx.conf:4`\n") {
+		t.Errorf("%+v\n%s", plan.Progress, text)
+	}
+	if text := WriteOutcomes(plan.Progress.Outcomes); !strings.Contains(text, "\n    moved: server/nginx.conf:4 · ") {
+		t.Error(text)
+	}
+}
+
+// The words of a mistake in a report can have text of that report in them.
+func TestReportWithTextInItsMistake(t *testing.T) {
+	_, err := ReadRun([]byte("{\"observations\": [], \"budgets\": {\"a\\n```\\n::error::x\\u001b[31m\": \"x\"}}"))
+	if err == nil || strings.ContainsAny(err.Error(), "\n\x1b`") || strings.Contains(err.Error(), "::error") {
+		t.Errorf("%q", err)
+	}
+}
+
 func TestProgressSaysWhatIsOdd(t *testing.T) {
 	one := engine.Observation{Source: "go_source", Kind: "INFERRED", Purpose: "signature", Algorithm: "RSA", Locator: "a.go", Line: 1, Result: engine.AtRisk, MatchKey: "c"}
 	mixed := ProgressSince(progressRun(30, nil), progressRun(1, nil, one), "")

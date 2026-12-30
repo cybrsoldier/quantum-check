@@ -62,10 +62,11 @@ type changedFile struct {
 // Why a setting is left to a person.
 const (
 	noSimpleChange = "it has no simple change; quantum-check plan names the guide for it"
-	lookTogether   = "another old setting in this file has no simple change, so look at both together"
+	lookTogether   = "another old setting in this file stays as it is, so look at both together"
 	newestIsOld    = "the newest version that is allowed in this file is old too, so both must change together"
 	betweenServers = "it is for mail between servers, and a server that knows only old versions would then send without any encryption; decide this by hand"
 	notRead        = "the file could not be read again"
+	ownAddresses   = "CloudFront with addresses of its own (ssl_support_method = vip) knows only some of the names; look at its documentation"
 	oddSigns       = "the file has control signs, which a patch would send to your screen"
 	oddName        = "the name of the file has signs that a patch cannot hold"
 )
@@ -143,6 +144,9 @@ func (f *file) read(root *os.Root) string {
 	if strings.ContainsFunc(f.name, func(sign rune) bool { return !unicode.IsPrint(sign) || sign == '"' || sign == '\\' }) {
 		return oddName
 	}
+	if _, err := root.Lstat(f.name); err != nil && hiddenName.MatchString(f.name) {
+		return oddName // The check does not show such a name.
+	}
 	if base := strings.ToLower(path.Base(f.name)); base == "main.cf" || base == "master.cf" {
 		return betweenServers
 	}
@@ -155,7 +159,7 @@ func (f *file) read(root *os.Root) string {
 	if err != nil || int64(len(data)) > f.options.MaxFileBytes || len(data) == 0 {
 		return notRead
 	}
-	if bytes.ContainsFunc(data, func(sign rune) bool { return sign < ' ' && !strings.ContainsRune("\t\r\n\f", sign) || sign == 0x7f }) {
+	if bytes.ContainsFunc(data, changesScreen) {
 		return oddSigns
 	}
 	f.lines = strings.SplitAfter(string(data), "\n")
@@ -166,6 +170,13 @@ func (f *file) read(root *os.Root) string {
 		return notRead // Somebody changed it after the check.
 	}
 	return ""
+}
+
+var hiddenName = regexp.MustCompile(`^file-[0-9a-f]+$`)
+
+// changesScreen says if a sign can hide or move what a terminal shows.
+func changesScreen(sign rune) bool {
+	return unicode.IsControl(sign) && !strings.ContainsRune("\t\r\n\f", sign) || unicode.Is(unicode.Bidi_Control, sign) || sign == 0x2028 || sign == 0x2029
 }
 
 // with gives the lines of the file with some of them changed.
@@ -194,32 +205,62 @@ func (f *file) change(ctx context.Context) {
 	var readable bool
 	f.before, readable = f.check(ctx, f.lines)
 	first, raised := map[int]string{}, map[int]bool{}
+	var lines []int
 	for _, line := range f.at {
-		if text, raises, found := newer(f.lines[line-1], f.newerToo(line)); found && readable {
+		text, raises, found := newer(f.lines[line-1], f.newerToo(line))
+		switch {
+		case !found || !readable, !raises && taken(f.lines[line-1], f.lines):
+			f.left[line] = noSimpleChange
+		case strings.Contains(text, cloudFrontName) && slices.ContainsFunc(f.lines, vipOnly.MatchString):
+			f.left[line] = ownAddresses
+		default:
 			first[line], raised[line] = text, raises
-		} else {
+			lines = append(lines, line)
+		}
+	}
+	if groups := f.settle(ctx, first, lines); groups > 1 && !f.good(ctx, f.changed).all { // They were not tried together.
+		for line := range f.changed {
 			f.left[line] = noSimpleChange
 		}
-	}
-	// Mostly all of them are good. If not, each one is tried alone.
-	if len(first) != 0 && f.good(ctx, first) {
-		f.changed = first
-	} else {
-		for line, text := range first {
-			if f.good(ctx, map[int]string{line: text}) {
-				f.changed[line] = text
-			} else {
-				f.left[line] = noSimpleChange
-			}
-		}
-		if len(f.changed) != 0 && !f.good(ctx, f.changed) {
-			for line := range f.changed {
-				f.left[line] = noSimpleChange
-			}
-			clear(f.changed)
-		}
+		clear(f.changed)
 	}
 	f.keepTogether(raised)
+}
+
+// settle keeps the changes that are good. Mostly all of them are, so it tries
+// them together, and looks for the others only when it has to. It says how many
+// groups of good ones there were.
+func (f *file) settle(ctx context.Context, first map[int]string, lines []int) int {
+	if len(lines) == 0 || ctx.Err() != nil {
+		return 0
+	}
+	some := map[int]string{}
+	for _, line := range lines {
+		some[line] = first[line]
+	}
+	result := f.good(ctx, some)
+	switch {
+	case result.all:
+		for line, text := range some {
+			f.changed[line] = text
+		}
+		return 1
+	case len(result.wrong) != 0:
+		var rest []int
+		for _, line := range lines {
+			if result.wrong[line] {
+				f.left[line] = noSimpleChange
+			} else {
+				rest = append(rest, line)
+			}
+		}
+		return f.settle(ctx, first, rest)
+	case len(lines) == 1:
+		f.left[lines[0]] = noSimpleChange
+		return 0
+	}
+	half := len(lines) / 2
+	return f.settle(ctx, first, lines[:half]) + f.settle(ctx, first, lines[half:])
 }
 
 // keepTogether takes changes back that could let nobody in: a lowest version
@@ -227,14 +268,14 @@ func (f *file) change(ctx context.Context) {
 // asks for. Settings of a server or a cloud stand more on their own.
 func (f *file) keepTogether(raised map[int]bool) {
 	reason := ""
-	for line := range f.left {
-		source := slices.ContainsFunc(f.before, func(item engine.Observation) bool {
-			return item.Line == line && isOld(item) && strings.HasSuffix(item.Source, "_source")
-		})
-		if newestVersion.MatchString(f.lines[line-1]) {
+	for _, item := range f.before { // Also one that somebody marked as checked.
+		if _, changes := f.changed[item.Line]; changes || !isOld(item) || item.Line < 1 {
+			continue
+		}
+		if newestVersion.MatchString(f.lines[item.Line-1]) {
 			reason = newestIsOld
 			break
-		} else if source {
+		} else if strings.HasSuffix(item.Source, "_source") {
 			reason = lookTogether
 		}
 	}
@@ -273,40 +314,48 @@ func places(items []engine.Observation) map[place]int {
 	return count
 }
 
+// A verdict says if all changes are good, and else which ones are surely wrong.
+type verdict struct {
+	all   bool
+	wrong map[int]bool
+}
+
 // good reads the file with the changes in it and compares what was found.
-func (f *file) good(ctx context.Context, changed map[int]string) bool {
+func (f *file) good(ctx context.Context, changed map[int]string) verdict {
 	items, readable := f.check(ctx, f.with(changed))
 	if !readable {
-		return false
+		return verdict{}
 	}
-	newOnes := map[int]bool{}
+	out, newOnes := verdict{all: true, wrong: map[int]bool{}}, map[int]bool{}
 	for _, item := range items {
 		if _, here := changed[item.Line]; here {
 			if isOld(item) {
-				return false
+				out.wrong[item.Line] = true
 			}
 			newOnes[item.Line] = newOnes[item.Line] || isNew(item)
 		}
 	}
 	for line := range changed {
 		if !newOnes[line] {
-			return false
+			out.wrong[line] = true
 		}
 	}
 	before, after := places(f.before), places(items)
 	for one, count := range before {
 		if _, here := changed[one.line]; !here && after[one] != count {
-			return false
+			out.all = false
 		}
 	}
 	for one, count := range after {
 		if count <= before[one] {
 			continue
 		}
-		_, here := changed[one.line]
-		if !here || one.algorithm != "TLS" || one.result == string(engine.AtRisk) || strings.HasPrefix(one.reason, engine.NoTLS13) {
-			return false // Such as a setting that would keep TLS 1.3 out.
+		if _, here := changed[one.line]; !here {
+			out.all = false
+		} else if one.algorithm != "TLS" || one.result == string(engine.AtRisk) || strings.HasPrefix(one.reason, engine.NoTLS13) {
+			out.wrong[one.line] = true // Such as a setting that would keep TLS 1.3 out.
 		}
 	}
-	return true
+	out.all = out.all && len(out.wrong) == 0
+	return out
 }

@@ -97,7 +97,7 @@ With version 0.13.0 or later, `--dates nist` shows until when official rules let
    quantum-check diff --tasks REPORTS/before.json REPORTS/after.json
    ```
 
-   Check the same folder both times. `gone` means that the check looked there again and does not find it. If the file was moved, the finding is under `new` too. `repaired` means that it is still there, but what was wrong with it is not. `could not recheck` means that it did not read the place, so do not call that done: check the whole folder again, with the same options as the first time. A version before 0.20.0 does not know `--tasks`, so leave it out there.
+   Check the same folder both times. `gone` means that the check looked there again and does not find it. If the file was moved, the finding is under `new` too, and from version 0.21.0 on its task says `moved`. `repaired` means that it is still there, but what was wrong with it is not. `could not recheck` means that it did not read the place, so do not call that done: check the whole folder again, with the same options as the first time. A version before 0.20.0 does not know `--tasks`, so leave it out there.
 
 3. If a test fails because of the change, undo it as the guide says and tell the person.
 4. If all is well, go back to step 5 with the next one, if the person wants to go on.

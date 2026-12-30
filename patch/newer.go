@@ -17,10 +17,13 @@ func newer(line string, newerToo bool) (changed string, raises, found bool) {
 	part := text[:commentStart(text)]
 	rest := text[len(part):] + end
 	if apacheAll.MatchString(part) {
+		if strings.HasSuffix(strings.TrimRight(part, " \t"), `\`) {
+			return "", false, false // It goes on in the next line.
+		}
 		return apacheWithout(part) + rest, false, true
 	}
 	if found := cloudFront.FindStringSubmatchIndex(part); found != nil {
-		return part[:found[2]] + "TLSv1.2_2021" + part[found[3]:] + rest, true, true
+		return part[:found[2]] + cloudFrontName + part[found[3]:] + rest, true, true
 	}
 	words := versionWords(part)
 	old := 0
@@ -29,10 +32,17 @@ func newer(line string, newerToo bool) (changed string, raises, found bool) {
 			old++
 		}
 	}
-	if newerToo && old != 0 {
-		if changed, found := withoutOld(part, words); found {
+	if len(words) > 1 && asks(part) || forced.MatchString(part) {
+		return "", false, false
+	}
+	limits := slices.ContainsFunc(words, func(word versionWord) bool { // CURL_SSLVERSION_MAX_TLSv1_2 is no entry of a list.
+		return newestVersion.MatchString(part[word.start:word.end])
+	})
+	if old != 0 && !limits && isList(part, words) {
+		if changed, found := withoutOld(part, words); found && (newerToo || strings.ContainsAny(part, "[{")) {
 			return changed + rest, false, true
 		}
+		return "", false, false
 	}
 	if old == 1 {
 		for i, word := range words {
@@ -40,8 +50,11 @@ func newer(line string, newerToo bool) (changed string, raises, found bool) {
 			if i != 0 {
 				start = words[i-1].end
 			}
-			if word.old && !newestVersion.MatchString(part[start:word.start]) { // maxVersion: 'TLSv1.1' needs a person.
-				return part[:word.start] + raised(part[word.start:word.end], before(part, word.start)) + part[word.end:] + rest, true, true
+			if !word.old || newestVersion.MatchString(part[start:word.end]) || isKey.MatchString(part[word.end:]) { // maxVersion: 'TLSv1.1' needs a person.
+				continue
+			}
+			if name := raised(part[word.start:word.end], before(part, word.start)); name != "" {
+				return part[:word.start] + name + part[word.end:] + rest, true, true
 			}
 		}
 	}
@@ -104,6 +117,12 @@ func apacheWithout(part string) string {
 // https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/secure-connections-supported-viewer-protocols-ciphers.html
 var cloudFront = regexp.MustCompile(`(?i)^\s*["']?minimum_?protocol_?version["']?\s*[:=]\s*["']?(SSLv3|TLSv1(?:_2016|\.1_2016)?)["']?\s*,?\s*$`)
 
+const cloudFrontName = "TLSv1.2_2021"
+
+// vipOnly is a distribution with addresses of its own, for which CloudFront
+// takes only its oldest names, unless Amazon opens the others for an account.
+var vipOnly = regexp.MustCompile(`(?i)ssl_?support_?method["']?\s*[:=]\s*["']?vip`)
+
 // bareNumber is a version without letters, as in minimum_tls_version = "1.0".
 var bareNumber = regexp.MustCompile(`(?i)^\s*["']?[a-z_.-]*tls[a-z_.-]*["']?\s*[:=]\s*["']?(1\.[01])["']?\s*,?\s*$`)
 
@@ -142,18 +161,106 @@ func versionWords(part string) []versionWord {
 }
 
 // between is what can stand between two versions of a list.
-var between = regexp.MustCompile(`^["']?(?:\s*[,|:]\s*|\s+)["':+]?$`)
+var between = regexp.MustCompile(`^(?:["']?\s*[,|]\s*|["']?\s+|:)["':+]?$`)
 
-// withoutOld takes the old versions out of a list. All versions of the line must
-// be in it, and a newer one must stay.
+// isList says if all versions of the line are in one list.
+func isList(part string, words []versionWord) bool {
+	for i := 1; i < len(words); i++ {
+		gap := part[words[i-1].end:words[i].start]
+		if !between.MatchString(gap) || strings.HasPrefix(gap, ":") && !plainName.MatchString(part[words[i-1].start:words[i-1].end]) {
+			return false
+		}
+	}
+	return len(words) > 1
+}
+
+var (
+	plainName = regexp.MustCompile(`^(?:SSL|TLS)v\d(?:\.\d)?$`)
+	dotted    = regexp.MustCompile(`^TLSv1\.\d$`) // No name of a program has this form.
+
+	// What takes as many versions as somebody gives it.
+	anyNumber = regexp.MustCompile(`(?i)(?:^|\W)(?:of|as_?list|list_?of|set_?of|array_?of|array|tls_?versions|protocols)\s*$`)
+	// A list that has to keep its length, or of which one is taken.
+	countsThem = regexp.MustCompile(`\d\s*\]`)
+	takesOne   = regexp.MustCompile(`^\s*[\])}]+\s*(?:\[|,\s*\d|\.\s*(?:get|at|first|last|pop|shift|nth|element)\w*\b)`)
+)
+
+// canShrink says if the list between two places of the line can have fewer
+// entries. The two arguments of a function for the lowest and the newest version
+// look like a list too, and so does a choice between two versions.
+func canShrink(part string, words []versionWord, start, end int) bool {
+	first, commas := words[0], false
+	for i := 1; i < len(words); i++ {
+		commas = commas || strings.Contains(part[words[i-1].end:words[i].start], ",")
+	}
+	ahead := strings.TrimRight(part[:start], " \t")
+	if countsThem.MatchString(ahead) || takesOne.MatchString(part[end:]) || strings.Contains(part, "~") {
+		return false
+	}
+	if !commas {
+		return true
+	}
+	sign := before(part, first.start)
+	oneText := (sign == '"' || sign == '\'') && part[first.end] != sign // "TLSv1,TLSv1.2"
+	inText := strings.Count(part[:first.start], `"`)%2 == 1 && sign != '"'
+	switch {
+	case oneText, inText, strings.HasSuffix(ahead, "["), strings.HasSuffix(ahead, "{"):
+		return true
+	case strings.HasSuffix(ahead, "("):
+		return anyNumber.MatchString(ahead[:len(ahead)-1])
+	}
+	for _, word := range words { // tls_version = TLSv1,TLSv1.2
+		if sign := before(part, word.start); dotted.MatchString(part[word.start:word.end]) && sign != '"' && sign != '\'' {
+			return true
+		}
+	}
+	return false
+}
+
+// isKey is what follows the name of an entry: {'TLSv1': ...
+var isKey = regexp.MustCompile(`^["']\s*(?::|=>)`)
+
+// forced is one version for a line of HAProxy, whatever its lowest one is.
+var forced = regexp.MustCompile(`(?i)\sforce-(?:ssl|tls)v\d`)
+
+// taken says if a program takes one entry of the list on a line by its number.
+func taken(line string, lines []string) bool {
+	found := listName.FindStringSubmatch(line)
+	if found == nil {
+		return false
+	}
+	name := regexp.QuoteMeta(found[1])
+	entry := regexp.MustCompile(`(?:^|[^\w$.])` + name + `\s*(?:\[\s*[\w$(-]|\.\s*(?:get|at|first|last|pop|shift|nth|element)\w*\b)`)
+	return slices.ContainsFunc(lines, entry.MatchString)
+}
+
+// listName is the name that a program gives a list: const old = ['TLSv1', ...
+var listName = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*(?:\[\s*\]\s*)?(?::[^=]*)?:?=[^=>]`)
+
+// asks says if the line chooses between two values.
+func asks(part string) bool {
+	var quote rune
+	for _, sign := range part {
+		switch {
+		case quote != 0:
+			if sign == quote {
+				quote = 0
+			}
+		case sign == '"' || sign == '\'':
+			quote = sign
+		case sign == '?':
+			return true
+		}
+	}
+	return false
+}
+
+// withoutOld takes the old versions out of a list. A newer one must stay.
 func withoutOld(part string, words []versionWord) (string, bool) {
 	kept := 0
-	for i, word := range words {
+	for _, word := range words {
 		if !word.old {
 			kept++
-		}
-		if i != 0 && !between.MatchString(part[words[i-1].end:word.start]) {
-			return "", false
 		}
 	}
 	if kept == 0 {
@@ -170,6 +277,9 @@ func withoutOld(part string, words []versionWord) (string, bool) {
 		} else if sign == '+' || sign == ':' && start > 1 && strings.ContainsRune(" [,", rune(part[start-2])) {
 			whole[i].start--
 		}
+	}
+	if !canShrink(part, words, whole[0].start, whole[len(whole)-1].end) {
+		return "", false
 	}
 	var text strings.Builder
 	at, last := 0, -1 // last is the newest one that stays.
@@ -189,40 +299,35 @@ func withoutOld(part string, words []versionWord) (string, bool) {
 	return text.String(), true
 }
 
-// raised gives the name of TLS 1.2 in the form of an old one.
+// raised gives the name of TLS 1.2 in the form of an old one, or nothing when
+// that form is not known. A name that nobody has would stop a program or a
+// server, and the check would not see it. So only the last digit changes, or it
+// is one of the few names without one.
 func raised(word string, sign byte) string {
 	found := versionName.FindStringSubmatch(word)
 	if found == nil {
-		return word // SslProtocols.Tls, which the check then refuses.
+		return ""
 	}
 	first, old, last := found[1], found[2], found[3]
-	name := "TLS"
-	if strings.HasPrefix(old, "Tls") || strings.HasPrefix(old, "Ssl") {
-		name = "Tls"
-	} else if strings.HasPrefix(old, "tls") || strings.HasPrefix(old, "ssl") {
-		name = "tls"
+	if withDigit.MatchString(old) { // TLSv1.1, TLSV1_0, TLS1_1, Tls11, TLS_1_0
+		return first + old[:len(old)-1] + "2" + last
 	}
-	own := first != "" || last != "" || sign == ':' // A name in a program, where a dot cannot be.
-	lower := strings.ToLower(old)
-	version := "v1.2"
+	version, rust := "", sign == ':' // SslVersion::TLS1, and :TLSv1 in Ruby.
 	switch {
-	case strings.HasSuffix(strings.ToLower(first), "version") && strings.HasSuffix(first, "Version"): // tls.VersionTLS10
-		version = "12"
-	case strings.HasPrefix(lower, "tls_1") || strings.HasPrefix(lower, "ssl_3"): // TlsVersion.TLS_1_0
-		version = "_1_2"
-	case strings.HasPrefix(lower, "tlsv1"):
-		switch rest := lower[len("tlsv1"):]; {
-		case strings.HasPrefix(rest, "_"), rest == "" && own: // TLSv1_1
-			version = "v1_2"
-		case len(rest) == 1: // .TLSv11
-			version = "v12"
-		}
-	case strings.HasPrefix(lower, "tls1."): // tls1.0
-		version = "1.2"
-	case strings.HasPrefix(lower, "tls1"): // TLS1_VERSION, TLS1_1
-		version = "1_2"
-	case own: // SSL3_VERSION
-		version = "1_2"
+	case old == "TLSv1" && first == "" && last == "" && sign != ':' && sign != '.':
+		version = "TLSv1.2"
+	case old == "TLSv1" && sign != '.': // ssl.TLSVersion.TLSv1
+		version = "TLSv1_2"
+	case old == "TLSV1" && first == "WOLFSSL_":
+		version = "TLSV1_2"
+	case (old == "TLS1" || old == "SSL3") && (first == "" && last == "_VERSION" || first == "" && last == "" && rust):
+		version = "TLS1_2"
+	case old == "SSL30" && strings.HasSuffix(first, "Version"): // tls.VersionSSL30
+		version = "TLS12"
+	default:
+		return ""
 	}
-	return first + name + version + last
+	return first + version + last
 }
+
+var withDigit = regexp.MustCompile(`^(?i:tls)_?[vV]?1[._]?[01]$`)

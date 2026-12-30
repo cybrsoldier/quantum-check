@@ -51,6 +51,13 @@ func TestPatchCommand(t *testing.T) {
 			}
 		}
 	}
+	// A name without its folder is written in full, because the next command runs
+	// in the folder that was checked.
+	t.Chdir(other)
+	var said, printed bytes.Buffer
+	if status := run(context.Background(), []string{"patch", "--save", "here.patch", folder}, &printed, &said, "", nil); status != 0 || !strings.Contains(said.String(), string(filepath.Separator)+"here.patch") {
+		t.Errorf("%d %q", status, said.String())
+	}
 	if text, _ := os.ReadFile(saved); string(text) != patched {
 		t.Errorf("saved %q", text)
 	}

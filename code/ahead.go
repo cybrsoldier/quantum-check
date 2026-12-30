@@ -142,7 +142,10 @@ func (s *scanner) takeAhead(name string, isCode bool, limit int64) *aheadFile {
 	if file == nil || file.name != name || file.job == nil {
 		return nil
 	}
-	if !s.done(file.job) || !file.good || !isCode || limit < s.options.MaxFileBytes || file.first.most >= s.room() {
+	if !s.done(file.job) || !file.good || !isCode || limit < s.options.MaxFileBytes {
+		return nil
+	}
+	if room := s.room(); file.first.most >= room && room != s.options.MaxFindings { // With all of the room, the scanner would find the same.
 		return nil
 	}
 	return file
@@ -168,7 +171,7 @@ func (file *aheadFile) read(s *scanner) {
 	file.text, file.language = asRead(s.ctx, name, language, content, false)
 	file.first = s.readCode(name, file.language, content, file.text, scan, most)
 	first := &file.first
-	if first.overflow || first.reason != "" && first.reason != jsEncodingGap && !strings.HasSuffix(first.reason, noSyntax) {
+	if first.reason != "" && first.reason != jsEncodingGap && !strings.HasSuffix(first.reason, noSyntax) {
 		return // It can also be for lack of time.
 	}
 	if first.follows && !first.open() { // Else it may wait for other files.

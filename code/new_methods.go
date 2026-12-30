@@ -109,6 +109,21 @@ func diffieHellman(bits int) sourceRule {
 var modpGroups = map[string]int{"modp1": 768, "modp2": 1024, "modp5": 1536, "modp14": 2048,
 	"modp15": 3072, "modp16": 4096, "modp17": 6144, "modp18": 8192}
 
+// hybridNamed is for a ready-made method that has an older one in it, too.
+const hybridNamed = engine.HybridMethodReason
+
+// namesNew says if a reason belongs to a new method, alone or in a hybrid.
+func namesNew(reason string) bool { return reason == newMethodNamed || reason == hybridNamed }
+
+// together is the rule for a method that has an older one in it, such as
+// X-Wing. A draft stays a draft.
+func (r sourceRule) together() sourceRule {
+	if r.reason == newMethodNamed {
+		r.reason = hybridNamed
+	}
+	return r
+}
+
 // usesNewAgreement says if the file surely uses ML-KEM or its draft.
 func usesNewAgreement(items []engine.Observation) bool {
 	for _, item := range items {

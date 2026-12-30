@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/code"
 	"github.com/cybrsoldier/quantum-check/engine"
@@ -66,6 +67,14 @@ func TestSimpleChanges(t *testing.T) {
 		{"Terraform", "a.tf", "resource \"azurerm_storage_account\" \"a\" {\n%s\n}\n", `  min_tls_version = "TLS1_0"`, `  min_tls_version = "TLS1_2"`},
 		{"Terraform, a number", "a.tf", "resource \"azurerm_mssql_server\" \"a\" {\n%s\n}\n", `  minimum_tls_version = "1.0"`, `  minimum_tls_version = "1.2"`},
 		{"CloudFront", "a.tf", "resource \"aws_cloudfront_distribution\" \"a\" {\n  viewer_certificate {\n%s\n  }\n}\n", `    minimum_protocol_version = "TLSv1.1_2016"`, `    minimum_protocol_version = "TLSv1.2_2021"`},
+		{"Istio", "a.yaml", "apiVersion: networking.istio.io/v1\nkind: Gateway\nspec:\n  servers:\n  - tls:\n      mode: SIMPLE\n%s\n", "      minProtocolVersion: TLSV1_0", "      minProtocolVersion: TLSV1_2"},
+		{"Envoy", "a.yaml", "tls_params:\n%s\n", "  tls_minimum_protocol_version: TLSv1_0", "  tls_minimum_protocol_version: TLSv1_2"},
+		{"Azure, no line between the digits", "a.tf", "resource \"azurerm_cosmosdb_account\" \"a\" {\n%s\n}\n", `  minimal_tls_version = "Tls11"`, `  minimal_tls_version = "Tls12"`},
+		{"wolfSSL", "a.c", "#include <wolfssl/ssl.h>\n%s\n", "void f(WOLFSSL_CTX *c) { wolfSSL_CTX_SetMinVersion(c, WOLFSSL_TLSV1); }", "void f(WOLFSSL_CTX *c) { wolfSSL_CTX_SetMinVersion(c, WOLFSSL_TLSV1_2); }"},
+		{"Rust, native-tls", "a.rs", "use native_tls::{Protocol, TlsConnector};\n%s\n", "fn f() { TlsConnector::builder().min_protocol_version(Some(Protocol::Tlsv10)).build(); }", "fn f() { TlsConnector::builder().min_protocol_version(Some(Protocol::Tlsv12)).build(); }"},
+		{"libcurl, lowest and newest", "a.php", "<?php\n%s\n", "curl_setopt($c, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_0 | CURL_SSLVERSION_MAX_TLSv1_2);", "curl_setopt($c, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2 | CURL_SSLVERSION_MAX_TLSv1_2);"},
+		{"Terraform, a list", "a.tf", "resource \"aws_cloudfront_distribution\" \"a\" {\n  origin {\n    custom_origin_config {\n%s\n    }\n  }\n}\n", `      origin_ssl_protocols = ["TLSv1", "TLSv1.2"]`, `      origin_ssl_protocols = ["TLSv1.2"]`},
+		{"Kotlin", "a.kt", "import okhttp3.*\n%s\n", "val c = ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS).tlsVersions(TlsVersion.TLS_1_0, TlsVersion.TLS_1_2).build()", "val c = ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS).tlsVersions(TlsVersion.TLS_1_2).build()"},
 		{"other line ends", "nginx.conf", "http {\r\n%s\n}\r\n", "  ssl_protocols TLSv1.1 TLSv1.2;\r", "  ssl_protocols TLSv1.2;\r"},
 		{"no line end", "dovecot.conf", "ssl = required\n%s", "ssl_min_protocol = TLSv1", "ssl_min_protocol = TLSv1.2"},
 	} {
@@ -118,6 +127,16 @@ func TestLeftToAPerson(t *testing.T) {
 		{"the version of a context", "A.java", "class A { void f() throws Exception { javax.net.ssl.SSLContext.getInstance(\"TLSv1\"); } }\n", noSimpleChange},
 		{"the newest version", "a.go", "package a\nimport \"crypto/tls\"\nvar c = &tls.Config{MaxVersion: tls.VersionTLS11}\n", noSimpleChange},
 		{"a policy", "a.tf", "resource \"aws_lb_listener\" \"a\" {\n  ssl_policy = \"ELBSecurityPolicy-2016-08\"\n}\n", noSimpleChange},
+		{"a choice in C", "a.c", "#include <openssl/ssl.h>\nvoid f(SSL_CTX *c, int old) { SSL_CTX_set_min_proto_version(c, old ? TLS1_VERSION : TLS1_2_VERSION); }\n", noSimpleChange},
+		{"a choice without spaces", "a.c", "#include <openssl/ssl.h>\nvoid f(SSL_CTX *c, int old) { SSL_CTX_set_min_proto_version(c, old?TLS1_VERSION:TLS1_2_VERSION); }\n", noSimpleChange},
+		{"one of two in Python", "a.py", "import ssl\nc = ssl.create_default_context()\nc.minimum_version = (ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_2)[new]\n", noSimpleChange},
+		{"it goes on in the next line", "httpd.conf", "SSLProtocol all \\\n  -SSLv3\n", noSimpleChange},
+		{"a name nobody has", "a.py", "import ssl\nc = ssl.create_default_context()\nc.minimum_version = ssl.TLSVersion.SSLv3\n", noSimpleChange},
+		{"a name nobody has, PHP", "a.php", "<?php\ncurl_setopt($c, CURLOPT_SSLVERSION, CURL_SSLVERSION_SSLv3);\n", noSimpleChange},
+		{"CloudFront with its own addresses", "a.tf", "resource \"aws_cloudfront_distribution\" \"a\" {\n  viewer_certificate {\n    ssl_support_method = \"vip\"\n    minimum_protocol_version = \"TLSv1\"\n  }\n}\n", ownAddresses},
+		{"signs that turn the text around", "nginx.conf", "http {\n  # \u202e old\n  ssl_protocols TLSv1.1 TLSv1.2;\n}\n", oddSigns},
+		{"another control sign", "nginx.conf", "http {\n  # \u009b31m\n  ssl_protocols TLSv1.1 TLSv1.2;\n}\n", oddSigns},
+		{"a list from which one is taken", "a.js", "const tls = require('tls');\nconst v = ['TLSv1', 'TLSv1.2'];\ntls.createServer({ minVersion: v[0] });\n", noSimpleChange},
 		{"control signs", "nginx.conf", "http {\n  # \x1b[31m\n  ssl_protocols TLSv1.1 TLSv1.2;\n}\n", oddSigns},
 	} {
 		result, _ := make1(t, map[string]string{tc.file: tc.source})
@@ -132,10 +151,15 @@ func TestSettingsThatBelongTogether(t *testing.T) {
 	for _, tc := range []struct{ name, file, source, reason string }{
 		{"lowest and newest", "a.go", "package a\nimport \"crypto/tls\"\nvar c = &tls.Config{\n\tMinVersion: tls.VersionTLS10,\n\tMaxVersion: tls.VersionTLS11,\n}\n", newestIsOld},
 		{"lowest and newest of a server", "openssl.cnf", "[system_default_sect]\nMinProtocol = TLSv1\nMaxProtocol = TLSv1.1\n", newestIsOld},
+		{"lowest and newest with a mark", "a.go", "package a\nimport \"crypto/tls\"\nvar c = &tls.Config{\n\tMinVersion: tls.VersionTLS10,\n\tMaxVersion: tls.VersionTLS11, // quantum-check: ignore: old tills\n}\n", newestIsOld},
 		{"lowest and the only one", "a.rb", "require 'net/http'\nhttp = Net::HTTP.new('a', 443)\nhttp.min_version = OpenSSL::SSL::TLS1_VERSION\nhttp.ssl_version = :TLSv1\n", lookTogether},
 	} {
 		result, _ := make1(t, map[string]string{tc.file: tc.source})
-		if len(result.Changes) != 0 || len(result.Left) != 2 || result.Left[0].Reason != tc.reason {
+		left := 2
+		if strings.Contains(tc.source, "ignore:") {
+			left = 1
+		}
+		if len(result.Changes) != 0 || len(result.Left) != left || result.Left[0].Reason != tc.reason {
 			t.Errorf("%s: %+v %+v", tc.name, result.Changes, result.Left)
 		}
 	}
@@ -170,6 +194,42 @@ func TestPatchOfSeveralPlaces(t *testing.T) {
 		t.Errorf("%+v\n%s", result.Changes, text)
 	}
 	applied(t, "several places", folder, "my conf/nginx.conf", result.Unified(), "ssl_protocols TLSv1.2;\nssl_protocols TLSv1.2;\n# 1\n# 2\n# 3\n# 4\nssl_protocols TLSv1.2;\n"+far+"ssl_protocols TLSv1.3;")
+}
+
+// Two arguments of a function are no list, and neither is a list with a fixed
+// length. The check does not know all of these, so this is about the line alone.
+func TestListsThatStayAsTheyAre(t *testing.T) {
+	for _, line := range []string{
+		"set_range(ctx, TLS1_VERSION, TLS1_2_VERSION);",
+		`setRange("TLSv1", "TLSv1.2")`,
+		`x = ("TLSv1", "TLSv1.2")`,
+		`const char *v[2] = {"TLSv1", "TLSv1.2"};`,
+		`let v: [&str; 2] = ["TLSv1", "TLSv1.2"];`,
+		`set(new[] {"TLSv1", "TLSv1.2"}, 2);`,
+		`v = ["TLSv1", "TLSv1.2"][0]`,
+		`v = List.of("TLSv1", "TLSv1.2").get(0);`,
+		`p &= ~(SslProtocols.Tls | SslProtocols.Tls12);`,
+		`versions = {"TLSv1": "TLSv1.2"}`,
+		`v = strict ? "TLSv1.2" : "TLSv1";`,
+		`  "TLSv1", "TLSv1.2",`,
+		"  bind :443 ssl-min-ver TLSv1.0 force-tlsv11",
+	} {
+		for _, newerToo := range []bool{true, false} {
+			if text, _, found := newer(line, newerToo); found {
+				t.Errorf("%s became %s", line, text)
+			}
+		}
+	}
+}
+
+// One line that cannot change must not make a file with many lines slow.
+func TestManyLinesWithOneBadOne(t *testing.T) {
+	list, one := "http {\n"+strings.Repeat("  server { ssl_protocols TLSv1 TLSv1.2; }\n", 1500), "  server { ssl_protocols TLSv1; }\n"
+	start := time.Now()
+	result, _ := make1(t, map[string]string{"nginx.conf": list + one + "}\n", "a.go": "package a\nimport \"crypto/tls\"\n" + strings.Repeat("var _ = &tls.Config{MinVersion: tls.VersionTLS10}\n", 700) + "var _ = []uint16{tls.VersionTLS10, tls.VersionTLS12}\n"})
+	if len(result.Changes) < 2200 || time.Since(start) > 40*time.Second {
+		t.Errorf("%d changes, %d left, in %s", len(result.Changes), len(result.Left), time.Since(start))
+	}
 }
 
 // Lines of all kinds must not stop it.

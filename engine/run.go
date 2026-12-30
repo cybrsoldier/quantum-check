@@ -41,10 +41,8 @@ const (
 
 	DraftReason = "early draft of a post quantum method found by name; plan to move to the published standard"
 
-	// HybridMethodReason marks a method that has ML-KEM and an older one in it,
-	// and HybridJoinedReason the older half of a hybrid that the code makes.
+	// HybridMethodReason marks a method that has ML-KEM and an older one in it.
 	HybridMethodReason = "hybrid of ML-KEM and an older method found by name, which is a good step; check on the running system that it is in use"
-	HybridJoinedReason = "hybrid: the code puts the secret of this method and the one of ML-KEM into one key, which is a good step; check on the running system that it is in use"
 
 	HybridReason = "possible hybrid: this file also uses ML-KEM or its draft, and both together is a good step; check that they work together"
 )
@@ -129,7 +127,7 @@ func Encrypts(item Observation) bool {
 // out what it is.
 func NamesNewMethod(item Observation) bool {
 	switch item.Reason {
-	case NewMethodReason, StatefulReason, HybridSettingReason, HybridMethodReason, HybridJoinedReason:
+	case NewMethodReason, StatefulReason, HybridSettingReason, HybridMethodReason:
 		return true
 	}
 	return false

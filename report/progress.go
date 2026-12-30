@@ -5,6 +5,7 @@ package report
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cybrsoldier/quantum-check/compare"
@@ -122,10 +123,10 @@ func (p *PlanProgress) markdown(say func(format string, values ...any), most int
 			result = map[bool]string{true: "settled", false: "question, " + result}[one.Result == taskDone]
 		}
 		say("- [%s] **%s** · %s · %s · %s", box, result, planText.Replace(one.Title), one.Ref, one.outcomeCounts())
-		if one.Result != "partly_done" {
+		if one.Result != "partly_done" && len(one.Moved) == 0 {
 			continue // Every place has the same result.
 		}
-		left := append(append(append([]string{}, one.StillThere...), one.Changed...), one.NotRechecked...)
+		left := slices.Concat(one.StillThere, one.Moved, one.Changed, one.NotRechecked)
 		for i, place := range left {
 			if most > 0 && i == most {
 				say("  - and %d more", len(left)-i)
@@ -145,7 +146,7 @@ func (o *TaskOutcome) outcomeCounts() string {
 	for _, part := range []struct {
 		name  string
 		items []string
-	}{{"gone", o.Gone}, {"repaired", o.Repaired}, {"no longer counted", o.NoLonger}, {"still there", o.StillThere}, {"changed", o.Changed}, {"could not recheck", o.NotRechecked}} {
+	}{{"gone", o.Gone}, {"repaired", o.Repaired}, {"no longer counted", o.NoLonger}, {"still there", o.StillThere}, {"moved", o.Moved}, {"changed", o.Changed}, {"could not recheck", o.NotRechecked}} {
 		if len(part.items) != 0 {
 			words = append(words, fmt.Sprintf("%d %s", len(part.items), part.name))
 		}

@@ -52,14 +52,16 @@ type Finding struct {
 
 // A Side is one of the two files.
 type Side struct {
-	Format   string    `json:"format"` // report, inventory or other_inventory
-	Tool     string    `json:"tool,omitempty"`
-	Rules    string    `json:"rules,omitempty"`
-	Mode     string    `json:"mode,omitempty"`
-	Target   string    `json:"target,omitempty"`
-	Made     time.Time `json:"made,omitzero"`
-	Findings int       `json:"findings"`
-	Gaps     int       `json:"coverage_gaps"`
+	Format string    `json:"format"` // report, inventory or other_inventory
+	Tool   string    `json:"tool,omitempty"`
+	Rules  string    `json:"rules,omitempty"`
+	Mode   string    `json:"mode,omitempty"`
+	Target string    `json:"target,omitempty"`
+	Made   time.Time `json:"made,omitzero"`
+
+	checked  int // How many files were read.
+	Findings int `json:"findings"`
+	Gaps     int `json:"coverage_gaps"`
 
 	found       []Finding
 	scope       engine.Scope
@@ -182,7 +184,7 @@ func readReport(data []byte) (*Side, error) {
 func sideOf(run *engine.Run) *Side {
 	side := &Side{
 		Format: "report", Tool: "quantum-check " + run.Build, Rules: run.Rules, Mode: run.Mode, Target: run.Target, Made: run.StartedAt,
-		Gaps: len(run.Coverage.Skipped), scope: run.Scope(), empty: run.FoundNothing(),
+		checked: run.Coverage.Checked, Gaps: len(run.Coverage.Skipped), scope: run.Scope(), empty: run.FoundNothing(),
 		counted: run.Counted, names: run.CountNames,
 	}
 	for _, item := range run.Observations {

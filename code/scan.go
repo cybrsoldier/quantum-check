@@ -946,9 +946,6 @@ func (s *scanner) finish(name string, file readFile, ahead *aheadFile, reason st
 	if language == "javascript" || language == "typescript" {
 		besideInScript(observations)
 	}
-	if slices.ContainsFunc(observations, func(item engine.Observation) bool { return item.Reason == classicalWithNew }) {
-		joinHybrids(s.ctx, text, language, observations, inventory)
-	}
 	reported := [3]int{len(s.run.Observations), len(s.names), len(s.inventory)}
 	s.report(locator, where, observations, named, inventory)
 	s.indexed(name, content, values, where.context, ahead, reported)

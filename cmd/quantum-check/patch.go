@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +76,9 @@ func makePatch(ctx context.Context, args []string, stdout, stderr io.Writer, exe
 	return 0
 }
 
+// plainInShell are the signs that a name can have without quotes.
+const plainInShell = `/\:._-+@%`
+
 // explainPatch goes beside the patch, so that a file with the patch has nothing else.
 func explainPatch(w io.Writer, result *patch.Result, saved string, skipped int) {
 	files := map[string]bool{}
@@ -85,11 +89,16 @@ func explainPatch(w io.Writer, result *patch.Result, saved string, skipped int) 
 	case len(result.Changes) != 0:
 		fmt.Fprintf(w, "%s in %s. No file was changed.\n", counted(len(result.Changes), "change"), counted(len(files), "file"))
 		fmt.Fprintln(w, "After this, programs and visitors that know only TLS 1.1 or older can no longer connect.")
-		name := saved
-		if name == "" {
-			name = "FILE"
-		} else if strings.ContainsAny(name, " \t'") {
-			name = strconv.Quote(name)
+		name := "FILE"
+		if saved != "" { // The whole name, because the command runs in another folder.
+			if whole, err := filepath.Abs(saved); err == nil {
+				saved = whole
+			}
+			if name = printableName(saved); strings.ContainsFunc(name, func(sign rune) bool {
+				return !strings.ContainsRune(plainInShell, sign) && !unicode.IsLetter(sign) && !unicode.IsDigit(sign)
+			}) {
+				name = strconv.Quote(name)
+			}
 		}
 		fmt.Fprintf(w, "Look at the patch. Then, in the folder that was checked: git apply %s\nTest the program or the server before you use it. To undo: git apply -R %s\n", name, name)
 	case len(result.Left) == 0:

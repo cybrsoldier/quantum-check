@@ -58,7 +58,7 @@ These belong to `quantum-check diff`:
 | --- | --- | --- |
 | `--format` | `text` | `json` prints the same result for a computer to read. |
 | `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
-| `--tasks` | Off | Also say what became of each task that `quantum-check plan` makes from the old report: `gone`, `repaired`, `no longer counted`, `still there`, `changed` or `could not recheck`. The old file has to be a JSON report. With `--format json` they are in `tasks`, each with a `result`: `done`, `partly_done`, `still_there`, `changed` or `could_not_recheck`. |
+| `--tasks` | Off | Also say what became of each task that `quantum-check plan` makes from the old report: `gone`, `repaired`, `no longer counted`, `still there`, `moved`, `changed` or `could not recheck`. The old file has to be a JSON report. With `--format json` they are in `tasks`, each with a `result`: `done`, `partly_done`, `still_there`, `changed` or `could_not_recheck`. |
 
 These belong to `quantum-check plan`, which [turns a saved JSON report into tasks](using.md#turn-a-report-into-tasks):
 

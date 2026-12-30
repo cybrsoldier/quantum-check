@@ -247,6 +247,7 @@ quantum-check diff --tasks before.json after.json
 | `repaired` | It is still there, but what was wrong with it is not, such as a key that was too small |
 | `no longer counted` | You marked it as checked, or the setting around it is good now |
 | `changed` | It is still there, and something else about it is different |
+| `moved` | The same is new in another file, so it is still to do |
 
 **And see how far you are.** `quantum-check plan --since before.json after.json` makes a new plan with what is left, and begins with words such as "1 of 3 tasks done". This comes with version 0.21.0. [What counts as done](docs/using.md#see-how-much-is-done)
 
@@ -374,7 +375,7 @@ Newer browsers: fine. It answers the longer first message of these browsers, als
 | You want to | Do this |
 | --- | --- |
 | Answer a customer or an auditor | Save one folder with a report, a table of every place, the inventory (CBOM) and draft answers to official questions: `quantum-check code --audit-pack audit ./my-project` [More](docs/using.md#make-an-audit-pack) |
-| Know which official dates touch you | `quantum-check code --dates all ./my-project` [More](docs/using.md#compare-with-official-dates) |
+| Know which official dates touch you, from NIST, the United States, the IETF, the European Union and the United Kingdom | `quantum-check code --dates all ./my-project` [More](docs/using.md#compare-with-official-dates) |
 | Keep only the inventory (CBOM) | `quantum-check code --cbom inventory.cdx.json ./my-project` [More](docs/using.md#save-an-inventory-file-cbom) |
 | Make one list of what you and your suppliers use | `quantum-check merge --html all.html lists` [More](docs/using.md#join-the-lists-of-your-suppliers) |
 | Check software you bought | `quantum-check program --show-paths app.jar` [More](docs/using.md#check-software-without-its-source-code) |

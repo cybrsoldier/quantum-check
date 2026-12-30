@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -182,7 +183,7 @@ func ReadRun(data []byte) (*engine.Run, error) {
 		return nil, fmt.Errorf("is no JSON report with findings; save one with --format json, such as from quantum-check code")
 	}
 	if err := json.Unmarshal(data, run); err != nil {
-		return nil, fmt.Errorf("is a report that could not be read: %w", err)
+		return nil, errors.New("is a report that could not be read, because one of its parts has another form") // The words of the error can have text of the file in them.
 	}
 	return run, nil
 }
@@ -838,6 +839,7 @@ type TaskOutcome struct {
 	Repaired     []string `json:"repaired,omitempty"`
 	NoLonger     []string `json:"no_longer_counted,omitempty"`
 	StillThere   []string `json:"still_there,omitempty"`
+	Moved        []string `json:"moved,omitempty"` // To another place, so it is still there too.
 	Changed      []string `json:"changed,omitempty"`
 	NotRechecked []string `json:"could_not_recheck,omitempty"`
 }
@@ -859,6 +861,8 @@ func (p *Plan) Outcomes(result *compare.Result) []TaskOutcome {
 				out.NoLonger = append(out.NoLonger, one.Words)
 			case compare.StillThere:
 				out.StillThere = append(out.StillThere, one.Words)
+			case compare.Moved:
+				out.Moved = append(out.Moved, one.Words+" · "+strings.Join(became.What, " · "))
 			case compare.Differs:
 				out.Changed = append(out.Changed, one.Words+" · "+strings.Join(became.What, " · "))
 			default:
@@ -869,7 +873,7 @@ func (p *Plan) Outcomes(result *compare.Result) []TaskOutcome {
 		switch len(task.Findings) {
 		case done:
 			out.Result = taskDone
-		case len(out.StillThere):
+		case len(out.StillThere) + len(out.Moved):
 			out.Result = compare.StillThere
 		case len(out.Changed):
 			out.Result = compare.Differs
@@ -892,13 +896,13 @@ func WriteOutcomes(list []TaskOutcome) string {
 	fmt.Fprintf(&out, "\ntasks of the old report: %d\n", len(list))
 	for _, one := range list {
 		fmt.Fprintf(&out, "  %s · %s · %s\n", one.Ref, one.Title, one.outcomeCounts())
-		if one.Result == taskDone || one.Result == compare.StillThere || one.Result == compare.NotRechecked {
+		if one.Result == taskDone || one.Result == compare.StillThere && len(one.Moved) == 0 || one.Result == compare.NotRechecked {
 			continue // Every place of the task has the same result.
 		}
 		for _, part := range []struct {
 			name  string
 			items []string
-		}{{"still there", one.StillThere}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
+		}{{"still there", one.StillThere}, {"moved", one.Moved}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
 			for _, item := range part.items {
 				fmt.Fprintf(&out, "    %s: %s\n", part.name, item)
 			}

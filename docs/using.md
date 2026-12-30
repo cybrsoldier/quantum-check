@@ -208,6 +208,8 @@ A list at the end says what became of each task of the first report.
 - The questions for a person are not among the tasks. They are counted as settled when the finding is gone or marked as checked.
 - A task that was not in the first report is in the plan, but not in this count. So look at both: 7 of 7 done does not mean that nothing is left.
 - It counts your own list. It is no grade, and it does not say that a project is safe.
+- Moving does not finish a task. When the same finding is new in another file, the task says `moved`, and it is still open.
+- Check the same folder both times. When nothing is where it was, and the files look like those of another folder, the tasks count as not checked again. For a small project the tool cannot always see that, so read the note at the end of the list.
 - Checking with other options does not finish a task. When the first check counted the tests and the new one does not, what is still in the tests is still open.
 
 `--since` also works with a check itself. Then the text report, the web page of `--html`, the [badge](#show-a-badge-in-your-readme) and the JSON report, under `progress`, have the same count. When the first report cannot be read, the check says so and goes on without it.
@@ -229,7 +231,7 @@ Give it two JSON reports, or two CycloneDX inventories. Each finding of the old 
 
 A finding goes to `could not recheck` when its file was too large or could not be read, when the new check got a list of files and this one was not in it, when the check stopped early or found nothing to read, when `--max-findings` cut the report short, or when it came from a file of `--rules` that the new check did not get. Without `--show-paths` a report does not say in which folder a file is. So when the new check left out one more folder, link or program than the old one, everything that is missing goes there. With `--show-paths` the answer is more exact.
 
-**See what became of your tasks.** `quantum-check diff --tasks before.json after.json` also lists each task of [the plan](#turn-a-report-into-tasks) for the old report, with how many of its places are gone, repaired, no longer counted, still there, changed or could not be rechecked. `repaired` means that it is still there, but what was wrong with it is not: a key that was too small, a certificate that ended, or a connection without the new key exchange. The old file has to be a JSON report for this.
+**See what became of your tasks.** `quantum-check diff --tasks before.json after.json` also lists each task of [the plan](#turn-a-report-into-tasks) for the old report, with how many of its places are gone, repaired, no longer counted, still there, moved, changed or could not be rechecked. `repaired` means that it is still there, but what was wrong with it is not: a key that was too small, a certificate that ended, or a connection without the new key exchange. The old file has to be a JSON report for this.
 
 `--fail-on-new-risk` ends with exit code 1 when the new file has something at risk that the old one has not, and `--format json` gives the result to a script.
 
@@ -238,7 +240,7 @@ A finding goes to `could not recheck` when its file was too large or could not b
 - An inventory says since version 0.20.0 what its check did not read. The inventories of older versions and of other tools do not say it. When the new file is one of those, what it does not have is under `could not recheck` and never under `gone`. Make it again with this version to know more.
 - An inventory does not say what is wrong with a certificate, such as an old signature. So a renewed certificate is `changed` there, and `repaired` only between two JSON reports.
 - Inventories of other tools are compared by place and method only. Two tools can name one method in two ways, and then it is listed as new, and the old name under `could not recheck`.
-- Moving a finding to another file, or giving the file another name, gives one that is gone and one that is new.
+- Moving a finding to another file, or giving the file another name, gives one that is gone and one that is new. With `--tasks`, the task says `moved`.
 - Check the same folder both times. A check of only a part of the project does not know the other files, so all that was in them looks gone. When nothing at all matches, the result says so.
 - A finding that you marked as checked is under `changed`, as one that does not count any more.
 
@@ -731,7 +733,7 @@ If you use an AI coding tool, `quantum-check fix --for-ai nginx` prints the same
 From version 0.21.0 on, `quantum-check patch` makes one kind of change ready for you. It prints a patch that turns SSL 2.0, SSL 3.0, TLS 1.0 and TLS 1.1 off:
 
 ```sh
-quantum-check patch --save ../old-tls.patch ./my-project
+quantum-check patch --save old-tls.patch ./my-project
 ```
 
 ```diff
@@ -761,9 +763,9 @@ git apply ../old-tls.patch
 | Raise the lowest version to TLS 1.2 | Raise a newest version, or choose a new policy of a cloud service |
 | Read each file again with the change in it, before it shows the change. The old version must be gone, and nothing else may be different | Test your program or your server. Do that before you use the change |
 
-It knows the settings that a check finds: servers such as nginx, Apache, HAProxy, Dovecot, PostgreSQL and MySQL, Terraform and other files for the cloud, and code in the languages that the check reads. For CloudFront, which has names of its own, the new value is `TLSv1.2_2021`.
+It knows the settings that a check finds: servers such as nginx, Apache, HAProxy, Dovecot, PostgreSQL and MySQL, Terraform and other files for the cloud, and code in the languages that the check reads. For CloudFront, which has names of its own, the new value is `TLSv1.2_2021`. A distribution with addresses of its own (`vip`) is left to you, because it knows only some of the names.
 
-What has no clear answer is listed below the patch, with the reason. That is so for a list with only old versions, for a program that asks for one old version, and when two settings must change together. It is also so for Postfix: a mail server that knows only old versions would then send without any encryption, so that is for you to decide.
+What has no clear answer is listed below the patch, with the reason. That is so for a list with only old versions, for a program that asks for one old version or chooses between two, for a version name that the tool does not know well, and when two settings must change together. It is also so for Postfix: a mail server that knows only old versions would then send without any encryption, so that is for you to decide.
 
 **Programs, phones and visitors that know only TLS 1.1 or older can no longer connect afterwards.** Look into your logs before, if you may still have some.
 
