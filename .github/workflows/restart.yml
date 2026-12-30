@@ -1,7 +1,7 @@
 name: Restart jobs that had no computer
 # GitHub does not always have a Mac free. It gives up on a job after 15 minutes,
 # and the tests are then marked as failed although nothing was tested. This
-# starts such a job again. When a job had a computer and failed, it does nothing.
+# starts such a job again. It does nothing when a job had a computer and failed.
 on:
   workflow_run:
     workflows: [Test]
