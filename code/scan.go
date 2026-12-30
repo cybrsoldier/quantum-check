@@ -76,6 +76,16 @@ type Options struct {
 
 	JavaScriptParser func(context.Context, []byte, int) ([]engine.Observation, bool, string)
 
+	// MoreJavaScriptParsers gives another parser, for a file that is read at
+	// the same time as others. Without it, JavaScript is read one file after
+	// another when there is a JavaScriptParser.
+	MoreJavaScriptParsers func() func(context.Context, []byte, int) ([]engine.Observation, bool, string)
+
+	// Jobs is how many files are read at the same time. Zero takes as many as
+	// the computer has processors for, and 1 reads one after another. The report
+	// is the same with each number.
+	Jobs int
+
 	openBytes int // For the tests: the memory for files whose calls are followed.
 }
 
@@ -98,6 +108,8 @@ type scanner struct {
 	options   Options
 	work      *sourceScanWork
 	readBytes int64
+	entries   int // Of all folders that were opened. Some of them can still wait for their turn.
+	ahead     *aheadFiles
 	siteRoot  bool
 	stopped   bool
 	chooses   bool                 // A call of the file that is read now gets one of several methods.
@@ -138,6 +150,7 @@ type scanner struct {
 	ruby          *rubyFiles        // The classes that the Ruby files of the project have of their own.
 	inside        []packedFiles     // The packed files that are open, the innermost last.
 	held          int64             // Bytes of packed files that are open in memory.
+	modules       []moduleRead      // The same in their order. Only a helper that reads ahead empties it.
 	counted       map[string]int64  // Files read for others, such as Rust modules, by the bytes counted, so no file counts twice.
 }
 
@@ -282,15 +295,18 @@ func (s *scanner) scan(ctx context.Context, options Options, run *engine.Run) er
 	if s.only != "" {
 		s.onlyFile()
 	} else {
+		defer s.startAhead()()
 		s.directory(".", 0)
 	}
+	s.everyTurn()
 	s.last = true
 	for _, file := range s.later {
 		if s.stopped {
 			break
 		}
-		s.file(file.name, file.entry)
+		s.next(file.name, file.entry)
 	}
+	s.everyTurn()
 	s.finishWaiting()
 	if s.work != nil {
 		s.work.fileBytes += uint(s.readBytes)
@@ -403,23 +419,23 @@ func (s *scanner) directory(relative string, depth int) {
 		return
 	}
 	if depth > s.options.MaxDepth {
-		s.run.Skip(s.locator(relative), "directory depth budget exceeded")
+		s.inTurn(func() { s.run.Skip(s.locator(relative), "directory depth budget exceeded") })
 		return
 	}
 	opened, err := s.open(relative)
 	if err != nil {
-		s.run.Skip(s.locator(relative), "directory could not be opened within the source root")
+		s.inTurn(func() { s.run.Skip(s.locator(relative), "directory could not be opened within the source root") })
 		return
 	}
 	defer opened.Close()
 	info, err := opened.Stat()
 	dir, listed := opened.(fs.ReadDirFile)
 	if err != nil || !info.IsDir() || !listed {
-		s.run.Skip(s.locator(relative), "directory changed during collection")
+		s.inTurn(func() { s.run.Skip(s.locator(relative), "directory changed during collection") })
 		return
 	}
 
-	remaining := s.options.MaxEntries - s.run.Coverage.Visited
+	remaining := s.options.MaxEntries - s.entries
 	entries := make([]os.DirEntry, 0)
 	if s.listed != nil {
 		entries = s.listedEntries(relative)
@@ -439,12 +455,14 @@ func (s *scanner) directory(relative string, depth int) {
 			break
 		}
 		if err != nil {
-			s.run.Skip(s.locator(relative), "directory listing was incomplete")
+			s.inTurn(func() { s.run.Skip(s.locator(relative), "directory listing was incomplete") })
 			break
 		}
 	}
 	if len(entries) > remaining {
-		s.run.Skip(s.locator(relative), "entry budget is too small to enumerate this directory deterministically")
+		s.inTurn(func() {
+			s.run.Skip(s.locator(relative), "entry budget is too small to enumerate this directory deterministically")
+		})
 		return
 	}
 
@@ -454,7 +472,8 @@ func (s *scanner) directory(relative string, depth int) {
 		}
 		return entries[i].Name() < entries[j].Name()
 	})
-	s.run.Coverage.Visited += len(entries)
+	s.entries += len(entries)
+	s.inTurn(func() { s.run.Coverage.Visited += len(entries) })
 	for _, entry := range entries {
 		if s.work != nil {
 			s.work.traversal++
@@ -468,20 +487,24 @@ func (s *scanner) directory(relative string, depth int) {
 		name := path.Join(relative, entry.Name())
 		switch {
 		case entry.Type()&fs.ModeSymlink != 0:
-			s.run.Skip(engine.Locator(name, s.options.ShowPaths && s.secret == ""), "symbolic link skipped")
+			s.inTurn(func() {
+				s.run.Skip(engine.Locator(name, s.options.ShowPaths && s.secret == ""), "symbolic link skipped")
+			})
 		case entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "node_modules"):
-			s.run.Coverage.Excluded++
+			s.inTurn(func() { s.run.Coverage.Excluded++ })
 		case s.sensitive(name, entry):
 			if entry.IsDir() && engine.MayHoldCode(name) {
 				s.secretFolder(name, depth+1)
 				break
 			}
-			s.run.Coverage.Excluded++
-			s.leaveOut(name)
+			s.inTurn(func() {
+				s.run.Coverage.Excluded++
+				s.leaveOut(name)
+			})
 		case entry.IsDir():
 			s.directory(name, depth+1)
 		default:
-			s.file(name, entry)
+			s.next(name, entry)
 		}
 	}
 }
@@ -493,8 +516,10 @@ func (s *scanner) secretFolder(name string, depth int) {
 		s.directory(name, depth)
 		return
 	}
+	s.everyTurn() // The files before it are in no such folder.
 	s.secret, s.secretLeft = name, false
 	s.directory(name, depth)
+	s.everyTurn()
 	s.secret = ""
 	if s.secretLeft {
 		s.leaveOut(name)
@@ -534,7 +559,7 @@ func isMetadataInput(name string) bool {
 		!strings.Contains(base, ".env") && !strings.Contains(base, "credential") && !strings.Contains(base, "secret")
 }
 
-func (s *scanner) contextParser(parse func(context.Context, []byte, int) ([]engine.Observation, bool, string)) func([]byte, int) ([]engine.Observation, bool, string) {
+func (s *scanner) contextParser(parse func(context.Context, []byte, int) ([]engine.Observation, bool, string)) textReader {
 	return func(content []byte, limit int) ([]engine.Observation, bool, string) {
 		return parse(s.ctx, content, limit)
 	}
@@ -576,6 +601,44 @@ func (s *scanner) file(name string, entry os.DirEntry) {
 	s.oneFile(name, entry)
 }
 
+// A textReader finds what is in a text, up to a number of findings. It says if
+// there was more, and why the text could not be read.
+type textReader = func([]byte, int) ([]engine.Observation, bool, string)
+
+// codeReader is the reader for a file with source code, or nil for another one.
+func (s *scanner) codeReader(name string, outside *outsideNames) textReader {
+	if sourceLanguage(name) == "ruby" { // Also a Rakefile, which has no ending.
+		return rubySource(withRubyFile(withOutside(s.ctx, outside), s.ruby, name))
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".mjs", ".cjs":
+		return s.scanScript
+	case ".jsx":
+		return boundedSource(s.ctx, "javascript")
+	case ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
+		return boundedSource(s.ctx, "typescript")
+	case ".py":
+		return boundedSource(withPythonFile(s.ctx, s.python, name), "python")
+	case ".java", ".kt", ".kts":
+		return javaSource(s.ctx) // Kotlin is written as Java first.
+	case ".cs":
+		return boundedSource(s.ctx, "csharp")
+	case ".rs":
+		return boundedSource(withRustFile(s.ctx, s.crates, name), "rust")
+	case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
+		return boundedSource(withCFile(s.ctx, s.includes, name), "c")
+	case ".php":
+		return boundedSource(withPage(s.ctx, name), "php")
+	case ".swift":
+		return swiftSource(withOutside(s.ctx, outside))
+	case ".sol":
+		return boundedSource(s.ctx, "solidity")
+	case ".go":
+		return s.contextParser(scanGoSource)
+	}
+	return nil
+}
+
 func (s *scanner) oneFile(name string, entry os.DirEntry) {
 	if !s.last && s.probe == nil && len(s.inside) == 0 && (readLast(name) || s.options.Programs && !knownInput(name)) {
 		s.later = append(s.later, laterFile{name, entry})
@@ -600,7 +663,8 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		s.metadata(name, entry, "certificate")
 		return
 	}
-	var scan func([]byte, int) ([]engine.Observation, bool, string)
+	var scan textReader
+	isCode := false // Its first reading can be there already.
 	outside := &outsideNames{shared: &s.shared, family: sharedFamily(sourceLanguage(name)), file: name}
 	namedSettings := namedServerSettings(name)
 	extension := path.Ext(name)
@@ -662,34 +726,12 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		s.run.Skip(s.locator(name), "dependency lockfile format is outside npm package-lock scope")
 		return
 	case settings:
-	case sourceLanguage(name) == "ruby": // Also a Rakefile, which has no ending.
-		scan = rubySource(withRubyFile(withOutside(s.ctx, outside), s.ruby, name))
 	default:
+		if scan = s.codeReader(name, outside); scan != nil {
+			isCode = true
+			break
+		}
 		switch strings.ToLower(path.Ext(name)) {
-		case ".js", ".mjs", ".cjs":
-			scan = s.scanScript
-		case ".jsx":
-			scan = boundedSource(s.ctx, "javascript")
-		case ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
-			scan = boundedSource(s.ctx, "typescript")
-		case ".py":
-			scan = boundedSource(withPythonFile(s.ctx, s.python, name), "python")
-		case ".java", ".kt", ".kts":
-			scan = javaSource(s.ctx) // Kotlin is written as Java first.
-		case ".cs":
-			scan = boundedSource(s.ctx, "csharp")
-		case ".rs":
-			scan = boundedSource(withRustFile(s.ctx, s.crates, name), "rust")
-		case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm":
-			scan = boundedSource(withCFile(s.ctx, s.includes, name), "c")
-		case ".php":
-			scan = boundedSource(withPage(s.ctx, name), "php")
-		case ".swift":
-			scan = swiftSource(withOutside(s.ctx, outside))
-		case ".sol":
-			scan = boundedSource(s.ctx, "solidity")
-		case ".go":
-			scan = s.contextParser(scanGoSource)
 		case ".yaml", ".yml":
 			read := s.yamlInput(name, entry)
 			if read == nil {
@@ -736,7 +778,15 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 	}
 	limit := min(s.options.MaxFileBytes, remaining)
 	before := s.readBytes
-	content, reason := s.readFile(name, limit, settings, siteDirectory)
+	ahead := s.takeAhead(name, isCode && !settings, limit)
+	var content []byte
+	reason := ""
+	if ahead != nil {
+		content = ahead.content
+		s.readBytes += ahead.bytes
+	} else {
+		content, reason = s.readFile(name, limit, settings, siteDirectory)
+	}
 	if readAhead(name) {
 		s.counted[name] = s.readBytes - before
 	}
@@ -757,25 +807,25 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		return
 	}
 
-	var observations, named, inventory []engine.Observation
-	var overflow bool
+	var first firstReading
 	text, language := content, sourceLanguage(name)
 	where := s.facts(name)
 	outside.test, outside.text = where.context != "", content
 	if !settings && outside.family != "" {
-		s.shared.read(s.ctx, name, language, where.context, content)
+		if ahead == nil || !s.shared.join(name, ahead.constants) {
+			s.shared.read(s.ctx, name, language, where.context, content)
+		}
 	}
-	if language == "kotlin" && !settings {
-		text, language = kotlinAsJava(s.ctx, content, name), "java"
-	} else if language == "java" {
-		text = androidText(s.ctx, content)
+	if ahead != nil {
+		text, language = ahead.text, ahead.language
+	} else {
+		text, language = asRead(s.ctx, name, language, content, settings)
 	}
-	values, follows := text, false // The file with its constants in the places that use them.
-	var cloud map[calledKey]bool
 	findingsLeft := s.room()
 	if settings {
 		var recognized bool
-		observations, overflow, recognized = settingsReaderFor(name)(s.ctx, content, findingsLeft, s.options.P256)
+		first.values = text
+		first.observations, first.overflow, recognized = settingsReaderFor(name)(s.ctx, content, findingsLeft, s.options.P256)
 		if s.ctx.Err() != nil && reason == "" {
 			reason = sourceDeadlineGap
 		}
@@ -785,37 +835,19 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 			return
 		}
 	} else {
-		values = withValues(s.ctx, text, language)
-		observations, overflow, reason = scan(values, findingsLeft)
-		if strings.HasSuffix(reason, "syntax could not be fully parsed") && len(values) != 0 && &values[0] != &text[0] && s.ctx.Err() == nil {
-			values = text // With the values in it, the syntax may not be clear. When the time was over, a second reading would only take more of it.
-			observations, overflow, reason = scan(values, findingsLeft)
+		if ahead != nil {
+			first = ahead.first
+			s.counts(ahead.modules)
+		} else {
+			first = s.readCode(name, language, content, text, scan, findingsLeft)
 		}
-		if reason != jsEncodingGap && !overflow && sourceLanguage(name) == "javascript" && !strings.EqualFold(path.Ext(name), ".jsx") {
-			observations, overflow = s.withMoreScript(values, observations, findingsLeft)
-		}
-		if entry.Name() == gradleKotlin && !overflow {
-			libraries, more, gap := scanGradleContext(s.ctx, content, findingsLeft-len(observations))
-			observations, overflow = append(libraries, observations...), more
-			reason = cmp.Or(reason, gap)
-		}
-		var curves []engine.Observation
-		observations, inventory, curves = splitInventory(observations)
-		if reason == notKubernetes || reason == notProxy {
+		if reason = first.reason; reason == notKubernetes || reason == notProxy {
 			s.run.Coverage.Selected--
 			s.run.Coverage.Excluded++
 			return
 		}
-		if chainLanguage(language) {
-			named = curves // Its reader knows the names in the file already.
-		} else if language != "" && !infrastructure(language) && !overflow {
-			observations, inventory, named, overflow = s.withNames(text, values, language, observations, inventory, curves, findingsLeft)
-			follows, cloud = reason == "" && !overflow, s.cloud
-		}
-		if sourceLanguage(name) == "kotlin" {
-			fromKotlin(observations, inventory, named)
-		}
 	}
+	observations, inventory, named, overflow, values := first.observations, first.inventory, first.named, first.overflow, first.values
 	if len(observations)+len(inventory)+len(named) != 0 {
 		s.comes(locator)
 	}
@@ -826,8 +858,16 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		}
 		findingsLeft := s.room()
 		s.chooses, s.moved = false, nil
-		if follows {
-			observations, inventory, named, overflow = s.withChoices(name, text, values, language, outside, cloud, scan, observations, inventory, named, findingsLeft)
+		if ahead != nil && ahead.chose && len(ahead.chosen.observations) <= findingsLeft {
+			chosen := ahead.chosen
+			observations, inventory, named, overflow = chosen.observations, chosen.inventory, chosen.named, chosen.overflow
+			s.chooses, s.moved = ahead.chooses, ahead.moved
+			s.choiceTime += ahead.took
+			for _, gap := range ahead.left {
+				s.shared.leaves(name, gap)
+			}
+		} else if first.follows {
+			observations, inventory, named, overflow = s.withChoices(name, text, values, language, outside, first.cloud, scan, observations, inventory, named, findingsLeft)
 		} else if chainLanguage(language) && s.shared.ready && reason == "" && !overflow && s.ctx.Err() == nil {
 			if found, full, gap := scan(text, findingsLeft); !full && gap == "" {
 				observations, inventory, named = splitInventory(found)
@@ -836,7 +876,7 @@ func (s *scanner) oneFile(name string, entry os.DirEntry) {
 		if overflow = overflow || len(observations) > findingsLeft; len(observations) > findingsLeft {
 			observations = observations[:max(0, findingsLeft)]
 		}
-		s.finish(name, file, reason, overflow, observations, inventory, named)
+		s.finish(name, file, ahead, reason, overflow, observations, inventory, named)
 	}
 	if reason == "" && !overflow && s.ctx.Err() == nil && slices.ContainsFunc(slices.Concat(observations, inventory), isOpen) && s.waits(name, language, content, text, values) {
 		file.waited = true
@@ -863,7 +903,7 @@ type readFile struct {
 }
 
 // finish puts what is known of a file into the report.
-func (s *scanner) finish(name string, file readFile, reason string, overflow bool, observations, inventory, named []engine.Observation) {
+func (s *scanner) finish(name string, file readFile, ahead *aheadFile, reason string, overflow bool, observations, inventory, named []engine.Observation) {
 	locator, language, content, text, values, settings, where := file.locator, file.language, file.content, file.text, file.values, file.settings, file.where
 	if s.ctx.Err() != nil && reason == "" && !file.waited {
 		reason = sourceDeadlineGap
@@ -882,7 +922,11 @@ func (s *scanner) finish(name string, file readFile, reason string, overflow boo
 		observations = append(observations, more...)
 	}
 	if language == "rust" {
-		s.crates.see(name, content, where.context)
+		if ahead != nil && ahead.brings != nil {
+			s.crates.keep(name, ahead.brings)
+		} else {
+			s.crates.see(name, content, where.context)
+		}
 		if where.context == "" && len(observations)+len(named)+len(inventory) != 0 {
 			s.rustFiles[locator] = name
 		}
@@ -897,7 +941,7 @@ func (s *scanner) finish(name string, file readFile, reason string, overflow boo
 	}
 	reported := [3]int{len(s.run.Observations), len(s.names), len(s.inventory)}
 	s.report(locator, where, observations, named, inventory)
-	s.indexed(name, content, values, where.context, reported)
+	s.indexed(name, content, values, where.context, ahead, reported)
 	if overflow {
 		s.stop("observation budget reached")
 	}
@@ -908,7 +952,7 @@ func (s *scanner) finish(name string, file readFile, reason string, overflow boo
 
 // withChoices reads the file again for the calls that get one of several
 // methods. See choices.go.
-func (s *scanner) withChoices(name string, text, values []byte, language string, outside *outsideNames, cloud map[calledKey]bool, scan func([]byte, int) ([]engine.Observation, bool, string), observations, inventory, named []engine.Observation, findingsLeft int) (found, listed, names []engine.Observation, overflow bool) {
+func (s *scanner) withChoices(name string, text, values []byte, language string, outside *outsideNames, cloud map[calledKey]bool, scan textReader, observations, inventory, named []engine.Observation, findingsLeft int) (found, listed, names []engine.Observation, overflow bool) {
 	first := [3][]engine.Observation{slices.Clone(observations), slices.Clone(inventory), slices.Clone(named)}
 	if !s.shared.guarded(name, func() {
 		found, listed, names = s.chosenIn(name, text, values, language, outside, cloud, scan, observations, inventory, named, findingsLeft)
@@ -924,7 +968,7 @@ func (s *scanner) withChoices(name string, text, values []byte, language string,
 	return found, listed, names, false
 }
 
-func (s *scanner) chosenIn(name string, text, values []byte, language string, outside *outsideNames, cloud map[calledKey]bool, scan func([]byte, int) ([]engine.Observation, bool, string), observations, inventory, named []engine.Observation, findingsLeft int) (found, listed, names []engine.Observation) {
+func (s *scanner) chosenIn(name string, text, values []byte, language string, outside *outsideNames, cloud map[calledKey]bool, scan textReader, observations, inventory, named []engine.Observation, findingsLeft int) (found, listed, names []engine.Observation) {
 	choices := readChoices(withOutside(s.ctx, outside), values, language, s.choiceBounds())
 	if choices == nil {
 		return observations, inventory, named
@@ -1210,6 +1254,7 @@ func (s *scanner) rustOwner(name string) ([]byte, bool) {
 		s.readBytes = before // It was read and counted as a file of the check.
 	} else {
 		s.counted[name] = s.readBytes - before
+		s.modules = append(s.modules, moduleRead{name, s.readBytes - before})
 	}
 	return content, gap == ""
 }

@@ -1397,7 +1397,7 @@ func (p *projectIndex) findPython(from, name string) (int, bool) {
 func sameText(a, b []byte) bool { return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0]) }
 
 // indexed keeps what a file calls, and which findings are its own.
-func (s *scanner) indexed(name string, content, values []byte, context string, before [3]int) {
+func (s *scanner) indexed(name string, content, values []byte, context string, ahead *aheadFile, before [3]int) {
 	if s.unindexed {
 		return
 	}
@@ -1413,7 +1413,11 @@ func (s *scanner) indexed(name string, content, values []byte, context string, b
 	if language == "" || len(s.inside) != 0 || s.ctx.Err() != nil {
 		return
 	}
-	s.project.add(s.ctx, name, language, context, content)
+	if ahead != nil && ahead.index != nil {
+		s.project.join(ahead.index)
+	} else {
+		s.project.add(s.ctx, name, language, context, content)
+	}
 	file := &s.project.files[len(s.project.files)-1]
 	file.chooses, file.moved = s.chooses, s.moved
 	file.plain = sameText(content, values) && hasValueHint(content, sourceLanguage(name))
