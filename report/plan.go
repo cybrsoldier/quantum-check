@@ -67,6 +67,10 @@ type Task struct {
 	order         int
 }
 
+func (t *Task) hasOldTLS() bool {
+	return slices.ContainsFunc(t.Findings, func(one PlanFinding) bool { return one.Method == "legacy TLS" && one.Protocol != "" })
+}
+
 // A PlanGuide is a guide of quantum-check fix.
 type PlanGuide struct {
 	Name  string `json:"name"`
@@ -660,6 +664,9 @@ func (p *Plan) Markdown(most int) []byte {
 		}
 		for _, guide := range task.Guides {
 			say("- **Guide:** [%s](%s), or `quantum-check fix %s`", planText.Replace(guide.Title), guide.Link, guide.Name)
+		}
+		if p.Report.Mode == "code" && task.hasOldTLS() {
+			say("- **Patch:** `quantum-check patch` with the same folder prints a patch for the places where the change is simple. It changes no file.")
 		}
 	}
 	from := ""

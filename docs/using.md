@@ -726,6 +726,49 @@ quantum-check fix nginx
 
 If you use an AI coding tool, `quantum-check fix --for-ai nginx` prints the same guide as a task, with the rule to change nothing else. Read the change before you accept it. Quantum Check itself never changes your files.
 
+### Turn old TLS off with a patch
+
+From version 0.21.0 on, `quantum-check patch` makes one kind of change ready for you. It prints a patch that turns SSL 2.0, SSL 3.0, TLS 1.0 and TLS 1.1 off:
+
+```sh
+quantum-check patch --save ../old-tls.patch ./my-project
+```
+
+```diff
+--- a/server/nginx.conf
++++ b/server/nginx.conf
+@@ -1,5 +1,5 @@
+ server {
+   listen 443 ssl;
+   server_name books.example;
+-  ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
++  ssl_protocols TLSv1.2 TLSv1.3;
+ }
+```
+
+It changes no file. Read the patch first. Then put it in, in the folder that you checked:
+
+```sh
+cd my-project
+git apply ../old-tls.patch
+```
+
+`git apply -R ../old-tls.patch` takes it out again. Without Git, use `patch -p1 < ../old-tls.patch`.
+
+| It does | It does not |
+| --- | --- |
+| Take old versions out of a list that has a newer one too | Change keys, signatures, ciphers or the key exchange. The other side must change with them, so [the guides](#change-what-the-report-found) are for that |
+| Raise the lowest version to TLS 1.2 | Raise a newest version, or choose a new policy of a cloud service |
+| Read each file again with the change in it, before it shows the change. The old version must be gone, and nothing else may be different | Test your program or your server. Do that before you use the change |
+
+It knows the settings that a check finds: servers such as nginx, Apache, HAProxy, Dovecot, PostgreSQL and MySQL, Terraform and other files for the cloud, and code in the languages that the check reads. For CloudFront, which has names of its own, the new value is `TLSv1.2_2021`.
+
+What has no clear answer is listed below the patch, with the reason. That is so for a list with only old versions, for a program that asks for one old version, and when two settings must change together. It is also so for Postfix: a mail server that knows only old versions would then send without any encryption, so that is for you to decide.
+
+**Programs, phones and visitors that know only TLS 1.1 or older can no longer connect afterwards.** Look into your logs before, if you may still have some.
+
+Test code and copied libraries stay as they are. `--include-tests` also changes test code. The exit code is 0, with or without a patch, 3 for a wrong option and 4 when it could not run.
+
 ## Use the result in your own scripts (JSON)
 
 `--format json` gives the same result for a computer to read. This counts the `at_risk` findings with [jq](https://jqlang.org):

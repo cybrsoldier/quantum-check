@@ -69,6 +69,15 @@ These belong to `quantum-check plan`, which [turns a saved JSON report into task
 | `--save` | Off | Save the plan as a new file, and print nothing. |
 | `--since` | Off | An earlier JSON report of the same place. The plan then begins with how many of its tasks are done, and ends with what became of each one. With `--format json` they are in `progress`. See [how much is done](using.md#see-how-much-is-done). |
 
+These belong to `quantum-check patch`, which [prints a patch that turns old TLS off](using.md#turn-old-tls-off-with-a-patch):
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--save` | Off | Save the patch as a new file, and print only what is in it. |
+| `--include-tests` | Off | Also change settings in test code and example folders. |
+| `--timeout` | `1m` | Time for the whole run. |
+| `--max-file-bytes`, `--max-total-bytes` | As in `quantum-check code` | How much it reads. |
+
 These belong to `quantum-check merge`:
 
 | Setting | Default | What it controls |

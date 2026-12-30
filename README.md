@@ -230,6 +230,8 @@ Below that, each task says why it has this place in the list, what to do now and
 quantum-check fix nginx
 ```
 
+**Old TLS can go with a patch.** `quantum-check patch ./my-project` prints a patch that turns TLS 1.1 and older off in your settings and code. It changes no file: you look at it and put it in with `git apply`. This comes with version 0.21.0. [What it changes and what not](docs/using.md#turn-old-tls-off-with-a-patch)
+
 **Then check again.** Save a new report and compare the two:
 
 ```sh
@@ -337,6 +339,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | Stop only on new problems | [Give an earlier report as a baseline](docs/using.md#stop-only-on-new-problems-baseline) |
 | Turn a report into a short list of tasks | `quantum-check plan report.json` [More](docs/using.md#turn-a-report-into-tasks) |
 | Show how much of that list is done | `quantum-check plan --since old.json new.json` [More](docs/using.md#see-how-much-is-done) |
+| Turn old TLS off | `quantum-check patch ./my-project` [More](docs/using.md#turn-old-tls-off-with-a-patch) |
 | See what changed since last month | `quantum-check diff old.json new.json` [More](docs/using.md#see-what-changed-between-two-checks) |
 | Check a container image | [Save it with `docker save` and check the file](docs/using.md#check-a-container-image) |
 | Use the result in a script | [JSON](docs/using.md#use-the-result-in-your-own-scripts-json), [SARIF](docs/using.md#save-a-sarif-file-for-other-tools) and [exit codes](docs/using.md#exit-codes-for-scripts) |
@@ -493,7 +496,7 @@ Only if a public certificate authority above your certificate has a P-256 key. Y
 <details>
 <summary><b>Does it fix my code?</b></summary>
 
-No. It only looks and never changes your files. `quantum-check plan` says what to do first, `quantum-check fix` prints a guide for the common changes, and you decide what to change. Afterwards, `quantum-check diff` says if the old place is gone.
+No. It only looks and never changes your files. `quantum-check plan` says what to do first, `quantum-check fix` prints a guide for the common changes, `quantum-check patch` prints a patch for old TLS, and you decide what to change. Afterwards, `quantum-check diff` says if the old place is gone.
 
 </details>
 

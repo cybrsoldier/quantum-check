@@ -155,6 +155,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check merge [flags] <list or folder of lists> ...")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
+	fmt.Fprintln(w, "       quantum-check patch [flags] <folder>")
 	fmt.Fprintln(w, "       quantum-check rules test <file ...>")
 	fmt.Fprintln(w, "       quantum-check mcp [--network]")
 	fmt.Fprintln(w, "       quantum-check version")
@@ -231,6 +232,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return 0
 	case "fix":
 		return printGuides(args[1:], stdout, stderr)
+	case "patch":
+		return makePatch(ctx, args[1:], stdout, stderr, executable, active)
 	case "diff":
 		return compareFiles(args[1:], stdout, stderr)
 	case "plan":
