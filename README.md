@@ -15,7 +15,7 @@
 
 **Quantum Check finds the cryptography in your code, container images and servers that a large quantum computer could break one day, such as RSA and elliptic curves.** It also finds what is weak today, such as old TLS versions and small RSA keys. You get the file and the line, a short list of tasks, and guides for the common changes that say how to test and undo them. A check of code runs on your computer and sends nothing anywhere.
 
-It is a free **cryptography scanner** for the command line, GitHub and AI coding tools. It makes a **cryptographic inventory** (CBOM) of the encryption, signatures and hashes you use, and helps you plan the move to **quantum safe** methods.
+It is a free **cryptography scanner** for the command line, your editor, GitHub and AI coding tools. It makes a **cryptographic inventory** (CBOM) of the encryption, signatures and hashes you use, and helps you plan the move to **quantum safe** methods.
 
 <p align="center">
   <img src="docs/images/demo.svg" width="100%" alt="Quantum Check in four steps, with the made up bookshop Pebble Books. 1 Find: it finds legacy TLS in server/nginx.conf on line 4, and RSA in api/receipts.py and web/login.js. 2 Plan: quantum-check plan makes three tasks and one question from the list, and old TLS comes first. 3 Change: the guide for nginx says to take TLSv1.1 out of the settings. 4 Check again: the first task is gone, and the others are still there.">
@@ -325,7 +325,7 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | You want to | Do this |
 | --- | --- |
 | Check each commit before it is made | [Use it with pre-commit](docs/using.md#check-only-some-files-or-before-each-commit) |
-| See findings in your editor | [Try the extension for Visual Studio Code](editors/vscode) |
+| See findings in your editor | [Get the extension for Visual Studio Code](https://marketplace.visualstudio.com/items?itemName=cybrsoldier.quantum-check). [More](docs/using.md#see-findings-in-your-editor) |
 | Let your AI coding tool run the checks | Add `quantum-check mcp` to its MCP servers. [More](docs/mcp.md) |
 | Mark a finding you have checked | [Add a comment, or list the path in an ignore file](docs/using.md#mark-a-finding-you-have-checked) |
 | See if the programs on your computer are ready, such as `curl`, `git` and Python | `quantum-check computer` [More](docs/using.md#check-this-computer) |
@@ -571,6 +571,7 @@ These people made Quantum Check better for everyone:
 | --- | --- |
 | [@omerdeb](https://github.com/omerdeb) | Support for keys made with fastecdsa in Python ([#69](https://github.com/cybrsoldier/quantum-check/pull/69)), and for MD5 made with blueimp-md5 in JavaScript ([#70](https://github.com/cybrsoldier/quantum-check/pull/70)). No more false alarms for a class of your own named `SSLContext` in Java and Kotlin ([#77](https://github.com/cybrsoldier/quantum-check/pull/77)). MD5 made with ts-md5 in TypeScript ([#90](https://github.com/cybrsoldier/quantum-check/pull/90)), keys made with starkbank-ecdsa in Python ([#91](https://github.com/cybrsoldier/quantum-check/pull/91)), and the TLS versions of Dovecot ([#92](https://github.com/cybrsoldier/quantum-check/pull/92)) and Redis ([#93](https://github.com/cybrsoldier/quantum-check/pull/93)). Keys made with jose4j in Java ([#94](https://github.com/cybrsoldier/quantum-check/pull/94)), the TLS versions of MySQL and MariaDB ([#95](https://github.com/cybrsoldier/quantum-check/pull/95)), the settings of the SSH client ([#96](https://github.com/cybrsoldier/quantum-check/pull/96)), and TLS 1.0 shown only once in Java and Kotlin ([#97](https://github.com/cybrsoldier/quantum-check/pull/97)) |
 | [@Nitjsefnie](https://github.com/Nitjsefnie) | The TLS settings of HAProxy in `haproxy.cfg` ([#82](https://github.com/cybrsoldier/quantum-check/pull/82)), and of PostgreSQL in `postgresql.conf` ([#84](https://github.com/cybrsoldier/quantum-check/pull/84)) |
+| [@Fr0styBox](https://github.com/Fr0styBox) | Keys made for WireGuard in Go ([#112](https://github.com/cybrsoldier/quantum-check/pull/112)) |
 | [@zhll6502-glitch](https://github.com/zhll6502-glitch) | Found the fix for TLS 1.0 that was shown twice in Java and Kotlin ([#68](https://github.com/cybrsoldier/quantum-check/pull/68)) |
 
 Would you like to be here too? [Pick a first task](https://github.com/cybrsoldier/quantum-check/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Reports, samples and guides count as much as code.
