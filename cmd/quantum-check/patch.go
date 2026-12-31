@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strconv"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -76,8 +76,20 @@ func makePatch(ctx context.Context, args []string, stdout, stderr io.Writer, exe
 	return 0
 }
 
-// plainInShell are the signs that a name can have without quotes.
-const plainInShell = `/\:._-+@%`
+// inShell writes the name of a file so that it can be copied into a command. On
+// Windows a backslash is part of each name, and no name can have a quote in it.
+func inShell(name string, windows bool) string {
+	plain, quoted := "/:._-+@%~", "'"+strings.ReplaceAll(name, "'", `'\''`)+"'"
+	if windows {
+		plain, quoted = plain+`\`, `"`+name+`"`
+	}
+	if strings.ContainsFunc(name, func(sign rune) bool {
+		return !strings.ContainsRune(plain, sign) && !unicode.IsLetter(sign) && !unicode.IsDigit(sign)
+	}) {
+		return quoted
+	}
+	return name
+}
 
 // explainPatch goes beside the patch, so that a file with the patch has nothing else.
 func explainPatch(w io.Writer, result *patch.Result, saved string, skipped int) {
@@ -94,11 +106,7 @@ func explainPatch(w io.Writer, result *patch.Result, saved string, skipped int) 
 			if whole, err := filepath.Abs(saved); err == nil {
 				saved = whole
 			}
-			if name = printableName(saved); strings.ContainsFunc(name, func(sign rune) bool {
-				return !strings.ContainsRune(plainInShell, sign) && !unicode.IsLetter(sign) && !unicode.IsDigit(sign)
-			}) {
-				name = strconv.Quote(name)
-			}
+			name = inShell(printableName(saved), runtime.GOOS == "windows")
 		}
 		fmt.Fprintf(w, "Look at the patch. Then, in the folder that was checked: git apply %s\nTest the program or the server before you use it. To undo: git apply -R %s\n", name, name)
 	case len(result.Left) == 0:

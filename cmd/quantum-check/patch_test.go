@@ -70,6 +70,26 @@ func TestPatchCommand(t *testing.T) {
 	}
 }
 
+func TestNameInACommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		windows bool
+		want    string
+	}{
+		{"/home/me/old-tls.patch", false, "/home/me/old-tls.patch"},
+		{"/home/me/été/a~1.patch", false, "/home/me/été/a~1.patch"},
+		{"/home/me/my files/a.patch", false, "'/home/me/my files/a.patch'"},
+		{"/home/it's $HOME/a.patch", false, `'/home/it'\''s $HOME/a.patch'`},
+		{`/home/a\b.patch`, false, `'/home/a\b.patch'`},
+		{`C:\Users\RUNNER~1\old-tls.patch`, true, `C:\Users\RUNNER~1\old-tls.patch`},
+		{`C:\Users\Me And You\old-tls.patch`, true, `"C:\Users\Me And You\old-tls.patch"`},
+	} {
+		if got := inShell(tc.name, tc.windows); got != tc.want {
+			t.Errorf("%s: %s and not %s", tc.name, got, tc.want)
+		}
+	}
+}
+
 // The patch in the document is the one for the bookshop, and the plan names it.
 func TestPatchInTheDocument(t *testing.T) {
 	shop := filepath.Join("..", "..", "examples", "pebble-books")
