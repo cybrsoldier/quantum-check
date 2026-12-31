@@ -27,6 +27,7 @@ type summaryOutput struct {
 	noCredit              bool
 	allowUnknown          bool
 	badgePath             string
+	since                 string
 	dates, datesOn        string
 	failOnDates           bool
 	dateLists             []string
@@ -39,7 +40,8 @@ func (o *summaryOutput) register(flags *flag.FlagSet) {
 	flags.StringVar(&o.auditFolder, "audit-pack", "", "save an audit report with its evidence in this new folder; turns on --show-paths")
 	flags.BoolVar(&o.noCredit, "no-credit", false, "leave out the line about Quantum Check at the end of the HTML reports and the picture")
 	flags.BoolVar(&o.allowUnknown, "allow-unknown", false, "end with code 0 and not 2 when something is unknown or could not be checked; the report still says so")
-	flags.StringVar(&o.dates, "dates", "", "compare the findings with the dates in official rules: nist, ietf, eu, uk or all, with a comma between them")
+	flags.StringVar(&o.since, "since", "", "an earlier JSON report; this one then says how many of its tasks are done, and so do the web page and the badge")
+	flags.StringVar(&o.dates, "dates", "", "compare the findings with the dates in official rules: nist, us, ietf, eu, uk or all, with a comma between them")
 	flags.StringVar(&o.datesOn, "dates-on", "", "the day for --dates, as in 2031-01-01, to see what a later day brings; the default is today")
 	flags.BoolVar(&o.failOnDates, "fail-on-dates", false, "exit 1 when a finding that counts has an official date that has passed on the day of --dates")
 }
@@ -61,6 +63,38 @@ func (o *summaryOutput) readDates() error {
 func (o *summaryOutput) compareDates(run *engine.Run) {
 	if o.dateLists != nil {
 		run.OfficialDates = report.OfficialDates(run, o.dateLists, o.day)
+	}
+}
+
+// compareTasks says how many tasks of the report for --since are done. The check
+// goes on without it when that file cannot be used.
+func (o *summaryOutput) compareTasks(run *engine.Run, stderr io.Writer) {
+	if o.since == "" {
+		return
+	}
+	warn := func(why string) {
+		message := "The report for --since " + why + ", so the progress is not shown."
+		fmt.Fprintln(stderr, message)
+		run.Limitations = append(run.Limitations, message)
+	}
+	data, err := os.ReadFile(o.since)
+	if err != nil {
+		warn("could not be read")
+		return
+	}
+	earlier, err := report.ReadRun(data)
+	if err != nil {
+		warn(err.Error())
+		return
+	}
+	if earlier.Mode != run.Mode {
+		warn("is from another kind of check")
+		return
+	}
+	progress := report.ProgressSince(earlier, run, "")
+	run.Progress = &progress.Progress
+	for _, note := range progress.Notes {
+		run.Limitations = append(run.Limitations, "Compared with the report for --since: "+note)
 	}
 }
 
@@ -199,6 +233,7 @@ func makePlan(args []string, stdout, stderr io.Writer, publisher *cbom.Publisher
 	flags := flag.NewFlagSet("plan", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	format := flags.String("format", "markdown", "result format: markdown or json")
+	since := flags.String("since", "", "an earlier JSON report of the same place; the plan then says how many of its tasks are done")
 	most := flags.Int("max-places", report.PlanPlaces, "places that the Markdown form shows for one task; 0 shows all")
 	save := flags.String("save", "", "save the plan as a new file, and print nothing")
 	err := flags.Parse(args)
@@ -224,6 +259,15 @@ func makePlan(args []string, stdout, stderr io.Writer, publisher *cbom.Publisher
 	plan, err := report.ReadPlan(data, report.PlanFile(flags.Arg(0)))
 	if err != nil {
 		return commandError(stderr, 4, "the file "+err.Error())
+	}
+	if *since != "" {
+		earlier, err := os.ReadFile(*since)
+		if err != nil {
+			return commandError(stderr, 4, "the earlier report could not be read")
+		}
+		if err := plan.Since(data, earlier, report.PlanFile(*since)); err != nil {
+			return commandError(stderr, 4, "the earlier report "+err.Error())
+		}
 	}
 	var text bytes.Buffer
 	if *format == "json" {

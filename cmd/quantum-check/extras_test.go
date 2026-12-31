@@ -131,3 +131,42 @@ func TestDatesAndBadge(t *testing.T) {
 	}
 	check(4, "--badge", badge) // It never takes the place of a file.
 }
+
+func TestProgressSinceAReport(t *testing.T) {
+	root, saved := t.TempDir(), t.TempDir()
+	write := func(place, text string) {
+		t.Helper()
+		if err := os.WriteFile(place, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want int, says string, args ...string) string {
+		t.Helper()
+		var output, diagnostics bytes.Buffer
+		if got := run(context.Background(), args, &output, &diagnostics, "", nil); got != want || !strings.Contains(diagnostics.String(), says) {
+			t.Errorf("%q gave %d and not %d: %s", args, got, want, diagnostics.String())
+		}
+		return output.String()
+	}
+	source, before, now, badge := filepath.Join(root, "a.py"), filepath.Join(saved, "before.json"), filepath.Join(saved, "now.json"), filepath.Join(saved, "badge.svg")
+	write(source, "from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 1024)\n")
+	write(before, check(0, "", "code", "--format", "json", root))
+	write(source, "from cryptography.hazmat.primitives.asymmetric import rsa\nkey = rsa.generate_private_key(65537, 3072)\n")
+	write(now, check(0, "", "code", "--format", "json", "--since", before, "--badge", badge, root))
+	for place, want := range map[string]string{now: `"done": 1`, badge: "1 of 1 task done · 0 weak today · 1 at risk · "} {
+		if data, err := os.ReadFile(place); err != nil || !strings.Contains(string(data), want) {
+			t.Errorf("%v\n%s", err, data)
+		}
+	}
+	if text := check(0, "", "plan", "--since", before, now); !strings.Contains(text, "- [x] **done** · Replace the small RSA key in ") {
+		t.Error(text)
+	}
+	// A check goes on without a report that cannot be used. A plan has only this to say.
+	missing := filepath.Join(saved, "missing.json")
+	if text := check(0, "so the progress is not shown", "code", "--since", missing, root); strings.Contains(text, "Progress:") || !strings.Contains(text, "used in code") {
+		t.Error(text)
+	}
+	check(0, "so the progress is not shown", "code", "--since", source, root)
+	check(4, "the earlier report could not be read", "plan", "--since", missing, now)
+	check(4, "the earlier report is no JSON report", "plan", "--since", source, now)
+}

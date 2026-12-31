@@ -79,7 +79,11 @@ var goCalls = func() map[string]sourceRule {
 	add("crypto/dsa", "GenerateKey", atRisk("DSA", "", "key_generation", jsKeyGeneration))
 	add("crypto/dsa", "Sign Verify", atRisk("DSA", "", "signature", classicalSignature))
 	named := func(path, names, method string) {
+		method, hybrid := strings.CutPrefix(method, "hybrid ")
 		rule, _ := postQuantumMethod(method)
+		if hybrid {
+			rule = rule.together()
+		}
 		for _, name := range strings.Fields(names) {
 			switch {
 			case strings.HasPrefix(name, "GenerateKey"):
@@ -93,8 +97,10 @@ var goCalls = func() map[string]sourceRule {
 	}
 	for _, size := range []string{"512", "768", "1024"} {
 		named("crypto/mlkem", "GenerateKey"+size+" NewDecapsulationKey"+size+" NewEncapsulationKey"+size, "ML-KEM-"+size)
-		named("crypto/hpke", "MLKEM"+size+" MLKEM"+size+"X25519 MLKEM"+size+"P256 MLKEM"+size+"P384", "ML-KEM-"+size)
-		named("filippo.io/hpke", "MLKEM"+size+" MLKEM"+size+"X25519 MLKEM"+size+"P256 MLKEM"+size+"P384", "ML-KEM-"+size)
+		for _, path := range []string{"crypto/hpke", "filippo.io/hpke"} {
+			named(path, "MLKEM"+size, "ML-KEM-"+size)
+			named(path, "MLKEM"+size+"X25519 MLKEM"+size+"P256 MLKEM"+size+"P384", "hybrid ML-KEM-"+size)
+		}
 		named("github.com/cloudflare/circl/kem/mlkem/mlkem"+size, "GenerateKeyPair NewKeyFromSeed Scheme", "ML-KEM-"+size)
 		named("github.com/cloudflare/circl/kem/kyber/kyber"+size, "GenerateKeyPair NewKeyFromSeed Scheme", "Kyber-"+size)
 	}
@@ -112,8 +118,8 @@ var goCalls = func() map[string]sourceRule {
 		named("github.com/cloudflare/circl/sign/dilithium/mode"+size, "GenerateKey NewKeyFromSeed Scheme SignTo Verify", "Dilithium-"+size)
 	}
 	named("crypto/mldsa", "Verify GenerateKey NewPrivateKey NewPublicKey", "ML-DSA")
-	named("github.com/cloudflare/circl/kem/xwing", "GenerateKeyPair GenerateKeyPairPacked Scheme", "ML-KEM-768")
-	named("github.com/cloudflare/circl/kem/hybrid", "X25519MLKEM768", "ML-KEM-768")
+	named("github.com/cloudflare/circl/kem/xwing", "GenerateKeyPair GenerateKeyPairPacked Scheme", "hybrid ML-KEM-768")
+	named("github.com/cloudflare/circl/kem/hybrid", "X25519MLKEM768", "hybrid ML-KEM-768")
 	named("github.com/cloudflare/circl/kem/hybrid", "Kyber512X25519", "Kyber-512")
 	named("github.com/cloudflare/circl/kem/hybrid", "Kyber768X25519 Kyber768X448 P256Kyber768Draft00", "Kyber-768")
 	named("github.com/cloudflare/circl/kem/hybrid", "Kyber1024X448", "Kyber-1024")
@@ -305,7 +311,7 @@ func scanGoSource(ctx context.Context, content []byte, limit int) ([]engine.Obse
 			if hidden[pkg.Name] {
 				rule.result, rule.reason = engine.Unknown, twoMeanings
 			}
-			hybrid = hybrid || rule.algorithm == "ML-KEM" && rule.reason == newMethodNamed
+			hybrid = hybrid || rule.algorithm == "ML-KEM" && namesNew(rule.reason)
 			made[call] = goKeySize(rule, call, imports)
 			item = made[call].observation("go", line)
 		case path == "crypto/hmac":

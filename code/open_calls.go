@@ -194,7 +194,7 @@ func (s *boundSource) aloneOnly(held []looseCall, found []engine.Observation, br
 		kind := others
 		if item.Purpose == "key_derivation" {
 			kind = derives
-		} else if classicalKeys[item.Algorithm] || item.Reason == newMethodNamed || item.Reason == draftNamed {
+		} else if classicalKeys[item.Algorithm] || namesNew(item.Reason) || item.Reason == draftNamed {
 			kind = pairs
 		}
 		same[kind][item.Line] = true

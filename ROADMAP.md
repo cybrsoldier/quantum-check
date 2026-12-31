@@ -12,11 +12,11 @@ Guides that walk through common tasks from start to end, such as reading the rep
 
 The version of a library to update to, and guides for keys in a cloud and for login tokens.
 
-### A faster check of large projects
-
-Since version 0.19.0, a check follows values through more files, and that takes longer. We want to win that time back without missing more.
-
 ## Done
+
+### See how far you are, and turn old TLS off
+
+A check reads many files at the same time, so large projects are done much sooner. `quantum-check plan --since` says how many tasks of an earlier report are done, and `quantum-check patch` prints a patch that turns old TLS off. `--dates us` knows the dates of the United States. See [See how much is done](docs/using.md#see-how-much-is-done) and [Turn old TLS off with a patch](docs/using.md#turn-old-tls-off-with-a-patch). They are part of version 0.21.0 and later.
 
 ### From a list to tasks
 

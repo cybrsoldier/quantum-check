@@ -8,6 +8,8 @@ const path = require('node:path');
 const vscode = require('vscode');
 const { argumentsFor, outcome, findings, summary } = require('./results');
 
+const home = 'https://github.com/cybrsoldier/quantum-check';
+
 function activate(context, start = execFile) {
   const shown = vscode.languages.createDiagnosticCollection('quantum-check');
   const log = vscode.window.createOutputChannel('Quantum Check');
@@ -29,8 +31,8 @@ function activate(context, start = execFile) {
       const finish = (error, stdout, stderr) => {
         if (running.get(key) !== entry) return done({ stopped: true }); // A newer check took its place.
         running.delete(key);
-        const { report, problem } = outcome(error, stdout, stderr);
-        if (problem) return done({ problem });
+        const { report, problem, missing } = outcome(error, stdout, stderr);
+        if (problem) return done({ problem, missing });
         const result = findings(report, root, settings.get('showUnknown'));
         show(root, file, mine, result);
         done({ result });
@@ -89,6 +91,23 @@ function activate(context, start = execFile) {
     for (const name of result.files.keys()) if (!newer(name)) set(name);
   }
 
+  /** tell says what went wrong, and what helps when the program is not there. */
+  async function tell({ problem, missing }) {
+    const install = 'How to install it';
+    const settings = 'Open the setting';
+    const answer = await vscode.window.showErrorMessage(problem, ...(missing ? [install, settings] : []));
+    if (answer === install) await vscode.env.openExternal(vscode.Uri.parse(home + '#try-it'));
+    if (answer === settings) await vscode.commands.executeCommand('workbench.action.openSettings', 'quantumCheck.program');
+  }
+
+  /** sayResult says how many findings there are, and leads to them. */
+  async function sayResult(folder, result) {
+    const buttons = result.shown ? ['Show them'] : [];
+    if (await vscode.window.showInformationMessage(`${folder.name}: ${summary(result)}`, ...buttons)) {
+      await vscode.commands.executeCommand('workbench.actions.view.problems');
+    }
+  }
+
   const local = (folder) => folder && folder.uri.scheme === 'file';
 
   async function checkFolders() {
@@ -99,13 +118,13 @@ function activate(context, start = execFile) {
     return vscode.window.withProgress(options, async (progress, token) => {
       token.onCancellationRequested(() => folders.forEach((folder) => stop(folder.uri.fsPath)));
       await Promise.all(folders.map(async (folder) => {
-        const { result, problem } = await check(folder);
+        const { result, problem, missing } = await check(folder);
         if (problem) {
           log.appendLine(`${folder.name}: ${problem}`);
-          vscode.window.showErrorMessage(problem);
+          tell({ problem, missing }); // The progress does not wait for an answer.
         } else if (result) {
           log.appendLine(`${folder.name}: ${summary(result)}`);
-          vscode.window.showInformationMessage(`${folder.name}: ${summary(result)}`);
+          sayResult(folder, result);
         }
       }));
     });
@@ -115,10 +134,10 @@ function activate(context, start = execFile) {
     if (!vscode.workspace.isTrusted || document.uri.scheme !== 'file') return;
     const folder = vscode.workspace.getWorkspaceFolder(document.uri);
     if (!local(folder) || !vscode.workspace.getConfiguration('quantumCheck', folder.uri).get('checkOnSave')) return;
-    const { problem } = await check(folder, document.uri.fsPath);
+    const { problem, missing } = await check(folder, document.uri.fsPath);
     if (!problem) return;
     log.appendLine(`${document.uri.fsPath}: ${problem}`);
-    if (!told) vscode.window.showErrorMessage(problem); // Once, and not at each save.
+    if (!told) tell({ problem, missing }); // Once, and not at each save.
     told = true;
   }
 

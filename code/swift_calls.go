@@ -71,7 +71,7 @@ func swiftKeyType(path string) (swiftKey, bool) {
 // together.
 func swiftNewMethod(name string) (sourceRule, bool) {
 	if strings.HasPrefix(name, "XWing") {
-		name = "MLKEM768"
+		return newMethod("ML-KEM", "768", "key_establishment").together(), true
 	}
 	if !strings.HasPrefix(name, "ML") {
 		return sourceRule{}, false

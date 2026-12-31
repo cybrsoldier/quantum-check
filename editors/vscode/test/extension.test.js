@@ -25,13 +25,17 @@ const vscode = {
   ProgressLocation: { Notification: 15 },
   Uri: { file: uri, parse: (text) => text },
   languages: { createDiagnosticCollection: () => editor.shown },
-  commands: { registerCommand: (name, run) => { editor.commands[name] = run; return { dispose() {} }; } },
+  commands: {
+    registerCommand: (name, run) => { editor.commands[name] = run; return { dispose() {} }; },
+    executeCommand: async (...all) => { editor.opened.push(all.join(' ')); },
+  },
+  env: { openExternal: async (link) => { editor.opened.push(link); } },
   window: {
     createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
     withProgress: (options, run) => run({}, { onCancellationRequested: (stop) => { editor.cancel = stop; } }),
-    showInformationMessage: (text) => { editor.said.push(text); },
+    showInformationMessage: async (text, ...buttons) => { editor.said.push(text); return buttons[editor.press]; },
     showWarningMessage: (text) => { editor.said.push(text); },
-    showErrorMessage: (text) => { editor.said.push(text); },
+    showErrorMessage: async (text, ...buttons) => { editor.said.push(text); return buttons[editor.press]; },
   },
   workspace: {
     get isTrusted() { return editor.trusted; },
@@ -51,7 +55,7 @@ function open(more) {
     map, dispose() {}, set: (one, list) => map.set(one.fsPath, list), delete: (one) => map.delete(one.fsPath),
     forEach: (run) => map.forEach((list, name) => run(uri(name), list)),
   };
-  editor = { trusted: true, folders: [folder], settings: { program: 'quantum-check' }, commands: {}, said: [], shown, ...more };
+  editor = { trusted: true, folders: [folder], settings: { program: 'quantum-check' }, commands: {}, said: [], opened: [], shown, ...more };
   const runs = [];
   const context = { subscriptions: [] };
   activate(context, (program, list, options, done) => {
@@ -152,6 +156,35 @@ test('a missing program is said, and only once for saved files', async () => {
   }
   assert.equal(editor.said.length, 2);
   assert.equal(map.size, 0);
+});
+
+test('a missing program comes with help', async () => {
+  for (const [press, want] of [[0, 'https://github.com/cybrsoldier/quantum-check#try-it'], [1, 'workbench.action.openSettings quantumCheck.program'], [2, undefined]]) {
+    const { runs, check } = open({ press });
+    const done = check();
+    runs[0].done({ code: 'ENOENT' }, '', '');
+    await done;
+    await new Promise(setImmediate);
+    assert.equal(editor.opened[0], want);
+  }
+  // Another problem has no button.
+  const { runs, check } = open({ press: 0 });
+  const done = check();
+  runs[0].done({ code: 3 }, '', 'no');
+  await done;
+  await new Promise(setImmediate);
+  assert.equal(editor.opened.length, 0);
+});
+
+test('the message leads to the findings, when there are some', async () => {
+  for (const [text, want] of [[report('a.py'), ['workbench.actions.view.problems']], [report(), []]]) {
+    const { runs, check } = open({ press: 0 });
+    const done = check();
+    runs[0].done(null, text, '');
+    await done;
+    await new Promise(setImmediate);
+    assert.deepEqual(editor.opened, want);
+  }
 });
 
 test('closing the editor stops what runs', () => {

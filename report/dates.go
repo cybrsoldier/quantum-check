@@ -25,7 +25,7 @@ type officialStep struct {
 
 // officialLists are the names for --dates, with the publisher of each list.
 var officialLists = []struct{ name, who string }{
-	{"nist", "NIST"}, {"ietf", "IETF"}, {"eu", "European Union"}, {"uk", "NCSC, United Kingdom"},
+	{"nist", "NIST"}, {"us", "White House, United States"}, {"ietf", "IETF"}, {"eu", "European Union"}, {"uk", "NCSC, United Kingdom"},
 }
 
 const dayForm = "2006-01-02"
@@ -65,7 +65,7 @@ func Day(value string) (time.Time, error) {
 // rules, as they are on one day. It says nothing about whether a rule is met.
 func OfficialDates(run *engine.Run, lists []string, day time.Time) *engine.OfficialDates {
 	on := day.Format(dayForm)
-	out := &engine.OfficialDates{On: on, Lists: lists, TextsRead: officialRead, Rules: []engine.OfficialRule{}}
+	out := &engine.OfficialDates{On: on, Lists: lists, Rules: []engine.OfficialRule{}}
 	var publishers []string
 	for _, list := range officialLists {
 		if slices.Contains(lists, list.name) {
@@ -73,10 +73,12 @@ func OfficialDates(run *engine.Run, lists []string, day time.Time) *engine.Offic
 		}
 	}
 	items, passed := auditItems(run), map[string]bool{}
+	var used []officialRule
 	for _, rule := range officialRules {
 		if len(rule.steps) == 0 || !slices.Contains(publishers, rule.Who) {
 			continue
 		}
+		used = append(used, rule)
 		row := engine.OfficialRule{Code: rule.Code, Publisher: rule.Who, Name: rule.Name, Part: rule.Where, Link: rule.Link, Says: rule.Says, Findings: []string{}, Places: []string{}}
 		for _, step := range rule.steps {
 			if step.After < on {
@@ -101,7 +103,7 @@ func OfficialDates(run *engine.Run, lists []string, day time.Time) *engine.Offic
 			out.Rules = append(out.Rules, row)
 		}
 	}
-	out.Passed = len(passed)
+	out.Passed, out.TextsRead = len(passed), readOn(used)
 	return out
 }
 

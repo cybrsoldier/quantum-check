@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -29,6 +30,9 @@ type Plan struct {
 	Review        []*Task     `json:"needs_review"`
 	NotChecked    []PlanGap   `json:"not_checked"`
 	LeftOut       []PlanCount `json:"left_out"`
+
+	// Progress is there when an earlier report was given, too.
+	Progress *PlanProgress `json:"progress,omitempty"`
 }
 
 // A PlanSource is the report that a plan comes from.
@@ -62,6 +66,10 @@ type Task struct {
 	about, place  string // The two parts of the title.
 	server        bool
 	order         int
+}
+
+func (t *Task) hasOldTLS() bool {
+	return slices.ContainsFunc(t.Findings, func(one PlanFinding) bool { return one.Method == "legacy TLS" && one.Protocol != "" })
 }
 
 // A PlanGuide is a guide of quantum-check fix.
@@ -175,7 +183,7 @@ func ReadRun(data []byte) (*engine.Run, error) {
 		return nil, fmt.Errorf("is no JSON report with findings; save one with --format json, such as from quantum-check code")
 	}
 	if err := json.Unmarshal(data, run); err != nil {
-		return nil, fmt.Errorf("is a report that could not be read: %w", err)
+		return nil, errors.New("is a report that could not be read, because one of its parts has another form") // The words of the error can have text of the file in them.
 	}
 	return run, nil
 }
@@ -658,6 +666,9 @@ func (p *Plan) Markdown(most int) []byte {
 		for _, guide := range task.Guides {
 			say("- **Guide:** [%s](%s), or `quantum-check fix %s`", planText.Replace(guide.Title), guide.Link, guide.Name)
 		}
+		if p.Report.Mode == "code" && task.hasOldTLS() {
+			say("- **Patch:** `quantum-check patch` with the same folder prints a patch for the places where the change is simple. It changes no file.")
+		}
 	}
 	from := ""
 	if p.Report.File != "" {
@@ -671,6 +682,17 @@ func (p *Plan) Markdown(most int) []byte {
 	} else {
 		say("**%s and %s.** One task is one kind of change, with every place that needs it. Start at the top.\n",
 			many(len(p.Tasks), "task", "tasks"), many(len(p.Review), "question for a person", "questions for a person"))
+	}
+	if p.Progress != nil {
+		count, rest := progressSince(&p.Progress.Progress)
+		text := "**Progress: " + count + ".**"
+		if rest != "" {
+			text += " " + strings.ToUpper(rest[:1]) + rest[1:] + "."
+		}
+		if len(p.Progress.Outcomes) != 0 {
+			text += " [What became of each task](#progress)"
+		}
+		say("%s\n", text)
 	}
 	switch hidden, shown := p.names(); {
 	case hidden && shown:
@@ -712,6 +734,9 @@ func (p *Plan) Markdown(most int) []byte {
 		say("- **If no:** %s", task.IfNo)
 		say("- **Places:**")
 		places(task)
+	}
+	if p.Progress != nil && len(p.Progress.Outcomes) != 0 {
+		p.Progress.markdown(say, most)
 	}
 	if len(p.Tasks)+len(p.Review) != 0 {
 		say("\n## Check a change\n\nMake one change, and run the test in its guide. Then check the same place again, with the same options as the first time, and compare.%s\n", map[bool]string{true: " The words in capital letters stand for what you checked."}[strings.Contains(p.again(), " SAME-")])
@@ -814,6 +839,7 @@ type TaskOutcome struct {
 	Repaired     []string `json:"repaired,omitempty"`
 	NoLonger     []string `json:"no_longer_counted,omitempty"`
 	StillThere   []string `json:"still_there,omitempty"`
+	Moved        []string `json:"moved,omitempty"` // To another place, so it is still there too.
 	Changed      []string `json:"changed,omitempty"`
 	NotRechecked []string `json:"could_not_recheck,omitempty"`
 }
@@ -835,6 +861,8 @@ func (p *Plan) Outcomes(result *compare.Result) []TaskOutcome {
 				out.NoLonger = append(out.NoLonger, one.Words)
 			case compare.StillThere:
 				out.StillThere = append(out.StillThere, one.Words)
+			case compare.Moved:
+				out.Moved = append(out.Moved, one.Words+" · "+strings.Join(became.What, " · "))
 			case compare.Differs:
 				out.Changed = append(out.Changed, one.Words+" · "+strings.Join(became.What, " · "))
 			default:
@@ -845,7 +873,7 @@ func (p *Plan) Outcomes(result *compare.Result) []TaskOutcome {
 		switch len(task.Findings) {
 		case done:
 			out.Result = taskDone
-		case len(out.StillThere):
+		case len(out.StillThere) + len(out.Moved):
 			out.Result = compare.StillThere
 		case len(out.Changed):
 			out.Result = compare.Differs
@@ -867,23 +895,14 @@ func WriteOutcomes(list []TaskOutcome) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "\ntasks of the old report: %d\n", len(list))
 	for _, one := range list {
-		var words []string
-		for _, part := range []struct {
-			name  string
-			items []string
-		}{{"gone", one.Gone}, {"repaired", one.Repaired}, {"no longer counted", one.NoLonger}, {"still there", one.StillThere}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
-			if len(part.items) != 0 {
-				words = append(words, fmt.Sprintf("%d %s", len(part.items), part.name))
-			}
-		}
-		fmt.Fprintf(&out, "  %s · %s · %s\n", one.Ref, one.Title, strings.Join(words, ", "))
-		if one.Result == taskDone || one.Result == compare.StillThere || one.Result == compare.NotRechecked {
+		fmt.Fprintf(&out, "  %s · %s · %s\n", one.Ref, one.Title, one.outcomeCounts())
+		if one.Result == taskDone || one.Result == compare.StillThere && len(one.Moved) == 0 || one.Result == compare.NotRechecked {
 			continue // Every place of the task has the same result.
 		}
 		for _, part := range []struct {
 			name  string
 			items []string
-		}{{"still there", one.StillThere}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
+		}{{"still there", one.StillThere}, {"moved", one.Moved}, {"changed", one.Changed}, {"could not recheck", one.NotRechecked}} {
 			for _, item := range part.items {
 				fmt.Fprintf(&out, "    %s: %s\n", part.name, item)
 			}

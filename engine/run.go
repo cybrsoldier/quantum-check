@@ -39,7 +39,11 @@ const (
 	// NoTLS13 is the start of a reason, for a setting that leaves TLS 1.3 out.
 	NoTLS13 = "TLS 1.3 is not allowed here, and the post quantum key exchange needs it"
 
-	DraftReason  = "early draft of a post quantum method found by name; plan to move to the published standard"
+	DraftReason = "early draft of a post quantum method found by name; plan to move to the published standard"
+
+	// HybridMethodReason marks a method that has ML-KEM and an older one in it.
+	HybridMethodReason = "hybrid of ML-KEM and an older method found by name, which is a good step; check on the running system that it is in use"
+
 	HybridReason = "possible hybrid: this file also uses ML-KEM or its draft, and both together is a good step; check that they work together"
 )
 
@@ -122,7 +126,11 @@ func Encrypts(item Observation) bool {
 // NamesNewMethod says if a finding names a new method, so nobody has to find
 // out what it is.
 func NamesNewMethod(item Observation) bool {
-	return item.Reason == NewMethodReason || item.Reason == StatefulReason || item.Reason == HybridSettingReason
+	switch item.Reason {
+	case NewMethodReason, StatefulReason, HybridSettingReason, HybridMethodReason:
+		return true
+	}
+	return false
 }
 
 // Stateful says if this is a signature method of NIST SP 800-208. A part of its
@@ -541,6 +549,9 @@ type Run struct {
 	// OfficialDates is there only when it was asked for, from --dates.
 	OfficialDates *OfficialDates `json:"official_dates,omitempty"`
 
+	// Progress is there only when it was asked for, from --since.
+	Progress *Progress `json:"progress,omitempty"`
+
 	// Counted holds the contexts that count as ordinary code, from
 	// --include-tests and --include-vendored.
 	Counted []string `json:"counted_contexts,omitempty"`
@@ -572,6 +583,20 @@ type Run struct {
 	// TryNewer asks a check of a website to try the first message of newer
 	// browsers too, which needs more connections.
 	TryNewer bool `json:"-"`
+}
+
+// Progress says how many tasks of an earlier report are done now. A task is
+// done when each of its places was looked at again, and is gone, repaired or
+// no longer counted. A question is one that only a person can answer.
+type Progress struct {
+	Since        time.Time `json:"since"` // When the earlier check was made.
+	Tasks        int       `json:"tasks"`
+	Done         int       `json:"done"`
+	PartlyDone   int       `json:"partly_done"`
+	Open         int       `json:"still_open"`
+	NotRechecked int       `json:"could_not_recheck"`
+	Questions    int       `json:"questions"`
+	Settled      int       `json:"questions_settled"`
 }
 
 // OfficialDates compares the findings with the dates of official rules, as they

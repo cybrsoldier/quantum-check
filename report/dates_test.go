@@ -53,6 +53,10 @@ func TestOfficialDates(t *testing.T) {
 		{"nist", "2036-01-01", 2, []string{"2 findings · not allowed since 1 January 2036\n"}},
 		{"eu", "2026-12-23", 0, []string{"goal for 31 December 2030, in about 4 years: uses with a high risk have moved"}},
 		{"EU, uk", "2032-01-01", 2, []string{"the goal for 31 December 2030 has passed: uses with a high risk have moved · goal for 31 December 2035", "the goal for 31 December 2031 has passed: the most important changes are made"}},
+		// A key can be for both uses. A signature has the later date.
+		{"us", "2026-12-31", 0, []string{"section 4(b)(ii) · 2 findings · goal for 31 December 2030, in about 4 years: the most important systems of federal agencies agree on keys with new methods\n    a.go:3, b.go:4\n", "section 4(b)(iii) · 3 findings · goal for 31 December 2031", "We read the texts on 30 December 2026."}},
+		{"us", "2031-01-01", 2, []string{"the goal for 31 December 2030 has passed"}},
+		{"nist,us", "2026-12-31", 1, []string{"We read the texts on 22 December 2026 and 30 December 2026."}},
 		{"ietf", "2026-12-23", 0, []string{"Nothing that was found belongs to these rules."}},
 	} {
 		run.OfficialDates = datesOn(t, run, test.lists, test.on)
@@ -82,6 +86,23 @@ func TestOfficialDatesNameOpenQuestions(t *testing.T) {
 	dates := datesOn(t, run, "", "2026-12-23")
 	if dates.Passed != 0 || len(dates.Rules) != 1 || dates.Rules[0].Open != 1 || len(dates.Rules[0].Findings) != 0 {
 		t.Errorf("%+v", dates)
+	}
+}
+
+// A setting without TLS 1.3 is an open question: the newest version can also
+// come from another place.
+func TestOfficialDatesKnowTLS13(t *testing.T) {
+	run := engine.NewRun("code", "local source tree", "test")
+	run.Add(engine.Observation{Kind: "OBSERVED", Algorithm: "TLS", ProtocolVersion: "1.2", Purpose: "protocol_configuration", Source: "server_settings", Locator: "nginx.conf", Line: 1, Result: engine.Unknown, Reason: engine.NoTLS13 + "; more words"})
+	run.Add(engine.Observation{Kind: "OBSERVED", Algorithm: "TLS", ProtocolVersion: "1.3", Purpose: "protocol_configuration", Source: "server_settings", Locator: "nginx.conf", Line: 2, Result: engine.Unknown})
+	for day, words := range map[string]string{"2030-01-02": "goal for 2 January 2030, today: federal agencies support TLS 1.3", "2030-01-03": "the goal for 2 January 2030 has passed"} {
+		dates := datesOn(t, run, "us", day)
+		if dates.Passed != 0 || len(dates.Rules) != 1 || dates.Rules[0].Code != "us-tls13" || dates.Rules[0].Open != 1 {
+			t.Fatalf("%s: %+v", day, dates)
+		}
+		if got := ruleWords(day, dates.Rules[0]); !strings.Contains(got, words) {
+			t.Errorf("%s: %q", day, got)
+		}
 	}
 }
 

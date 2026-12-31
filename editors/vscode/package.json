@@ -10,8 +10,18 @@
     "url": "https://github.com/cybrsoldier/quantum-check.git",
     "directory": "editors/vscode"
   },
+  "homepage": "https://github.com/cybrsoldier/quantum-check#readme",
+  "bugs": {
+    "url": "https://github.com/cybrsoldier/quantum-check/issues"
+  },
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#141d29",
+    "theme": "dark"
+  },
+  "pricing": "Free",
   "categories": ["Linters"],
-  "keywords": ["cryptography", "post quantum", "security", "tls"],
+  "keywords": ["cryptography", "encryption", "post quantum", "quantum safe", "pqc", "ml-kem", "rsa", "ecc", "tls", "md5", "sha-1", "crypto inventory", "security"],
   "engines": {
     "vscode": "^1.74.0"
   },
@@ -67,6 +77,7 @@
     }
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "package": "node pack.js"
   }
 }

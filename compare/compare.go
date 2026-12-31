@@ -5,6 +5,7 @@ package compare
 import (
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +42,7 @@ const (
 	NoLongerCount = "no_longer_counted" // It has a mark now, or it is only for the inventory.
 	Repaired      = "repaired"          // It is still there, and what was weak about it is not.
 	StillThere    = "still_there"
+	Moved         = "moved" // Not there any more, and the same is new in another file.
 	Differs       = "changed"
 	NotRechecked  = "could_not_recheck"
 )
@@ -251,6 +253,10 @@ func Compare(old, fresh *Side) *Result {
 		out.Changed = append(out.Changed, Change{before, item, what})
 		out.became[before.at] = Outcome{State: Differs, What: what}
 		switch {
+		case before.Counts && !item.Counts && ours && old.counts(item): // Only the options of the two checks differ.
+			if len(what) == 1 {
+				out.became[before.at] = Outcome{State: StillThere}
+			}
 		case before.Counts && !item.Counts:
 			out.became[before.at] = Outcome{State: NoLongerCount}
 		case !before.repairedBy(item):
@@ -310,11 +316,81 @@ func Compare(old, fresh *Side) *Result {
 	if fresh.empty && len(out.NotRechecked) != 0 {
 		note("The new check found no file that it can read. Look if it checked the right folder.")
 	}
-	if len(old.found) != 0 && len(fresh.found) != 0 && out.Same == 0 && len(out.Changed) == 0 {
-		note("Nothing matches. Check that both files are about the same project and the same folder.")
+	if len(old.found) != 0 && out.Same == 0 && len(out.Changed) == 0 {
+		if len(fresh.found) != 0 {
+			note("Nothing matches. Check that both files are about the same project and the same folder.")
+		} else if len(out.Gone) != 0 {
+			note("Nothing of the old file is left. That is right only when both checks read the same folder: the old one read %d files and the new one %d.", old.checked, fresh.checked)
+		}
+	}
+	if old.Format == "report" && fresh.Format == "report" {
+		out.follow(old, fresh)
 	}
 	return out
 }
+
+// follow looks where findings went that are not in their place any more. A
+// folder with a new name repairs nothing, and neither does code that is in
+// another file now. When the new check read only a folder of the old one, or
+// another project, nobody has looked at all of the old places again.
+func (r *Result) follow(old, fresh *Side) {
+	taken, moved, went := make([]bool, len(r.Added)), 0, map[int]string{}
+	for _, where := range []func(f Finding) string{
+		func(f Finding) string { return path.Base(f.Where) + ":" + strconv.Itoa(f.Line) },
+		func(f Finding) string { return path.Base(f.Where) },
+		func(f Finding) string { return strconv.Itoa(f.Line) },
+		func(Finding) string { return "" },
+	} {
+		// What names the same thing, in a file or a line with the same name.
+		alike := func(f Finding) string {
+			return strings.Join([]string{where(f), f.kind, f.status, f.Method, f.Protocol, f.Parameter, strconv.Itoa(f.Bits), f.Package, f.Purpose}, "\x00")
+		}
+		added := map[string][]int{}
+		for i, now := range r.Added {
+			if !taken[i] && now.Line != 0 {
+				added[alike(now)] = append(added[alike(now)], i)
+			}
+		}
+		for _, item := range r.Gone {
+			if item.Line == 0 || r.became[item.at].State != Gone {
+				continue
+			}
+			name := alike(item)
+			if len(added[name]) == 0 {
+				continue
+			}
+			i := added[name][0]
+			if now := r.Added[i]; now.place != item.place && (now.Counts || !item.Counts) {
+				taken[i], added[name] = true, added[name][1:]
+				moved++
+				went[item.at] = now.Where
+				r.became[item.at] = Outcome{State: Moved, What: []string{"now in " + now.Where + ":" + strconv.Itoa(now.Line)}}
+			}
+		}
+	}
+	if r.Same != 0 || len(r.Changed) != 0 {
+		return
+	}
+	// src/a.py is now a.py: the new check read only the folder src.
+	inside, other := "", moved == 0 && old.checked >= fresh.checked+manyFiles && old.checked >= 2*fresh.checked
+	for _, item := range r.Gone {
+		if to, here := went[item.at]; here {
+			if folder, cut := strings.CutSuffix(item.Where, "/"+to); cut {
+				inside = folder + "/"
+			}
+			other = other || engine.HiddenLocator(item.Where) || engine.HiddenLocator(to)
+		}
+	}
+	for _, item := range r.Gone {
+		if r.became[item.at].State == Gone && (other || inside != "" && !strings.HasPrefix(item.Where, inside)) {
+			r.became[item.at] = Outcome{State: NotRechecked}
+		}
+	}
+}
+
+// manyFiles is how many fewer files say that a check read another folder, when
+// it read less than half of them. In a small project, some files can go.
+const manyFiles = 10
 
 func tool(side *Side) string {
 	if side.Tool == "" {

@@ -43,7 +43,7 @@ type jsWorkerFinding struct {
 	Line      int    `json:"line"`
 }
 
-// JavaScriptWorker is a supervised parser for one sequential scan. Parse uses
+// JavaScriptWorker is a supervised parser for one file at a time. Parse uses
 // the scan context, and Close ends the session and reaps the process.
 type JavaScriptWorker struct {
 	ctx            context.Context
@@ -330,7 +330,7 @@ func (f jsWorkerFinding) observation(lexical bool, sourceBytes int) (engine.Obse
 	}
 	switch f.Reason {
 	case jsArgumentMissing, jsArgumentComputed, jsKeyGeneration, jsECDH, jsRSASignature, jsHashUncertain, jsLegacyHash,
-		classicalAgreement, classicalWithNew, newMethodNamed, statefulNamed, draftNamed, furtherCall:
+		classicalAgreement, classicalWithNew, newMethodNamed, hybridNamed, statefulNamed, draftNamed, furtherCall:
 	default:
 		return zero, false
 	}

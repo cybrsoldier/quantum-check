@@ -3,6 +3,7 @@
 package report
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -10,8 +11,9 @@ import (
 )
 
 // officialRule is what a public body says about a method, in our words. Every
-// text was read at its source on the day in officialRead. A text that we could
-// not read is not in this list, however well known it is.
+// text was read at its source, on the day in officialRead or on the one that the
+// rule names. A text that we could not read is not in this list, however well
+// known it is.
 //
 // The report says what a check found about a rule. It never says that a rule
 // is met: files alone cannot show that.
@@ -22,11 +24,42 @@ type officialRule struct {
 	about                  func(engine.Observation) bool // Nothing for a rule about the whole list.
 	needs                  string                        // For such a rule: what this pack gives for it.
 	steps                  []officialStep                // The dates in When, the earliest first, for --dates.
+	read                   string                        // The day we read it, when it is not officialRead.
 }
 
 const officialRead = "22 December 2026"
 
+const (
+	usRead  = "30 December 2026"
+	usOrder = "https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/"
+)
+
 func breakable(item engine.Observation) bool { return slices.Contains(item.Risks, engine.Quantum) }
+
+// onlySigns and onlyHidesKeys say what a finding is for, when that is known. A
+// key of RSA or of an elliptic curve can be for both, so it is neither.
+func onlySigns(item engine.Observation) bool {
+	return slices.Contains([]string{"signature", "peer_authentication", "certificate"}, item.Purpose) ||
+		slices.Contains([]string{"DSA", "Ed25519", "Ed448"}, item.Algorithm)
+}
+
+func onlyHidesKeys(item engine.Observation) bool {
+	return slices.Contains([]string{"key_establishment", "encryption", "key_wrap", "protocol_configuration"}, item.Purpose) ||
+		slices.Contains([]string{"DH", "X25519", "X448"}, item.Algorithm)
+}
+
+func withoutTLS13(item engine.Observation) bool {
+	return strings.HasPrefix(item.Reason, engine.NoTLS13)
+}
+
+// readOn says when we read the texts of these rules.
+func readOn(rules []officialRule) string {
+	var days []string
+	for _, rule := range rules {
+		days = addName(days, cmp.Or(rule.read, officialRead))
+	}
+	return strings.Join(days, " and ")
+}
 
 func named(names ...string) func(engine.Observation) bool {
 	return func(item engine.Observation) bool {
@@ -85,6 +118,18 @@ var officialRules = []officialRule{
 		When:  "Deprecated after 2030, not allowed after 2035", about: func(item engine.Observation) bool {
 			return breakable(item) && !engine.WeakKey(item) && item.Algorithm != "DSA" // Those tables do not have DSA.
 		}},
+	{Code: "us-keys", Who: "White House, United States", Name: "Executive Order 14412", Where: "section 4(b)(ii)", Link: usOrder, read: usRead,
+		Says:  "For federal agencies: their high value assets and high impact systems agree on keys with post quantum methods by the end of 2030. National security systems are not part of it.",
+		steps: []officialStep{{After: "2030-12-31", State: "the most important systems of federal agencies agree on keys with new methods", Goal: true}},
+		When:  "End of 2030", about: func(item engine.Observation) bool { return breakable(item) && !onlySigns(item) }},
+	{Code: "us-signatures", Who: "White House, United States", Name: "Executive Order 14412", Where: "section 4(b)(iii)", Link: usOrder, read: usRead,
+		Says:  "For federal agencies: the same systems sign with post quantum methods by the end of 2031.",
+		steps: []officialStep{{After: "2031-12-31", State: "the most important systems of federal agencies sign with new methods", Goal: true}},
+		When:  "End of 2031", about: func(item engine.Observation) bool { return breakable(item) && !onlyHidesKeys(item) }},
+	{Code: "us-tls13", Who: "White House, United States", Name: "OMB memorandum M-26-15", Where: "appendix A, part 4", Link: "https://www.whitehouse.gov/wp-content/uploads/2026/06/M-26-15-Execution-of-the-Migration-to-Post-Quantum-Cryptography.pdf", read: usRead,
+		Says:  "Federal agencies support TLS 1.3 or a later version by 2 January 2030.",
+		steps: []officialStep{{After: "2030-01-02", State: "federal agencies support TLS 1.3", Goal: true}},
+		When:  "2 January 2030", about: func(item engine.Observation) bool { return item.Result == engine.AtRisk && withoutTLS13(item) }},
 	{Code: "quantum-eu", Who: "European Union", Name: "Coordinated Implementation Roadmap, version 1.1", Where: "timeline", Link: "https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography",
 		Says:  "A recommendation to the member states: begin by the end of 2026, move the uses with a high risk by the end of 2030, and those with a medium risk by the end of 2035.",
 		steps: []officialStep{{After: "2030-12-31", State: "uses with a high risk have moved", Goal: true}, {After: "2035-12-31", State: "uses with a medium risk have moved", Goal: true}},
@@ -117,8 +162,11 @@ func officialCodes(run *engine.Run, item engine.Observation) []string {
 // somebody finds out what it is for.
 func openFor(run *engine.Run, rule officialRule, item engine.Observation) bool {
 	if rule.about == nil || item.Result != engine.Unknown || !run.Counts(item) || item.Package != "" || engine.NamesNewMethod(item) || item.Reason == engine.DraftReason ||
-		!slices.Contains([]string{"RSA", "ECC", "DSA", "DH", "Ed25519", "X25519", "MD5", "SHA-1", "HMAC-SHA-1", "DES", "DESEDE", "3DES", "RC4", "legacy TLS"}, item.Algorithm) {
+		!slices.Contains([]string{"RSA", "ECC", "DSA", "DH", "Ed25519", "X25519", "MD5", "SHA-1", "HMAC-SHA-1", "DES", "DESEDE", "3DES", "RC4", "legacy TLS"}, item.Algorithm) && !withoutTLS13(item) {
 		return false
+	}
+	if withoutTLS13(item) && rule.Code != "us-tls13" {
+		return false // The others are about a method, and this names none.
 	}
 	item.Result = engine.AtRisk
 	item.Risks = engine.Risks(item)

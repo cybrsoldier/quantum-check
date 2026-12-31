@@ -34,8 +34,9 @@ Set budgets on each CLI command before the folder or site. A malformed or out of
 | `--html` | Off | Save a report to share as one new HTML file. | All checks |
 | `--picture` | Off | Save a small summary with counts as a new SVG file. | All checks |
 | `--audit-pack` | Off | Save an audit report with its evidence in this folder: `report.html`, `findings.csv`, `result.json`, `inventory.cdx.json` and `checksums.txt`. Turns on `--show-paths`, because a finding without its place is no evidence. When one of these files is there already, the check does not start, so an earlier pack stays as it is. | All checks |
+| `--since` | Off | An earlier JSON report of the same kind of check. The report, the web page and the badge then say how many of the tasks that `quantum-check plan` makes from it are done, and the JSON report has it under `progress`. It does not change what counts, or the exit code. When the file cannot be read, the check gives a warning and goes on. See [how much is done](using.md#see-how-much-is-done). | All checks, and the GitHub Action |
 | `--badge` | Off | Save the counts at risk and the day as a new SVG file, for a README. See [Show a badge](using.md#show-a-badge-in-your-readme). | Code, image and program checks, and the GitHub Action |
-| `--dates` | Off | Compare the findings with the dates in official rules: `nist`, `ietf`, `eu`, `uk` or `all`, with a comma between them. See [official dates](using.md#compare-with-official-dates). | All checks |
+| `--dates` | Off | Compare the findings with the dates in official rules: `nist`, `us`, `ietf`, `eu`, `uk` or `all`, with a comma between them. See [official dates](using.md#compare-with-official-dates). | All checks |
 | `--dates-on` | Today, in UTC | The day for `--dates`, as in `2031-01-01`. Without `--dates` it means every list. | Users of `--dates` |
 | `--fail-on-dates` | Off | End with exit code 1 when a finding that counts has an official date that has passed on that day. Something unknown still gives 2, unless you add `--allow-unknown`. Without `--dates` it means every list. | Users of `--dates` |
 | `--no-credit` | Off | Leave out the line about Quantum Check at the end of the HTML reports and in the picture. | Users of `--html`, `--audit-pack` and `--picture` |
@@ -57,7 +58,7 @@ These belong to `quantum-check diff`:
 | --- | --- | --- |
 | `--format` | `text` | `json` prints the same result for a computer to read. |
 | `--fail-on-new-risk` | Off | End with exit code 1 when something at risk that counts is new, or was not at risk before. |
-| `--tasks` | Off | Also say what became of each task that `quantum-check plan` makes from the old report: `gone`, `repaired`, `no longer counted`, `still there`, `changed` or `could not recheck`. The old file has to be a JSON report. With `--format json` they are in `tasks`, each with a `result`: `done`, `partly_done`, `still_there`, `changed` or `could_not_recheck`. |
+| `--tasks` | Off | Also say what became of each task that `quantum-check plan` makes from the old report: `gone`, `repaired`, `no longer counted`, `still there`, `moved`, `changed` or `could not recheck`. The old file has to be a JSON report. With `--format json` they are in `tasks`, each with a `result`: `done`, `partly_done`, `still_there`, `changed` or `could_not_recheck`. |
 
 These belong to `quantum-check plan`, which [turns a saved JSON report into tasks](using.md#turn-a-report-into-tasks):
 
@@ -66,6 +67,16 @@ These belong to `quantum-check plan`, which [turns a saved JSON report into task
 | `--format` | `markdown` | `json` prints the same plan for a computer to read, with every place. |
 | `--max-places` | 10 | Places that the Markdown form shows for one task. It says how many more there are. 0 shows all. |
 | `--save` | Off | Save the plan as a new file, and print nothing. |
+| `--since` | Off | An earlier JSON report of the same place. The plan then begins with how many of its tasks are done, and ends with what became of each one. With `--format json` they are in `progress`. See [how much is done](using.md#see-how-much-is-done). |
+
+These belong to `quantum-check patch`, which [prints a patch that turns old TLS off](using.md#turn-old-tls-off-with-a-patch):
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `--save` | Off | Save the patch as a new file, and print only what is in it. |
+| `--include-tests` | Off | Also change settings in test code and example folders. |
+| `--timeout` | `1m` | Time for the whole run. |
+| `--max-file-bytes`, `--max-total-bytes` | As in `quantum-check code` | How much it reads. |
 
 These belong to `quantum-check merge`:
 

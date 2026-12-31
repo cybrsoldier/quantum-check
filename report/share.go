@@ -60,6 +60,7 @@ type shared struct {
 	Gaps                               []gap
 	Limits                             []string
 	NotCounted                         []string
+	Progress                           *progressLine
 	Credit, Mail, Limited, Pages       bool
 	Watched, Computer                  bool
 	computerPage
@@ -101,6 +102,9 @@ type group struct {
 }
 
 type connection struct{ Name, Exchange, Result, Certificate, Ends, Protocol string }
+
+// progressLine is what --since adds to the page.
+type progressLine struct{ Count, Rest string }
 
 // officialPart is what --dates adds to the page.
 type officialPart struct {
@@ -228,6 +232,11 @@ func shareOf(run *engine.Run, credit bool) shared {
 		out.Title, out.Scope = "Cryptography in this software", "Compiled programs and the files that come with them"
 	} else if run.Mode != "code" {
 		out.Title, out.Scope = "Cryptography of "+run.Target, run.Target
+	}
+	if run.Progress != nil {
+		out.Progress = &progressLine{}
+		out.Progress.Count, out.Progress.Rest = progressSince(run.Progress)
+		out.Progress.Count = sentence(out.Progress.Count)
 	}
 	if dates := run.OfficialDates; dates != nil {
 		out.Official = &officialPart{On: longDay(dates.On), Note: datesNote, Read: dates.TextsRead, Passed: dates.Passed}

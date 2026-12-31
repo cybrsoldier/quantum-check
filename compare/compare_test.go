@@ -424,6 +424,45 @@ func TestCompareWhatWasRepaired(t *testing.T) {
 	}
 }
 
+// A folder with a new name repairs nothing, and a check of another folder did
+// not look at the old places.
+func TestCompareWhatWasMoved(t *testing.T) {
+	at := func(files int, items ...engine.Observation) *Side {
+		run := runWith(items...)
+		run.Coverage = engine.Coverage{Visited: files, Selected: files, Checked: files}
+		return report(t, run)
+	}
+	stays := rsa("web/z.py", 9, 1024, "9")
+	for _, tc := range []struct {
+		name       string
+		old, fresh *Side
+		want       string
+	}{
+		{"another folder name", at(9, rsa("a/k.py", 4, 1024, "1"), stays), at(9, rsa("b/k.py", 4, 1024, "2"), stays), Moved},
+		{"and another line", at(9, rsa("a/k.py", 4, 1024, "1"), stays), at(9, rsa("b/k.py", 7, 1024, "2"), stays), Moved},
+		{"another file name", at(9, rsa("a/k.py", 4, 1024, "1"), stays), at(9, rsa("a/keys.py", 4, 1024, "2"), stays), Moved},
+		{"another file name and another line", at(9, rsa("a/k.py", 4, 1024, "1"), stays), at(9, rsa("b/keys.py", 8, 1024, "2"), stays), Moved},
+		{"all in a new folder", at(9, rsa("a/k.py", 4, 1024, "1")), at(9, rsa("app/a/k.py", 4, 1024, "2")), Moved},
+		{"moved, and nothing else is left", at(9, rsa("a/k.py", 4, 1024, "1"), rsa("a/z.py", 6, 1536, "2")), at(8, rsa("a/keys.py", 4, 1024, "3")), Moved},
+		{"gone, and another one moved", at(9, rsa("a/z.py", 6, 1536, "2"), rsa("a/k.py", 4, 1024, "1")), at(8, rsa("a/keys.py", 4, 1024, "3")), Gone},
+		{"not in the part that was read", at(9, rsa("b/z.py", 6, 1536, "2"), rsa("a/k.py", 4, 1024, "1")), at(4, rsa("k.py", 4, 1024, "3")), NotRechecked},
+		{"gone in the part that was read", at(9, rsa("a/z.py", 6, 1536, "2"), rsa("a/k.py", 4, 1024, "1")), at(4, rsa("k.py", 4, 1024, "3")), Gone},
+		{"something else is new", at(9, rsa("a/k.py", 4, 1024, "1"), stays), at(9, rsa("b/k.py", 4, 1536, "2"), stays), Gone},
+		{"only a part of the project", at(9, rsa("a/k.py", 4, 1024, "1")), at(3, rsa("k.py", 4, 1024, "2")), Moved},
+		{"another project", at(40, rsa("a/k.py", 4, 1024, "1")), at(3), NotRechecked},
+		{"the last one is repaired", at(40, rsa("a/k.py", 4, 1024, "1")), at(39), Gone},
+		{"the last one in a small project", at(3, rsa("a/k.py", 4, 1024, "1")), at(1), Gone},
+	} {
+		result := Compare(tc.old, tc.fresh)
+		if got := result.Became(0); got.State != tc.want {
+			t.Errorf("%s: %+v, want %s", tc.name, got, tc.want)
+		}
+		if nothing := result.Same == 0; nothing && len(result.Notes) == 0 {
+			t.Errorf("%s: no note", tc.name)
+		}
+	}
+}
+
 // An inventory that does not say what was read, or says it in a way that makes
 // no sense, proves nothing.
 // "Repaired" needs a second look too: at the call that gave the size, and at

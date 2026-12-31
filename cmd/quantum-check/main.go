@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -31,7 +33,7 @@ import (
 	"github.com/cybrsoldier/quantum-check/web"
 )
 
-var version = "0.20.0"
+var version = "0.21.0"
 var revisionPattern = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
 var digestPattern = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
 
@@ -60,7 +62,7 @@ type outputConfig struct {
 }
 
 type activeRun struct {
-	worker         atomic.Pointer[code.JavaScriptWorker]
+	workers        atomic.Pointer[[]*code.JavaScriptWorker]
 	cleanupTimeout atomic.Int64
 	publisher      cbom.Publisher
 	watched        atomic.Pointer[func()] // Ends the programs that quantum-check watch or computer has started.
@@ -99,8 +101,10 @@ func interruptContext(active *activeRun) (context.Context, func()) {
 		}
 		select {
 		case <-interrupts:
-			if worker := active.worker.Load(); worker != nil {
-				worker.KillActiveProcess()
+			if workers := active.workers.Load(); workers != nil {
+				for _, worker := range *workers {
+					worker.KillActiveProcess()
+				}
 			}
 			if kill := active.watched.Load(); kill != nil {
 				(*kill)()
@@ -151,6 +155,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "       quantum-check diff [flags] <old report or inventory> <new one>")
 	fmt.Fprintln(w, "       quantum-check merge [flags] <list or folder of lists> ...")
 	fmt.Fprintln(w, "       quantum-check fix [--for-ai] [name ...]")
+	fmt.Fprintln(w, "       quantum-check patch [flags] <folder>")
 	fmt.Fprintln(w, "       quantum-check rules test <file ...>")
 	fmt.Fprintln(w, "       quantum-check mcp [--network]")
 	fmt.Fprintln(w, "       quantum-check version")
@@ -227,6 +232,8 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 		return 0
 	case "fix":
 		return printGuides(args[1:], stdout, stderr)
+	case "patch":
+		return makePatch(ctx, args[1:], stdout, stderr, executable, active)
 	case "diff":
 		return compareFiles(args[1:], stdout, stderr)
 	case "plan":
@@ -494,6 +501,7 @@ func runWithWebsiteScanner(ctx context.Context, args []string, stdout, stderr io
 	}
 	snapshot.MarkExpiry(expiryDays)
 	output.compareDates(snapshot)
+	output.compareTasks(snapshot, stderr)
 	snapshot.EndedAt = time.Now().UTC()
 	if status == 0 && output.cbomPath != "" {
 		data, err := cbom.Build(snapshot)
@@ -563,11 +571,39 @@ func (active *activeRun) scanImage(ctx context.Context, executable, place, choic
 	return container.Scan(ctx, place, choice, limits, options, run)
 }
 
-// superviseJavaScript lets another process read JavaScript, and gives what ends it.
+// mostJavaScriptWorkers is how many processes read JavaScript. The rest of the
+// work on such a file takes longer, so more of them would mostly take memory.
+const mostJavaScriptWorkers = 4
+
+// superviseJavaScript lets other processes read JavaScript, and gives what ends
+// them. Each one starts when it is needed.
 func (active *activeRun) superviseJavaScript(ctx context.Context, executable string, options *code.Options, jsTimeout time.Duration) func() {
-	worker := code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings)
-	active.worker.Store(worker)
+	var workers []*code.JavaScriptWorker
+	for range min(mostJavaScriptWorkers, runtime.GOMAXPROCS(0)) {
+		workers = append(workers, code.NewJavaScriptWorker(ctx, executable, options.MaxFileBytes, options.MaxFindings))
+	}
+	active.workers.Store(&workers)
+	// The one that was used last comes first, so that a few files start one process.
+	var lock sync.Mutex
+	free, room := slices.Clone(workers), make(chan struct{}, len(workers))
+	take := func() *code.JavaScriptWorker {
+		room <- struct{}{}
+		lock.Lock()
+		defer lock.Unlock()
+		worker := free[len(free)-1]
+		free = free[:len(free)-1]
+		return worker
+	}
+	giveBack := func(worker *code.JavaScriptWorker) {
+		lock.Lock()
+		free = append(free, worker)
+		lock.Unlock()
+		<-room
+	}
+	options.JavaScriptAtOnce = true
 	options.JavaScriptParser = func(ctx context.Context, content []byte, limit int) ([]engine.Observation, bool, string) {
+		worker := take()
+		defer giveBack(worker)
 		fileCtx, cancelFile := context.WithTimeout(ctx, jsTimeout)
 		defer cancelFile()
 		items, overflow, reason := worker.Parse(fileCtx, content, limit)
@@ -577,8 +613,10 @@ func (active *activeRun) superviseJavaScript(ctx context.Context, executable str
 		return items, overflow, reason
 	}
 	return func() {
-		worker.Close()
-		active.worker.Store(nil)
+		for _, worker := range workers {
+			worker.Close()
+		}
+		active.workers.Store(nil)
 	}
 }
 

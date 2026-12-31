@@ -116,6 +116,7 @@ func watchConnections(ctx context.Context, args []string, stdout, stderr io.Writ
 	}
 	fmt.Fprintln(stderr) // Between what the program printed and the report.
 	output.compareDates(snapshot)
+	output.compareTasks(snapshot, stderr)
 	snapshot.EndedAt = time.Now().UTC()
 	return finishSeen(snapshot, &output, stdout, stderr, active)
 }

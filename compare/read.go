@@ -45,25 +45,31 @@ type Finding struct {
 	unlisted         bool   // An inventory of the same check can have no entry for it.
 	status, rules    string // The kind of evidence, and the rule file of the user that found it.
 	expiry           string
-	poor             bool // A certificate of a server with a small key or an old signature.
+	poor             bool   // A certificate of a server with a small key or an old signature.
+	context          string // Such as a test. What counts there depends on the options of a check.
+	settled          bool   // It has a mark, or it is only for the inventory.
 }
 
 // A Side is one of the two files.
 type Side struct {
-	Format   string    `json:"format"` // report, inventory or other_inventory
-	Tool     string    `json:"tool,omitempty"`
-	Rules    string    `json:"rules,omitempty"`
-	Mode     string    `json:"mode,omitempty"`
-	Target   string    `json:"target,omitempty"`
-	Made     time.Time `json:"made,omitzero"`
-	Findings int       `json:"findings"`
-	Gaps     int       `json:"coverage_gaps"`
+	Format string    `json:"format"` // report, inventory or other_inventory
+	Tool   string    `json:"tool,omitempty"`
+	Rules  string    `json:"rules,omitempty"`
+	Mode   string    `json:"mode,omitempty"`
+	Target string    `json:"target,omitempty"`
+	Made   time.Time `json:"made,omitzero"`
+
+	checked  int // How many files were read.
+	Findings int `json:"findings"`
+	Gaps     int `json:"coverage_gaps"`
 
 	found       []Finding
 	scope       engine.Scope
 	silent      bool              // It does not say which files it read.
 	empty       bool              // It found no file to read.
 	called      bool              // It says which calls of functions lead to a finding.
+	counted     []string          // The contexts that count, from --include-tests and --include-vendored.
+	names       bool              // Methods that are only named count, from --count-names.
 	connections map[string]string // The places of certificates in an inventory, by the number of the connection.
 	partial     bool              // An inventory of an older version, which only counts the calls without a method.
 }
@@ -82,6 +88,12 @@ func (s *Side) covers(other *Side) func(Finding) bool {
 		}
 		return !slices.ContainsFunc(item.callers, func(at engine.Caller) bool { return !reads(at.Locator) })
 	}
+}
+
+// counts says if a finding of another check would count with the options of
+// this one.
+func (s *Side) counts(item Finding) bool {
+	return !item.settled && (item.status != engine.Named || s.names) && (item.context == "" || slices.Contains(s.counted, item.context))
 }
 
 // Plain keeps text from a file to characters that cannot change how a report
@@ -172,7 +184,8 @@ func readReport(data []byte) (*Side, error) {
 func sideOf(run *engine.Run) *Side {
 	side := &Side{
 		Format: "report", Tool: "quantum-check " + run.Build, Rules: run.Rules, Mode: run.Mode, Target: run.Target, Made: run.StartedAt,
-		Gaps: len(run.Coverage.Skipped), scope: run.Scope(), empty: run.FoundNothing(),
+		checked: run.Coverage.Checked, Gaps: len(run.Coverage.Skipped), scope: run.Scope(), empty: run.FoundNothing(),
+		counted: run.Counted, names: run.CountNames,
 	}
 	for _, item := range run.Observations {
 		side.called = side.called || len(item.Callers) != 0
@@ -183,6 +196,7 @@ func sideOf(run *engine.Run) *Side {
 			key: item.MatchKey, line: item.LineKey, callers: item.Callers, more: item.MoreCallers, several: item.OneOfSeveral, place: placeOf(item.Locator), kind: item.Source,
 			unlisted: item.Algorithm == "" && item.Package == "" || item.Kind == engine.Named && !run.CountNames,
 			status:   item.Kind, rules: item.RuleSource, expiry: item.Expiry,
+			context: item.Context, settled: item.Ignored || item.Kind == engine.Inventory,
 		})
 		if tls(item.Algorithm) {
 			side.found[len(side.found)-1].Protocol = item.ProtocolVersion

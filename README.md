@@ -158,7 +158,7 @@ Pebble Books is a small online bookshop. Nora buys books for many schools and wa
 The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself. This is what it says. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.20.0 · code
+Quantum Check 0.21.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 Found: 3 used in code · 1 in files and settings · 3 for the inventory
 
@@ -230,6 +230,8 @@ Below that, each task says why it has this place in the list, what to do now and
 quantum-check fix nginx
 ```
 
+**Old TLS can go with a patch.** `quantum-check patch ./my-project` prints a patch that turns TLS 1.1 and older off in your settings and code. It changes no file: you look at it and put it in with `git apply`. This comes with version 0.21.0. [What it changes and what not](docs/using.md#turn-old-tls-off-with-a-patch)
+
 **Then check again.** Save a new report and compare the two:
 
 ```sh
@@ -245,6 +247,9 @@ quantum-check diff --tasks before.json after.json
 | `repaired` | It is still there, but what was wrong with it is not, such as a key that was too small |
 | `no longer counted` | You marked it as checked, or the setting around it is good now |
 | `changed` | It is still there, and something else about it is different |
+| `moved` | The same is new in another file, so it is still to do |
+
+**And see how far you are.** `quantum-check plan --since before.json after.json` makes a new plan with what is left, and begins with words such as "1 of 3 tasks done". This comes with version 0.21.0. [What counts as done](docs/using.md#see-how-much-is-done)
 
 Check the same folder both times, or everything looks gone. The [quick start](docs/quick-start.md) shows the first three answers with the bookshop.
 
@@ -253,7 +258,7 @@ There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.20.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.21.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -334,6 +339,8 @@ The guides `old-hashes`, `small-keys` and `signatures` help in every language. W
 | Check every pull request | [Use the GitHub Action](#check-every-pull-request), or [a template for GitLab or Azure](docs/other-pipelines.md) |
 | Stop only on new problems | [Give an earlier report as a baseline](docs/using.md#stop-only-on-new-problems-baseline) |
 | Turn a report into a short list of tasks | `quantum-check plan report.json` [More](docs/using.md#turn-a-report-into-tasks) |
+| Show how much of that list is done | `quantum-check plan --since old.json new.json` [More](docs/using.md#see-how-much-is-done) |
+| Turn old TLS off | `quantum-check patch ./my-project` [More](docs/using.md#turn-old-tls-off-with-a-patch) |
 | See what changed since last month | `quantum-check diff old.json new.json` [More](docs/using.md#see-what-changed-between-two-checks) |
 | Check a container image | [Save it with `docker save` and check the file](docs/using.md#check-a-container-image) |
 | Use the result in a script | [JSON](docs/using.md#use-the-result-in-your-own-scripts-json), [SARIF](docs/using.md#save-a-sarif-file-for-other-tools) and [exit codes](docs/using.md#exit-codes-for-scripts) |
@@ -368,7 +375,7 @@ Newer browsers: fine. It answers the longer first message of these browsers, als
 | You want to | Do this |
 | --- | --- |
 | Answer a customer or an auditor | Save one folder with a report, a table of every place, the inventory (CBOM) and draft answers to official questions: `quantum-check code --audit-pack audit ./my-project` [More](docs/using.md#make-an-audit-pack) |
-| Know which official dates touch you | `quantum-check code --dates all ./my-project` [More](docs/using.md#compare-with-official-dates) |
+| Know which official dates touch you, from NIST, the United States, the IETF, the European Union and the United Kingdom | `quantum-check code --dates all ./my-project` [More](docs/using.md#compare-with-official-dates) |
 | Keep only the inventory (CBOM) | `quantum-check code --cbom inventory.cdx.json ./my-project` [More](docs/using.md#save-an-inventory-file-cbom) |
 | Make one list of what you and your suppliers use | `quantum-check merge --html all.html lists` [More](docs/using.md#join-the-lists-of-your-suppliers) |
 | Check software you bought | `quantum-check program --show-paths app.jar` [More](docs/using.md#check-software-without-its-source-code) |
@@ -390,7 +397,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.20.0
+      - uses: cybrsoldier/quantum-check@v0.21.0
 ```
 
 The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that.
@@ -398,7 +405,7 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 **Stop only on what a pull request adds.** Old findings then do not stop anyone, so you can start today and repair them one by one. Write `on: pull_request` for this, because a push has no earlier version to compare with, and there every finding counts:
 
 ```yaml
-      - uses: cybrsoldier/quantum-check@v0.20.0
+      - uses: cybrsoldier/quantum-check@v0.21.0
         with:
           compare-with-base: true
           fail-on-risk: true
@@ -406,7 +413,7 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 
 It can also write one comment with what is new and what is gone. [All settings of the GitHub Action](docs/github-action.md)
 
-**A badge for your README.** The Action can also draw a small picture with the counts and the day, and keep it up to date. It shows counts and no grade, because no scan can say that a project is safe. [How to add it](docs/github-action.md#a-badge-that-stays-up-to-date)
+**A badge for your README.** The Action can also draw a small picture with the counts and the day, and keep it up to date. It can also say how much of your list is done, such as "4 of 7 tasks done". It shows counts and no grade, because no scan can say that a project is safe. [How to add it](docs/github-action.md#a-badge-that-stays-up-to-date)
 
 ## How accurate is it?
 
@@ -490,7 +497,7 @@ Only if a public certificate authority above your certificate has a P-256 key. Y
 <details>
 <summary><b>Does it fix my code?</b></summary>
 
-No. It only looks and never changes your files. `quantum-check plan` says what to do first, `quantum-check fix` prints a guide for the common changes, and you decide what to change. Afterwards, `quantum-check diff` says if the old place is gone.
+No. It only looks and never changes your files. `quantum-check plan` says what to do first, `quantum-check fix` prints a guide for the common changes, `quantum-check patch` prints a patch for old TLS, and you decide what to change. Afterwards, `quantum-check diff` says if the old place is gone.
 
 </details>
 

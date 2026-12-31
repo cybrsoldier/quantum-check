@@ -53,4 +53,5 @@ flowchart TB
 | [`suppliers`](../suppliers) | Joins the lists of several suppliers and tools into one |
 | [`methods`](../methods) | Knows how tools write the names of methods |
 | [`fixes`](../fixes) | The guides that `quantum-check fix` prints |
+| [`patch`](../patch) | Makes the patch for old TLS, and reads each file again with the change in it |
 | [`examples`](../examples) | The made up bookshop |
