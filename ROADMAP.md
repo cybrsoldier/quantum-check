@@ -14,6 +14,10 @@ The version of a library to update to, and guides for keys in a cloud and for lo
 
 ## Done
 
+### Findings in your editor
+
+The extension for Visual Studio Code shows each finding at risk next to its line. It is in the [marketplace](https://marketplace.visualstudio.com/items?itemName=cybrsoldier.quantum-check) since December 2026. See [See findings in your editor](docs/using.md#see-findings-in-your-editor).
+
 ### See how far you are, and turn old TLS off
 
 A check reads many files at the same time, so large projects are done much sooner. `quantum-check plan --since` says how many tasks of an earlier report are done, and `quantum-check patch` prints a patch that turns old TLS off. `--dates us` knows the dates of the United States. See [See how much is done](docs/using.md#see-how-much-is-done) and [Turn old TLS off with a patch](docs/using.md#turn-old-tls-off-with-a-patch). They are part of version 0.21.0 and later.

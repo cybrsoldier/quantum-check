@@ -42,13 +42,15 @@ flowchart TB
 | --- | --- |
 | [`cmd/quantum-check`](../cmd/quantum-check) | Reads your command and options |
 | [`code`](../code) | Finds cryptography in code, dependency files, certificates and server settings, and in compiled programs. It turns the calls of a program back into lines of source code, so the same rules read both |
+| [`container`](../container) | Reads a container image that is saved as a file or a folder, so that `code` can check what is in it |
 | [`web`](../web) | Makes the connections to websites, SSH servers, mail servers and login systems, and only to public addresses |
 | [`login`](../login) | Reads the settings and the keys of a login system, and says what its signatures are |
 | [`watch`](../watch) | Starts a program that you name, passes its connections on and reads the first message of each side. It also opens the address that says what a visitor offers |
 | [`computer`](../computer) | Finds the known programs on this computer, lets each one connect to an address of `watch`, and reads the public keys and settings |
 | [`engine`](../engine) | Keeps every finding in one shape, with its place and its reason |
 | [`p256`](../p256) | Answers the question about P-256 from the results of the code and website checks |
-| [`report`](../report) | Writes the text, JSON and SARIF reports |
+| [`report`](../report) | Writes the text, JSON and SARIF reports, and the plan with its tasks |
+| [`compare`](../compare) | Says what changed between two reports or inventories |
 | [`cbom`](../cbom) | Writes the inventory and checks it against the CycloneDX rules |
 | [`suppliers`](../suppliers) | Joins the lists of several suppliers and tools into one |
 | [`methods`](../methods) | Knows how tools write the names of methods |

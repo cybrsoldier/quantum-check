@@ -2,7 +2,7 @@
 
 You take a small made up bookshop, find its old cryptography, turn the list into tasks, make one change and see that it worked. The bookshop comes with the program. Nothing is sent anywhere, and after step 1 you need no internet.
 
-You need version 0.20.0 or newer. `quantum-check version` shows yours. To update, run `brew upgrade quantum-check` or `scoop update quantum-check`.
+You need version 0.20.0 or newer, and 0.21.0 for the two short ways that say so. `quantum-check version` shows yours. To update, run `brew upgrade quantum-check` or `scoop update quantum-check`.
 
 ## 1. Install it
 
@@ -89,6 +89,15 @@ The guide says which versions you need, what to change, how to test it and how t
 +  ssl_protocols TLSv1.2 TLSv1.3;
 ```
 
+**A short way, from version 0.21.0 on.** For old TLS, the program can prepare this change. In place of your editor, use:
+
+```sh
+quantum-check patch --save ../old-tls.patch .
+git apply ../old-tls.patch
+```
+
+The first command changes no file. Read the patch before you use the second one, which needs Git. [What the patch changes and what not](using.md#turn-old-tls-off-with-a-patch)
+
 **On a real server, now do the test in the guide:** `nginx -t`, load the settings, and make a connection. The bookshop has no running server, so here you go on.
 
 ## 6. Check again and compare
@@ -109,6 +118,14 @@ tasks of the old report: 4
 ```
 
 **Gone** means that the second check looked there again, and the old setting is not in the file any more. Always check the same folder as the first time, or everything looks gone.
+
+**A short way to see how far you are, from version 0.21.0 on:**
+
+```sh
+quantum-check plan --since ../before.json ../after.json
+```
+
+This makes a new plan with what is left. At the top it says "1 of 3 tasks done". [What counts as done](using.md#see-how-much-is-done)
 
 ## 7. See what happens when a file is left out
 
