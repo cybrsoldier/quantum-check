@@ -47,6 +47,7 @@ func goLibraries(add func(path, names string, rule sourceRule)) {
 	}
 
 	add("filippo.io/age", "GenerateX25519Identity", atRisk("X25519", "", "key_generation", jsKeyGeneration))
+	add("golang.zx2c4.com/wireguard/wgctrl/wgtypes", "GeneratePrivateKey", atRisk("X25519", "", "key_generation", jsKeyGeneration))
 	add("filippo.io/age", "ParseX25519Identity ParseX25519Recipient", atRisk("X25519", "", engine.KeyLoading, classicalKeyLoaded))
 	hybrid := newMethod("ML-KEM", "768", "key_generation") // Together with X25519.
 	add("filippo.io/age", "GenerateHybridIdentity", hybrid)

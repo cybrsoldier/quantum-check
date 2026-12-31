@@ -128,6 +128,8 @@ func TestLibrariesInGo(t *testing.T) {
 		{"SSH", head("golang.org/x/crypto/ssh", "golang.org/x/crypto/ssh/knownhosts") + "func f() {\n\tknownhosts.New(p)\n\tssh.PublicKeys(s)\n\tssh.Dial(\"tcp\", a, c)\n}\n",
 			[]string{"4 key_loading unknown", "5 signature unknown", "6 SSH key_establishment unknown"}},
 		{"age", head("filippo.io/age") + "func f() {\n\tage.GenerateX25519Identity()\n\tage.NewScryptRecipient(p)\n}\n", []string{"4 X25519 key_generation at_risk", "5 scrypt key_derivation unknown"}},
+		{"WireGuard", head("golang.zx2c4.com/wireguard/wgctrl/wgtypes") + "\n\nfunc main() {\n\tkey, err := wgtypes.GeneratePrivateKey()\n\twgtypes.GenerateKey()\n\t_, _ = key, err\n}\n", []string{"6 X25519 key_generation at_risk"}},
+		{"WireGuard name in another package", head("example.com/wireguard/wgtypes") + "func f() {\n\twgtypes.GeneratePrivateKey()\n}\n", nil},
 		{"Ethereum", head("github.com/ethereum/go-ethereum/crypto") + "func f() {\n\tcrypto.GenerateKey()\n\tcrypto.Keccak256(b)\n}\n", []string{"4 ECC secp256k1 key_generation at_risk", "5 Keccak-256 hash unknown"}},
 		{"containers", head("github.com/opencontainers/go-digest", "github.com/opencontainers/image-spec/identity") + "func f() {\n\tdigest.FromBytes(b)\n\tdigest.Canonical.Digester()\n\tdigest.SHA512.FromString(s)\n\tidentity.ChainIDs(l)\n\tdigest.Canonical.String()\n\tdigest.Parse(s)\n\tother.Canonical.Digester()\n}\n",
 			[]string{"4 SHA-256 hash unknown", "5 SHA-256 hash unknown", "6 SHA-512 hash unknown", "7 SHA-256 hash unknown"}},
