@@ -21,6 +21,12 @@ func runWith(items ...engine.Observation) *engine.Run {
 	return run
 }
 
+func inventoryOf(t *testing.T, files int, items ...engine.Observation) *Side {
+	run := runWith(items...)
+	run.Coverage = engine.Coverage{Visited: files, Selected: files, Checked: files}
+	return inventory(t, run)
+}
+
 func rsa(place string, line, bits int, key string) engine.Observation {
 	return engine.Observation{Source: "python_source", Kind: "INFERRED", Algorithm: "RSA", Bits: bits, Purpose: "key_generation",
 		Locator: place, Line: line, Result: engine.AtRisk, Reason: "x", MatchKey: key}
@@ -411,6 +417,7 @@ func TestCompareWhatWasRepaired(t *testing.T) {
 		"good before":             {rsa("a.py", 1, 2048, "1"), rsa("a.py", 1, 3072, "1"), Differs},
 		"a renewed certificate":   {certificate(engine.EndsSoon, "2027-01-02T00:00:00Z"), certificate("", "2027-12-02T00:00:00Z"), Repaired},
 		"renewed for a few days":  {certificate(engine.EndsSoon, "2027-01-02T00:00:00Z"), certificate(engine.EndsSoon, "2027-01-09T00:00:00Z"), Differs},
+		"its last day has passed": {certificate("", "2027-01-02T00:00:00Z"), certificate(engine.Expired, "2027-01-02T00:00:00Z"), Differs},
 		"the new key exchange":    {connection("X25519", engine.AtRisk), connection("X25519MLKEM768", engine.Ready), Repaired},
 		"another classical curve": {connection("X25519", engine.AtRisk), connection("CurveP256", engine.AtRisk), Differs},
 	} {
@@ -433,6 +440,15 @@ func TestCompareWhatWasMoved(t *testing.T) {
 		return report(t, run)
 	}
 	stays := rsa("web/z.py", 9, 1024, "9")
+	certificate := func(place, fingerprint string) engine.Observation {
+		return engine.Observation{Source: "pem_certificate", Kind: "OBSERVED", Algorithm: "RSA", Bits: 2048, Purpose: "key_material", Locator: place, Result: engine.Unknown, MatchKey: place, Fingerprint: fingerprint}
+	}
+	test := func(item engine.Observation) engine.Observation {
+		item.Context = "test"
+		return item
+	}
+	withTests := at(9, test(rsa("tests/k.py", 4, 1024, "1")), stays)
+	withTests.counted, withTests.found[0].Counts = []string{"test"}, true
 	for _, tc := range []struct {
 		name       string
 		old, fresh *Side
@@ -447,6 +463,12 @@ func TestCompareWhatWasMoved(t *testing.T) {
 		{"gone, and another one moved", at(9, rsa("a/z.py", 6, 1536, "2"), rsa("a/k.py", 4, 1024, "1")), at(8, rsa("a/keys.py", 4, 1024, "3")), Gone},
 		{"not in the part that was read", at(9, rsa("b/z.py", 6, 1536, "2"), rsa("a/k.py", 4, 1024, "1")), at(4, rsa("k.py", 4, 1024, "3")), NotRechecked},
 		{"gone in the part that was read", at(9, rsa("a/z.py", 6, 1536, "2"), rsa("a/k.py", 4, 1024, "1")), at(4, rsa("k.py", 4, 1024, "3")), Gone},
+		{"a certificate", at(9, certificate("certs/c.pem", "f1"), stays), at(9, certificate("tls/c.pem", "f1"), stays), Moved},
+		{"another certificate", at(9, certificate("certs/c.pem", "f1"), stays), at(9, certificate("tls/c.pem", "f2"), stays), Gone},
+		{"a copy in a test comes first", at(9, rsa("k.py", 4, 1024, "1"), stays), at(9, test(rsa("examples/k.py", 4, 1024, "2")), rsa("lib/k.py", 4, 1024, "3"), stays), Moved},
+		{"only a copy in a test is left", at(9, rsa("k.py", 4, 1024, "1"), stays), at(9, test(rsa("examples/k.py", 4, 1024, "2")), stays), Gone},
+		{"moved, and tests do not count now", withTests, at(9, test(rsa("tests/sub/k.py", 4, 1024, "2")), stays), Moved},
+		{"moved, in an inventory", at(9, rsa("k.py", 4, 1024, "1"), stays), inventoryOf(t, 9, rsa("lib/k.py", 4, 1024, "2"), stays), Moved},
 		{"something else is new", at(9, rsa("a/k.py", 4, 1024, "1"), stays), at(9, rsa("b/k.py", 4, 1536, "2"), stays), Gone},
 		{"only a part of the project", at(9, rsa("a/k.py", 4, 1024, "1")), at(3, rsa("k.py", 4, 1024, "2")), Moved},
 		{"another project", at(40, rsa("a/k.py", 4, 1024, "1")), at(3), NotRechecked},

@@ -35,7 +35,7 @@ To change such a finding, start with the calls. When only one of them gives a we
 
 ## The suggested replacement
 
-It is a starting point, not a decision. It comes from the NIST standards FIPS 203 (ML-KEM) and FIPS 204 (ML-DSA). For signatures that must last many years, such as on firmware, SLH-DSA (FIPS 205) is worth a look too. [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) explains the official plan for moving to the new methods. It does not know your system, your partners or the rules you must follow.
+It is a starting point, not a decision. It comes from the NIST standards FIPS 203 (ML-KEM) and FIPS 204 (ML-DSA). For signatures that must last many years, such as on firmware, SLH-DSA (FIPS 205) is worth a look too. [What NIST's new dates mean for your code](nist-dates.md) says which old methods end first. It does not know your system, your partners or the rules you must follow.
 
 ## What would the bookshop do with its list?
 

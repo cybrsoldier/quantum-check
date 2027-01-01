@@ -353,7 +353,7 @@ var mcpTools = []mcpTool{
 			"hide_paths":       yes("Leave out the file paths, and give each file a short code in their place."),
 			"baseline":         text("An earlier JSON report, or a folder with an earlier version of the code. Findings already in it are marked as not new."),
 			"dates":            text("Compare the findings with the dates in official rules: nist, us, ietf, eu, uk or all, with a comma between them. The report then has official_dates."),
-			"dates_on":         text("The day for dates, as in 2031-01-01. The default is today."),
+			"dates_on":         text("The day for dates, as in 2028-01-01. The default is today."),
 			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Rule files for more libraries, as docs/rules.md describes."},
 			"max_callers":      map[string]any{"type": "integer", "description": "How many calls to list with a finding in a function of the project itself. The default is 20, and more_callers counts the others."},
 			"timeout":          text("How long the check may take, such as 5m. The default is 1m."),

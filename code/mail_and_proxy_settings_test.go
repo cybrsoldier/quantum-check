@@ -285,3 +285,26 @@ func TestKeyTypeInTheChartOfTraefik(t *testing.T) {
 		t.Errorf("%+v", run.Observations)
 	}
 }
+
+// Apache and OpenSSL go on in the next line after a backslash, and NGINX until a
+// semicolon.
+func TestSettingsInTheNextLine(t *testing.T) {
+	checkSettings(t, []settingsCase{
+		{"NGINX ciphers", "nginx.conf", "ssl_ciphers\n  \"HIGH:RC4-SHA\";\nssl_protocols\n  TLSv1.1 # old\n\n  TLSv1.3;\n", []string{"01 RC4 r", "03 legacy TLS 1.1 r", "03 TLS 1.3 i"}},
+		{"NGINX without an end", "nginx.conf", "ssl_ciphers\n", nil},
+		{"Apache versions", "httpd.conf", "SSLProtocol all \\\n  -SSLv2 -SSLv3 -TLSv1 \\\n  -TLSv1.1\nSSLProtocol TLSv1.1\n", []string{"01 TLS 1.2 i", "01 TLS 1.3 i", "04 legacy TLS 1.1 r"}},
+		{"Apache ciphers", "httpd.conf", "SSLCipherSuite HIGH:\\\nRC4-SHA\nSSLCipherSuite RC4-SHA:HIGH:\\\n!RC4\n", []string{"01 RC4 r"}},
+		{"Apache takes the last version", "httpd.conf", "SSLProtocol TLSv1 TLSv1.2\nSSLProtocol TLSv1.1 +TLSv1.3\n", []string{"01 TLS 1.2", "02 legacy TLS 1.1 r", "02 TLS 1.3 i"}},
+		{"OpenSSL", "openssl.cnf", "[s]\nCipherString = HIGH:\\\nRC4-SHA\n# a comment \\\nMinProtocol = TLSv1.1\n", []string{"02 RC4 r", "05 legacy TLS 1.1 r"}},
+		{"PostgreSQL", "postgresql.conf", "ssl_ciphers = 'HIGH:RC4-SHA'\n", []string{"01 RC4 r"}},
+		{"two halves of a group", "nginx.conf", "ssl_ciphers ADH-AES128-SHA:!ADH;\nssl_ciphers !ADH:ADH-AES128-SHA;\nssl_ciphers AECDH-AES128-SHA:!ADH;\nssl_ciphers \"HIGH;RC4-SHA\";\n", []string{"03 legacy TLS r", "04 RC4 r"}},
+		{"HAProxy versions", "haproxy.cfg", "bind :1 ssl force-tlsv10\nbind :2 ssl no-tlsv12 no-tlsv13\nbind :3 ssl no-tlsv13\nbind :4 ssl force-sslv3\nbind :5 ssl no-tlsv12\n",
+			[]string{"01 legacy TLS 1.0 r", "02 legacy TLS 1.1 r", "03 TLS 1.2", "04 legacy TLS SSL 3.0 r"}},
+		{"HAProxy with one version and no newer one", "haproxy.cfg", "bind :1 ssl force-tlsv11 no-tlsv13\nbind :2 ssl force-tlsv13 no-tlsv13\n", []string{"01 legacy TLS 1.1 r"}},
+		{"a folder on Windows for NGINX", "nginx.conf", "ssl_ciphers HIGH:RC4-SHA; # was C:\\x\\\nssl_protocols TLSv1.1;\n", []string{"01 RC4 r", "02 legacy TLS 1.1 r"}},
+		{"for SSH", "sshd_config", "ChrootDirectory C:\\sftp\\\nCiphers 3des-cbc\n", []string{"02 3DES r"}},
+		{"for MySQL", "my.cnf", "[mysqld]\ndatadir=C:\\mysql\\data\\\ntls_version=TLSv1\n", []string{"03 legacy TLS 1.0 r"}},
+		{"for Redis", "redis.conf", "dir C:\\redis\\data\\\ntls-protocols \"TLSv1\"\n", []string{"02 legacy TLS 1.0 r"}},
+		{"HAProxy groups", "haproxy.cfg", "ssl-default-bind-curves X25519MLKEM768:X25519\nbind :1 ssl curves X25519MLKEM768\n", []string{"01 X25519MLKEM768", "02 X25519MLKEM768"}},
+	})
+}

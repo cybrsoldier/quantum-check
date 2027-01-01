@@ -168,8 +168,12 @@ func SARIF(run *engine.Run, folder string) ([]byte, error) {
 			}); called != "" {
 				message = strings.TrimSuffix(message, ".") + ". " + called
 			}
+			words := stepText(kind)
+			if more := extraStep(item); more != "" && kind != "expiry" {
+				words += " " + stepText(more)
+			}
 			result := sarifResult{Rule: rules[i].id, RuleIndex: i, Level: rules[i].level,
-				Message: sarifText{strings.TrimSuffix(message, ".") + ". " + stepText(kind)}, Locations: []sarifLocation{place}}
+				Message: sarifText{strings.TrimSuffix(message, ".") + ". " + words}, Locations: []sarifLocation{place}}
 			for i, caller := range item.Callers {
 				result.Related = append(result.Related, sarifRelated{i + 1, at(caller.Locator, caller.Line), sarifText{"A call that leads to this finding."}})
 			}

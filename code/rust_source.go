@@ -703,7 +703,7 @@ func (s *boundSource) rustFound(path string, call sourceCall, arguments []source
 		method := path[strings.LastIndexByte(path, '.')+1:]
 		if size, found := strings.CutPrefix(method, "get_"); found {
 			size, _, _ = strings.Cut(size, "_")
-			rule.bits = keySize(size)
+			rule.bits, rule.reason = keySize(size), engine.OldGroupReason
 		} else if method == "generate_params" && first.plain {
 			rule.bits = rustNumber(first.text)
 		}

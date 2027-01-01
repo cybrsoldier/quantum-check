@@ -56,7 +56,7 @@ func Day(value string) (time.Time, error) {
 	}
 	day, err := time.Parse(dayForm, value)
 	if err != nil {
-		return day, errors.New("write the day for --dates-on as year, month and day, as in 2031-01-01")
+		return day, errors.New("write the day for --dates-on as year, month and day, as in 2028-01-01")
 	}
 	return day, nil
 }

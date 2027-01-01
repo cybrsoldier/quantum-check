@@ -3,6 +3,7 @@
 package compare
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"path"
@@ -78,13 +79,26 @@ func (f Finding) repairedBy(now Finding) bool {
 
 // canStillHave says if a finding without an old one can be this old one, in
 // another line: it is weak in the same place, or nobody knows its size.
-func (s *Side) canStillHave(before Finding, partner []int) bool {
+func (s *Side) canStillHave(partner []int) func(Finding) bool {
+	type spot struct{ place, method, kind string }
+	weak, unsized := map[spot]bool{}, map[spot]bool{}
 	for i, f := range s.found {
-		if partner[i] == 0 && f.place == before.place && f.Method == before.Method && f.kind == before.kind && (f.weak() || f.Bits == 0 && before.Bits != 0) {
-			return true
+		if partner[i] == 0 {
+			at := spot{f.place, f.Method, f.kind}
+			weak[at], unsized[at] = weak[at] || f.weak(), unsized[at] || f.Bits == 0
 		}
 	}
-	return false
+	return func(before Finding) bool {
+		at := spot{before.place, before.Method, before.kind}
+		return weak[at] || unsized[at] && before.Bits != 0
+	}
+}
+
+// value is what one line can have in more than one way, and what its key does
+// not say: a size that stands in another line, and if the finding has a mark or
+// is in a test. Two lines with the same words must not change places.
+func (f Finding) value() string {
+	return strings.Join([]string{f.Protocol, f.Parameter, strconv.Itoa(f.Bits), f.context, strconv.FormatBool(f.settled)}, "\x00")
 }
 
 func (f Finding) atRisk() bool { return f.Counts && f.Result == engine.AtRisk }
@@ -154,6 +168,12 @@ func Compare(old, fresh *Side) *Result {
 	}
 	ours := old.Format != "other_inventory" && fresh.Format != "other_inventory"
 	if old.Format == "report" && fresh.Format == "report" {
+		pair(func(f Finding) string {
+			if f.key == "" {
+				return ""
+			}
+			return join(f.key, f.value())
+		})
 		pair(func(f Finding) string { return f.key })
 		if plain := !engine.KnowsChoices(old.Rules); old.Rules != fresh.Rules && (plain || !old.called) { // One finding of an older version can be several, one for each value that callers give or the code chooses from.
 			type oldLine struct {
@@ -194,6 +214,20 @@ func Compare(old, fresh *Side) *Result {
 			}
 		}
 	}
+	if old.Format == "report" && fresh.Format == "report" && !engine.NamesRareCurves(old.Rules) {
+		nameless := map[string]int{} // An older version has all rare curves of one line as one finding.
+		for i, item := range old.found {
+			if item.Method == "ECC" && item.Parameter == "" && item.Bits == 0 && item.key != "" {
+				nameless[cmp.Or(item.line, item.key)] = i + 1
+			}
+		}
+		for i, item := range fresh.found {
+			name, _ := engine.RareCurve(item.Parameter)
+			if at := nameless[item.line]; partner[i] == 0 && item.line != "" && name != "" && at != 0 {
+				partner[i], used[at-1] = at, true
+			}
+		}
+	}
 	kind := func(f Finding) string {
 		if ours {
 			return f.kind
@@ -201,6 +235,12 @@ func Compare(old, fresh *Side) *Result {
 		return ""
 	}
 	// The line tells the same method in one file apart before it is left out.
+	if ours {
+		pair(func(f Finding) string {
+			return join("line", f.place, f.Method, f.Package, f.value(), strconv.Itoa(f.Line), f.kind)
+		})
+		pair(func(f Finding) string { return join("method", f.place, f.Method, f.Package, f.value(), f.kind) })
+	}
 	pair(func(f Finding) string {
 		return join("line", f.place, f.Method, f.Protocol, f.Parameter, f.Package, strconv.Itoa(f.Bits), strconv.Itoa(f.Line), kind(f))
 	})
@@ -224,6 +264,7 @@ func Compare(old, fresh *Side) *Result {
 			partner[i], used[at] = 0, false
 		}
 	}
+	canStillHave := fresh.canStillHave(partner)
 	sameRules := ours && old.Rules == fresh.Rules
 	described, unread := 0, 0
 	for i, item := range fresh.found {
@@ -261,7 +302,7 @@ func Compare(old, fresh *Side) *Result {
 			out.became[before.at] = Outcome{State: NoLongerCount}
 		case !before.repairedBy(item):
 		case before.NotAfter != "" && (old.Format != "report" || fresh.Format != "report"): // An inventory does not say what is wrong with a certificate.
-		case fresh.canStillHave(before, partner):
+		case canStillHave(before):
 		default:
 			out.became[before.at] = Outcome{State: Repaired, What: what}
 		}
@@ -323,7 +364,7 @@ func Compare(old, fresh *Side) *Result {
 			note("Nothing of the old file is left. That is right only when both checks read the same folder: the old one read %d files and the new one %d.", old.checked, fresh.checked)
 		}
 	}
-	if old.Format == "report" && fresh.Format == "report" {
+	if ours {
 		out.follow(old, fresh)
 	}
 	return out
@@ -335,6 +376,7 @@ func Compare(old, fresh *Side) *Result {
 // another project, nobody has looked at all of the old places again.
 func (r *Result) follow(old, fresh *Side) {
 	taken, moved, went := make([]bool, len(r.Added)), 0, map[int]string{}
+	reports := old.Format == "report" && fresh.Format == "report"
 	for _, where := range []func(f Finding) string{
 		func(f Finding) string { return path.Base(f.Where) + ":" + strconv.Itoa(f.Line) },
 		func(f Finding) string { return path.Base(f.Where) },
@@ -343,32 +385,47 @@ func (r *Result) follow(old, fresh *Side) {
 	} {
 		// What names the same thing, in a file or a line with the same name.
 		alike := func(f Finding) string {
-			return strings.Join([]string{where(f), f.kind, f.status, f.Method, f.Protocol, f.Parameter, strconv.Itoa(f.Bits), f.Package, f.Purpose}, "\x00")
+			name := []string{where(f), f.Method, f.Protocol, f.Parameter, strconv.Itoa(f.Bits), f.Package, f.kind, f.status, f.Purpose}
+			if reports { // An inventory does not say it.
+				name = append(name, f.fingerprint)
+			}
+			return strings.Join(name, "\x00")
 		}
-		added := map[string][]int{}
+		type group struct {
+			name   string
+			counts bool // A copy in a test does not, unless only the options differ.
+		}
+		added := map[group][]int{}
 		for i, now := range r.Added {
-			if !taken[i] && now.Line != 0 {
-				added[alike(now)] = append(added[alike(now)], i)
+			if !taken[i] && (now.Line != 0 || now.fingerprint != "") {
+				to := group{alike(now), now.Counts || old.counts(now)}
+				added[to] = append(added[to], i)
 			}
 		}
 		for _, item := range r.Gone {
-			if item.Line == 0 || r.became[item.at].State != Gone {
+			if item.Line == 0 && item.fingerprint == "" || r.became[item.at].State != Gone {
 				continue
 			}
-			name := alike(item)
-			if len(added[name]) == 0 {
+			from := group{alike(item), item.Counts}
+			if len(added[from]) == 0 && !item.Counts {
+				from.counts = true
+			}
+			if len(added[from]) == 0 || r.Added[added[from][0]].place == item.place {
 				continue
 			}
-			i := added[name][0]
-			if now := r.Added[i]; now.place != item.place && (now.Counts || !item.Counts) {
-				taken[i], added[name] = true, added[name][1:]
-				moved++
-				went[item.at] = now.Where
-				r.became[item.at] = Outcome{State: Moved, What: []string{"now in " + now.Where + ":" + strconv.Itoa(now.Line)}}
+			i := added[from][0]
+			now := r.Added[i]
+			taken[i], added[from] = true, added[from][1:]
+			moved++
+			went[item.at] = now.Where
+			place := now.Where
+			if now.Line != 0 {
+				place += ":" + strconv.Itoa(now.Line)
 			}
+			r.became[item.at] = Outcome{State: Moved, What: []string{"now in " + place}}
 		}
 	}
-	if r.Same != 0 || len(r.Changed) != 0 {
+	if !reports || r.Same != 0 || len(r.Changed) != 0 {
 		return
 	}
 	// src/a.py is now a.py: the new check read only the folder src.
@@ -398,6 +455,9 @@ func tool(side *Side) string {
 	}
 	return side.Tool
 }
+
+// expiryWords are about the last day of a certificate, on the day of a check.
+var expiryWords = map[string]string{"": "still valid", engine.Expired: "has expired", engine.EndsSoon: "ends soon"}
 
 // differences says in words what is not the same. What only one kind of file
 // has is left out when the two are of different kinds.
@@ -439,6 +499,9 @@ func differences(old, fresh Finding, sameFormat bool) []string {
 		say("risk", strings.Join(old.Risks, " and "), strings.Join(fresh.Risks, " and "))
 	}
 	say("valid until", old.NotAfter, fresh.NotAfter)
+	if sameFormat && old.expiry != fresh.expiry && old.NotAfter == fresh.NotAfter {
+		say("certificate", expiryWords[old.expiry], expiryWords[fresh.expiry])
+	}
 	if sameFormat && old.Counts != fresh.Counts {
 		say("counts", strconv.FormatBool(old.Counts), strconv.FormatBool(fresh.Counts))
 	}

@@ -9,6 +9,44 @@ import (
 	"testing"
 )
 
+func TestCurveBits(t *testing.T) {
+	for _, tc := range []struct {
+		algorithm, parameter string
+		given, bits          int
+		curve, small         bool
+	}{
+		{"ECC", "P-256", 256, 256, true, true},
+		{"ECC", "P-256", 0, 256, true, true},
+		{"ECC", "P-224", 0, 224, true, true},
+		{"ECC", "P-384", 0, 384, true, false},
+		{"ECC", "P-521", 0, 521, true, false},
+		{"ECC", "secp256k1", 0, 256, true, true},
+		{"ECC", "brainpoolP384r1", 0, 384, true, false},
+		{"ECC", "BN254", 0, 254, true, true},
+		{"ECC", "BLS12-381", 0, 381, true, true},
+		{"ECC", "SM2", 0, 256, true, true},
+		{"ECC", "curve25519", 0, 255, true, true},
+		{"ECC", "ed448", 0, 448, true, false},
+		{"ECC", "x448", 0, 448, true, false},
+		{"ECC", "", 0, 0, true, false},
+		{"ECC", "", 256, 256, true, true},
+		{"Ed25519", "", 0, 255, true, true},
+		{"X25519", "", 0, 255, true, true},
+		{"CurveP256", "", 0, 256, true, true},
+		{"CurveP384", "", 0, 384, true, false},
+		{"CurveP521", "", 0, 521, true, false},
+		{"X25519MLKEM768", "", 0, 0, false, false},
+		{"RSA", "", 256, 0, false, false},
+		{"DH", "", 0, 0, false, false},
+		{"", "", 0, 0, false, false},
+	} {
+		item := Observation{Algorithm: tc.algorithm, Parameter: tc.parameter, Bits: tc.given}
+		if bits, curve := CurveBits(item); bits != tc.bits || curve != tc.curve || SmallCurve(item) != tc.small {
+			t.Errorf("%s %s: %d, %v, small %v", tc.algorithm, tc.parameter, bits, curve, SmallCurve(item))
+		}
+	}
+}
+
 func TestRisks(t *testing.T) {
 	weak, quantum, both := []string{WeakToday}, []string{Quantum}, []string{WeakToday, Quantum}
 	for _, tc := range []struct {

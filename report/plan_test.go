@@ -53,6 +53,10 @@ func TestPlanSortsFindings(t *testing.T) {
 	call := func(algorithm, purpose, place, result, reason string) engine.Observation {
 		return engine.Observation{Source: "python_source", Kind: "INFERRED", Purpose: purpose, Algorithm: algorithm, Locator: place, Line: 3, Result: result, Reason: reason}
 	}
+	curve := func(name, purpose, place string) engine.Observation {
+		source := map[string]string{".ts": "typescript_source", ".go": "go_source"}[place[1:]] // Each language has a task of its own.
+		return engine.Observation{Source: source, Kind: "INFERRED", Purpose: purpose, Algorithm: "ECC", Parameter: name, Locator: place, Line: 3, Result: engine.AtRisk, Reason: "x"}
+	}
 	certificate := func(place, expiry string, bits int) engine.Observation {
 		return engine.Observation{Source: "pem_certificate", Kind: "OBSERVED", Purpose: "key_material", Algorithm: "RSA", Bits: bits, Locator: place, Result: engine.AtRisk,
 			NotAfter: "2026-01-01T00:00:00Z", Expiry: expiry}
@@ -76,6 +80,11 @@ func TestPlanSortsFindings(t *testing.T) {
 				"later Find out what the RSA key is for in b.py", "later Plan new signatures for RSA in a.py"}, nil, 0},
 		{"the same change in more files", []engine.Observation{call("RSA", "signature", "a.py", engine.AtRisk, "x"), call("RSA", "signature", "b.py", engine.AtRisk, "x"), call("RSA", "signature", "b.py", engine.AtRisk, "x")},
 			[]string{"later Plan new signatures for RSA in 2 files"}, nil, 0},
+		{"what ends first", []engine.Observation{call("ECC", "signature", "a.py", engine.AtRisk, "x"), curve("P-256", "signature", "a.ts"), curve("P-384", "signature", "a.go"), call("Ed25519", "signature", "b.py", engine.AtRisk, "x"),
+			call("X25519", "key_establishment", "c.py", engine.AtRisk, "x"), call("RSA", "key_establishment", "d.py", engine.AtRisk, "x"), call("DSA", "signature", "e.py", engine.AtRisk, "x"), call("MD5", "mac", "f.py", engine.AtRisk, "x"),
+			with(call("ECC", "unknown", "g.py", engine.AtRisk, engine.PairingReason), func(o *engine.Observation) { o.Parameter = "BN254" }), call("RSA", "signature", "h.py", engine.AtRisk, "x")},
+			[]string{"now Replace HMAC-MD5 in f.py", "now Plan new signatures for DSA in e.py", "now Ask about the proofs on elliptic curves in g.py", "next Change the key exchange with X25519 in c.py", "next Change the key exchange with RSA in d.py",
+				"next Plan new signatures for ECC in a.ts", "next Plan new signatures for Ed25519 in b.py", "next Plan new signatures for ECC in a.py", "later Plan new signatures for ECC in a.go", "later Plan new signatures for RSA in h.py"}, nil, 0},
 		{"small keys", []engine.Observation{with(call("RSA", "key_generation", "a.py", engine.AtRisk, "x"), func(o *engine.Observation) { o.Bits = 1024 })}, []string{"now Replace the small RSA key in a.py"}, nil, 0},
 		{"questions", []engine.Observation{call("MD5", "unknown", "a.py", engine.Unknown, "x"), call("3DES", "unknown", "b.py", engine.Unknown, "x"), call("RSA", "key_material", "k.pem", engine.Unknown, "x"),
 			call("", "unknown", "c.py", engine.Unknown, "nobody knows")}, nil, []string{"What is MD5 for in a.py?", "Is 3DES still in use in b.py?", "What is the RSA key for in k.pem?", "What is used here in c.py?"}, 0},
@@ -121,11 +130,80 @@ func with(item engine.Observation, change func(*engine.Observation)) engine.Obse
 	return item
 }
 
+// The words say why a curve comes sooner. The number of a task stays the same,
+// so that a plan from before still fits.
+func TestPlanSaysWhatEndsFirst(t *testing.T) {
+	sign := func(parameter string) engine.Observation {
+		return engine.Observation{Source: "go_source", Kind: "INFERRED", Purpose: "signature", Algorithm: "ECC", Parameter: parameter, Locator: "a.go", Line: 3, Result: engine.AtRisk, Reason: "x"}
+	}
+	large, unknown, small := planOf(t, "code", sign("P-384")).Tasks[0], planOf(t, "code", sign("")).Tasks[0], planOf(t, "code", sign("P-384"), sign("P-256"), sign("")).Tasks[0]
+	if large.Priority != planLater || large.Why != laterWhy || strings.Contains(large.Later, "P-384") {
+		t.Errorf("P-384: %+v", large)
+	}
+	if unknown.Priority != planNext || !strings.HasSuffix(unknown.Why, whichCurve) || strings.Contains(unknown.Why, "there is time") {
+		t.Errorf("no curve: %+v", unknown)
+	}
+	if small.Priority != planNext || small.Why != notBroken+"."+curveWhy || !strings.HasSuffix(small.Later, curveLater) {
+		t.Errorf("P-256 beside others: %+v", small)
+	}
+	if large.Ref != "QC-"+small.Ref[3:] || unknown.Ref != large.Ref {
+		t.Errorf("the numbers differ: %s, %s and %s", large.Ref, unknown.Ref, small.Ref)
+	}
+}
+
+// What NIST and the agencies of the United States say fits the place: a wallet
+// cannot move to P-384, and nobody should make a new DSA key.
+func TestPlanFitsThePlace(t *testing.T) {
+	one := func(algorithm, parameter string, bits int, purpose string) engine.Observation {
+		return engine.Observation{Source: "python_source", Kind: "INFERRED", Purpose: purpose, Algorithm: algorithm, Parameter: parameter, Bits: bits, Locator: "a.py", Line: 3, Result: engine.AtRisk, Reason: "x"}
+	}
+	key := func(algorithm, parameter string) engine.Observation {
+		return engine.Observation{Source: "pem_certificate", Kind: "OBSERVED", Purpose: "certificate", Algorithm: algorithm, Parameter: parameter, Locator: "a.pem", Result: engine.Unknown, Reason: "x"}
+	}
+	for _, tc := range []struct {
+		name     string
+		item     engine.Observation
+		priority string
+		with     string
+		without  string
+	}{
+		{"a wallet", one("ECC", "secp256k1", 256, "signature"), planLater, "there is time", "P-384"},
+		{"a BLS signature", one("ECC", "BLS12-381", 381, "signature"), planNow, pairingWhy, "P-384"},
+		{"another curve for pairings", one("ECC", "BW6-761", 0, "unknown"), planNow, pairingWhy, whichCurve},
+		{"a curve without a number", one("ECC", "FourQ", 0, "signature"), planNext, curveWhy, whichCurve},
+		{"a wallet of Starknet", one("ECC", "STARK curve", 0, "signature"), planLater, "there is time", "P-384"},
+		{"a curve that nobody names", one("ECC", "", 0, "signature"), planNext, whichCurve, curveLater},
+		{"a large curve over a binary field", one("ECC", "sect571r1", 571, "signature"), planNext, binaryWhy, "2027"},
+		{"a small DSA key", one("DSA", "", 1024, "key_generation"), planNow, dsaSmall, "Make new keys of 3072 bits"},
+		{"a small curve", one("ECC", "sect163k1", 163, "key_generation"), planNow, curveSmall, "3072 bits"},
+		{"a DSA certificate", key("DSA", ""), "", dsaRenew, "Keep renewing"},
+		{"a P-256 certificate", key("ECC", "P-256"), "", curveRenew, "as usual"},
+		{"a P-384 certificate", key("ECC", "P-384"), "", "Keep renewing it as usual", "2027"},
+	} {
+		plan := planOf(t, "code", tc.item)
+		task := append(plan.Tasks, plan.Review...)[0]
+		words := task.Why + "\n" + task.Now + "\n" + task.Later + "\n" + task.IfYes
+		if task.Priority != tc.priority || !strings.Contains(words, tc.with) || strings.Contains(words, tc.without) {
+			t.Errorf("%s: %s\n%s", tc.name, task.Priority, words)
+		}
+	}
+	// One task can have places with two reasons.
+	both := planOf(t, "code", one("ECC", "P-256", 256, "signature"), one("ECC", "BLS12-381", 381, "signature"))
+	if task := both.Tasks[0]; len(both.Tasks) != 1 || task.Priority != planNow || !strings.Contains(task.Why, pairingWhy+curveWhy) || !strings.Contains(task.Later, curveLater) {
+		t.Errorf("two reasons: %+v", both.Tasks)
+	}
+	// A report from before 0.8.0 does not say what a finding is at risk from.
+	old, err := ReadPlan([]byte(`{"mode":"code","observations":[{"id":"a","kind":"INFERRED","source":"go_source","purpose":"signature","algorithm":"ECC","parameter":"P-256","key_bits":256,"locator":"a.go","line":3,"result":"at_risk","reason":"x"}]}`), "old.json")
+	if err != nil || len(old.Tasks) != 1 || old.Tasks[0].Priority != planNext {
+		t.Errorf("an old report: %v %+v", err, old)
+	}
+}
+
 // Each kind of finding that a report can have needs words of its own.
 func TestPlanHasWordsForEachStep(t *testing.T) {
 	for _, step := range steps {
-		if step.kind == "unknown" || step.kind == "expiry" {
-			continue // These are questions and certificates.
+		if step.kind == "unknown" || step.kind == "expiry" || step.kind == "curves" || step.kind == "dsa" {
+			continue // These are questions, certificates and a reason to begin sooner.
 		}
 		if !slices.ContainsFunc(planKinds, func(one struct{ kind, priority, title, why, now, later string }) bool { return one.kind == step.kind }) {
 			t.Errorf("no words for %q", step.kind)

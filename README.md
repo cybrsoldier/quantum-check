@@ -158,7 +158,7 @@ Pebble Books is a small online bookshop. Nora buys books for many schools and wa
 The shop and the people are made up, but the result is real. The shop's code is in [`examples/pebble-books`](examples/pebble-books), and you can run the same check yourself. This is what it says. The long notes are cut here, so it is easier to read.
 
 ```text
-Quantum Check 0.21.0 · code
+Quantum Check 0.22.0 · code
 Coverage: 4 checked / 4 selected · 8 entries visited · 0 excluded
 Found: 3 used in code · 1 in files and settings · 3 for the inventory
 
@@ -258,7 +258,7 @@ There are guides for nginx, Apache, OpenSSH, Go, Java, Kotlin, Node.js, Python, 
 **With an AI coding tool.** Our skill teaches it to check your project, explain the list, and change one thing at a time. It tells the tool to ask you before each change, to run your tests and to push nothing. In Claude Code:
 
 ```sh
-claude plugin marketplace add cybrsoldier/quantum-check#v0.21.0 --sparse .claude-plugin skills
+claude plugin marketplace add cybrsoldier/quantum-check#v0.22.0 --sparse .claude-plugin skills
 claude plugin install quantum-check@quantum-check
 ```
 
@@ -397,7 +397,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.21.0
+      - uses: cybrsoldier/quantum-check@v0.22.0
 ```
 
 The report is on the page of the run, and up to 10 findings are shown as warnings beside the code. It does not stop anyone unless you ask for that.
@@ -405,7 +405,7 @@ The report is on the page of the run, and up to 10 findings are shown as warning
 **Stop only on what a pull request adds.** Old findings then do not stop anyone, so you can start today and repair them one by one. Write `on: pull_request` for this, because a push has no earlier version to compare with, and there every finding counts:
 
 ```yaml
-      - uses: cybrsoldier/quantum-check@v0.21.0
+      - uses: cybrsoldier/quantum-check@v0.22.0
         with:
           compare-with-base: true
           fail-on-risk: true
@@ -484,6 +484,13 @@ No. You can run it and read the list. For the `unknown` findings, it helps to as
 <summary><b>It found RSA. Am I in danger today?</b></summary>
 
 RSA with a good key size is still widely used, and no known quantum computer can break it today. See it as something to plan, not a reason to panic. Start with data that must stay private for many years. An old setting such as TLS 1.1, or an RSA key below 2048 bits, is different: it is weak already, so fix it soon.
+
+</details>
+
+<details>
+<summary><b>NIST moved its dates in December 2026. What does that mean for my code?</b></summary>
+
+P-256 and Ed25519 come first now. NIST advises against them today, and does not allow them for new signatures and keys after 2027. For RSA and P-384 it plans the end after 2032. Before, both dates were 2035. The rules are for federal agencies of the United States, and many others follow them. Run `quantum-check code --dates nist ./my-project` with version 0.22.0 or later to see what each date is about in your project. [What to do first](docs/nist-dates.md)
 
 </details>
 

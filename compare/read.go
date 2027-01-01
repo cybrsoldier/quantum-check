@@ -48,6 +48,7 @@ type Finding struct {
 	poor             bool   // A certificate of a server with a small key or an old signature.
 	context          string // Such as a test. What counts there depends on the options of a check.
 	settled          bool   // It has a mark, or it is only for the inventory.
+	fingerprint      string // Of a certificate or a key in a file.
 }
 
 // A Side is one of the two files.
@@ -197,6 +198,7 @@ func sideOf(run *engine.Run) *Side {
 			unlisted: item.Algorithm == "" && item.Package == "" || item.Kind == engine.Named && !run.CountNames,
 			status:   item.Kind, rules: item.RuleSource, expiry: item.Expiry,
 			context: item.Context, settled: item.Ignored || item.Kind == engine.Inventory,
+			fingerprint: item.Fingerprint,
 		})
 		if tls(item.Algorithm) {
 			side.found[len(side.found)-1].Protocol = item.ProtocolVersion

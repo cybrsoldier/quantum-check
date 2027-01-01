@@ -10,9 +10,9 @@ import "strings"
 // stronger than category 3, so they get the category 5 sets. X25519MLKEM768
 // is the hybrid key exchange that TLS 1.3 clients and servers offer today.
 // ML-KEM is not an encryption method by itself: it agrees a key, which a
-// method such as AES-GCM then uses, as in HPKE. SP 800-131A does not allow an
-// RSA key below 2048 bits, so it needs a larger one first. That is a stopgap,
-// because IR 8547 sets an end date for RSA keys of every size. MD5 and SHA-1
+// method such as AES-GCM then uses, as in HPKE. NIST does not allow an RSA key
+// below 2048 bits, so it needs a larger one first. That is a stopgap, because
+// NIST plans an end date for RSA keys of every size. MD5 and SHA-1
 // are also used for passwords, which need a password hash and not a faster
 // one. These are suggestions: the right choice depends on the system and on
 // any rules that apply to it, such as CNSA 2.0, which asks for the category 5
@@ -105,7 +105,7 @@ func Replacement(item Observation) string {
 		return first + exchange
 	case Signs(item) && item.Source == "solidity_source":
 		return onChain
-	case Signs(item) && parameter == "secp256k1":
+	case OnChain(item):
 		return first + signature + ", or on a blockchain the method that it moves to"
 	case Signs(item) || parameter == "ed25519" || parameter == "ed448":
 		return first + signature

@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cybrsoldier/quantum-check@v0.21.0
+      - uses: cybrsoldier/quantum-check@v0.22.0
 ```
 
 The report is on the page of the run. In a pull request, up to 10 findings are also shown as warnings beside the code, the most urgent first. All this only tells you and does not stop anyone. You can change that under `with:`.
@@ -29,7 +29,7 @@ The report is on the page of the run. In a pull request, up to 10 findings are a
 | `fail-on-risk` | `false` | `true` stops a change when something that counts is `at_risk`, or when the check could not run |
 | `baseline` | | An earlier JSON report in the repository, such as `quantum-check-baseline.json`. Then only new findings stop a change |
 | `dates` | | From version 0.13.0 on. `nist`, `ietf`, `eu`, `uk` or `all` compares the findings with [official dates](using.md#compare-with-official-dates). `us` too, from version 0.21.0 on |
-| `dates-on` | today | From version 0.13.0 on. The day for these dates, such as `2031-01-01` |
+| `dates-on` | today | From version 0.13.0 on. The day for these dates, such as `2028-01-01` |
 | `fail-on-dates` | `false` | From version 0.13.0 on. `true` stops a change when a finding that counts has an official date that has passed on that day, or when the check could not run |
 | `badge` | `false` | From version 0.13.0 on. `true` makes a [badge](#a-badge-that-stays-up-to-date). The output `badge` is the place of the picture |
 | `since` | | From version 0.21.0 on. An earlier JSON report in the repository, such as `quantum-check-start.json`. The report and the badge then say [how many of its tasks are done](using.md#see-how-much-is-done) |
@@ -38,7 +38,7 @@ The report is on the page of the run. In a pull request, up to 10 findings are a
 This warns only about what each pull request adds, and stops it when that is something at risk:
 
 ```yaml
-      - uses: cybrsoldier/quantum-check@v0.21.0
+      - uses: cybrsoldier/quantum-check@v0.22.0
         with:
           compare-with-base: true
           fail-on-risk: true
@@ -66,7 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: check
-        uses: cybrsoldier/quantum-check@v0.21.0
+        uses: cybrsoldier/quantum-check@v0.22.0
         with:
           badge: true
       - name: Save the badge

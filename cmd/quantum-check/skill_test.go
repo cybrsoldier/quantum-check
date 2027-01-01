@@ -25,7 +25,7 @@ import (
 const (
 	skillFile = "skills/quantum-check/SKILL.md"
 	skillList = ".claude-plugin/marketplace.json"
-	skillSum  = "ba512b88461a6717f21f9f8022ad9f31915b061cae9f44b9823549949ba0020b"
+	skillSum  = "3ecb29a61e4d22cd487d716e34f858242ae390beaa6b6981ca5125936a5adcc9"
 )
 
 // The list that a tool reads, with the version of this program.
