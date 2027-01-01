@@ -65,11 +65,11 @@ The plan follows about the order below. It cannot know what an MD5 or a SHA-1 pr
 1. **Weak today:** old TLS versions, small keys, MD5 or SHA-1 where they protect something.
 2. **Key exchange for data that must stay private for years.** Somebody can record it now and open it later.
 3. **Signatures that must hold for many years,** such as on software and documents.
-4. **Other signatures,** such as login tokens. These often wait until libraries and partners have the new method. Writing them on a list is enough for now.
+4. **Other signatures,** such as login tokens. These often wait until libraries and partners have the new method. Writing them on a list is enough for now. Put P-256 and Ed25519 before RSA and P-384, because the rules of NIST for federal agencies in the United States do not allow them for new signatures and keys after 2027.
 
 If an answer is missing for one of them, such as who still uses an old password hash, ask, and go on with the next.
 
-With version 0.13.0 or later, `--dates nist` shows until when official rules let old methods stay. `--dates` also knows `ietf`, `eu`, `uk` and `all`, and `us` from version 0.21.0 on.
+With version 0.13.0 or later, `--dates nist` shows until when official rules let old methods stay. `--dates` also knows `ietf`, `eu`, `uk` and `all`, and `us` from version 0.21.0 on. NIST moved its dates forward in December 2026, and version 0.22.0 is the first one with the new dates.
 
 ## 5. Change one thing
 

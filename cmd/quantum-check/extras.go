@@ -42,7 +42,7 @@ func (o *summaryOutput) register(flags *flag.FlagSet) {
 	flags.BoolVar(&o.allowUnknown, "allow-unknown", false, "end with code 0 and not 2 when something is unknown or could not be checked; the report still says so")
 	flags.StringVar(&o.since, "since", "", "an earlier JSON report; this one then says how many of its tasks are done, and so do the web page and the badge")
 	flags.StringVar(&o.dates, "dates", "", "compare the findings with the dates in official rules: nist, us, ietf, eu, uk or all, with a comma between them")
-	flags.StringVar(&o.datesOn, "dates-on", "", "the day for --dates, as in 2031-01-01, to see what a later day brings; the default is today")
+	flags.StringVar(&o.datesOn, "dates-on", "", "the day for --dates, as in 2028-01-01, to see what a later day brings; the default is today")
 	flags.BoolVar(&o.failOnDates, "fail-on-dates", false, "exit 1 when a finding that counts has an official date that has passed on the day of --dates")
 }
 

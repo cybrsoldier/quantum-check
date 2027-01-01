@@ -95,25 +95,27 @@ quantum-check code --show-paths --dates nist ./my-project
 ```
 
 ```text
-official dates, as they are on 23 December 2026
-  NIST · IR 8547, tables 2 and 4 · 2 findings · deprecated from 1 January 2031, in about 4 years
+official dates, as they are on 1 January 2027
+  NIST · Cryptographic Algorithm Transitions, RSA, larger elliptic curves and Diffie-Hellman · 2 findings · deprecated from 1 January 2029, in about 2 years
     api/receipts.py:4, web/login.js:4
-  Findings with a date that has passed: 0. This compares dates only. It does not say that you meet a rule. We read the texts on 22 December 2026.
+  Findings with a date that has passed: 0. This compares dates only. It does not say that you meet a rule. We read the texts on 22 December 2026 and 1 January 2027.
 ```
+
+NIST moved its dates forward on 30 December 2026. Version 0.22.0 and later have the new ones. [What they mean for your code](nist-dates.md) is a page of its own.
 
 | List | Whose dates |
 | --- | --- |
-| `nist` | NIST in the United States: SP 800-131A, FIPS 46-3 and IR 8547 |
+| `nist` | NIST in the United States: the tables of December 2026, which replace the dates in SP 800-131A and IR 8547, and the end of DES |
 | `us` | Executive Order 14412 of June 2026, and the memorandum M-26-15 that goes with it. From version 0.21.0 on |
 | `ietf` | The internet standards that end MD5 in signatures, RC4 in TLS, and TLS 1.0 and 1.1 |
 | `eu` | The roadmap of the European Union, which is a recommendation |
 | `uk` | The timeline of the NCSC in the United Kingdom |
 | `all` | All of these |
 
-**Look at a later day.** Most dates about quantum computers are years away. This shows what the list looks like on the day you plan for:
+**Look at a later day.** Many dates are years away. This shows what the list looks like on the day you plan for:
 
 ```sh
-quantum-check code --dates nist --dates-on 2031-01-01 ./my-project
+quantum-check code --dates nist --dates-on 2028-01-01 ./my-project
 ```
 
 **Stop a build.** Add `--fail-on-dates`, and the check ends with 1 when a finding that counts has a date that has passed on that day. An `unknown` finding still gives 2, as always, unless you add `--allow-unknown`. Findings in a [baseline](#stop-only-on-new-problems-baseline) do not stop it. Without this option, the dates never change how a check ends.
@@ -121,7 +123,9 @@ quantum-check code --dates nist --dates-on 2031-01-01 ./my-project
 Good to know:
 
 - It compares dates and nothing more. It never says that you meet a rule, and it does not know if a rule is about your organization.
-- "Deprecated" is not the same as "not allowed". It means that the owner of the data has to decide if the risk is acceptable.
+- "Deprecated" is not the same as "not allowed". It means that there is some risk, and that the owner of the data has to decide about it. It counts as a date that has passed, so these stop a build with `--fail-on-dates` and the list `nist`: P-256, Ed25519, X25519 and other elliptic curves below 384 bits, DSA, and SHA-1, also in HMAC. NIST does not name X25519 and secp256k1. They are there because of their size.
+- When the check does not know which elliptic curve is used, the finding is under the later date, and it is an open question for the earlier one. That alone does not stop a build.
+- The dates of NIST are for federal agencies of the United States, and for products that are tested to its rules.
 - The dates of the European Union are for uses with a high or a medium risk. The check cannot know the risk of a use, so it shows all of them.
 - The dates of `us` are for federal agencies of the United States, and first for their most important systems. The order also asks for a rule for companies that sell to them, and `us` does not have that rule. Systems for national security have rules of their own, named CNSA 2.0, which are not in this list.
 - A key can be for signatures or for agreeing on another key, and the order has a date for each. When the code does not say which one it is, the finding is under both dates.
@@ -168,7 +172,7 @@ It reads only the saved report, so it needs no internet and not even the project
 
 **What each task says**
 
-- Its priority. `now` is weak today, or a certificate that has expired or ends soon. `next` is a key exchange or encryption, because someone can copy that data today and open it later. `later` is the rest: signatures, and keys where the check cannot see what they are for.
+- Its priority. `now` is weak today, or a certificate that has expired or ends soon. `next` is a key exchange or encryption, because someone can copy that data today and open it later. `later` is the rest: signatures, and keys where the check cannot see what they are for. From version 0.22.0 on, some of these come sooner, because [NIST ends them first](nist-dates.md): elliptic curves below 384 bits, ones over binary fields such as `sect571r1`, and ones that the check cannot name, are `next`. DSA and curves that are made for pairings are `now`, because agencies of the United States ask to act on them at once. A signature that a blockchain checks stays `later`, because the chain decides.
 - The reason, what to do now, and what to do later. For old TLS, now is to turn it off, and later is to let the post quantum key exchange in.
 - The suggested replacement and [the guide](#change-what-the-report-found), when there is one.
 - Each place, in the words that `quantum-check diff` uses. So you know what must be gone after the change.
@@ -208,7 +212,7 @@ A list at the end says what became of each task of the first report.
 - The questions for a person are not among the tasks. They are counted as settled when the finding is gone or marked as checked.
 - A task that was not in the first report is in the plan, but not in this count. So look at both: 7 of 7 done does not mean that nothing is left.
 - It counts your own list. It is no grade, and it does not say that a project is safe.
-- Moving does not finish a task. When the same finding is new in another file, the task says `moved`, names the new place, and is still open.
+- Moving does not finish a task. When the same finding is new in another file, the task says `moved`, names the new place, and is still open. A place that does not count, such as an example, is no new place.
 - Check the same folder both times. When nothing is where it was, and the files look like those of another folder, the tasks count as not checked again. For a small project the tool cannot always see that, so read the note at the end of the list.
 - Checking with other options does not finish a task. When the first check counted the tests and the new one does not, what is still in the tests is still open.
 
@@ -257,7 +261,7 @@ For [pre-commit](https://pre-commit.com), add this to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/cybrsoldier/quantum-check
-    rev: v0.21.0
+    rev: v0.22.0
     hooks:
       - id: quantum-check
 ```
@@ -657,7 +661,7 @@ The tool reads the TLS versions, ciphers and key exchange groups that these prog
 | Program | Files | What it reads |
 | --- | --- | --- |
 | nginx, Apache | `nginx.conf`, `httpd.conf`, `apache2.conf`, `ssl.conf` and other `.conf` files, and the files in `sites-available` and `sites-enabled` | For example `ssl_protocols`, `ssl_ciphers`, `ssl_ecdh_curve`, `SSLProtocol` and `SSLCipherSuite` |
-| HAProxy | `haproxy.cfg` | The `ssl-default-bind-…` and `ssl-default-server-…` settings, and those on a `bind` or `server` line |
+| HAProxy | `haproxy.cfg` | The versions, ciphers and curves in the `ssl-default-bind-…` and `ssl-default-server-…` settings, and on a `bind` or `server` line |
 | Caddy | `Caddyfile`, `Caddyfile.…` and `….caddyfile` | `protocols`, `ciphers`, `curves` and `key_type` in a `tls` block or in a snippet for one, `key_type` at the top, and `tls_curves` |
 | lighttpd | `lighttpd.conf` and other `.conf` files | `ssl.openssl.ssl-conf-cmd`, and the older settings such as `ssl.cipher-list` |
 | Traefik | YAML and TOML files with any name | `minVersion`, `maxVersion`, `cipherSuites` and `curvePreferences` in `tls.options` and `serversTransports`, and the `keyType` of new certificates |
@@ -811,7 +815,7 @@ Later checks that get this file as a baseline count only what is new:
 quantum-check code --baseline quantum-check-baseline.json --fail-on-risk ./my-project
 ```
 
-Each finding has a `match_key`, which stays the same when lines move or spaces change. When the line itself changes, the finding counts as new. A library in a dependency file keeps its key when only its version changes. If the baseline has none of the findings of this folder, the report says so, in case it was made from another folder. Findings from the baseline are still in the report, with the words "already in the baseline". If the baseline cannot be read, the tool says so, and every finding counts. Make the file with version 0.7.0 or later.
+Each finding has a `match_key`, which stays the same when lines move or spaces change. When the line itself changes, the finding counts as new. So does a key that gets too small, or a version of TLS that gets older, when its value stands in another line. A library in a dependency file keeps its key when only its version changes. If the baseline has none of the findings of this folder, the report says so, in case it was made from another folder. Findings from the baseline are still in the report, with the words "already in the baseline". If the baseline cannot be read, the tool says so, and every finding counts. Make the file with version 0.7.0 or later.
 
 A new version of Quantum Check can find more in the same code. A finding that the older version did not know counts as new, so make the baseline again after you move to a new version, or give the earlier code as a folder, which is then checked with the same version.
 
@@ -929,7 +933,7 @@ A website check needs the network and no folder:
 docker run --rm ghcr.io/cybrsoldier/quantum-check web --authorized example.com
 ```
 
-The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.21.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
+The image holds the program of the release and nothing else, for Intel, AMD and ARM computers. Use `:0.22.0` at the end of its name to stay on one version. To save a file with `--cbom` or `--sarif`, leave out `:ro`.
 
 ## When newer browsers cannot connect
 
@@ -1066,7 +1070,7 @@ If you do not want any program to be started, add `--no-start`. Then you get onl
 
 A program that gives no answer is `unknown`, and the exit code is then 2. `--allow-unknown` gives 0 instead. A computer without any of these programs gets a short report and the exit code 0, unless its settings or keys leave a question open. `--fail-on-risk` gives 1 also for a usual key for SSH, even when every program is ready. AI coding tools cannot use this check through the [MCP server](mcp.md).
 
-**Your keys for SSH** are in the list as `at risk from quantum`, and they can wait. They prove who you are at the moment when you sign in, so a connection that is recorded today does not help an attacker later. From version 10.6 on, OpenSSH has a post quantum key for them, `ssh-mldsa44-ed25519`. It works only where the other side is that new too. A DSA key, or an RSA key below 2048 bits, is `weak today` and cannot wait.
+**Your keys for SSH** are in the list as `at risk from quantum`, and they can wait. They prove who you are at the moment when you sign in, so a connection that is recorded today does not help an attacker later. From version 10.6 on, OpenSSH has a post quantum key for them, `ssh-mldsa44-ed25519`. It works only where the other side is that new too. Where the rules of NIST apply, a key with Ed25519 or P-256 cannot wait longer than 2027, and one on P-384 is a step in between. A DSA key, or an RSA key below 2048 bits, is `weak today` and cannot wait.
 
 ## See what your own programs use
 
@@ -1232,13 +1236,13 @@ Code 2 comes before code 1. A project with both `unknown` and `at_risk` results 
 Each release has a `SHA256SUMS` file, a list of its parts and a signed record of where it was built. With the [GitHub command line tool](https://cli.github.com):
 
 ```sh
-gh attestation verify quantum-check_0.21.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
+gh attestation verify quantum-check_0.22.0_linux_amd64.tar.gz --repo cybrsoldier/quantum-check
 ```
 
 For the Docker image:
 
 ```sh
-gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.21.0 --repo cybrsoldier/quantum-check
+gh attestation verify oci://ghcr.io/cybrsoldier/quantum-check:0.22.0 --repo cybrsoldier/quantum-check
 ```
 
 The Mac download is not registered with Apple yet, so macOS may warn you the first time. Homebrew builds the tool on your own computer, which avoids that.

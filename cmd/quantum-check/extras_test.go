@@ -106,12 +106,12 @@ func TestDatesAndBadge(t *testing.T) {
 		t.Error("the dates are there without being asked for")
 	}
 	// A day alone means every list, and dates alone never change how it ends.
-	if text := check(0, "--dates-on", "2040-01-01"); !strings.Contains(text, "official dates, as they are on 1 January 2040\n  NIST · IR 8547") || !strings.Contains(text, "European Union") {
+	if text := check(0, "--dates-on", "2040-01-01"); !strings.Contains(text, "official dates, as they are on 1 January 2040\n  NIST · Cryptographic Algorithm Transitions, ") || !strings.Contains(text, "European Union") {
 		t.Error(text)
 	}
-	check(0, "--dates", "nist", "--fail-on-dates", "--dates-on", "2030-12-31")
-	check(1, "--dates", "nist", "--fail-on-dates", "--dates-on", "2031-01-01")
-	check(1, "--fail-on-dates", "--dates-on", "2031-01-01")
+	check(0, "--dates", "nist", "--fail-on-dates", "--dates-on", "2028-12-31")
+	check(1, "--dates", "nist", "--fail-on-dates", "--dates-on", "2029-01-01")
+	check(1, "--fail-on-dates", "--dates-on", "2029-01-01")
 	check(3, "--dates", "mars")
 	check(3, "--dates-on", "2031")
 	if text := check(0, "--format", "json", "--dates", "nist", "--dates-on", "2031-01-01"); !strings.Contains(text, `"findings_with_a_passed_date": 1`) {
@@ -123,7 +123,7 @@ func TestDatesAndBadge(t *testing.T) {
 	}
 	check(2, "--fail-on-dates", "--dates-on", "2031-01-01")
 	check(1, "--fail-on-dates", "--dates-on", "2031-01-01", "--allow-unknown")
-	check(0, "--fail-on-dates", "--dates-on", "2030-01-01", "--allow-unknown")
+	check(0, "--fail-on-dates", "--dates-on", "2028-01-01", "--allow-unknown")
 
 	check(2, "--badge", badge)
 	if data, err := os.ReadFile(badge); err != nil || !strings.Contains(string(data), "0 weak today · 1 at risk · 1 unknown · ") {

@@ -22,12 +22,12 @@ An RSA key below 2048 bits is weak today. Replace it soon, and do not wait for p
 
    Browsers read only the name in `subjectAltName`. Give all names there, separated by commas: `DNS:www.example.com,DNS:example.com`.
 
-4. For SSH, `ssh-keygen -t ed25519` makes a new key. Add its public part on the servers first, then remove the old one.
+4. For SSH, `ssh-keygen -t ecdsa -b 384` makes a new key on P-384, as OpenSSH 10.7 does by itself. With OpenSSH 10.6 or newer on both sides, `ssh-keygen -t mldsa44-ed25519` makes a post quantum key. Add its public part on the servers first, then remove the old one.
 5. Give the new public key to everyone who checks your signatures before you sign with it.
 
-The same is true for DSA and Diffie-Hellman below 2048 bits. Do not make a new DSA key: NIST no longer allows DSA for new signatures. For Diffie-Hellman in TLS or SSH, use the defaults of a current version.
+The same is true for DSA and Diffie-Hellman below 2048 bits, and for elliptic curves below 224 bits. In place of such a curve, take P-384. Do not make a new DSA key: NIST no longer allows DSA for new signatures. For Diffie-Hellman in TLS or SSH, use the defaults of a current version.
 
-A larger RSA key helps today. A large quantum computer could still break it, so put this key on your list for ML-KEM or ML-DSA too. NIST wants to end the use of RSA and elliptic curves of every size: deprecated after 2030 and not allowed after 2035. In December 2026 it said that earlier dates will come.
+A larger RSA key helps today. A large quantum computer could still break it, so put this key on your list for ML-KEM or ML-DSA too. NIST moved its dates forward in December 2026: it advises against RSA of every size after 2028, and plans not to allow it after 2032. For elliptic curves below 384 bits, such as P-256, the end is 2027 already. So do not replace a small RSA key with P-256.
 
 ## Test
 
@@ -45,8 +45,8 @@ Keep the old key until everything works with the new one, then delete it. Do not
 
 Read on 20 December 2026.
 
-- [NIST SP 800-131A: key sizes that are allowed](https://csrc.nist.gov/pubs/sp/800/131/a/r2/final)
+- [NIST: cryptographic algorithm transitions](https://csrc.nist.gov/projects/crypto-transitions/timelines), read on 1 January 2027
 - [NIST FIPS 186-5: signatures](https://csrc.nist.gov/pubs/fips/186-5/final)
-- [NIST IR 8547: the move to post quantum standards](https://csrc.nist.gov/pubs/ir/8547/final)
 - [NIST: statement of 3 December 2026](https://www.nist.gov/pqc/nist-statement-implications-recent-research-cryptographic-security)
+- [OpenSSH: changes in each version](https://www.openssh.org/releasenotes.html), read on 1 January 2027
 - [OpenSSL: genpkey](https://docs.openssl.org/3.5/man1/openssl-genpkey/)

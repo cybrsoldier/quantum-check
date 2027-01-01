@@ -328,10 +328,10 @@ exec "`+realGit+`" "$@"
 		}
 		got = check(t, merge, "CHECK_ANNOTATIONS=false", "CHECK_BADGE=true", "CHECK_DATES=nist", "CHECK_DATES_ON=2031-01-01")
 		expect(t, got, 5)
-		if !strings.Contains(got.values, "quantum-check.svg\npassed-dates=5\n") || !strings.Contains(got.summary, "deprecated since 1 January 2031") {
+		if !strings.Contains(got.values, "quantum-check.svg\npassed-dates=5\n") || !strings.Contains(got.summary, "deprecated since 1 January 2029") {
 			t.Error(got.values, got.summary)
 		}
-		got = check(t, merge, "CHECK_ANNOTATIONS=false", "CHECK_FAIL_ON_DATES=true", "CHECK_DATES_ON=2030-01-01")
+		got = check(t, merge, "CHECK_ANNOTATIONS=false", "CHECK_FAIL_ON_DATES=true", "CHECK_DATES_ON=2028-01-01")
 		expect(t, got, 5)
 		if !strings.Contains(got.values, "\npassed-dates=0\n") {
 			t.Error(got.values)

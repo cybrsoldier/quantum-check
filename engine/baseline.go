@@ -6,6 +6,8 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"maps"
+	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -28,6 +30,7 @@ type Baseline struct {
 	Partial bool // That check stopped before the end.
 	older   bool // That check did not follow calls of functions, and it lists none.
 	plain   bool // That check did not look for the values that the code chooses from.
+	unnamed bool // That check did not name the curves that code seldom uses.
 }
 
 // Why a file is no baseline.
@@ -54,6 +57,7 @@ func ReadBaseline(data []byte) (*Baseline, error) {
 	}
 	out.older = (!followsCalls(earlier.Rules) || slices.Contains(earlier.Limitations, CallsFailed)) && !slices.ContainsFunc(out.found, func(item Observation) bool { return len(item.Callers) != 0 })
 	out.plain = !KnowsChoices(earlier.Rules)
+	out.unnamed = !NamesRareCurves(earlier.Rules)
 	return out, nil
 }
 
@@ -68,6 +72,10 @@ func followsCalls(rules string) bool { return rulesFrom(rules, 20) }
 // KnowsChoices says if a check with these rules looked for the values that the
 // code chooses from.
 func KnowsChoices(rules string) bool { return rulesFrom(rules, 27) }
+
+// NamesRareCurves says if a check with these rules gave the names of curves that
+// code seldom uses.
+func NamesRareCurves(rules string) bool { return rulesFrom(rules, 29) }
 
 func rulesFrom(rules string, first int) bool {
 	number, found := strings.CutPrefix(rules, "version-three.")
@@ -248,6 +256,7 @@ type givenLine struct {
 	given  bool                 // A caller gives a value to one of them, or the code chooses it.
 	called bool                 // It is a caller.
 	sizes  map[givenSize]bool   // What it was, as another file or a table can give another one.
+	least  int                  // The smallest of them.
 	taken  map[placeInFile]bool // In this check.
 }
 
@@ -260,9 +269,41 @@ func sizeIn(item Observation) givenSize {
 	return givenSize{item.Algorithm, item.Parameter, item.Bits}
 }
 
-// had says if a line had this size, or if it is not known now.
+// had says if a line had this size, or if it is not known now. A size that the
+// line itself has now can be weak where no caller gave a weak one.
 func (g *givenLine) had(item Observation) bool {
-	return g.called || item.Algorithm == "" || item.Bits == 0 && item.Parameter == "" || g.sizes[sizeIn(item)]
+	if item.Algorithm == "" || item.Bits == 0 && item.Parameter == "" || g.sizes[sizeIn(item)] {
+		return true
+	}
+	return g.called && len(g.sizes) != 0 && (!WeakKey(item) || g.least <= item.Bits)
+}
+
+// weaker says if a finding is weak today and worse than one of the baseline
+// with the same key. The size can stand in another line, and then the key is the
+// same. An older check that did not know the size says nothing about it.
+func weaker(now, before Observation) bool {
+	if now.Algorithm == "legacy TLS" && now.ProtocolVersion != "" && before.ProtocolVersion != "" {
+		age := tlsAge(now.ProtocolVersion)
+		return age >= 0 && age < tlsAge(before.ProtocolVersion)
+	}
+	return WeakKey(now) && before.Bits > now.Bits
+}
+
+// strength puts findings in the order in which they look for one of the baseline.
+// One that is weak today fits only what was as weak, so it comes first.
+func strength(item Observation) int {
+	if age := tlsAge(item.ProtocolVersion); item.Algorithm == "legacy TLS" && age >= 0 {
+		return age
+	}
+	if WeakKey(item) {
+		return item.Bits
+	}
+	return math.MaxInt
+}
+
+// tlsAge puts the old versions in the order of their age.
+func tlsAge(version string) int {
+	return slices.Index([]string{"SSL 2.0", "SSL 3.0", "1.0", "1.1"}, version)
 }
 
 type placeInFile struct {
@@ -276,8 +317,9 @@ func (g givenLines) add(item Observation) {
 	}
 	key := cmp.Or(item.LineKey, item.MatchKey)
 	if g[key] == nil {
-		g[key] = &givenLine{places: map[placeInFile]bool{}, taken: map[placeInFile]bool{}, sizes: map[givenSize]bool{}}
+		g[key] = &givenLine{places: map[placeInFile]bool{}, taken: map[placeInFile]bool{}, sizes: map[givenSize]bool{}, least: item.Bits}
 	}
+	g[key].least = min(g[key].least, item.Bits)
 	g[key].sizes[sizeIn(item)] = true
 	g[key].places[placeInFile{item.Locator, item.Line}] = true
 	g[key].given = g[key].given || item.LineKey != ""
@@ -350,30 +392,104 @@ func (k *KnownCalls) Have(callers []Caller, oneOfSeveral bool) bool {
 // foundBefore counts the findings of a baseline by their match keys. Those in
 // tests, examples and copied code are apart: a file of Rust can have the same
 // line in a test and in the product, and there it is something new.
-type foundBefore struct{ product, aside map[string]int }
+type foundBefore struct {
+	product, aside map[string]*sameKey
+}
 
-func (f foundBefore) of(aside bool) map[string]int {
+// sameKey are the findings of a baseline with one match key, by their values,
+// such as a size that stands in another line.
+type sameKey struct {
+	left   int
+	values map[givenValue]int
+	sorted []givenValue // From the weakest on, when someone asks for it.
+}
+
+type givenValue struct {
+	givenSize
+	version string // Of TLS.
+	marked  bool   // To be ignored.
+}
+
+func valueIn(item Observation) givenValue {
+	return givenValue{sizeIn(item), item.ProtocolVersion, item.Ignored}
+}
+
+func (f foundBefore) of(aside bool) map[string]*sameKey {
 	if aside {
 		return f.aside
 	}
 	return f.product
 }
 
-func (f foundBefore) has(key string, aside bool) bool {
-	return f.product[key] > 0 || aside && f.aside[key] > 0
+func (f foundBefore) add(item Observation, aside bool) {
+	all := f.of(aside)
+	if all[item.MatchKey] == nil {
+		all[item.MatchKey] = &sameKey{values: map[givenValue]int{}}
+	}
+	all[item.MatchKey].left++
+	all[item.MatchKey].values[valueIn(item)]++
 }
 
-// take uses up one of them, if there is one for such a finding.
-func (f foundBefore) take(key string, aside bool) bool {
-	if !f.has(key, aside) {
+func (f foundBefore) has(key string, aside bool) bool {
+	return f.product[key] != nil && f.product[key].left > 0 || aside && f.aside[key] != nil && f.aside[key].left > 0
+}
+
+// takeSame uses up one of them with the same value.
+func (f foundBefore) takeSame(key string, value givenValue, aside bool) bool {
+	return aside && f.aside[key].take(value) || f.product[key].take(value)
+}
+
+// take uses up one of them, if there is one for such a finding that was not
+// better. The value that most of them have is no matter.
+func (f foundBefore) take(key string, item Observation, aside bool) bool {
+	return aside && f.aside[key].takeFor(item) || f.product[key].takeFor(item)
+}
+
+func (s *sameKey) take(value givenValue) bool {
+	if s == nil || s.values[value] == 0 {
 		return false
 	}
-	if aside && f.aside[key] > 0 {
-		f.aside[key]--
-	} else {
-		f.product[key]--
-	}
+	s.values[value]--
+	s.left--
 	return true
+}
+
+func (s *sameKey) takeFor(item Observation) bool {
+	if s == nil || s.left == 0 {
+		return false
+	}
+	if s.sorted == nil {
+		s.sorted = slices.SortedFunc(maps.Keys(s.values), func(a, b givenValue) int {
+			return cmp.Or(cmp.Compare(a.bits, b.bits), cmp.Compare(tlsAge(a.version), tlsAge(b.version)), cmp.Compare(a.parameter, b.parameter),
+				cmp.Compare(a.version, b.version), cmp.Compare(a.algorithm, b.algorithm), compareBool(b.marked, a.marked))
+		})
+	}
+	for len(s.sorted) != 0 && s.values[s.sorted[len(s.sorted)-1]] == 0 {
+		s.sorted = s.sorted[:len(s.sorted)-1]
+	}
+	// The strongest one that was not better.
+	end, _ := slices.BinarySearchFunc(s.sorted, item, func(value givenValue, item Observation) int {
+		if weaker(item, Observation{Algorithm: value.algorithm, Bits: value.bits, ProtocolVersion: value.version}) {
+			return 1
+		}
+		return -1
+	})
+	for i := end - 1; i >= 0; i-- {
+		if s.take(s.sorted[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 // CompareWith marks each finding as new or as one that the baseline has. A
@@ -382,10 +498,18 @@ func (f foundBefore) take(key string, aside bool) bool {
 // It returns how many findings the baseline has, and how many count as new
 // although the check that made the baseline did not read their file.
 func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
-	left, named := foundBefore{map[string]int{}, map[string]int{}}, foundBefore{map[string]int{}, map[string]int{}}
+	left, named := foundBefore{map[string]*sameKey{}, map[string]*sameKey{}}, foundBefore{map[string]*sameKey{}, map[string]*sameKey{}}
 	aside := func(item Observation) bool { return item.Context != "" && !slices.Contains(r.Counted, item.Context) }
 	methods, lines, calls := map[string]string{}, givenLines{}, map[string]*KnownCalls{}
+	given := map[string]string{}    // The key that a finding gets when its line has more than one value.
+	nameless := map[string]string{} // The keys of curves without a name, by their lines.
 	for _, item := range baseline.found {
+		if baseline.unnamed && item.Algorithm == "ECC" && item.Parameter == "" && item.Bits == 0 {
+			nameless[cmp.Or(item.LineKey, item.MatchKey)] = item.MatchKey
+		}
+		if key := GivenBy(item); key != item.MatchKey {
+			given[key] = item.MatchKey
+		}
 		methods[item.MatchKey] = item.Algorithm
 		if baseline.plain && item.LineKey == "" && item.Kind != Named {
 			if calls[item.MatchKey] == nil {
@@ -395,9 +519,9 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 		}
 		lines.add(item)
 		if item.Kind == Named {
-			named.of(aside(item))[item.MatchKey]++ // A name that gets a real use is something new.
+			named.add(item, aside(item)) // A name that gets a real use is something new.
 		} else {
-			left.of(aside(item))[item.MatchKey]++
+			left.add(item, aside(item))
 		}
 	}
 	if len(calls) != 0 {
@@ -410,17 +534,50 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 	scope := r.scope()
 	unread, covers := baseline.scope.unread(scope), scope.Covers(baseline.scope)
 	fresh := make([]bool, len(r.Observations))
+	source := func(item Observation, tests bool) foundBefore {
+		if item.Kind == Named && named.has(item.MatchKey, tests) {
+			return named
+		}
+		return left
+	}
+	same := func(item Observation, value givenValue, tests bool) bool {
+		if item.MatchKey == "" {
+			return false
+		}
+		if source(item, tests).takeSame(item.MatchKey, value, tests) {
+			return true
+		}
+		for _, key := range []string{item.LineKey, given[item.MatchKey], GivenBy(item)} {
+			if key != "" && left.takeSame(key, value, tests) {
+				return true
+			}
+		}
+		return false
+	}
+	order := make([]int, len(r.Observations))
+	for i := range order {
+		order[i], fresh[i] = i, true
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Compare(strength(r.Observations[a]), strength(r.Observations[b]))
+	})
 	for _, tests := range []bool{false, true} { // The product first, so that a test never takes what is its own.
+		for _, otherMark := range []bool{false, true} { // The same mark first, so that what someone accepted once does not accept one more.
+			for i, item := range r.Observations { // The same value first, so that a small key never takes the place of a large one.
+				if fresh[i] && aside(item) == tests {
+					value := valueIn(item)
+					value.marked = value.marked != otherMark
+					fresh[i] = !same(item, value, tests)
+				}
+			}
+		}
+		for _, i := range order {
+			if item := r.Observations[i]; fresh[i] && aside(item) == tests {
+				fresh[i] = item.MatchKey == "" || !source(item, tests).take(item.MatchKey, item, tests)
+			}
+		}
 		for i, item := range r.Observations {
-			if aside(item) != tests {
-				continue
-			}
-			from := left
-			if item.Kind == Named && named.has(item.MatchKey, tests) {
-				from = named
-			}
-			fresh[i] = item.MatchKey == "" || !from.take(item.MatchKey, tests)
-			if !fresh[i] || item.LineKey != "" {
+			if aside(item) == tests && (!fresh[i] || item.LineKey != "") {
 				lines.has(item)
 			}
 		}
@@ -439,7 +596,10 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 				fresh[i] = false // So is what they chose from, when they can be there.
 			case item.LineKey != "" && methods[item.LineKey] == item.Algorithm && (baseline.older || known != nil && known.Have(item.Callers, item.OneOfSeveral)):
 				fresh[i] = false // That check did not see what the callers give, or what the code chooses from.
-				left.take(item.LineKey, aside(*item))
+				left.take(item.LineKey, *item, aside(*item))
+			case item.LineKey != "" && nameless[item.LineKey] != "" && isRareCurve(*item):
+				fresh[i] = false // That check had all such curves of this line as one.
+				left.take(nameless[item.LineKey], *item, aside(*item))
 			}
 		}
 		if !fresh[i] && item.Kind != Inventory { // It is a list, and nothing to compare.
@@ -463,10 +623,9 @@ func (r *Run) CompareWith(baseline *Baseline) (known, unsure int) {
 		if item.Kind == Named {
 			from = named.of(aside(item))
 		}
-		if from[item.MatchKey] == 0 {
+		if !from[item.MatchKey].take(valueIn(item)) {
 			continue
 		}
-		from[item.MatchKey]--
 		if item.LineKey != "" && (here[item.LineKey] || still[item.LineKey] == item.Algorithm) { // Its line is there, and what callers give is not known.
 			continue
 		}

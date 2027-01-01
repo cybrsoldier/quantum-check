@@ -83,13 +83,19 @@ type accepted struct{ Place, Method, Reason, How, Until string }
 
 type fact struct{ Name, Value string }
 
+const nistEnds = "Where the rules of NIST apply, before the end of 2032, and for elliptic curves below 384 bits before the end of 2027"
+
 // whenWords says when each kind of work is due. The dates are those of the
 // official rules in the report.
 var whenWords = map[string]string{
 	"secret": "Today", "old": "Now", "small": "Now", "expiry": "Now where the date has passed. For the others, before their end date",
+	"dsa":       "Now",
+	"curves":    "Before the end of 2027 where the rules of NIST apply",
 	"agreement": "First of the work for quantum computers. Before the end of 2030 where the data is sensitive",
-	"key":       "Begin now to find out. The change itself before the end of 2030 where the risk is high, and 2035 for the rest",
-	"signature": "Before the end of 2030 where the risk is high, and 2035 for the rest",
+	"key":       "Begin now to find out. The change itself before the end of 2030 where the risk is high, and 2035 for the rest. " + nistEnds,
+	"signature": "Before the end of 2030 where the risk is high, and 2035 for the rest. " + nistEnds,
+	"contract":  "When the blockchain moves",
+	"proof":     "Ask now",
 	"unknown":   "Now. The answer can move it to another line",
 }
 
@@ -260,6 +266,8 @@ func apart(run *engine.Run, item engine.Observation) bool {
 // name of its curve is, and that a certificate of a server is for signatures.
 func auditSteps(item engine.Observation) []string {
 	switch {
+	case item.Source == "tls" && item.Result == engine.AtRisk && endsFirst(item):
+		return []string{"agreement", "curves"}
 	case item.Source == "tls" && item.Result == engine.AtRisk:
 		return []string{"agreement"}
 	case item.Source == "tls":
@@ -267,7 +275,11 @@ func auditSteps(item engine.Observation) []string {
 	case item.Source == servedCertificate && stepFor(item) == "key":
 		item.Purpose = "signature"
 	}
-	return stepsFor(item)
+	kinds := stepsFor(item)
+	if slices.Contains(kinds, "dsa") { // The line for signatures has a later date.
+		kinds = slices.DeleteFunc(kinds, func(kind string) bool { return kind == "signature" })
+	}
+	return kinds
 }
 
 func workOf(run *engine.Run, refs map[int]string) []work {

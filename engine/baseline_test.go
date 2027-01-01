@@ -3,9 +3,11 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGone(t *testing.T) {
@@ -137,6 +139,58 @@ func TestUnreadPlaces(t *testing.T) {
 		if _, unsure := run.CompareWith(BaselineOf(nil, coverage)); unsure != 0 {
 			t.Errorf("%+v: an ignored finding does not count", tc)
 		}
+	}
+}
+
+// Version 0.21.0 had all curves that code seldom names as one finding of a line.
+func TestBaselineWithoutNamesOfCurves(t *testing.T) {
+	line := Observation{Source: "python_source", Kind: "INFERRED", Algorithm: "ECC", Locator: "a.py", Line: 3, Result: AtRisk, Reason: "x", MatchKey: "line", LineKey: "line"}
+	with := func(name string) Observation {
+		item := line
+		item.Parameter, item.Bits = RareCurve(name)
+		item.MatchKey = GivenBy(item)
+		return item
+	}
+	for rules, want := range map[string]int{"version-three.28": 2, RuleVersion: 0} {
+		data, err := json.Marshal(map[string]any{"mode": "code", "rules": rules, "observations": []Observation{line}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		baseline, err := ReadBaseline(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := NewRun("code", "local source tree", "test")
+		for _, item := range []Observation{with("sect283r1"), with("sect163k1")} {
+			run.Add(item)
+		}
+		if known, _ := run.CompareWith(baseline); known != want {
+			t.Errorf("%s: %d known, want %d: %+v", rules, known, want, run.Observations)
+		}
+	}
+	name := Observation{Source: "ruby_source", Algorithm: "ECC", Parameter: "brainpoolP320r1", Bits: 320}
+	if old := (Observation{Source: "ruby_source", Algorithm: "ECC", Parameter: "other"}); MatchKey(name, "a.rb", "x") == MatchKey(old, "a.rb", "x") {
+		t.Error("Ruby had names before")
+	}
+}
+
+// Many keys with the same first line, all with another size now.
+func TestBaselineWithManySizes(t *testing.T) {
+	const many = 20000
+	sizes := func(from int) []Observation {
+		var out []Observation
+		for i := range many {
+			out = append(out, Observation{Source: "javascript_source", Kind: "INFERRED", Algorithm: "RSA", Bits: from + 2*i, Locator: "a.js", Line: i + 1, Result: AtRisk, Reason: "x", MatchKey: "same"})
+		}
+		return out
+	}
+	run := &Run{Observations: sizes(1)}
+	start := time.Now()
+	if known, _ := run.CompareWith(BaselineOf(sizes(0), Coverage{})); known != many || len(run.Gone) != 0 {
+		t.Errorf("%d known, %d gone", known, len(run.Gone))
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("it took %s", took)
 	}
 }
 

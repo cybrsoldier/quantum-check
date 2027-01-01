@@ -63,6 +63,8 @@ type Task struct {
 	Findings []PlanFinding `json:"findings"`
 
 	kind, subject string // What it is about, such as RSA.
+	first         string // Why this one comes before others of its kind.
+	small         bool   // One of them is on another curve that NIST ends first.
 	about, place  string // The two parts of the title.
 	server        bool
 	order         int
@@ -110,11 +112,24 @@ const (
 )
 
 const (
-	weakTodayWhy = "It is weak today, also without a quantum computer."
-	recordedWhy  = "Someone can record this data today and open it later, when a large quantum computer exists. So data that must stay private for many years comes first."
-	laterWhy     = "A large quantum computer could break it. Nothing here is broken today, so there is time to plan the change well."
-	hybridLater  = "Let the post quantum key exchange in too. The guide says how, and which versions it needs."
-	noGuideLater = "Let the post quantum key exchange in too, when the software or the service that reads these settings has it."
+	weakTodayWhy  = "It is weak today, also without a quantum computer."
+	recordedWhy   = "Someone can record this data today and open it later, when a large quantum computer exists. So data that must stay private for many years comes first."
+	laterWhy      = notBroken + timeToPlan
+	notBroken     = "A large quantum computer could break it. Nothing here is broken today"
+	timeToPlan    = ", so there is time to plan the change well."
+	curveWhy      = " The rules of NIST, which are for federal agencies in the United States and which others often follow, advise against elliptic curves below 384 bits, such as P-256 and Ed25519. They do not allow them for new signatures and keys after 2027."
+	whichCurve    = " The check could not see which curve it is, so look at that first. The rules of NIST, which are for federal agencies in the United States and which others often follow, advise against curves below 384 bits, such as P-256. They do not allow them for new signatures and keys after 2027."
+	curveLater    = " Where someone cannot read ML-DSA yet, P-384 is a step in between. NIST accepts it without a warning until the end of 2028."
+	binaryWhy     = " The rules of NIST, which are for federal agencies in the United States and which others often follow, advise against curves over binary fields, such as sect571r1. NIST plans not to allow them after 2032."
+	dsaWhy        = " NIST does not allow DSA for new signatures any more, and agencies of the United States ask to change it at once."
+	pairingWhy    = " Agencies of the United States ask to act at once on curves that are made for pairings, such as BN254 and BLS12-381."
+	dsaSmall      = "Do not make a new DSA key. Use ML-DSA where everyone who checks the signatures can read it, and an RSA key of 3072 bits or a P-384 key as a step in between. Then take the old key away."
+	curveSmall    = "Make new keys on P-384, give the new public key to everyone who needs it, and then take the old one away."
+	curveSmallWhy = "An elliptic curve below 224 bits is weak today, also without a quantum computer."
+	dsaRenew      = "Do not renew it with a DSA key, because NIST does not allow DSA for new signatures any more. Take an RSA key of 3072 bits or a P-384 key, and ask who issues it from when they offer ML-DSA."
+	curveRenew    = "Keep renewing it. The rules of NIST, which are for federal agencies in the United States and which others often follow, do not allow elliptic curves below 384 bits for new signatures after 2027. Where they matter to you, take a P-384 key at the next renewal. Ask who issues it from when they offer ML-DSA, and plan the change then."
+	hybridLater   = "Let the post quantum key exchange in too. The guide says how, and which versions it needs."
+	noGuideLater  = "Let the post quantum key exchange in too, when the software or the service that reads these settings has it."
 )
 
 // The kinds of tasks, in the order to do them in. In a title, %s is what the
@@ -123,7 +138,7 @@ var planKinds = []struct{ kind, priority, title, why, now, later string }{
 	{"secret", planNow, "Replace the published secret key", "Anyone who sees it can use it.", "Have a new key made today, and the old one taken away.", ""},
 	{"open connection", planNow, "Protect the connection", "Without encryption or a message check, anyone on the way can read or change what is sent. That needs no quantum computer.", "Turn the protection on, with TLS 1.2 or TLS 1.3 or a current SSH method, and turn the open way off. Look first at who still uses it.", ""},
 	{"settings", planNow, "Turn off %s", weakTodayWhy, "Change the settings as the guide says. One change can repair every place in this list. Look first at who still needs the old ones.", hybridLater},
-	{"renew", planNow, "Renew the certificate", "It is weak today, it has expired, or it ends soon.", "Find out if it is in use. If it is, get a new one with an RSA key of 3072 bits or an elliptic curve key, signed with SHA-256 or stronger. If not, take it away.", "Ask who issues your certificates from when they offer ML-DSA."},
+	{"renew", planNow, "Renew the certificate", "It is weak today, it has expired, or it ends soon.", "Find out if it is in use. If it is, get a new one with an RSA key of 3072 bits or a P-384 key, signed with SHA-256 or stronger. If not, take it away.", "Ask who issues your certificates from when they offer ML-DSA."},
 	{"small", planNow, "Replace small %s keys", "An RSA, DSA or Diffie-Hellman key below 2048 bits is weak today, also without a quantum computer.", "Make new keys of 3072 bits or more, give the new public key to everyone who needs it, and then take the old one away.", "Plan the move to a post quantum method, as for every classical key."},
 	{"old signature", planNow, "Replace %s in signatures", weakTodayWhy, "Sign with SHA-256 or stronger. Whoever checks the signatures has to know the new method first.", "Plan the move of the signatures to ML-DSA."},
 	{"old", planNow, "Replace %s", weakTodayWhy, "Change it to the suggested replacement. Data that was written the old way may still have to be read, so look at that first.", ""},
@@ -184,6 +199,11 @@ func ReadRun(data []byte) (*engine.Run, error) {
 	}
 	if err := json.Unmarshal(data, run); err != nil {
 		return nil, errors.New("is a report that could not be read, because one of its parts has another form") // The words of the error can have text of the file in them.
+	}
+	for i, item := range run.Observations { // Reports before 0.8.0 do not say what a finding is at risk from.
+		if len(item.Risks) == 0 {
+			run.Observations[i].Risks = engine.Risks(item)
+		}
 	}
 	return run, nil
 }
@@ -429,6 +449,24 @@ func (t *Task) add(run *engine.Run, found compare.Finding, item engine.Observati
 		one.Notes = append(one.Notes, compare.Plain(note))
 	}
 	t.Findings = append(t.Findings, one)
+	bits, curve := engine.CurveBits(item)
+	switch {
+	case engine.WeakKey(item):
+	case item.Algorithm == "DSA" && (item.Result == engine.AtRisk || t.kind == "certificate question"):
+		t.first = dsaWhy
+	case t.kind == "certificate question" && engine.SmallCurve(item) && t.first == "":
+		t.first = curveWhy
+	case item.Result != engine.AtRisk || t.first == dsaWhy || t.first == pairingWhy:
+	case engine.PairingCurve(item):
+		t.first = pairingWhy
+	case endsFirst(item):
+		t.first = curveWhy
+	case engine.BinaryCurve(item) && t.first != curveWhy:
+		t.first = binaryWhy
+	case curve && bits == 0 && item.Parameter == "" && t.first == "":
+		t.first = whichCurve
+	}
+	t.small = t.small || item.Result == engine.AtRisk && endsFirst(item) && !engine.PairingCurve(item)
 	if item.Fix != "" && fixes.Guide(item.Fix) != "" && !slices.ContainsFunc(t.Guides, func(g PlanGuide) bool { return g.Name == item.Fix }) {
 		t.Guides = append(t.Guides, PlanGuide{item.Fix, fixes.Title(item.Fix), fixes.Page + item.Fix + ".md"})
 	}
@@ -459,6 +497,13 @@ func (t *Task) finish() {
 		}[t.kind]; noGuide != "" && len(t.Guides) == 0 {
 			t.Now, t.Later = noGuide, noGuideLater
 		}
+		switch {
+		case t.kind == "small" && subject == "DSA":
+			t.Now, t.Later = dsaSmall, ""
+		case t.kind == "small" && subject == "ECC":
+			t.Why, t.Now = curveSmallWhy, curveSmall
+		}
+		t.sooner()
 		if len(t.Findings) == 1 {
 			for _, more := range [][2]string{{"Replace small %s keys", "Replace the small %s key"}, {"Find out what the %s keys are for", "Find out what the %s key is for"}} {
 				one.title = strings.Replace(one.title, more[0], more[1], 1)
@@ -472,6 +517,30 @@ func (t *Task) finish() {
 	t.name("Look at " + compare.Plain(t.subject))
 }
 
+// sooner moves a task up when an official text ends its method before others.
+func (t *Task) sooner() {
+	if t.first == "" || !slices.Contains([]string{"agreement", "encryption", "key", "signature", "certificate", "proof"}, t.kind) {
+		return
+	}
+	if t.Priority == planLater {
+		t.Priority = planNext
+	}
+	if t.first == dsaWhy || t.first == pairingWhy {
+		t.Priority = planNow
+	}
+	t.Why = strings.Replace(t.Why, laterWhy, notBroken+".", 1) + t.first
+	if t.first == pairingWhy && t.small {
+		t.Why += curveWhy
+	}
+	switch {
+	case t.kind == "certificate" && t.first == dsaWhy:
+		t.Later = "Ask who issues them from when they offer ML-DSA."
+		t.Now += " Take an RSA key of 3072 bits or a P-384 key for the next one."
+	case t.small && (t.kind == "signature" || t.kind == "certificate"):
+		t.Later += curveLater
+	}
+}
+
 // ask gives a question its words.
 func (t *Task) ask() {
 	t.sort()
@@ -483,8 +552,13 @@ func (t *Task) ask() {
 		if t.kind != "tls" && t.kind != "together" {
 			t.IfNo += noteReason
 		}
-		if t.kind == "open" {
+		switch {
+		case t.kind == "open":
 			t.Why = compare.Plain(t.subject)
+		case t.kind == "certificate question" && t.first == dsaWhy:
+			t.IfYes = dsaRenew
+		case t.kind == "certificate question" && t.first == curveWhy:
+			t.IfYes = curveRenew
 		}
 		t.name(titled(one.title, compare.Plain(t.subject)))
 		t.Title += "?"
@@ -564,9 +638,22 @@ func (t *Task) name(about string) {
 	}
 }
 
+// endsSoon puts what NIST ends first before the rest of its kind.
+func endsSoon(task *Task) int {
+	if task.first == curveWhy {
+		return 0
+	}
+	return 1
+}
+
+// urgent gives the place of a priority. A question has none.
+func urgent(task *Task) int {
+	return slices.Index([]string{planNow, planNext, planLater}, task.Priority)
+}
+
 func inOrder(tasks []*Task) []*Task {
 	slices.SortFunc(tasks, func(a, b *Task) int {
-		return cmp.Or(cmp.Compare(a.order, b.order), cmp.Compare(a.subject, b.subject), cmp.Compare(a.Findings[0].Where, b.Findings[0].Where),
+		return cmp.Or(cmp.Compare(urgent(a), urgent(b)), cmp.Compare(a.order, b.order), cmp.Compare(endsSoon(a), endsSoon(b)), cmp.Compare(a.subject, b.subject), cmp.Compare(a.Findings[0].Where, b.Findings[0].Where),
 			cmp.Compare(a.Findings[0].Line, b.Findings[0].Line), cmp.Compare(a.Ref, b.Ref))
 	})
 	return tasks

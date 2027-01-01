@@ -30,7 +30,7 @@ inputs:
     description: Compare the findings with the dates in official rules. Give nist, us, ietf, eu, uk or all, with a comma between them
     default: ""
   dates-on:
-    description: The day for these dates, as in 2031-01-01. The default is today
+    description: The day for these dates, as in 2028-01-01. The default is today
     default: ""
   fail-on-dates:
     description: Set to true to stop the job when a finding has an official date that has passed on that day
@@ -46,7 +46,7 @@ inputs:
     default: "--timeout 5m"
   version:
     description: The version of Quantum Check to download
-    default: "0.21.0"
+    default: "0.22.0"
 outputs:
   sarif:
     description: The SARIF file with the findings. Empty when the check could not run

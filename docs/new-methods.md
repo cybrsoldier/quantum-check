@@ -12,6 +12,8 @@ Anthropic, an AI company, published a new way for a quantum computer to attack p
 - **It needs a large quantum computer.** Anthropic says it found no better attack for the computers of today.
 - **It will probably get better.** Nobody knows yet if that will ever matter for the standards.
 
+NIST looked at the research of the last months too, and wrote on 30 December 2026 that it stays confident in its new standards. On the same day it [moved the dates for the end of the old methods forward](nist-dates.md).
+
 RSA and elliptic curves are in a much weaker place. A quantum computer could break them with far less work, so waiting is the bigger risk.
 
 ## What to do
@@ -35,9 +37,10 @@ We will change this page when the advice changes.
 
 ## Sources
 
-Read on 24 December 2026.
+Read on 24 December 2026, and the second one on 1 January 2027.
 
 - [Cryptography Incident Review Group: first look at the results on lattices](https://cirg.org/statements/1/)
+- [NIST: why the dates moved](https://csrc.nist.gov/News/2026/accelerating-cryptographic-algorithm-transition)
 - [NCSC: getting ready for post quantum cryptography](https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography)
 - [RFC 10024: hybrid key exchange for TLS 1.3](https://www.rfc-editor.org/rfc/rfc10024.html)
 - [NIST: post quantum cryptography](https://csrc.nist.gov/projects/post-quantum-cryptography), with FIPS 203 for ML-KEM, FIPS 204 for ML-DSA, FIPS 205 for SLH-DSA and the choice of HQC

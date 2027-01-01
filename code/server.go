@@ -70,37 +70,32 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 		}
 		return false
 	}
-	lineNumber := 0
-	var open strings.Builder // A list of versions for NGINX that can go on in the next line.
-	openLine := 0
-	for line := range strings.SplitSeq(string(raw), "\n") {
+	var open strings.Builder // A setting for NGINX that goes on in the next line.
+	openLine, oneValue := 0, false
+	for line, lineNumber := range settingsLines(string(raw)) {
 		if ctx.Err() != nil {
 			break
-		}
-		lineNumber++
-		if lineNumber == 1 {
-			line = strings.TrimPrefix(line, settingsBOM)
 		}
 		for directive, ended := range settingsDirectives(&work, line) {
 			at := lineNumber
 			if openLine != 0 {
 				first := wordAtStart(directive)
-				if first == "" || protocolOption(strings.Trim(first, "\"'"), false) != 0 {
+				if first == "" || oneValue || protocolOption(strings.Trim(first, "\"'"), false) != 0 {
 					open.WriteByte(' ')
 					open.WriteString(directive)
-					if !ended {
+					if !ended && (first == "" || !oneValue) {
 						continue
 					}
-					directive, at = open.String(), openLine
+					directive, at, ended = open.String(), openLine, true
 				} else if read(open.String(), openLine) {
 					return items, true, recognized
 				}
 				openLine = 0
 			}
-			if !ended && strings.EqualFold(wordAtStart(directive), "ssl_protocols") {
-				open.Reset() // NGINX ends it with a semicolon and not with the line.
+			if more, one := goesOn(directive); more && !ended {
+				open.Reset()
 				open.WriteString(directive)
-				openLine = lineNumber
+				openLine, oneValue = lineNumber, one
 				continue
 			}
 			if read(directive, at) {
@@ -112,6 +107,62 @@ func scanServerSettingsContext(ctx context.Context, raw []byte, limit int, p256 
 		return items, true, recognized
 	}
 	return items, false, recognized
+}
+
+// goesOn says if NGINX looks for the rest of a setting in the next line, because
+// it ends one with a semicolon and not with the line. A list of versions can
+// have any length, and the others have one value.
+func goesOn(directive string) (more, oneValue bool) {
+	name := strings.ToLower(strings.TrimSpace(directive))
+	oneValue = name == "ssl_ciphers" || name == "ssl_ecdh_curve"
+	return oneValue || wordAtStart(name) == "ssl_protocols", oneValue
+}
+
+// longSettings are the settings of Apache and OpenSSL that go on in the next
+// line after a backslash. In other programs, a line can end with the name of a
+// folder on Windows, such as C:\data\.
+var longSettings = map[string]bool{"sslprotocol": true, "sslciphersuite": true, "sslopensslconfcmd": true,
+	"cipherstring": true, "ciphersuites": true, "minprotocol": true, "maxprotocol": true, "groups": true, "curves": true}
+
+// settingsLines gives each line with its number. A setting that goes on in the
+// next line is one line with the first number.
+func settingsLines(text string) func(func(string, int) bool) {
+	return func(yield func(string, int) bool) {
+		text = strings.TrimPrefix(text, settingsBOM)
+		var open strings.Builder
+		first, number := 0, 0
+		for line := range strings.SplitSeq(text, "\n") {
+			number++
+			part, more := strings.CutSuffix(strings.TrimSuffix(line, "\r"), "\\")
+			if more && first == 0 {
+				name, _, _ := strings.Cut(wordAtStart(part), "=")
+				more = longSettings[strings.ToLower(name)]
+			}
+			more = more && !strings.HasSuffix(part, "\\")
+			if more {
+				if first == 0 {
+					first = number
+				}
+				open.WriteString(part)
+				continue
+			}
+			if first == 0 {
+				if !yield(line, number) {
+					return
+				}
+				continue
+			}
+			open.WriteString(line)
+			if !yield(open.String(), first) {
+				return
+			}
+			open.Reset()
+			first = 0
+		}
+		if first != 0 {
+			yield(open.String(), first)
+		}
+	}
 }
 
 func wordAtStart(text string) string {
@@ -222,7 +273,7 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	value := strings.TrimLeft(directive[end:], " \t\r=")
 	switch key {
 	case "sslprotocol":
-		return protocolFindings(work, value, true, false), true
+		return protocolFindings(work, lastChoice(work, value), true, false), true
 	case "ssl_protocols", "maxprotocol", "ssl_max_protocol_version", "tls-protocols", "tls_version", "tls-version": // MySQL takes both.
 		return protocolFindings(work, value, false, false), true
 	case "minprotocol", "ssl_min_protocol_version", "ssl_min_protocol":
@@ -246,7 +297,7 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 		return protocolFindings(work, strings.TrimPrefix(key, "ssl.use-"), false, false), true
 	case "ssl.ec-curve":
 		return groupFindings(work, value), true
-	case "ssl_ecdh_curve", "groups", "curves", "sslopensslconfcmd":
+	case "ssl_ecdh_curve", "groups", "curves", "sslopensslconfcmd", "ssl-default-bind-curves", "ssl-default-server-curves":
 		// Only a post quantum group is a finding. Other groups say nothing new.
 		found := groupFindings(work, value)
 		return found, len(found) != 0
@@ -255,21 +306,23 @@ func serverDirective(work *parseWork, directive string) ([]serverFinding, bool) 
 	}
 }
 
+var haproxyVersions = map[string]string{"sslv3": "SSLv3", "tlsv10": "TLSv1.0", "tlsv11": "TLSv1.1", "tlsv12": "TLSv1.2"}
+
 // haproxyFindings reads the TLS settings of an HAProxy line. They can stand
 // anywhere in it, each with its value in the next word.
 func haproxyFindings(work *parseWork, value string) []serverFinding {
 	var found, newest []serverFinding
 	setting := ""
-	var without, limits bool
+	without, limits := map[string]bool{}, false
 	for word := range strings.FieldsSeq(value) {
 		if !work.more() {
 			break
 		}
 		switch word {
-		case "no-tlsv13":
-			without = true
-		case "force-tlsv12":
-			newest = protocolFindings(work, "TLSv1.2", false, false)
+		case "no-tlsv13", "no-tlsv12", "no-tlsv11":
+			without[word[len("no-"):]] = true
+		case "force-sslv3", "force-tlsv10", "force-tlsv11", "force-tlsv12", "force-tlsv13": // The oldest and the newest in one word.
+			newest, limits = protocolFindings(work, haproxyVersions[word[len("force-"):]], false, false), true
 		case "ssl-min-ver", "ssl-max-ver":
 			limits = true
 		}
@@ -280,11 +333,19 @@ func haproxyFindings(work *parseWork, value string) []serverFinding {
 			newest = protocolFindings(work, word, false, false)
 		case "ciphers":
 			found = append(found, cipherFindings(openSSLRisks(work, word))...)
+		case "curves":
+			found = append(found, groupFindings(work, word)...)
 		}
 		setting = word
 	}
-	if without && !limits { // HAProxy passes over this word beside one of the two others.
-		newest = protocolFindings(work, "TLSv1.2", false, false)
+	if without["tlsv13"] && !limits { // HAProxy passes over this word beside one that names a version.
+		left := "tlsv12"
+		for _, name := range []string{"tlsv12", "tlsv11"} {
+			if left == name && without[name] {
+				left = map[string]string{"tlsv12": "tlsv11", "tlsv11": "tlsv10"}[name]
+			}
+		}
+		newest = protocolFindings(work, haproxyVersions[left], false, false)
 	}
 	if len(newest) == 0 || newest[0].version == "1.3" {
 		return found
@@ -302,7 +363,7 @@ func settingValues(work *parseWork, value string) func(func(string) bool) {
 				return
 			}
 			switch value[i] {
-			case ' ', '\t', '\r', ',', ':', '"', '\'':
+			case ' ', '\t', '\r', ',', ':', ';', '"', '\'':
 				if i > start && !yield(value[start:i]) {
 					return
 				}
@@ -349,6 +410,19 @@ func protocolOption(option string, apache bool) protocols {
 		}
 	}
 	return 0
+}
+
+// lastChoice leaves out what Apache does not use: a version without a sign takes
+// the place of all that stand before it.
+func lastChoice(work *parseWork, value string) string {
+	var words []string
+	for item := range settingValues(work, value) {
+		if protocolOption(item, true) != 0 {
+			words = words[:0]
+		}
+		words = append(words, item)
+	}
+	return strings.Join(words, " ")
 }
 
 // protocolFindings gives the versions that a setting names. When it names the
@@ -504,6 +578,7 @@ func cipherSelectorGroup(name string) cipherRisks {
 type cipherSelection struct {
 	risks cipherRisks
 	index int
+	half  string // The first word of its name, such as ADH.
 }
 
 // Track explicit weak additions, their removals and known single-selector
@@ -514,6 +589,7 @@ func openSSLRisks(work *parseWork, value string) cipherRisks {
 	permanent := make(map[string]bool)
 	var permanentlyRemoved cipherRisks
 	var groupRemoved [len(cipherKinds)]int
+	anonymous := map[string]int{} // When ADH and AECDH were taken out, which are two halves of a group.
 	index := 0
 	for token := range settingValues(work, value) {
 		index++
@@ -530,14 +606,18 @@ func openSSLRisks(work *parseWork, value string) cipherRisks {
 					groupRemoved[j] = index
 				}
 			}
+			if name == "ADH" || name == "AECDH" {
+				anonymous[name] = index
+			}
 			if token[0] == '!' {
 				permanent[name] = true
 				permanentlyRemoved |= group
 			}
 		default:
 			risks := cipherNameRisks(name)
-			if risks != 0 && !permanent[name] && risks&permanentlyRemoved == 0 {
-				selected[name] = cipherSelection{risks: risks, index: index}
+			half, _, _ := strings.Cut(name, "-")
+			if risks != 0 && !permanent[name] && risks&permanentlyRemoved == 0 && !(risks&riskNullAuth != 0 && permanent[half]) {
+				selected[name] = cipherSelection{risks: risks, index: index, half: half}
 			}
 		}
 	}
@@ -546,7 +626,7 @@ func openSSLRisks(work *parseWork, value string) cipherRisks {
 		if !work.more() {
 			break
 		}
-		removed := false
+		removed := anonymous[item.half] > item.index
 		for j, kind := range cipherKinds {
 			removed = removed || item.risks&kind.bit != 0 && groupRemoved[j] > item.index
 		}

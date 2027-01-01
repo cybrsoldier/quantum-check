@@ -14,6 +14,10 @@ The version of a library to update to, and guides for keys in a cloud and for lo
 
 ## Done
 
+### The new dates of NIST
+
+NIST moved the end of older cryptography forward on 30 December 2026. `--dates nist` has the new dates, and among tasks of one kind the plan puts P-256, Ed25519 and other curves below 384 bits before RSA. Comparing two reports is more exact too: a small key can no longer hide behind a large one. See [What NIST's new dates mean for your code](docs/nist-dates.md). It is part of version 0.22.0 and later.
+
 ### Findings in your editor
 
 The extension for Visual Studio Code shows each finding at risk next to its line. It is in the [marketplace](https://marketplace.visualstudio.com/items?itemName=cybrsoldier.quantum-check) since December 2026. See [See findings in your editor](docs/using.md#see-findings-in-your-editor).

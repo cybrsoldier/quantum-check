@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/cybrsoldier/quantum-check/engine"
 )
@@ -22,12 +23,22 @@ type officialRule struct {
 	Link                   string
 	Says, When             string
 	about                  func(engine.Observation) bool // Nothing for a rule about the whole list.
+	maybe                  func(engine.Observation) bool // At risk, and it could belong here: something about it is not known.
 	needs                  string                        // For such a rule: what this pack gives for it.
 	steps                  []officialStep                // The dates in When, the earliest first, for --dates.
 	read                   string                        // The day we read it, when it is not officialRead.
 }
 
 const officialRead = "22 December 2026"
+
+// NIST moved its dates forward on 30 December 2026. The page replaces the dates
+// and the words for them in SP 800-131A and IR 8547. What it calls disallowed
+// is "not allowed" here. An old method can stay as one part of a hybrid.
+const (
+	nistRead = "1 January 2027"
+	nistPage = "https://csrc.nist.gov/projects/crypto-transitions/timelines"
+	nistName = "Cryptographic Algorithm Transitions"
+)
 
 const (
 	usRead  = "30 December 2026"
@@ -48,6 +59,18 @@ func onlyHidesKeys(item engine.Observation) bool {
 		slices.Contains([]string{"DH", "X25519", "X448"}, item.Algorithm)
 }
 
+// unknownCurve is for a key or a call that does not say which curve it uses.
+func unknownCurve(item engine.Observation) bool {
+	bits, curve := engine.CurveBits(item)
+	return curve && bits == 0 && breakable(item)
+}
+
+// oldTransport is RSA with the padding of PKCS #1 v1.5, which hides a key.
+func oldTransport(item engine.Observation) bool {
+	return item.Algorithm == "RSA" && item.Padding == "pkcs1v15" && !engine.WeakKey(item) && breakable(item) &&
+		(item.Purpose == "key_wrap" || item.Purpose == "key_establishment")
+}
+
 func withoutTLS13(item engine.Observation) bool {
 	return strings.HasPrefix(item.Reason, engine.NoTLS13)
 }
@@ -58,7 +81,12 @@ func readOn(rules []officialRule) string {
 	for _, rule := range rules {
 		days = addName(days, cmp.Or(rule.read, officialRead))
 	}
-	return strings.Join(days, " and ")
+	slices.SortFunc(days, func(a, b string) int {
+		first, _ := time.Parse("2 January 2006", a)
+		second, _ := time.Parse("2 January 2006", b)
+		return first.Compare(second)
+	})
+	return listWords(days)
 }
 
 func named(names ...string) func(engine.Observation) bool {
@@ -68,28 +96,45 @@ func named(names ...string) func(engine.Observation) bool {
 }
 
 var officialRules = []officialRule{
-	{Code: "small-keys", Who: "NIST", Name: "SP 800-131A Revision 2", Where: "tables 2, 4 and 5", Link: "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
+	{Code: "small-keys", Who: "NIST", Name: nistName, Where: "digital signatures and key establishment", Link: nistPage, read: nistRead,
 		Says:  "RSA, DSA and Diffie-Hellman keys below 2048 bits, and elliptic curves below 224 bits, are not allowed for new signatures and for agreeing on keys. Checking old signatures is still allowed for some smaller sizes, such as RSA from 1024 bits.",
 		steps: []officialStep{{After: "", State: "not allowed for new signatures and for agreeing on keys"}},
 		When:  "Now", about: func(item engine.Observation) bool { return item.Result == engine.AtRisk && engine.WeakKey(item) }},
-	{Code: "triple-des", Who: "NIST", Name: "SP 800-131A Revision 2", Where: "table 1", Link: "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-		Says:  "Triple DES is not allowed for encryption. Reading old data with it is still allowed.",
+	{Code: "dsa", Who: "NIST", Name: nistName, Where: "digital signatures", Link: nistPage, read: nistRead,
+		Says:  "DSA is not allowed for new signatures, whatever the size of the key. Checking old ones is still allowed.",
+		steps: []officialStep{{After: "", State: "not allowed for new signatures"}},
+		When:  "Now", about: named("DSA")},
+	{Code: "old-groups", Who: "NIST", Name: nistName, Where: "key establishment", Link: nistPage, read: nistRead,
+		Says:  "Diffie-Hellman with parameters of the older kind, such as the groups of RFC 5114, is not allowed for agreeing on new keys. IKE has these as its groups 22 to 24.",
+		steps: []officialStep{{After: "", State: "not allowed for agreeing on keys"}},
+		When:  "Now", about: func(item engine.Observation) bool {
+			return breakable(item) && !engine.WeakKey(item) && item.Reason == engine.OldGroupReason
+		}},
+	{Code: "rsa-transport", Who: "NIST", Name: nistName, Where: "key establishment", Link: nistPage, read: nistRead,
+		Says:  "RSA with the padding of PKCS #1 v1.5 is not allowed for sending new keys. Where the check cannot see what the padding is for, look at whether it sends a key. For signatures it is still allowed.",
+		steps: []officialStep{{After: "", State: "not allowed for sending keys"}},
+		When:  "Now", about: oldTransport,
+		maybe: func(item engine.Observation) bool {
+			return item.Algorithm == "RSA" && item.Padding == "pkcs1v15" && !engine.WeakKey(item) && breakable(item) && !engine.Signs(item) && !oldTransport(item)
+		}},
+	{Code: "triple-des", Who: "NIST", Name: nistName, Where: "encryption", Link: nistPage, read: nistRead,
+		Says:  "Triple DES is not allowed for encryption. Its end was the last day of 2023, as SP 800-131A Revision 2 says. Reading old data with it is still allowed.",
 		steps: []officialStep{{After: "2023-12-31", State: "not allowed for encryption"}},
 		When:  "Since the end of 2023", about: named("3DES", "DESEDE")},
 	{Code: "des", Who: "NIST", Name: "FIPS 46-3", Where: "status of the standard", Link: "https://csrc.nist.gov/pubs/fips/46-3/final",
 		Says:  "The standard for DES was withdrawn.",
 		steps: []officialStep{{After: "2005-05-18", State: "withdrawn"}},
 		When:  "Since 19 May 2005", about: named("DES")},
-	{Code: "sha1-signatures", Who: "NIST", Name: "SP 800-131A Revision 2", Where: "table 8", Link: "https://csrc.nist.gov/pubs/sp/800/131/a/r2/final",
-		Says:  "SHA-1 is not allowed for new signatures, except where NIST guidance for a protocol allows it.",
+	{Code: "sha1-signatures", Who: "NIST", Name: nistName, Where: "hash functions", Link: nistPage, read: nistRead,
+		Says:  "SHA-1 is not allowed for new signatures. Checking old ones is still allowed.",
 		steps: []officialStep{{After: "", State: "not allowed for new signatures"}},
 		When:  "Now", about: func(item engine.Observation) bool {
 			return named("SHA-1")(item) && (item.Purpose == "signature" || item.Source == "certificate_signature")
 		}},
-	{Code: "sha1", Who: "NIST", Name: "IR 8547", Where: "table 8, note 4", Link: "https://csrc.nist.gov/pubs/ir/8547/final",
-		Says:  "SHA-1 is on its way out for every use that is left. Cryptographic modules that NIST validates may not use it after the end date.",
-		steps: []officialStep{{After: "2030-12-31", State: "not allowed in modules that NIST validates"}},
-		When:  "End of 2030", about: named("SHA-1", "HMAC-SHA-1")},
+	{Code: "sha1", Who: "NIST", Name: nistName, Where: "hash functions and message authentication", Link: nistPage, read: nistRead,
+		Says:  "SHA-1 is deprecated for every use that protects something, HMAC included, and then not allowed. Checking and reading what was protected before is still allowed.",
+		steps: []officialStep{{After: "", State: "deprecated"}, {After: "2030-12-31", State: "not allowed"}},
+		When:  "Deprecated now, not allowed after 2030", about: named("SHA-1", "HMAC-SHA-1")},
 	{Code: "md5", Who: "IETF", Name: "RFC 6151", Where: "section 2", Link: "https://www.rfc-editor.org/rfc/rfc6151",
 		Says:  "MD5 is no longer acceptable where two texts must not give the same result, such as in signatures. As a plain check for transfer errors it can stay.",
 		steps: []officialStep{{After: "", State: "no longer acceptable in signatures"}},
@@ -112,11 +157,26 @@ var officialRules = []officialRule{
 		When:  "Now", about: func(item engine.Observation) bool {
 			return named("legacy TLS")(item) && (strings.HasSuffix(item.ProtocolVersion, "1.0") || strings.HasSuffix(item.ProtocolVersion, "1.1"))
 		}},
-	{Code: "quantum-nist", Who: "NIST", Name: "IR 8547", Where: "tables 2 and 4", Link: "https://csrc.nist.gov/pubs/ir/8547/final",
-		Says:  "RSA, elliptic curves and Diffie-Hellman are deprecated first and then not allowed, for signatures and for agreeing on keys. Deprecated means that the owner of the data has to decide if the risk is acceptable.",
-		steps: []officialStep{{After: "2030-12-31", State: "deprecated"}, {After: "2035-12-31", State: "not allowed"}},
-		When:  "Deprecated after 2030, not allowed after 2035", about: func(item engine.Observation) bool {
-			return breakable(item) && !engine.WeakKey(item) && item.Algorithm != "DSA" // Those tables do not have DSA.
+	{Code: "nist-curves", Who: "NIST", Name: nistName, Where: "elliptic curves below 384 bits", Link: nistPage, read: nistRead,
+		Says:  "Elliptic curves below 384 bits, such as P-256 and Ed25519, are deprecated, and then not allowed for new signatures and for agreeing on keys. Checking old signatures is still allowed. The tables do not name X25519, secp256k1 and some others. They are here because of their size.",
+		steps: []officialStep{{After: "", State: "deprecated"}, {After: "2027-12-31", State: "not allowed for new signatures and for agreeing on keys"}},
+		When:  "Deprecated now, not allowed after 2027",
+		about: func(item engine.Observation) bool {
+			return breakable(item) && !engine.WeakKey(item) && engine.SmallCurve(item)
+		},
+		maybe: unknownCurve},
+	{Code: "nist-binary-curves", Who: "NIST", Name: nistName, Where: "elliptic curves over binary fields", Link: nistPage, read: nistRead,
+		Says:  "Elliptic curves over binary fields, such as K-409 and B-571, are deprecated whatever their size. After 2032 NIST plans not to allow them for new signatures and for agreeing on keys.",
+		steps: []officialStep{{After: "", State: "deprecated"}, {After: "2032-12-31", State: "not allowed"}},
+		When:  "Deprecated now, not allowed after 2032, as NIST plans it", about: func(item engine.Observation) bool {
+			return breakable(item) && !engine.WeakKey(item) && !engine.SmallCurve(item) && engine.BinaryCurve(item)
+		}},
+	{Code: "quantum-nist", Who: "NIST", Name: nistName, Where: "RSA, larger elliptic curves and Diffie-Hellman", Link: nistPage, read: nistRead,
+		Says:  "RSA and Diffie-Hellman from 2048 bits and elliptic curves from 384 bits are deprecated first. After 2032 NIST plans not to allow them for new signatures and for agreeing on keys. Deprecated means that there is some risk, and that the owner of the data has to decide about it.",
+		steps: []officialStep{{After: "2028-12-31", State: "deprecated"}, {After: "2032-12-31", State: "not allowed"}},
+		When:  "Deprecated after 2028, not allowed after 2032, as NIST plans it", about: func(item engine.Observation) bool {
+			ownRule := item.Algorithm == "DSA" || item.Reason == engine.OldGroupReason || oldTransport(item) || engine.BinaryCurve(item)
+			return breakable(item) && !engine.WeakKey(item) && !engine.SmallCurve(item) && !ownRule
 		}},
 	{Code: "us-keys", Who: "White House, United States", Name: "Executive Order 14412", Where: "section 4(b)(ii)", Link: usOrder, read: usRead,
 		Says:  "For federal agencies: their high value assets and high impact systems agree on keys with post quantum methods by the end of 2030. National security systems are not part of it.",
@@ -159,8 +219,11 @@ func officialCodes(run *engine.Run, item engine.Observation) []string {
 }
 
 // openFor says if a finding with an open question would be about a rule, once
-// somebody finds out what it is for.
+// somebody finds out what it is for or which curve it uses.
 func openFor(run *engine.Run, rule officialRule, item engine.Observation) bool {
+	if rule.maybe != nil && auditCounts(run, item) && rule.maybe(item) {
+		return true
+	}
 	if rule.about == nil || item.Result != engine.Unknown || !run.Counts(item) || item.Package != "" || engine.NamesNewMethod(item) || item.Reason == engine.DraftReason ||
 		!slices.Contains([]string{"RSA", "ECC", "DSA", "DH", "Ed25519", "X25519", "MD5", "SHA-1", "HMAC-SHA-1", "DES", "DESEDE", "3DES", "RC4", "legacy TLS"}, item.Algorithm) && !withoutTLS13(item) {
 		return false
@@ -170,5 +233,5 @@ func openFor(run *engine.Run, rule officialRule, item engine.Observation) bool {
 	}
 	item.Result = engine.AtRisk
 	item.Risks = engine.Risks(item)
-	return rule.about(item)
+	return rule.about(item) || rule.maybe != nil && rule.maybe(item)
 }

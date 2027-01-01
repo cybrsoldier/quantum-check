@@ -67,6 +67,19 @@ func TestNextSteps(t *testing.T) {
 	if want := "\nnext steps\n  1. " + stepText("old") + "\n  2. " + stepText("key") + "\n  As a list of tasks: save this report with --format json, then quantum-check plan <report>\n\n  Scope note: a note\n"; !strings.Contains(write(), want) {
 		t.Fatal(write())
 	}
+	// A curve that NIST ends first has a line of its own, after the key exchange.
+	for _, tc := range []struct {
+		item engine.Observation
+		want bool
+	}{{risk("ECC", "P-256", "signature"), true}, {risk("Ed25519", "", "signature"), true}, {risk("ECC", "P-384", "signature"), false}, {risk("ECC", "", "signature"), false}, {with(risk("ECC", "P-192", "signature"), func(o *engine.Observation) { o.Bits = 192 }), false}} {
+		run.Observations = nil
+		run.Add(risk("DH", "", "key_establishment"))
+		run.Add(tc.item)
+		text := write()
+		if got := strings.Contains(text, stepText("agreement")+"\n  2. "+stepText("curves")); got != tc.want {
+			t.Errorf("%s %s: %v\n%s", tc.item.Algorithm, tc.item.Parameter, got, text)
+		}
+	}
 	run.Observations = nil
 	if strings.Contains(write(), "next steps") {
 		t.Fatal("steps without a finding")

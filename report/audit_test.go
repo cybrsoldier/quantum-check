@@ -40,7 +40,7 @@ func TestAuditReport(t *testing.T) {
 	}
 	text := plainText(page)
 	for _, want := range []string{
-		"1 Small keys", "2 Key exchange", "3 Signatures", "4 Unknown", // The order.
+		"1 Small keys", "2 Key exchange", "3 Elliptic curves below 384 bits", "4 Signatures", "5 Unknown", // The order.
 		"1 part could not be checked", "1 × too large big.js",
 		"F2 ECC · signs or checks a signature Curve.",
 		"b.go:2, 3 c.go:4", // A file once, with its lines in order.
@@ -52,7 +52,7 @@ func TestAuditReport(t *testing.T) {
 		"1 library with cryptography: pynacl.",
 		"Yes, in 1 place: RSA (1024 bits). A person has to look at 1 more use of old methods",
 		"3 places sign or check a signature", "3 of 4 fields.", "Reviewed by", "was there before", "Made with",
-		"Deprecated after 2030, not allowed after 2035",
+		"Deprecated after 2028, not allowed after 2032, as NIST plans it",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the report does not have %q", want)
@@ -275,8 +275,8 @@ func TestOfficialRules(t *testing.T) {
 		"sha1":                 {Algorithm: "HMAC-SHA-1", Purpose: "mac"},
 		"sha1-signatures sha1": {Algorithm: "SHA-1", Purpose: "signature"},
 		"small-keys us-keys us-signatures quantum-eu quantum-uk": {Algorithm: "ECC", Bits: 192},
-		"quantum-nist us-signatures quantum-eu quantum-uk":       {Algorithm: "Ed25519"},
-		"us-signatures quantum-eu quantum-uk":                    {Algorithm: "DSA", Bits: 2048},
+		"nist-curves us-signatures quantum-eu quantum-uk":        {Algorithm: "Ed25519"},
+		"dsa us-signatures quantum-eu quantum-uk":                {Algorithm: "DSA", Bits: 2048},
 		"quantum-nist us-keys quantum-eu quantum-uk":             {Algorithm: "RSA", Bits: 2048, Purpose: "encryption"},
 	} {
 		item.Result = engine.AtRisk

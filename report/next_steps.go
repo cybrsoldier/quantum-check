@@ -13,13 +13,15 @@ import (
 var steps = []struct{ kind, text string }{
 	{"secret", "Published secret keys: anyone who sees one can use it, so have a new key made today and the old one taken away."},
 	{"old", "Old settings and hashes: they are weak already, so fix them soon."},
-	{"small", "Small keys: RSA, DSA or Diffie-Hellman below 2048 bits is weak already, so replace the ones in use soon."},
+	{"small", "Small keys: RSA, DSA or Diffie-Hellman below 2048 bits, or an elliptic curve below 224 bits, is weak already, so replace the ones in use soon."},
+	{"dsa", "DSA: change it first, whatever the size of the key. NIST does not allow it for new signatures any more, and agencies of the United States ask to act on it at once."},
 	{"expiry", "Certificates that have expired or end soon: renew the ones in use. Old ones kept for tests can stay."},
 	{"agreement", "Key exchange: start here if the data must stay private for many years. It can be recorded today and read later."},
+	{"curves", "Elliptic curves below 384 bits, such as P-256 and Ed25519: change these before RSA. The rules of NIST for federal agencies in the United States advise against them now, and do not allow them for new signatures and keys after 2027."},
 	{"key", "RSA and elliptic curve keys: find out what each one protects. Keys that protect data come before keys that only sign."},
 	{"signature", "Signatures: plan the move to ML-DSA or SLH-DSA. Begin with what must be trusted for many years, such as signed software."},
 	{"contract", "Smart contracts: the blockchain decides which signatures it can check. List the contracts that check one, and keep that check in a part that can be replaced."},
-	{"proof", "Proofs on elliptic curves, as in a zk-SNARK: ask the makers of the proof system for their plan. Proofs that use only hashes, such as STARKs, do not have this weakness."},
+	{"proof", "Proofs on elliptic curves, as in a zk-SNARK: ask the makers of the proof system for their plan. Proofs that use only hashes, such as STARKs, do not have this weakness. Agencies of the United States ask to act on curves that are made for pairings, such as BN254 and BLS12-381, at once."},
 	{"unknown", "Unknown: ask someone who knows this code what each one is for."},
 }
 
@@ -65,9 +67,29 @@ func stepFor(item engine.Observation) string {
 	return "key"
 }
 
-// stepsFor adds the step for the dates of a certificate.
+// endsFirst says if NIST ends the method of a finding before RSA. What is weak
+// today has an earlier step, and a blockchain decides for itself.
+func endsFirst(item engine.Observation) bool {
+	return breakable(item) && engine.SmallCurve(item) && !engine.WeakKey(item) && stepFor(item) != "contract" && !engine.OnChain(item)
+}
+
+// extraStep is the step that an official date adds to the one of the method.
+func extraStep(item engine.Observation) string {
+	switch {
+	case item.Algorithm == "DSA" && breakable(item) && !engine.WeakKey(item):
+		return "dsa"
+	case endsFirst(item):
+		return "curves"
+	}
+	return ""
+}
+
+// stepsFor adds the steps for the dates of a curve and of a certificate.
 func stepsFor(item engine.Observation) []string {
 	kinds := []string{stepFor(item)}
+	if more := extraStep(item); more != "" {
+		kinds = append(kinds, more)
+	}
 	if item.Expiry != "" {
 		kinds = append(kinds, "expiry")
 	}

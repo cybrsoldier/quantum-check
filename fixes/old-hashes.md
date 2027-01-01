@@ -1,6 +1,6 @@
 # MD5 and SHA-1: use SHA-256, or a password hash
 
-**Needs:** nothing new. Every language has SHA-256. NIST asks everyone to stop using SHA-1 by the end of 2030, and for new signatures it is already not allowed.
+**Needs:** nothing new. Every language has SHA-256. NIST advises against SHA-1 wherever it protects something, and does not allow it after 2030. For new signatures it is already not allowed.
 
 ## Change
 

@@ -104,7 +104,8 @@ func addMoreC(calls map[string]cCall) {
 	openssl("EC_KEY_generate_key_fips", cCurveKey, "", 0)
 	openssl("EC_POINT_mul EC_POINTs_mul", cCurveKnown, "", 0)
 	openssl("EVP_PKEY_CTX_set_dh_nid", diffieHellman(0), "group", 1)
-	openssl("EVP_PKEY_CTX_set_dh_rfc5114 EVP_PKEY_CTX_set_dhx_rfc5114 SSL_CTX_set0_tmp_dh_pkey SSL_set0_tmp_dh_pkey "+
+	openssl("EVP_PKEY_CTX_set_dh_rfc5114 EVP_PKEY_CTX_set_dhx_rfc5114", oldGroup(0), "", 0)
+	openssl("SSL_CTX_set0_tmp_dh_pkey SSL_set0_tmp_dh_pkey "+
 		"SSL_CTX_set_tmp_dh_callback SSL_set_tmp_dh_callback", diffieHellman(0), "", 0)
 	openssl("SSL_CTX_set_dh_auto SSL_set_dh_auto", diffieHellman(0), "on", 1)
 	openssl("SSL_CTX_set_tmp_ecdh SSL_set_tmp_ecdh", cCurveAgrees, "", 0)

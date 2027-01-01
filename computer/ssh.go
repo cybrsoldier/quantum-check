@@ -25,7 +25,7 @@ import (
 const (
 	reasonOwnKey     = "a key of your own that proves who you are; it cannot be recorded today and broken later, so key exchange comes first"
 	reasonAllowedKey = "a key that may sign in to this computer; it cannot be recorded today and broken later, so key exchange comes first"
-	reasonWeakKey    = "a key of this kind is weak today; make a new one with ssh-keygen -t ed25519, and take the old one away from the servers"
+	reasonWeakKey    = "a key of this kind is weak today; make a new one with ssh-keygen -t ecdsa -b 384, and take the old one away from the servers"
 	newerKey         = "ssh-mldsa44-ed25519, which OpenSSH has from version 10.6 on, where the other side knows it too"
 	reasonOtherKey   = "a key of a kind that this version does not know"
 )
@@ -160,7 +160,7 @@ func (m *machine) addKey(run *engine.Run, key sshKey, number int, show bool) {
 			item.Reason = reasonAllowedKey
 		}
 		if engine.WeakKey(item) {
-			item.Reason, item.ReplaceWith, item.Fix = reasonWeakKey, "a new key with Ed25519", "small-keys"
+			item.Reason, item.ReplaceWith, item.Fix = reasonWeakKey, "a new key on P-384, which ssh-keygen -t ecdsa -b 384 makes", "small-keys"
 		}
 	}
 	run.Add(item)

@@ -20,7 +20,7 @@ const (
 	Ready       = "ready"
 	AtRisk      = "at_risk"
 	Unknown     = "unknown"
-	RuleVersion = "version-three.28"
+	RuleVersion = "version-three.29"
 )
 
 // ErrStoppedByUser is the cancellation cause for an explicit interrupt.
@@ -52,6 +52,10 @@ const EncryptionReason = "classical public key encryption in supported source sy
 
 // EncryptionKey starts the reason of a finding that makes a key for encryption.
 const EncryptionKey = "classical encryption key"
+
+// OldGroupReason marks Diffie-Hellman with a group of RFC 5114, which NIST does
+// not allow whatever its size. IKE has the same ones as its groups 22 to 24.
+const OldGroupReason = "classical key agreement with a group of RFC 5114, which NIST does not allow any more, in supported source syntax"
 
 // PairingReason marks a calculation on a curve that is made for pairings, as
 // in the check of a short proof on a blockchain. There is no method that simply
@@ -721,6 +725,12 @@ func MatchKey(item Observation, path, content string) string {
 	case NewMethod(algorithm) && publicMaterial[item.Source]:
 		algorithm = "unknown public key algorithm"
 		item.Parameter = ""
+	}
+	if name, _ := RareCurve(item.Parameter); name != "" {
+		item.Parameter = "" // The names before 0.22.0.
+		if item.Source == "ruby_source" {
+			item.Parameter = strings.ToLower(name)
+		}
 	}
 	digest := sha256.New()
 	for _, part := range []string{"quantum-check/v1", item.Source, algorithm, item.Parameter, item.Package, path, content} {

@@ -793,7 +793,7 @@ func namedCurve(name string) (string, int) {
 	case "brainpoolp256r1", "brainpoolp384r1", "brainpoolp512r1":
 		return "brainpoolP" + name[len("brainpoolp"):], keySize(name[len("brainpoolp"):][:3])
 	}
-	return "", 0
+	return engine.RareCurve(name)
 }
 
 func (r *jsRules) add(algorithm, parameter, purpose, result, reason string, token []byte, bits int) {

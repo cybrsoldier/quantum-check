@@ -20,6 +20,17 @@ func TestMatchKeyOfNewNames(t *testing.T) {
 	}
 }
 
+// A curve that has a name since 0.22.0 keeps the key from before.
+func TestMatchKeyOfRareCurves(t *testing.T) {
+	old := MatchKey(Observation{Source: "python_source", Algorithm: "ECC"}, "a.py", "line")
+	if MatchKey(Observation{Source: "python_source", Algorithm: "ECC", Parameter: "sect571r1", Bits: 571}, "a.py", "line") != old {
+		t.Error("an old baseline does not match")
+	}
+	if MatchKey(Observation{Source: "python_source", Algorithm: "ECC", Parameter: "P-256", Bits: 256}, "a.py", "line") == old {
+		t.Error("P-256 had a name before")
+	}
+}
+
 func TestSensitiveName(t *testing.T) {
 	for name, want := range map[string]bool{
 		".env": true, "a/.env.local": true, ".env_prod": true, ".envs/a.py": true, ".envrc": true, ".envfile": true, "a/.envvars": true, "a.keystore": true, "a.keypair": true, "prod.env.js": true,

@@ -105,6 +105,13 @@ func diffieHellman(bits int) sourceRule {
 	return rule
 }
 
+// oldGroup is Diffie-Hellman with a group of RFC 5114.
+func oldGroup(bits int) sourceRule {
+	rule := diffieHellman(bits)
+	rule.reason = engine.OldGroupReason
+	return rule
+}
+
 // The sizes of the groups that Node.js knows by name.
 var modpGroups = map[string]int{"modp1": 768, "modp2": 1024, "modp5": 1536, "modp14": 2048,
 	"modp15": 3072, "modp16": 4096, "modp17": 6144, "modp18": 8192}
